@@ -10,7 +10,11 @@ __pycache__/
 build-logic/.gradle/
 build-logic/build/
 data
-/data/
+!/data/
+/data/*
+!/data/official-islamic-dates/
+/data/official-islamic-dates/*
+!/data/official-islamic-dates/[0-9][0-9][0-9][0-9].json
 
 # ── Secrets and machine-local config ────────────────────────────────────
 .env.local

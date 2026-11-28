@@ -1,0 +1,143 @@
+name: Publish a date
+
+on:
+  workflow_dispatch:
+    inputs:
+      event:
+        description: Date in the Tunisian announcement
+        type: choice
+        options: [ramadan_start, eid_fitr, eid_adha, dhul_hijja_start]
+        required: true
+      year:
+        description: Hijri year (for example 1447)
+        type: string
+        required: true
+      operation:
+        description: Change to the selected event
+        type: choice
+        options: [announce, correct, withdraw]
+        required: true
+      date:
+        description: Gregorian date (YYYY-MM-DD). Optional on withdrawal.
+        type: string
+      source:
+        description: Link to the Mufti's statement, a TAP report, or the first of two independent reports
+        type: string
+        required: true
+      second_source:
+        description: Link to the second independent report, if used
+        type: string
+      mode:
+        description: Preview the date or request a review on the selected branch
+        type: choice
+        options: [preview, request-review]
+        default: preview
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.prepare.outputs.changed }}
+    steps:
+      - name: Check the selected branch
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/codex|refs/heads/main) ;;
+            *) echo "::error::Select the codex or main branch."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Prepare and check the review
+        id: prepare
+        env:
+          EVENT: ${{ inputs.event }}
+          HIJRI_YEAR: ${{ inputs.year }}
+          OPERATION: ${{ inputs.operation }}
+          INPUT_DATE: ${{ inputs.date }}
+          SOURCE: ${{ inputs.source }}
+          SECOND_SOURCE: ${{ inputs.second_source }}
+        run: |
+          set -euo pipefail
+          preview="$RUNNER_TEMP/date-preview"
+          mkdir -p "$preview"
+          python -B scripts/manual_lunar_date.py --event "$EVENT" --year "$HIJRI_YEAR" \
+            --operation "$OPERATION" --date "$INPUT_DATE" --source "$SOURCE" \
+            --second-source "$SECOND_SOURCE" --body-file "$preview/review.md"
+          python -B -m unittest discover -s scripts -p 'test_lunar*.py'
+          record="data/official-islamic-dates/$HIJRI_YEAR.json"
+          if [[ -f "$record" ]]; then
+            mkdir -p "$preview/data/official-islamic-dates"
+            cp "$record" "$preview/$record"
+          fi
+          if [[ -n "$(git status --porcelain -- "$record")" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+          printf 'Review target: `%s`.\n\n' "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+          cat "$preview/review.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: manual-date-preview
+          path: ${{ runner.temp }}/date-preview/
+          overwrite: true
+
+  request-review:
+    if: inputs.mode == 'request-review' && needs.prepare.outputs.changed == 'true'
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: manual-date-preview
+          path: ${{ runner.temp }}/date-preview
+
+      - name: Open the date for human review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HIJRI_YEAR: ${{ inputs.year }}
+          EVENT: ${{ inputs.event }}
+        run: |
+          set -euo pipefail
+          branch="automation/manual-islamic-date-$GITHUB_RUN_ID"
+          prior="$(gh pr list --base "$GITHUB_REF_NAME" --head "$branch" --state all --json url --jq '.[0].url // empty')"
+          if [[ -n "$prior" ]]; then
+            echo "Existing review: $prior" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git fetch --no-tags origin "refs/heads/$GITHUB_REF_NAME"
+          if ! git diff --quiet HEAD FETCH_HEAD -- data/official-islamic-dates; then
+            echo "::error::The dates changed after preview. Start a new run to review the current values."
+            exit 1
+          fi
+          preview="$RUNNER_TEMP/date-preview"
+          record="data/official-islamic-dates/$HIJRI_YEAR.json"
+          mkdir -p data/official-islamic-dates
+          cp "$preview/$record" "$record"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$record"
+          git commit -m "Update $EVENT for Hijri year $HIJRI_YEAR"
+          # A retry can recover its own branch if opening the review previously failed.
+          remote_head="$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)"
+          git push --force-with-lease="refs/heads/$branch:$remote_head" origin "HEAD:refs/heads/$branch"
+          url="$(gh pr create --base "$GITHUB_REF_NAME" --head "$branch" \
+            --title "Review $EVENT for Hijri year $HIJRI_YEAR" --body-file "$preview/review.md")"
+          printf 'Review on `%s`: %s\n' "$GITHUB_REF_NAME" "$url" >> "$GITHUB_STEP_SUMMARY"

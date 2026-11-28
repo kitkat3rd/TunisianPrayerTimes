@@ -2,22 +2,24 @@ name: Islamic Date Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex]
     paths:
       - "scripts/*lunar*.py"
       - "scripts/prepare_islamic_date_pr.py"
       - "test-data/islamic-calendar/**"
       - "data/official-islamic-dates/**"
       - ".github/workflows/check-islamic-dates.yml"
+      - ".github/workflows/publish-islamic-date.yml"
       - ".github/workflows/islamic-date-tests.yml"
   pull_request:
-    branches: [main]
+    branches: [main, codex]
     paths:
       - "scripts/*lunar*.py"
       - "scripts/prepare_islamic_date_pr.py"
       - "test-data/islamic-calendar/**"
       - "data/official-islamic-dates/**"
       - ".github/workflows/check-islamic-dates.yml"
+      - ".github/workflows/publish-islamic-date.yml"
       - ".github/workflows/islamic-date-tests.yml"
   workflow_dispatch:
 

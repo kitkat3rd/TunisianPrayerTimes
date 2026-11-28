@@ -2,6 +2,14 @@
 
 This app uses the device's Hijri calendar as a fallback, but Ramadan and Aid dates should follow the official Tunisian announcement when it differs from the algorithmic calendar. Corrections are done by publishing a yearly official-date JSON file, not by changing app code for every lunar-year announcement.
 
+## Submit an announcement from a phone
+
+Once the workflow is on the default branch, open **Actions → Publish a date → Run workflow** in a browser. Select `codex` for development or `main` for a production review. Enter the event, Hijri year, Gregorian date and a link to the Mufti’s statement or an explicit report by the Tunisian state news agency (TAP). For other reporting, enter links to two independent Tunisian outlets that report the same decision.
+
+The default **preview** shows the current and proposed dates in the run summary. The downloadable preview includes the year file when one exists. To submit a change, select **request-review**. Read the evidence and the date in the pull request before merging. A human merge into `main` starts the Pages deployment. A merge into `codex` is for development. The repository must allow GitHub Actions to create pull requests for this mode.
+
+Use `dhul_hijja_start` when the statement gives the first day of the month. The form adds nine days and shows both dates. Use `eid_adha` when the statement gives Eid itself. Choose `correct` to move a known date. Choose `withdraw` to remove it from the feed. Devices that cached the previous date can retain it, so publish a correction if the replacement is known.
+
 ## What The Override Controls
 
 The remote file can correct three official dates for a Hijri year:
@@ -10,7 +18,7 @@ The remote file can correct three official dates for a Hijri year:
 - `eidFitrDate`: the Gregorian date of Aid el-Fitr, 1 Shawwal.
 - `eidAdhaDate`: the Gregorian date of Aid el-Adha, 10 Dhul Hijja.
 
-The Android app fetches the file from GitHub Pages:
+Release `v2.143` requests this old GitHub Pages address, which returned HTTP 404 for the published 1447 file on 28 November 2026:
 
 ```text
 https://bsafwen.github.io/TunisianPrayerTimes/data/official-islamic-dates/{hijriYear}.json
@@ -22,7 +30,7 @@ The canonical source file lives with the other app data, not in the GitHub Pages
 data/official-islamic-dates/{hijriYear}.json
 ```
 
-The Pages deployment also publishes a generated legacy copy at `https://bsafwen.github.io/TunisianPrayerTimes/ramadan-override-{hijriYear}.json` so already-released app versions keep working.
+The Pages deployment serves this file under `https://kitkat3rd.github.io/TunisianPrayerTimes/` and also publishes the legacy path `ramadan-override-{hijriYear}.json` there. Check the actual published year on this host after a production merge.
 
 Example:
 

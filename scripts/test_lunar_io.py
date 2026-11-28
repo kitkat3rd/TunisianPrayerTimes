@@ -142,7 +142,7 @@ class EventIsolationTests(unittest.TestCase):
                  patch.object(detector, "load_deepseek_key", return_value="offline-fixture"), \
                  patch.object(detector, "ask_deepseek", side_effect=[RuntimeError("invalid response"), {}]), \
                  patch.object(detector, "validate_decision", return_value=validation), \
-                 patch.dict(detector.os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                 patch.object(detector, "os", SimpleNamespace(environ={})), \
                  contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(detector.main(), 0)
             stored = json.loads(detector.official_dates_path(root, 1447).read_text())
@@ -160,7 +160,7 @@ class EventIsolationTests(unittest.TestCase):
                  patch.object(detector, "deterministic_decision_from_candidates", return_value=None), \
                  patch.object(detector, "load_deepseek_key", return_value="offline-fixture"), \
                  patch.object(detector, "ask_deepseek", side_effect=TimeoutError("model timeout")), \
-                 patch.dict(detector.os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                 patch.object(detector, "os", SimpleNamespace(environ={})), \
                  contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(detector.main(), 1)
             self.assertFalse(detector.official_dates_path(Path(folder), 1447).exists())
