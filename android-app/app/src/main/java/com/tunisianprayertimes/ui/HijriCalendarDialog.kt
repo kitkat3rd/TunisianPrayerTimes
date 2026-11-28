@@ -74,8 +74,6 @@ import com.tunisianprayertimes.HijriCalendarDate
 import com.tunisianprayertimes.HijriCalendarMonth
 import com.tunisianprayertimes.TunisianHijriCalendar
 import com.tunisianprayertimes.ui.theme.Divider
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.LocalDate
@@ -233,7 +231,7 @@ internal fun HijriCalendarDialog(
                                                     hijriMonthLabel(hijriMonth.year, hijriMonth.month),
                                                     modifier = Modifier.semantics { heading() },
                                                     fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                                                    textAlign = TextAlign.Center, color = GreenPrimaryDark,
+                                                    textAlign = TextAlign.Center, color = AppStrongAccent,
                                                 )
                                                 Text(
                                                     stringResource(R.string.calendar_gregorian_month, solarRange),
@@ -337,8 +335,8 @@ private fun CalendarDay(
     ).joinToString("، ")
     Column(
         modifier = modifier.heightIn(min = 64.dp).clip(shape)
-            .background(if (selected) GreenPrimaryDark else Color.Transparent)
-            .then(if (today) Modifier.border(BorderStroke(1.dp, GreenPrimary), shape) else Modifier)
+            .background(if (selected) AppStrongAccent else Color.Transparent)
+            .then(if (today) Modifier.border(BorderStroke(1.dp, AppAccent), shape) else Modifier)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = description }
             .padding(horizontal = if (expanded) 12.dp else 2.dp, vertical = 6.dp),
@@ -361,7 +359,7 @@ private fun CalendarDay(
 @Composable
 private fun CalendarMonthArrow(previous: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val label = stringResource(if (previous) R.string.calendar_previous_month else R.string.calendar_next_month)
-    val color = if (enabled) GreenPrimary else TextMuted.copy(alpha = 0.4f)
+    val color = if (enabled) AppAccent else TextMuted.copy(alpha = 0.4f)
     IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
         // In this RTL calendar, earlier dates are to the right and later dates to the left.
         Canvas(Modifier.size(24.dp)) {
@@ -388,13 +386,13 @@ private fun CalendarConfirmation(modifier: Modifier, enabled: Boolean, onConfirm
         val confirmButton: @Composable (Modifier) -> Unit = { buttonModifier ->
             Button(
                 onClick = onConfirm, enabled = enabled,
-                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimaryDark),
+                colors = ButtonDefaults.buttonColors(containerColor = AppStrongAccent),
                 modifier = buttonModifier.heightIn(min = 48.dp),
             ) { Text(confirm, style = style, textAlign = TextAlign.Center) }
         }
         val cancelButton: @Composable (Modifier) -> Unit = { buttonModifier ->
             TextButton(onClick = onDismiss, modifier = buttonModifier.heightIn(min = 48.dp)) {
-                Text(cancel, style = style, color = GreenPrimary, textAlign = TextAlign.Center)
+                Text(cancel, style = style, color = AppAccent, textAlign = TextAlign.Center)
             }
         }
         if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -411,13 +409,13 @@ private fun CalendarConfirmation(modifier: Modifier, enabled: Boolean, onConfirm
 @Composable
 private fun CalendarTodayChip(enabled: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
-    val color = if (enabled) GreenPrimary else TextMuted.copy(alpha = 0.55f)
+    val color = if (enabled) AppAccent else TextMuted.copy(alpha = 0.55f)
     Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
         Text(
             text = stringResource(R.string.calendar_today),
             modifier = Modifier
                 .clip(shape)
-                .background(if (enabled) GreenPrimary.copy(alpha = 0.10f) else Color.Transparent)
+                .background(if (enabled) AppAccent.copy(alpha = 0.10f) else Color.Transparent)
                 .border(1.dp, color.copy(alpha = 0.45f), shape)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .padding(horizontal = 18.dp, vertical = 6.dp),

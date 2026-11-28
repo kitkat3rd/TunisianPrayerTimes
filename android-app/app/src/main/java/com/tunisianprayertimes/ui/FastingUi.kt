@@ -64,10 +64,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.fasting.FastingReminder
-import com.tunisianprayertimes.ui.theme.CardBorder
 import com.tunisianprayertimes.ui.theme.Gold
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.Instant
@@ -255,15 +252,15 @@ internal fun FastingCard(modifier: Modifier = Modifier) {
             .heightIn(min = 76.dp)
             .clip(shape)
             .background(Color.White)
-            .border(BorderStroke(1.dp, CardBorder), shape)
+            .border(BorderStroke(1.dp, AppBorder), shape)
             .clickable(role = Role.Button, onClickLabel = "إعدادات التذكير") { sheet = true }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(R.drawable.ic_adhkar_moon), null, Modifier.size(22.dp), tint = GreenPrimary)
-            Text(stringResource(R.string.access_fasting_reminder), Modifier.weight(1f).semantics { heading() }, color = PrayerNameColor,
+            Icon(painterResource(R.drawable.ic_adhkar_moon), null, Modifier.size(22.dp), tint = AppAccent)
+            Text(stringResource(R.string.access_fasting_reminder), Modifier.weight(1f).semantics { heading() }, color = AppStrongAccent,
                 fontSize = 17.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
             Icon(painterResource(R.drawable.ic_settings), null, Modifier.size(18.dp), tint = TextMuted)
             ReminderSwitchDivider()
@@ -275,7 +272,7 @@ internal fun FastingCard(modifier: Modifier = Modifier) {
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val current = state
-            current?.occasion?.let { Text(it, color = PrayerNameColor, fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold) }
+            current?.occasion?.let { Text(it, color = AppStrongAccent, fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold) }
             when {
                 current == null -> Unit
                 current.tonight != null -> {
@@ -284,7 +281,7 @@ internal fun FastingCard(modifier: Modifier = Modifier) {
                     when {
                         current.suhoorAt != null -> {
                             Text("منبه السحور ${FastingReminder.clockOf(context, current.suhoorAt)}",
-                                color = GreenPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
+                                color = AppAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
                             val activity = LocalActivity.current as? AppCompatActivity
                             if (activity != null && current.suhoorAt.isAfter(Instant.now())) {
                                 WakeAlarmAccessNotice(activity, saved = true,
@@ -293,15 +290,15 @@ internal fun FastingCard(modifier: Modifier = Modifier) {
                         }
                         current.ownAlarm != null -> Text(
                             "موعد منبهك ${FastingReminder.clockOf(context, current.ownAlarm)}",
-                            color = GreenPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp,
+                            color = AppAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp,
                         )
                         current.canSuhoor -> OutlinedButton(
                             onClick = { askSuhoor(current.tonight) },
-                            border = BorderStroke(1.dp, GreenPrimary.copy(alpha = .5f)),
+                            border = BorderStroke(1.dp, AppAccent.copy(alpha = .5f)),
                             contentPadding = ButtonDefaults.TextButtonContentPadding,
                             modifier = Modifier.padding(top = 4.dp).heightIn(min = 40.dp),
                         ) {
-                            Text("أيقظني للسحور", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimary,
+                            Text("أيقظني للسحور", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppAccent,
                                 modifier = Modifier.padding(horizontal = 10.dp))
                         }
                         else -> Unit
@@ -412,7 +409,7 @@ private fun FastingSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("صيام التطوع", color = PrayerNameColor, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    Text("صيام التطوع", color = AppStrongAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.semantics { heading() })
                     Text(FASTING_REMINDER_TIME, color = TextMuted, fontSize = 13.sp, lineHeight = 20.sp)
                 }
@@ -431,7 +428,7 @@ private fun FastingSheet(
                             leadingIcon = if (fast in fasts) {
                                 { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp)) }
                             } else null,
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = GreenPrimary.copy(alpha = 0.12f)),
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppAccent.copy(alpha = 0.12f)),
                         )
                     }
                 }
@@ -445,7 +442,7 @@ private fun FastingSheet(
                         content.lines.forEach { Text(it, color = TextDark, fontSize = 14.sp, lineHeight = 21.sp) }
                     }
                     if (!PrefsManager.canUsePlaceForAutomation(context)) {
-                        TextButton(onClick = needReminderPlace) { Text("اختيار المدينة", color = GreenPrimary) }
+                        TextButton(onClick = needReminderPlace) { Text("اختيار المدينة", color = AppAccent) }
                     }
                     if (paused) {
                         TextButton(onClick = {
@@ -454,7 +451,7 @@ private fun FastingSheet(
                                 changed()
                             } else needReminderPlace()
                         }) {
-                            Text("استأنف التذكير", color = GreenPrimary, fontWeight = FontWeight.SemiBold)
+                            Text("استأنف التذكير", color = AppAccent, fontWeight = FontWeight.SemiBold)
                         }
                     } else {
                         OutlinedButton(
@@ -465,8 +462,8 @@ private fun FastingSheet(
                                     Toast.makeText(context, "أوقفنا التذكير أسبوعًا.", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            border = BorderStroke(1.dp, GreenPrimary.copy(alpha = .4f)),
-                        ) { Text("أوقف التذكير أسبوعًا", color = GreenPrimary) }
+                            border = BorderStroke(1.dp, AppAccent.copy(alpha = .4f)),
+                        ) { Text("أوقف التذكير أسبوعًا", color = AppAccent) }
                     }
                 }
                 val scheduled = content.scheduledSuhoor
@@ -494,8 +491,8 @@ private fun FastingSheet(
                                     if (!placeConfirmed) placeAction = FastingPlaceAction.Suhoor
                                     else suhoorDay = next?.fastDay?.toEpochDay()
                                 },
-                                border = BorderStroke(1.dp, GreenPrimary.copy(alpha = .4f)),
-                            ) { Text("أضف منبّهًا", color = GreenPrimary) }
+                                border = BorderStroke(1.dp, AppAccent.copy(alpha = .4f)),
+                            ) { Text("أضف منبّهًا", color = AppAccent) }
                         }
                     }
                 }
@@ -536,7 +533,7 @@ private fun FastingSheet(
  */
 @Composable
 internal fun ReminderSwitchDivider() {
-    Box(Modifier.padding(end = 12.dp).width(1.dp).height(32.dp).background(CardBorder))
+    Box(Modifier.padding(end = 12.dp).width(1.dp).height(32.dp).background(AppBorder))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -552,9 +549,9 @@ private fun FastingInfoSheet(onDismiss: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("صيام التطوع", color = PrayerNameColor, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            Text("صيام التطوع", color = AppStrongAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() })
-            Text("موعد التذكير", color = PrayerNameColor, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            Text("موعد التذكير", color = AppStrongAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() })
             Text(
                 "لا نذكّرك بصيام أيام رمضان، فصيامها فرض، ولا بصيام العيدين وأيام التشريق، فهي لا تُصام. " +
@@ -565,10 +562,10 @@ private fun FastingInfoSheet(onDismiss: () -> Unit) {
             Text("قد يتقدّم موعد تاسوعاء وعاشوراء والأيام البيض أو يتأخّر يومًا، إذ لا يصلنا إلا إعلان رمضان والعيدين.",
                 color = TextDark, fontSize = 14.sp, lineHeight = 22.sp)
             HorizontalDivider(color = Gold.copy(alpha = 0.18f))
-            Text("النية", color = PrayerNameColor, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+            Text("النية", color = AppStrongAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
             Text("النية أن تعزم الليلة على صيام الغد، ولا تحتاج إلى لفظ. ولا يضرّك أن تأكل أو تنام بعدها.",
                 color = TextDark, fontSize = 14.sp, lineHeight = 22.sp)
-            Text("لماذا هذه الأيام؟", color = PrayerNameColor, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            Text("لماذا هذه الأيام؟", color = AppStrongAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() })
             FastingReason("تُعرض الأعمال يومي الاثنين والخميس، وكان النبي ﷺ يحبّ أن يُعرض عمله وهو صائم.", "سنن الترمذي 747")
             FastingReason("والاثنين يوم وُلد فيه النبي ﷺ، ويوم أُنزل عليه الوحي.", "صحيح مسلم 1162")
@@ -583,7 +580,7 @@ private fun FastingInfoSheet(onDismiss: () -> Unit) {
                 "سنن الترمذي 761",
             )
             FastingReason("وأخبر ﷺ أن من صام رمضان ثم أتبعه ستة أيام من شوال كان كمن صام الدهر.", "صحيح مسلم 1164")
-            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("إغلاق", color = GreenPrimary) }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("إغلاق", color = AppAccent) }
         }
     }
 }

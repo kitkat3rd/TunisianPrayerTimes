@@ -654,6 +654,8 @@ internal fun PrayerSilenceRangeSlider(
         val visibleStartX = xForOffset(visible.startMinutes - prayerMinutes)
         val visibleEndX = xForOffset(visible.endMinutes - prayerMinutes)
         val prayerX = xForOffset(0)
+        val rangeColor = PrayerSilencePalette.Interactive
+        val trackColor = PrayerSilencePalette.InactiveTrack
 
         Canvas(
             modifier = Modifier
@@ -662,7 +664,7 @@ internal fun PrayerSilenceRangeSlider(
                 .then(tapModifier),
         ) {
             drawLine(
-                PrayerSilencePalette.InactiveTrack,
+                trackColor,
                 Offset(edgeInsetPx, centerYPx),
                 Offset(size.width - edgeInsetPx, centerYPx),
                 trackThicknessPx,
@@ -670,7 +672,7 @@ internal fun PrayerSilenceRangeSlider(
             )
             if (visibleStartX != visibleEndX) {
                 drawLine(
-                    PrayerSilencePalette.InteractiveTeal,
+                    rangeColor,
                     Offset(minOf(visibleStartX, visibleEndX), centerYPx),
                     Offset(maxOf(visibleStartX, visibleEndX), centerYPx),
                     trackThicknessPx,
@@ -694,14 +696,14 @@ internal fun PrayerSilenceRangeSlider(
                     (constraints.maxWidth - highlightHalfWidth * 2f).coerceAtLeast(0f),
                 )
                 drawRoundRect(
-                    color = PrayerSilencePalette.InteractiveTeal.copy(alpha = highlightAlpha),
+                    color = rangeColor.copy(alpha = highlightAlpha),
                     topLeft = Offset(highlightLeft, centerYPx - highlightHalfHeight),
                     size = Size(highlightHalfWidth * 2f, highlightHalfHeight * 2f),
                     cornerRadius = CornerRadius(highlightHalfWidth),
                 )
             }
             // Ticks stay above the fills so they read on both the pale track and
-            // the teal selected interval.
+            // the selected interval.
             val visibleStartOffset = visible.startMinutes - prayerMinutes
             val visibleEndOffset = visible.endMinutes - prayerMinutes
             tickOffsets.forEach { offset ->
@@ -740,6 +742,7 @@ internal fun PrayerSilenceRangeSlider(
                 radiusPx = handleRadiusPx,
                 active = drag?.part == SilenceDragPart.Start,
                 borderPx = 2.dp.toPx(),
+                color = rangeColor,
             )
             drawHandle(
                 x = visibleEndX,
@@ -747,6 +750,7 @@ internal fun PrayerSilenceRangeSlider(
                 radiusPx = handleRadiusPx,
                 active = drag?.part == SilenceDragPart.End,
                 borderPx = 2.dp.toPx(),
+                color = rangeColor,
             )
         }
 
@@ -1104,19 +1108,20 @@ private fun DrawScope.drawHandle(
     radiusPx: Float,
     active: Boolean,
     borderPx: Float,
+    color: Color,
 ) {
     if (active) {
-        drawCircle(PrayerSilencePalette.Halo, radiusPx + 9.dp.toPx(), Offset(x, centerY))
+        drawCircle(color.copy(alpha = 31f / 255f), radiusPx + 9.dp.toPx(), Offset(x, centerY))
     }
     drawCircle(PrayerSilencePalette.HandleFill, radiusPx, Offset(x, centerY))
     drawCircle(
-        color = PrayerSilencePalette.InteractiveTeal,
+        color = color,
         radius = radiusPx,
         center = Offset(x, centerY),
         style = Stroke(width = borderPx),
     )
     if (active) {
-        drawCircle(PrayerSilencePalette.InteractiveTeal, radiusPx * 0.34f, Offset(x, centerY))
+        drawCircle(color, radiusPx * 0.34f, Offset(x, centerY))
     }
 }
 

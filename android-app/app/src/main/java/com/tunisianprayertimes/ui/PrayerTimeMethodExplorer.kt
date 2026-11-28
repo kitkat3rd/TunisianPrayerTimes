@@ -54,7 +54,6 @@ import com.tunisianprayertimes.InmEventStep
 import com.tunisianprayertimes.InmLocation
 import com.tunisianprayertimes.InmPrayerFormula
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.LocalDate
@@ -102,8 +101,8 @@ internal fun PrayerTimeMethodExplorer(location: InmLocation, date: LocalDate, ex
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = GreenPrimaryDark, modifier = Modifier.semantics { heading() })
-                Text(explorerClock(step.shownMinutes), style = ExplorerTimeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold), color = GreenPrimaryDark)
+                Text(name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AppStrongAccent, modifier = Modifier.semantics { heading() })
+                Text(explorerClock(step.shownMinutes), style = ExplorerTimeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold), color = AppStrongAccent)
             }
             Text(
                 stringResource(
@@ -141,7 +140,7 @@ internal fun PrayerTimeMethodExplorer(location: InmLocation, date: LocalDate, ex
 private fun ExplorerOffset(label: String, minutes: Double, addition: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.prayer_explorer_marker_time, label, explorerSeconds(minutes)), fontSize = 13.sp, color = TextMuted, lineHeight = 20.sp)
-        Text(addition, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = GreenPrimaryDark, lineHeight = 21.sp)
+        Text(addition, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = AppStrongAccent, lineHeight = 21.sp)
     }
 }
 
@@ -183,6 +182,8 @@ private fun ExplorerSunChart(
     val labelStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = TextMuted, textDirection = TextDirection.ContentOrRtl)
     val timeStyle = ExplorerTimeStyle.copy(fontSize = 11.sp, color = TextMuted)
     val chartHeight = with(LocalDensity.current) { 204.dp + 54.sp.toDp() }
+    val interactiveColor = PrayerSilencePalette.Interactive
+    val pointColor = PrayerSilencePalette.PrimaryText
 
     // Coordinates are chronological, so the time axis stays left-to-right inside the Arabic page.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -217,13 +218,13 @@ private fun ExplorerSunChart(
             }
             val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
             clipRect(left, top, right, horizonY) { drawPath(curve, PrayerSilencePalette.GoldAccent, style = stroke) }
-            clipRect(left, horizonY, right, bottom) { drawPath(curve, PrayerSilencePalette.InteractiveTeal, style = stroke) }
+            clipRect(left, horizonY, right, bottom) { drawPath(curve, interactiveColor, style = stroke) }
 
             val selectedPoint = Offset(x(markerMinutes), y(markerAltitude))
-            drawLine(PrayerSilencePalette.InteractiveTeal.copy(alpha = 0.45f), selectedPoint, Offset(selectedPoint.x, bottom), 1.dp.toPx(), pathEffect = dash)
-            drawCircle(PrayerSilencePalette.InteractiveTeal.copy(alpha = 0.14f), 13.dp.toPx(), selectedPoint)
+            drawLine(interactiveColor.copy(alpha = 0.45f), selectedPoint, Offset(selectedPoint.x, bottom), 1.dp.toPx(), pathEffect = dash)
+            drawCircle(interactiveColor.copy(alpha = 0.14f), 13.dp.toPx(), selectedPoint)
             drawCircle(Color.White, 8.dp.toPx(), selectedPoint)
-            drawCircle(PrayerSilencePalette.PrimaryText, 5.dp.toPx(), selectedPoint)
+            drawCircle(pointColor, 5.dp.toPx(), selectedPoint)
 
             val hourStep = if ((right - left) / 4 >= tickSize.width + gap) 6 else 12
             for (hour in 0..24 step hourStep) {
@@ -234,7 +235,7 @@ private fun ExplorerSunChart(
             }
         }
     }
-    Text(stringResource(R.string.prayer_explorer_marker_label, markerName, explorerSeconds(markerMinutes)), fontSize = 13.sp, color = GreenPrimaryDark, lineHeight = 20.sp)
+    Text(stringResource(R.string.prayer_explorer_marker_label, markerName, explorerSeconds(markerMinutes)), fontSize = 13.sp, color = AppStrongAccent, lineHeight = 20.sp)
 }
 
 /** A one-metre object makes the shadow rule concrete; the added metre is a separate colour. */
@@ -245,14 +246,14 @@ private fun ExplorerShadow(latitude: Double, declination: Double) {
     val formattedNoon = String.format(Locale.US, "%.2f", noonShadow)
     val formattedTotal = String.format(Locale.US, "%.2f", total)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(stringResource(R.string.prayer_explorer_shadow_example), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = GreenPrimaryDark)
+        Text(stringResource(R.string.prayer_explorer_shadow_example), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = AppStrongAccent)
         Text(stringResource(R.string.prayer_explorer_shadow_noon, formattedNoon), fontSize = 13.sp, color = TextDark, lineHeight = 20.sp)
         Box(Modifier.fillMaxWidth().height(10.dp)) {
-            Box(Modifier.fillMaxWidth((noonShadow / total).coerceIn(0f, 1f)).height(10.dp).background(PrayerSilencePalette.InteractiveTeal, RoundedCornerShape(3.dp)))
+            Box(Modifier.fillMaxWidth((noonShadow / total).coerceIn(0f, 1f)).height(10.dp).background(PrayerSilencePalette.Interactive, RoundedCornerShape(3.dp)))
         }
         Text(stringResource(R.string.prayer_explorer_shadow_asr, formattedTotal), fontSize = 13.sp, color = TextDark, lineHeight = 20.sp)
         Row(Modifier.fillMaxWidth().height(10.dp)) {
-            if (noonShadow > 0) Box(Modifier.weight(noonShadow).height(10.dp).background(PrayerSilencePalette.InteractiveTeal))
+            if (noonShadow > 0) Box(Modifier.weight(noonShadow).height(10.dp).background(PrayerSilencePalette.Interactive))
             Box(Modifier.weight(1f).height(10.dp).background(PrayerSilencePalette.GoldAccent))
         }
         Text(stringResource(R.string.prayer_explorer_shadow_key), fontSize = 12.sp, color = TextMuted, lineHeight = 18.sp)

@@ -16,11 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import com.tunisianprayertimes.ui.AppBackground
 import com.tunisianprayertimes.mosque.MosqueBatteryGuidanceNotice
 import com.tunisianprayertimes.mosque.MosqueInterruptionNotice
 import com.tunisianprayertimes.mosque.rememberMosqueBatteryGuidance
 import com.tunisianprayertimes.mosque.rememberMosqueInterruption
-import com.tunisianprayertimes.ui.theme.BgCream
 
 @Composable
 internal fun AppAccessLayout(
@@ -32,7 +32,7 @@ internal fun AppAccessLayout(
     val showBatteryGuidance = rememberMosqueBatteryGuidance(mosqueEnabled)
     val hasNotice = issues.isNotEmpty() || interruption != null || showBatteryGuidance
     Column(
-        Modifier.fillMaxSize().background(BgCream)
+        Modifier.fillMaxSize().background(AppBackground)
             .then(if (hasNotice) Modifier.statusBarsPadding() else Modifier),
     ) {
         if (hasNotice) {

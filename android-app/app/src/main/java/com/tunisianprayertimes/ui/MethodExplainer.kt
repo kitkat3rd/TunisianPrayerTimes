@@ -47,8 +47,6 @@ import com.tunisianprayertimes.method.PrayerMethod
 import com.tunisianprayertimes.method.PrayerMethodChoice
 import com.tunisianprayertimes.method.Rounding
 import com.tunisianprayertimes.place.PrayerPlace
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.LocalDate
@@ -97,9 +95,9 @@ internal fun MethodExplainerSheet(place: PrayerPlace.Coordinates, choice: Prayer
                 .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("تفاصيل طريقة الحساب", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = GreenPrimaryDark)
+            Text("تفاصيل طريقة الحساب", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AppStrongAccent)
             Text(MethodPresentation.name(method.id), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextDark)
-            Text(chip.labelAr, fontSize = 12.sp, color = GreenPrimary)
+            Text(chip.labelAr, fontSize = 12.sp, color = AppAccent)
             mapped?.let { Text(MethodPresentation.zoneLine(method.id, it, place), fontSize = 13.sp, color = TextMuted) }
             HorizontalDivider()
             methodRows(method).forEach { (label, value) -> ParameterRow(label, value) }
@@ -161,7 +159,7 @@ private fun ParameterRow(label: String, value: String) {
 /** 365 cells, one a night: marked where Fajr or Isha is not the angle's own time (6.11). */
 @Composable
 private fun TwilightYearStrip(nights: List<Boolean>) {
-    val marked = GreenPrimary
+    val marked = AppAccent
     val plain = TextMuted.copy(alpha = 0.25f)
     Canvas(Modifier.fillMaxWidth().height(18.dp).testTag("twilight_year_strip")) {
         if (nights.isEmpty()) return@Canvas

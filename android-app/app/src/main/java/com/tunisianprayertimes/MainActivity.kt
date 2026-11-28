@@ -23,10 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import com.tunisianprayertimes.mosque.trace.WalkStepPermission
+import com.tunisianprayertimes.ui.AndroidAppTheme
+import com.tunisianprayertimes.ui.AppBackground
 import com.tunisianprayertimes.ui.MainScreen
-import com.tunisianprayertimes.ui.theme.BgCream
-import com.tunisianprayertimes.ui.AppFontFamily
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.tunisianprayertimes.wake.WakeAlarmQueueHolder
@@ -182,7 +181,7 @@ class MainActivity : AppCompatActivity() {
 
         setContent {
             val tabRequest = tabRequests.current
-            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+            AndroidAppTheme {
                 // Abroad, a cold process's first days run the validity guard's year scan (6.5, about a second): it runs
                 // off the main thread while the screen waits, instead of freezing the first frame. Once only: a later
                 // change of place computes the new place's days before storing it.
@@ -195,7 +194,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         timesReady = true
                     }
-                    Box(Modifier.fillMaxSize().background(BgCream), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().background(AppBackground), contentAlignment = Alignment.Center) {
                         val city = PrefsManager.getPlaceNameSnapshot(this@MainActivity)
                         Text(if (city.isNullOrBlank()) stringResource(R.string.first_run_preparing)
                             else stringResource(R.string.first_run_preparing_city, city))

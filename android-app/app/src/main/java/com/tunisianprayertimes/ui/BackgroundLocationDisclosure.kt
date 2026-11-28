@@ -29,8 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.DelegationLocator
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 import com.tunisianprayertimes.ui.theme.TextDark
 
 /** Travel has its own disclosure even if the mosque feature already holds background access. */
@@ -56,7 +54,7 @@ internal fun BackgroundLocationDisclosure(onDone: (granted: Boolean) -> Unit) {
         title = {
             Text(
                 text = stringResource(R.string.background_location_title),
-                color = PrayerNameColor,
+                color = AppStrongAccent,
                 fontWeight = FontWeight.Bold,
             )
         },
@@ -83,7 +81,7 @@ internal fun BackgroundLocationDisclosure(onDone: (granted: Boolean) -> Unit) {
                         else -> onDone(false)
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 shape = RoundedCornerShape(10.dp),
             ) {
                 Text(text = stringResource(if (needsSettings) R.string.prayer_open_app_settings else R.string.background_location_continue))

@@ -58,8 +58,6 @@ import com.tunisianprayertimes.method.PrayerMethods
 import com.tunisianprayertimes.method.ZonePick
 import com.tunisianprayertimes.place.PlaceTimes
 import com.tunisianprayertimes.place.PrayerPlace
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.LocalDate
@@ -304,7 +302,7 @@ private fun CustomMethodEntry(place: PrayerPlace.Coordinates, current: PrayerMet
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            "تعديل الزوايا والدقائق", fontSize = 15.sp, color = if (custom != null) GreenPrimaryDark else TextDark,
+            "تعديل الزوايا والدقائق", fontSize = 15.sp, color = if (custom != null) AppStrongAccent else TextDark,
             fontWeight = if (custom != null) FontWeight.Bold else FontWeight.Normal,
         )
         if (custom != null) MethodDetails(custom, day)
@@ -331,7 +329,7 @@ private fun MethodDetails(method: PrayerMethod, day: com.tunisianprayertimes.eng
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GreenPrimary, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp))
+    Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppAccent, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp))
 }
 
 @Composable
@@ -353,12 +351,12 @@ internal fun MethodEntry(
             .heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = GreenPrimary))
+            RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = AppAccent))
             Text(
-                MethodPresentation.name(method.id), fontSize = 15.sp, color = if (selected) GreenPrimaryDark else TextDark,
+                MethodPresentation.name(method.id), fontSize = 15.sp, color = if (selected) AppStrongAccent else TextDark,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f),
             )
-            Text(chip.labelAr, fontSize = 11.sp, color = if (chip == MethodChip.OFFICIAL) GreenPrimary else TextMuted)
+            Text(chip.labelAr, fontSize = 11.sp, color = if (chip == MethodChip.OFFICIAL) AppAccent else TextMuted)
         }
         MethodDetails(method, day)
         if (inferred) Text("تقدير بحسب البلد المجاور، لغياب جدول محلي.", fontSize = 11.sp, color = TextMuted)

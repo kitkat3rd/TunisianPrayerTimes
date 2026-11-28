@@ -42,8 +42,6 @@ import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.HijriCalendarDate
 import com.tunisianprayertimes.HijriLabels
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -113,7 +111,7 @@ internal fun DateNavigationRow(
                     text = stringResource(R.string.date_go_back_today),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = GreenPrimary,
+                    color = LocalAppAppearance.current.accent,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -156,7 +154,7 @@ private fun TimetableDate(date: LocalDate, hijriDate: HijriCalendarDate, isToday
         Text(
             text = if (isToday) HijriLabels.dayMonthLabel(hijriDate) else hijri,
             fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
-            color = GreenPrimaryDark, textAlign = TextAlign.Center,
+            color = LocalAppAppearance.current.strongAccent, textAlign = TextAlign.Center,
         )
         Text(
             text = if (isToday) weekdayAndDate.format(date) else gregorian,
@@ -169,7 +167,7 @@ private fun TimetableDate(date: LocalDate, hijriDate: HijriCalendarDate, isToday
 @Composable
 private fun DateDayButton(previous: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val label = stringResource(if (previous) R.string.calendar_previous_day else R.string.calendar_next_day)
-    val color = if (enabled) GreenPrimary else TextMuted.copy(alpha = 0.35f)
+    val color = if (enabled) LocalAppAppearance.current.accent else TextMuted.copy(alpha = 0.35f)
     // RTL reading order places the previous-day control on the right. Its arrow
     // points outwards, as does the next-day control on the opposite side.
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl

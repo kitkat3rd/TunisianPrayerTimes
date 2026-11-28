@@ -190,7 +190,7 @@ internal fun DhikrClosingCard(
                 Column(Modifier.padding(horizontal = 22.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(64.dp).clip(CircleShape).background(if (morning) AdhkarSoftGold else AdhkarSoftGreen),
+                        Box(Modifier.size(64.dp).clip(CircleShape).background(if (morning) AdhkarSoftGold else AdhkarTintedSurface),
                             contentAlignment = Alignment.Center) {
                             DhikrIcon(words.icon, tint = if (morning) AdhkarGoldAccent else p.primary, modifier = Modifier.size(30.dp))
                         }
@@ -202,7 +202,7 @@ internal fun DhikrClosingCard(
                         Spacer(Modifier.height(4.dp))
                         Text(greeting.dua, color = p.muted, fontSize = 14.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(20.dp))
-                        Surface(shape = RoundedCornerShape(20.dp), color = AdhkarSoftGreen.copy(alpha = .55f),
+                        Surface(shape = RoundedCornerShape(20.dp), color = AdhkarTintedSurface.copy(alpha = .55f),
                             border = BorderStroke(1.dp, AdhkarBorder), modifier = Modifier.fillMaxWidth().testTag("adhkar_closing_reward")) {
                             Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -71,15 +71,15 @@ internal fun QuranPassageBar(
         // No taller than the dock whose place it takes: the page keeps that room clear above the bar of tabs.
         modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp).testTag("quran_passage_bar"),
         shape = RoundedCornerShape(16.dp),
-        color = BgCream,
-        border = BorderStroke(1.dp, CardBorder),
+        color = AppBackground,
+        border = BorderStroke(1.dp, AppBorder),
         shadowElevation = 6.dp,
     ) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 if (canContinue) Button(
-                    onClick = onContinue, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                    onClick = onContinue, colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                     modifier = Modifier.testTag("quran_passage_continue"),
                 ) { Text("تابع") }
                 IconButton(onClick = onCancel, modifier = Modifier.size(48.dp).testTag("quran_passage_cancel")) {

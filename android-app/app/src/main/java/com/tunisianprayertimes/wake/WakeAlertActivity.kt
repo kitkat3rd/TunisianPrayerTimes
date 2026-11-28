@@ -78,12 +78,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.MathDifficulty
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.WakeUpCheckStep
 import com.tunisianprayertimes.WakeUpCheckType
-import com.tunisianprayertimes.ui.AppFontFamily
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Calendar
@@ -187,7 +186,7 @@ class WakeAlertActivity : AppCompatActivity() {
         }
 
         setContent {
-            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+            AndroidAppTheme {
                 val displayedPayload = payload
                 WakeAlertScreen(
                     payload = displayedPayload,

@@ -68,7 +68,7 @@ import com.tunisianprayertimes.mosque.MosqueSettingsActivity
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import com.tunisianprayertimes.place.PrayerPlace
-import com.tunisianprayertimes.ui.theme.GreenPrimary
+import com.tunisianprayertimes.LauncherIcon
 import com.tunisianprayertimes.ui.theme.TextDark
 import kotlinx.coroutines.launch
 
@@ -88,19 +88,20 @@ internal fun PrayerTabSettingsButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accent = LocalAppAppearance.current.accent
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
-            .background(GreenPrimary.copy(alpha = 0.08f))
+            .background(accent.copy(alpha = 0.08f))
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(TestTags.PRAYER_TAB_SETTINGS_BUTTON),
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_settings),
             contentDescription = stringResource(R.string.prayer_tab_settings_title),
-            tint = GreenPrimary,
+            tint = accent,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -122,6 +123,8 @@ internal fun PrayerTabSettingsSheet(
     onAutoLocationChange: (Boolean) -> Unit,
     access: PrayerSettingsAccess,
     onBackgroundTravelChange: (Boolean) -> Unit,
+    appearance: LauncherIcon,
+    onAppearanceChange: (LauncherIcon) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -168,7 +171,7 @@ internal fun PrayerTabSettingsSheet(
                         Icon(
                             painter = painterResource(R.drawable.ic_adhkar_back),
                             contentDescription = stringResource(R.string.prayer_settings_back),
-                            tint = PrayerSilencePalette.PrimaryText,
+                            tint = LocalAppAppearance.current.primaryText,
                             modifier = Modifier.graphicsLayer { scaleX = if (rightToLeft) 1f else -1f },
                         )
                     }
@@ -180,7 +183,7 @@ internal fun PrayerTabSettingsSheet(
                     ),
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
-                    color = PrayerSilencePalette.PrimaryText,
+                    color = LocalAppAppearance.current.primaryText,
                     modifier = Modifier.semantics { heading() },
                 )
             }
@@ -305,8 +308,8 @@ internal fun PrayerTabSettingsSheet(
                             )
                         }
                     }
-                    PrayerSettingsGroup(title = stringResource(R.string.launcher_icon_title)) {
-                        LauncherIconChoice()
+                    PrayerSettingsGroup(title = stringResource(R.string.prayer_appearance_title)) {
+                        PrayerAppearanceChoice(appearance, onAppearanceChange)
                     }
                 } else {
                     PrayerMethodSection(
@@ -357,7 +360,7 @@ internal fun PrayerSettingsGroup(title: String? = null, content: @Composable () 
                 text = title,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrayerSilencePalette.PrimaryText,
+                color = LocalAppAppearance.current.primaryText,
                 modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
             )
         }
@@ -392,7 +395,7 @@ internal fun PrayerSettingsLink(
         Icon(
             painter = painterResource(R.drawable.ic_qibla_chevron),
             contentDescription = null,
-            tint = PrayerSilencePalette.SecondaryText,
+            tint = LocalAppAppearance.current.secondaryText,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -414,7 +417,10 @@ internal fun PrayerSettingsSwitch(
         Switch(
             checked = checked,
             onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GreenPrimary),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = LocalAppAppearance.current.accent,
+            ),
         )
     }
 }
@@ -435,7 +441,7 @@ private fun PrayerSettingsRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextDark)
             if (!summary.isNullOrBlank()) {
-                Text(summary, fontSize = 12.sp, color = PrayerSilencePalette.SecondaryText)
+                Text(summary, fontSize = 12.sp, color = LocalAppAppearance.current.secondaryText)
             }
         }
         control()

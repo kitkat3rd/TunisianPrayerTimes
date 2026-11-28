@@ -216,7 +216,7 @@ internal fun QuranExcerpts(
                 // The Column's «تكبير المقطع» speaks for it.
                 if (i == 0) Icon(
                     painterResource(R.drawable.ic_open_in_full), null,
-                    Modifier.align(Alignment.TopEnd).size(14.dp), tint = GreenPrimary,
+                    Modifier.align(Alignment.TopEnd).size(14.dp), tint = AppAccent,
                 )
             }
         }
@@ -240,10 +240,10 @@ private fun QuranExcerptViewer(
     val horizontal = rememberScrollState()
     val onExposure by rememberUpdatedState(LocalQuranExposure.current)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().safeDrawingPadding().testTag("quran_excerpt_viewer"), color = BgCream) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding().testTag("quran_excerpt_viewer"), color = AppBackground) {
             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("المقطع المكبّر", Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text("المقطع المكبّر", Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     TextButton(onClick = onDismiss) { Text("إغلاق") }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -251,7 +251,7 @@ private fun QuranExcerptViewer(
                         Text("تصغير")
                     }
                     Text(
-                        quranPercent(zoom), fontSize = 14.sp, color = GreenPrimaryDark,
+                        quranPercent(zoom), fontSize = 14.sp, color = AppStrongAccent,
                         modifier = Modifier.semantics { stateDescription = "التكبير ${(zoom * 100).toInt()} بالمئة" },
                     )
                     TextButton(onClick = { zoom = (zoom + 0.5f).coerceAtMost(4f) }, enabled = zoom < 4f, modifier = Modifier.testTag("quran_excerpt_zoom_in")) {
@@ -418,7 +418,7 @@ private fun QuranBandView(catalog: QuranCatalog, excerpt: QuranExcerpt, descript
                     }
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(shown.image.width / shown.image.height.toFloat())
-                            .clip(RoundedCornerShape(10.dp)).background(Color.White).border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp)).background(Color.White).border(1.dp, AppBorder, RoundedCornerShape(10.dp))
                             .onGloballyPositioned { coordinates ->
                                 val bounds = coordinates.boundsInWindow()
                                 visible = bounds.width > 0f && bounds.height > 0f
@@ -431,7 +431,7 @@ private fun QuranBandView(catalog: QuranCatalog, excerpt: QuranExcerpt, descript
                 // Room for the band while it is read, as tall as a scan's band of that height: nothing jumps once it shows.
                 QuranBand.Reading -> Box(
                     Modifier.fillMaxWidth().aspectRatio(1f / ((excerpt.bottom - excerpt.top) * QuranScanAspect))
-                        .clip(RoundedCornerShape(10.dp)).background(Color.White).border(1.dp, CardBorder, RoundedCornerShape(10.dp)),
+                        .clip(RoundedCornerShape(10.dp)).background(Color.White).border(1.dp, AppBorder, RoundedCornerShape(10.dp)),
                 )
                 QuranBand.Missing -> LaunchedEffect(Unit) { onMissing() }
             }

@@ -69,11 +69,7 @@ import com.tunisianprayertimes.quran.assets.QuranPackStatus
 import com.tunisianprayertimes.quran.audio.QuranAudioController
 import com.tunisianprayertimes.quran.audio.QuranReciter
 import com.tunisianprayertimes.quran.quranNameKey
-import com.tunisianprayertimes.ui.theme.BgCream
 import com.tunisianprayertimes.ui.theme.CardBg
-import com.tunisianprayertimes.ui.theme.CardBorder
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -126,7 +122,7 @@ internal fun FirstRunRecitationDownload(media: QuranMedia) {
             }
             if (packs.isNotEmpty()) RecitationDownloadActions(media, packs, complete = selectedSurah == 0)
             TextButton(onClick = { pickerOpen = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("first_run_audio_choose")) {
-                Text(stringResource(R.string.first_run_audio_change), color = GreenPrimaryDark)
+                Text(stringResource(R.string.first_run_audio_change), color = AppStrongAccent)
             }
         }
     }
@@ -162,11 +158,11 @@ private fun RecitationPicker(
             Surface(
                 modifier = Modifier.safeDrawingPadding().padding(horizontal = 12.dp, vertical = 10.dp)
                     .widthIn(max = 452.dp).fillMaxWidth().heightIn(max = 584.dp).semantics { paneTitle = title },
-                shape = RoundedCornerShape(24.dp), color = BgCream,
+                shape = RoundedCornerShape(24.dp), color = AppBackground,
             ) {
                 Column {
                     Row(
-                        Modifier.fillMaxWidth().background(GreenPrimaryDark).padding(horizontal = 6.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().background(AppStrongAccent).padding(horizontal = 6.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (draft != null) {
@@ -236,8 +232,8 @@ private fun RecitationScopes(
         if (query.isBlank()) {
             item(key = "full") {
                 RecitationChoice(stringResource(R.string.first_run_audio_full), "first_run_audio_full", selectedSurah == 0,
-                    { onChoose(0) }, detail = media.reciterStatus(reciter.id), container = GreenPrimary.copy(alpha = 0.09f),
-                    leading = { Icon(painterResource(R.drawable.ic_tab_quran), null, Modifier.size(26.dp), tint = GreenPrimaryDark) })
+                    { onChoose(0) }, detail = media.reciterStatus(reciter.id), container = AppAccent.copy(alpha = 0.09f),
+                    leading = { Icon(painterResource(R.drawable.ic_tab_quran), null, Modifier.size(26.dp), tint = AppStrongAccent) })
             }
         }
         item(key = "search") {
@@ -245,32 +241,32 @@ private fun RecitationScopes(
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (query.isBlank()) {
                     Text(stringResource(R.string.first_run_audio_single), Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = GreenPrimaryDark)
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppStrongAccent)
                 }
                 OutlinedTextField(
                     value = query, onValueChange = updateQuery, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("first_run_audio_search"),
                     label = { Text(stringResource(R.string.first_run_audio_search)) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_adhkar_search), null, Modifier.size(20.dp), tint = GreenPrimaryDark) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_adhkar_search), null, Modifier.size(20.dp), tint = AppStrongAccent) },
                     trailingIcon = if (query.isEmpty()) null else ({
                         IconButton(onClick = { updateQuery("") }) {
                             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.first_run_audio_clear),
-                                Modifier.size(18.dp), tint = GreenPrimaryDark)
+                                Modifier.size(18.dp), tint = AppStrongAccent)
                         }
                     }),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = GreenPrimary, unfocusedBorderColor = TextMuted,
-                        focusedLabelColor = GreenPrimaryDark, unfocusedLabelColor = TextMuted,
-                        cursorColor = GreenPrimary, focusedContainerColor = CardBg, unfocusedContainerColor = CardBg,
+                        focusedBorderColor = AppAccent, unfocusedBorderColor = TextMuted,
+                        focusedLabelColor = AppStrongAccent, unfocusedLabelColor = TextMuted,
+                        cursorColor = AppAccent, focusedContainerColor = CardBg, unfocusedContainerColor = CardBg,
                     ),
                 )
             }
         }
         when {
-            chapters == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = GreenPrimary) }
+            chapters == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = AppAccent) }
             matches.isEmpty() -> item {
                 Text(stringResource(R.string.first_run_audio_empty), Modifier.padding(12.dp),
                     color = TextMuted, style = MaterialTheme.typography.bodyMedium)
@@ -281,10 +277,10 @@ private fun RecitationScopes(
                         Box(Modifier.widthIn(min = 34.dp).background(CardBg, RoundedCornerShape(8.dp)).padding(4.dp),
                             contentAlignment = Alignment.Center) {
                             Text(number.toString(), style = MaterialTheme.typography.labelMedium,
-                                color = GreenPrimaryDark, fontWeight = FontWeight.Bold)
+                                color = AppStrongAccent, fontWeight = FontWeight.Bold)
                         }
                     })
-                HorizontalDivider(color = CardBorder)
+                HorizontalDivider(color = AppBorder)
             }
         }
     }
@@ -308,11 +304,11 @@ private fun RecitationChoice(
     ) {
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = GreenPrimaryDark, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = AppStrongAccent, fontWeight = FontWeight.SemiBold)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = TextMuted)
         }
         Icon(painterResource(if (chosen) R.drawable.ic_check else R.drawable.ic_qibla_chevron), null,
-            Modifier.size(18.dp), tint = GreenPrimary)
+            Modifier.size(18.dp), tint = AppAccent)
     }
 }
 
@@ -320,7 +316,7 @@ private fun RecitationChoice(
 private fun RecitationDownloadActions(media: QuranMedia, packs: List<QuranPack>, complete: Boolean) {
     val missing = media.missing(packs)
     if (missing.isEmpty()) {
-        Text(stringResource(R.string.first_run_audio_available), color = GreenPrimaryDark, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.first_run_audio_available), color = AppStrongAccent, style = MaterialTheme.typography.bodyMedium)
         return
     }
     val summary = media.summary(missing)
@@ -341,8 +337,8 @@ private fun RecitationDownloadActions(media: QuranMedia, packs: List<QuranPack>,
             val progress = media.progress(packs) ?: 0f
             Text(if (summary.status == QuranPackStatus.Transferring && missing.size == 1)
                 stringResource(R.string.first_run_audio_preparing) else stringResource(R.string.first_run_audio_progress, quranPercent(progress)),
-                color = GreenPrimaryDark, style = MaterialTheme.typography.bodyMedium)
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = GreenPrimary)
+                color = AppStrongAccent, style = MaterialTheme.typography.bodyMedium)
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = AppAccent)
         }
         QuranPackStatus.Failed -> Text(quranDownloadProblemText(summary.problem), color = MaterialTheme.colorScheme.error)
         else -> Unit
@@ -358,7 +354,7 @@ private fun RecitationDownloadActions(media: QuranMedia, packs: List<QuranPack>,
     val active = missing.filter { media.state(it).active }
     if (active.isNotEmpty()) {
         TextButton(onClick = { media.source?.cancel(active) }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.first_quran_stop_download), color = GreenPrimaryDark)
+            Text(stringResource(R.string.first_quran_stop_download), color = AppStrongAccent)
         }
     }
 }

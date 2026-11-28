@@ -61,6 +61,7 @@ internal object MosqueObservationTrace {
                 AdaptiveVisitDetector.Departure.CLEAR_OUTSIDE -> R.string.trace_mosque_departed
                 AdaptiveVisitDetector.Departure.SUSTAINED_OUTSIDE -> R.string.trace_mosque_stayed_outside
                 AdaptiveVisitDetector.Departure.ENTRANCE_RETURN -> R.string.trace_mosque_left_by_entrance
+                AdaptiveVisitDetector.Departure.ENTRANCE_CORNER -> R.string.trace_mosque_left_by_corner
                 AdaptiveVisitDetector.Departure.EXTERIOR_PATH -> R.string.trace_mosque_returned_to_path
                 null -> R.string.trace_mosque_lost_evidence
             }

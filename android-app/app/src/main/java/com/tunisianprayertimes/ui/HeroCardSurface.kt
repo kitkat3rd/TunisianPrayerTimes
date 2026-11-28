@@ -35,8 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.ui.theme.Gold
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import kotlin.math.roundToInt
 
 internal val HeroCardShape = RoundedCornerShape(18.dp)
@@ -51,8 +49,9 @@ internal val HeroIconRingIconTint = Color(0xFFFFD479)
 internal fun HeroCardSurface(
     modifier: Modifier = Modifier,
     overlay: Brush? = null,
-    artworkColorFilter: ColorFilter? = null,
     crescentCenter: DpOffset? = null,
+    appearance: AppAppearancePalette = LocalAppAppearance.current,
+    artworkColorFilter: ColorFilter? = appearance.heroArtworkFilter,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -61,7 +60,7 @@ internal fun HeroCardSurface(
     }
     Box(
         modifier.fillMaxWidth().clip(HeroCardShape)
-            .background(Brush.horizontalGradient(listOf(GreenPrimary, GreenPrimaryDark)))
+            .background(Brush.horizontalGradient(listOf(appearance.accent, appearance.strongAccent)))
             .border(BorderStroke(1.dp, Gold.copy(alpha = 0.24f)), HeroCardShape),
     ) {
         Image(

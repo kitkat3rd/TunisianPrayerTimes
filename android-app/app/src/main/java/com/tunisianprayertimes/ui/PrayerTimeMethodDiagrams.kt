@@ -94,14 +94,16 @@ private val NumberStyle = TextStyle(
 /** Step 2: how 12:00 at Greenwich becomes solar noon in Tunisia, then Dhuhr. */
 @Composable
 internal fun NoonShiftDiagram(longitude: Double, explanation: InmDayExplanation, dhuhr: InmEventStep) {
+    val diagramMuted = PrayerSilencePalette.SecondaryText
+    val diagramBorder = PrayerSilencePalette.SoftBorder
     val greenwichNoon = 12.0 * 60
     val zoneNoon = greenwichNoon + 60
     val longitudeNoon = zoneNoon - longitude * 4
     val noon = explanation.solarNoonMinutes
     val shifts = listOf(
-        NoonShift(stringResource(R.string.prayer_method_noon_zone), greenwichNoon, zoneNoon, PrayerSilencePalette.InteractiveTeal),
-        NoonShift(stringResource(R.string.prayer_method_noon_longitude), zoneNoon, longitudeNoon, PrayerSilencePalette.InteractiveTeal),
-        NoonShift(stringResource(R.string.prayer_method_noon_eot), longitudeNoon, noon, PrayerSilencePalette.InteractiveTeal),
+        NoonShift(stringResource(R.string.prayer_method_noon_zone), greenwichNoon, zoneNoon, PrayerSilencePalette.Interactive),
+        NoonShift(stringResource(R.string.prayer_method_noon_longitude), zoneNoon, longitudeNoon, PrayerSilencePalette.Interactive),
+        NoonShift(stringResource(R.string.prayer_method_noon_eot), longitudeNoon, noon, PrayerSilencePalette.Interactive),
         NoonShift(stringResource(R.string.prayer_method_noon_margin), noon, dhuhr.exactMinutes, GreenPrimary),
     )
     val low = shifts.minOf { minOf(it.from, it.to) } - 4
@@ -124,14 +126,14 @@ internal fun NoonShiftDiagram(longitude: Double, explanation: InmDayExplanation,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(shift.label, fontSize = 12.sp, color = PrayerSilencePalette.SecondaryText, modifier = Modifier.weight(1f))
+                Text(shift.label, fontSize = 12.sp, color = diagramMuted, modifier = Modifier.weight(1f))
                 Text(shift.change(), style = NumberStyle.copy(fontSize = 12.sp, color = shift.color), softWrap = false, maxLines = 1)
             }
             LeftToRight {
                 Canvas(Modifier.fillMaxWidth().height(14.dp)) {
                     fun x(minutes: Double) = ((minutes - low) / (high - low) * size.width).toFloat()
                     val y = size.height / 2
-                    drawLine(PrayerSilencePalette.SoftBorder, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                    drawLine(diagramBorder, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                     val start = Offset(x(shift.from), y)
                     val end = Offset(x(shift.to), y)
                     drawCircle(shift.color, 3.dp.toPx(), start)
@@ -183,6 +185,7 @@ private fun ClockAxis(low: Double, high: Double) {
  */
 @Composable
 internal fun HourAngleDial(explanation: InmDayExplanation, names: Map<InmEvent, String>) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
     val steps = explanation.events.associateBy { it.event }
     fun angle(event: InmEvent): Float {
         val h = steps.getValue(event).hourAngleDeg ?: 0.0
@@ -274,10 +277,10 @@ internal fun HourAngleDial(explanation: InmDayExplanation, names: Map<InmEvent, 
                 drawText(hLayout, topLeft = Offset(hAt.x - hLayout.size.width / 2f, hAt.y - hLayout.size.height / 2f))
 
                 drawLine(PrayerSilencePalette.GoldAccent, center, pointAt(0f, radius), 2.dp.toPx())
-                events.forEach { drawLine(PrayerSilencePalette.PrimaryText, center, pointAt(angle(it), radius), 1.5.dp.toPx()) }
-                drawCircle(PrayerSilencePalette.PrimaryText, 3.dp.toPx(), center)
+                events.forEach { drawLine(diagramInk, center, pointAt(angle(it), radius), 1.5.dp.toPx()) }
+                drawCircle(diagramInk, 3.dp.toPx(), center)
                 drawMarker(pointAt(0f, radius), PrayerSilencePalette.GoldAccent)
-                events.forEach { drawMarker(pointAt(angle(it), radius), PrayerSilencePalette.PrimaryText) }
+                events.forEach { drawMarker(pointAt(angle(it), radius), diagramInk) }
 
                 drawText(noonLayout, topLeft = Offset(center.x - noonLayout.size.width / 2f, 0f))
                 placed.forEach { drawLabel(it) }
@@ -339,9 +342,9 @@ internal class SunYear(year: Int) {
 private fun wholeDegrees(value: Double): String = "%.0f°".format(Locale.US, value)
 
 /** The same person in every scene: a body and a head, standing at [feet]. */
-private fun DrawScope.drawPerson(feet: Offset, height: Float) {
-    drawLine(PrayerSilencePalette.PrimaryText, feet, Offset(feet.x, feet.y - height + 7.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
-    drawCircle(PrayerSilencePalette.PrimaryText, 5.dp.toPx(), Offset(feet.x, feet.y - height + 4.dp.toPx()))
+private fun DrawScope.drawPerson(feet: Offset, height: Float, color: Color) {
+    drawLine(color, feet, Offset(feet.x, feet.y - height + 7.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
+    drawCircle(color, 5.dp.toPx(), Offset(feet.x, feet.y - height + 4.dp.toPx()))
 }
 
 /** "δ = −3.88°", the minus sign the formulas use and an explicit plus. */
@@ -368,6 +371,8 @@ private fun dayCourse(location: InmLocation, day: LocalDate): DayCourse {
  */
 @Composable
 internal fun DayAltitudeChart(location: InmLocation, sunYear: SunYear) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
+    val diagramBorder = PrayerSilencePalette.SoftBorder
     val courses = remember(location, sunYear) { listOf(dayCourse(location, sunYear.summer), dayCourse(location, sunYear.winter)) }
     val names = listOf(stringResource(R.string.prayer_method_course_summer), stringResource(R.string.prayer_method_course_winter))
     val noons = courses.map { hhmmOf(it.noonMinutes.roundToInt()) }
@@ -394,7 +399,7 @@ internal fun DayAltitudeChart(location: InmLocation, sunYear: SunYear) {
             val hours = listOf(4, 8, 12, 16, 20)
             val hourLayouts = hours.map { measurer.measure(hhmmOf(it * 60), NumberStyle.copy(color = TextMuted)) }
             val peakLayouts = peakLabels.mapIndexed { i, label ->
-                measurer.measure(label, LabelStyle.copy(color = if (i == 0) PrayerSilencePalette.GoldAccent else PrayerSilencePalette.PrimaryText, fontWeight = FontWeight.Bold))
+                measurer.measure(label, LabelStyle.copy(color = if (i == 0) PrayerSilencePalette.GoldAccent else diagramInk, fontWeight = FontWeight.Bold))
             }
             val overheadLayout = measurer.measure(overheadLabel, LabelStyle.copy(color = TextMuted))
             val plotLeft = axisLayouts.maxOf { it.size.width } + px(6.dp)
@@ -440,7 +445,7 @@ internal fun DayAltitudeChart(location: InmLocation, sunYear: SunYear) {
                     drawPath(coursePath(courses[1], closed = true), NightFill.copy(alpha = 0.6f))
                     axisValues.forEachIndexed { i, value ->
                         val lineY = y(value.toDouble())
-                        drawLine(PrayerSilencePalette.SoftBorder, Offset(plotLeft, lineY), Offset(size.width, lineY), 1.dp.toPx())
+                        drawLine(diagramBorder, Offset(plotLeft, lineY), Offset(size.width, lineY), 1.dp.toPx())
                         drawText(axisLayouts[i], topLeft = Offset(0f, lineY - axisLayouts[i].size.height / 2f))
                     }
                     drawLine(PrayerSilencePalette.Tick, Offset(plotLeft, plotBottom), Offset(size.width, plotBottom), 1.5.dp.toPx())
@@ -454,14 +459,14 @@ internal fun DayAltitudeChart(location: InmLocation, sunYear: SunYear) {
                     drawPath(coursePath(courses[0], closed = false), PrayerSilencePalette.GoldAccent, style = Stroke(2.dp.toPx()))
                     drawPath(
                         coursePath(courses[1], closed = false),
-                        PrayerSilencePalette.PrimaryText,
+                        diagramInk,
                         style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
                     )
                     // Each peak: a drop line to its noon, a marker, and its label. The summer label
                     // goes beside its peak, which sits near the top; the winter label above its peak.
                     courses.forEachIndexed { i, course ->
                         val peak = Offset(x(course.noonMinutes), y(course.noonAltitudeDeg))
-                        val color = if (i == 0) PrayerSilencePalette.GoldAccent else PrayerSilencePalette.PrimaryText
+                        val color = if (i == 0) PrayerSilencePalette.GoldAccent else diagramInk
                         drawLine(color, peak, Offset(peak.x, plotBottom), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
                         drawCircle(Color.White, 6.dp.toPx(), peak)
                         drawCircle(color, 4.5.dp.toPx(), peak)
@@ -491,6 +496,7 @@ internal fun DayAltitudeChart(location: InmLocation, sunYear: SunYear) {
  */
 @Composable
 internal fun AltitudeProtractor(latitude: Double) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
     fun noonAltitude(decl: Double) = 90 - latitude + decl
     val summerAltitude = noonAltitude(MAX_DECLINATION)
     val winterAltitude = noonAltitude(-MAX_DECLINATION)
@@ -513,7 +519,7 @@ internal fun AltitudeProtractor(latitude: Double) {
             val horizonLayout = measurer.measure(horizonLabel, LabelStyle.copy(color = TextMuted))
             val overheadLayout = measurer.measure(overheadLabel, LabelStyle.copy(color = TextMuted))
             val sunLayouts = sunLabels.mapIndexed { i, label ->
-                measurer.measure(label, LabelStyle.copy(color = if (i == 0) PrayerSilencePalette.GoldAccent else PrayerSilencePalette.PrimaryText, fontWeight = FontWeight.Bold))
+                measurer.measure(label, LabelStyle.copy(color = if (i == 0) PrayerSilencePalette.GoldAccent else diagramInk, fontWeight = FontWeight.Bold))
             }
             val shadowLayouts = shadowLabels.map { measurer.measure(it, LabelStyle.copy(color = TextMuted)) }
             val person = px(40.dp)
@@ -563,7 +569,7 @@ internal fun AltitudeProtractor(latitude: Double) {
 
                     // Each sun on the protractor, its light past the head to the ground, and its shadow.
                     altitudes.forEachIndexed { i, altitude ->
-                        val color = if (i == 0) PrayerSilencePalette.GoldAccent else PrayerSilencePalette.PrimaryText
+                        val color = if (i == 0) PrayerSilencePalette.GoldAccent else diagramInk
                         val sun = at(altitude, radius)
                         val shadowTip = Offset(personX - person / tan(altitude).toFloat(), ground)
                         drawLine(color, sun, shadowTip, 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
@@ -579,7 +585,7 @@ internal fun AltitudeProtractor(latitude: Double) {
                         drawText(shadowLabel, topLeft = Offset(((shadowTip.x + personX) / 2 - shadowLabel.size.width / 2f).fitIn(size.width, shadowLabel.size.width), ground + 5.dp.toPx() + row * rowHeight))
                     }
                     drawLine(PrayerSilencePalette.Tick, Offset(0f, ground), Offset(size.width, ground), 1.5.dp.toPx())
-                    drawPerson(Offset(personX, ground), person)
+                    drawPerson(Offset(personX, ground), person, diagramInk)
                 }
             }
         }
@@ -602,6 +608,7 @@ private class GlobeExample(val title: String, val where: String, val declination
  */
 @Composable
 internal fun SubsolarGlobes(latitude: Double) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
     val maxText = "%.2f°".format(Locale.US, MAX_DECLINATION)
     val examples = listOf(
         GlobeExample(stringResource(R.string.prayer_method_globe_title_north), stringResource(R.string.prayer_method_globe_where_north, maxText), MAX_DECLINATION),
@@ -629,7 +636,7 @@ internal fun SubsolarGlobes(latitude: Double) {
             val textLayouts = examples.mapIndexed { i, example ->
                 measurer.measure(
                     buildAnnotatedString {
-                        withStyle(SpanStyle(color = PrayerSilencePalette.PrimaryText, fontWeight = FontWeight.Bold)) { append(example.title) }
+                        withStyle(SpanStyle(color = diagramInk, fontWeight = FontWeight.Bold)) { append(example.title) }
                         withStyle(SpanStyle(color = PrayerSilencePalette.GoldAccent, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)) {
                             append("\n\u2066" + deltaText(example.declination) + "\u2069")
                         }
@@ -639,7 +646,7 @@ internal fun SubsolarGlobes(latitude: Double) {
                     constraints = Constraints(maxWidth = textWidth),
                 )
             }
-            val gapLayouts = examples.map { measurer.measure(wholeDegrees(gap(it.declination)), NumberStyle.copy(color = PrayerSilencePalette.PrimaryText, fontWeight = FontWeight.Bold)) }
+            val gapLayouts = examples.map { measurer.measure(wholeDegrees(gap(it.declination)), NumberStyle.copy(color = diagramInk, fontWeight = FontWeight.Bold)) }
             val globeHeight = northLayout.size.height + px(2.dp) + 2 * radius + px(4.dp)
             val rowHeights = examples.indices.map { maxOf(globeHeight, textLayouts[it].size.height.toFloat()) + px(10.dp) }
             val height = rowHeights.sum()
@@ -667,7 +674,7 @@ internal fun SubsolarGlobes(latitude: Double) {
                         drawCircle(PrayerSilencePalette.Tick, radius, center, style = Stroke(1.5.dp.toPx()))
                         drawText(northLayout, topLeft = Offset(center.x - northLayout.size.width / 2f, rowTop))
                         // The equator, and δ as the wedge from it up or down to the Sun's direction.
-                        drawLine(PrayerSilencePalette.PrimaryText, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), 1.5.dp.toPx())
+                        drawLine(diagramInk, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), 1.5.dp.toPx())
                         if (example.declination != 0.0) {
                             drawArc(
                                 color = PrayerSilencePalette.GoldAccent.copy(alpha = 0.25f),
@@ -687,7 +694,7 @@ internal fun SubsolarGlobes(latitude: Double) {
                         // The rim between the two: how far from overhead the noon sun is here.
                         val from = minOf(example.declination, latitude)
                         drawArc(
-                            color = PrayerSilencePalette.PrimaryText,
+                            color = diagramInk,
                             startAngle = -(from + gap(example.declination)).toFloat(),
                             sweepAngle = gap(example.declination).toFloat(),
                             useCenter = false,
@@ -705,7 +712,7 @@ internal fun SubsolarGlobes(latitude: Double) {
                         drawCircle(Color.White, 6.dp.toPx(), overhead)
                         drawCircle(PrayerSilencePalette.GoldAccent, 4.5.dp.toPx(), overhead)
                         drawCircle(Color.White, 5.dp.toPx(), you)
-                        drawCircle(PrayerSilencePalette.PrimaryText, 3.5.dp.toPx(), you)
+                        drawCircle(diagramInk, 3.5.dp.toPx(), you)
 
                         drawText(textLayouts[i], topLeft = Offset(size.width - textLayouts[i].size.width, rowTop + (rowHeights[i] - px(10.dp) - textLayouts[i].size.height) / 2))
                         rowTop += rowHeights[i]
@@ -723,6 +730,8 @@ internal fun SubsolarGlobes(latitude: Double) {
  */
 @Composable
 internal fun DeclinationYearChart(sunYear: SunYear, date: LocalDate, declination: Double) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
+    val diagramBorder = PrayerSilencePalette.SoftBorder
     val keyDates = listOf(sunYear.spring, sunYear.summer, sunYear.autumn, sunYear.winter)
     val longerDays = stringResource(R.string.prayer_method_decl_longer_days)
     val shorterDays = stringResource(R.string.prayer_method_decl_shorter_days)
@@ -751,7 +760,7 @@ internal fun DeclinationYearChart(sunYear: SunYear, date: LocalDate, declination
             val longerLayout = measurer.measure(longerDays, LabelStyle.copy(color = TextMuted))
             val middleLayout = measurer.measure(middleLabel, LabelStyle.copy(color = TextMuted))
             val shorterLayout = measurer.measure(shorterDays, LabelStyle.copy(color = TextMuted))
-            val todayLayout = measurer.measure(todayLabel, LabelStyle.copy(color = PrayerSilencePalette.PrimaryText, fontWeight = FontWeight.Bold))
+            val todayLayout = measurer.measure(todayLabel, LabelStyle.copy(color = diagramInk, fontWeight = FontWeight.Bold))
             val exampleLayout = measurer.measure(exampleLabel, LabelStyle.copy(color = PrayerSilencePalette.GoldAccent, fontWeight = FontWeight.Bold))
             // January and December in the plot's top corners, which the curve leaves empty.
             val monthLayouts = listOf(LocalDate.of(date.year, 1, 1), LocalDate.of(date.year, 12, 1)).map {
@@ -796,7 +805,7 @@ internal fun DeclinationYearChart(sunYear: SunYear, date: LocalDate, declination
                     clipRect(plotLeft, zero, size.width, plotBottom) { drawPath(area, TwilightFill) }
                     val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
                     listOf(plotTop, plotBottom).forEach {
-                        drawLine(PrayerSilencePalette.SoftBorder, Offset(plotLeft, it), Offset(size.width, it), 1.dp.toPx())
+                        drawLine(diagramBorder, Offset(plotLeft, it), Offset(size.width, it), 1.dp.toPx())
                     }
                     drawLine(PrayerSilencePalette.Tick, Offset(plotLeft, zero), Offset(size.width, zero), 1.5.dp.toPx(), pathEffect = dash)
                     listOf(plotTop, zero, plotBottom).forEachIndexed { i, lineY ->
@@ -832,9 +841,9 @@ internal fun DeclinationYearChart(sunYear: SunYear, date: LocalDate, declination
                     }
 
                     val today = Offset(x(date.dayOfYear), y(declination))
-                    drawLine(PrayerSilencePalette.PrimaryText, today, Offset(today.x, plotBottom), 1.dp.toPx(), pathEffect = dash)
+                    drawLine(diagramInk, today, Offset(today.x, plotBottom), 1.dp.toPx(), pathEffect = dash)
                     drawCircle(Color.White, 6.dp.toPx(), today)
-                    drawCircle(PrayerSilencePalette.PrimaryText, 4.dp.toPx(), today)
+                    drawCircle(diagramInk, 4.dp.toPx(), today)
                     // "Today" beside its dot, or above it when the dot sits on the baseline.
                     val todayGap = 9.dp.toPx()
                     val todayTopLeft = when {
@@ -875,6 +884,8 @@ private const val MAX_DECLINATION = 23.44
  */
 @Composable
 internal fun AsrShadowDiagram(latitude: Double, explanation: InmDayExplanation) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
+    val diagramMuted = PrayerSilencePalette.SecondaryText
     val noonShadow = tan(Math.toRadians(abs(latitude - explanation.declinationDeg)))
     val asrAltitude = Math.toRadians(explanation.asrAltitudeDeg)
     val noonAltitude = Math.toRadians(90 - abs(latitude - explanation.declinationDeg))
@@ -949,9 +960,9 @@ internal fun AsrShadowDiagram(latitude: Double, explanation: InmDayExplanation) 
                 drawCircle(PrayerSilencePalette.GoldAccent, sunRadius, along(asrAltitude, asrSun))
 
                 drawLine(PrayerSilencePalette.Tick, Offset(0f, ground), Offset(size.width, ground), 1.5.dp.toPx())
-                drawLine(PrayerSilencePalette.PrimaryText.copy(alpha = 0.3f), Offset(asrTip, ground), Offset(stickX, ground), 5.dp.toPx())
-                drawLine(PrayerSilencePalette.PrimaryText.copy(alpha = 0.6f), Offset(noonTip, ground), Offset(stickX, ground), 5.dp.toPx())
-                drawLine(PrayerSilencePalette.PrimaryText, Offset(stickX, ground), stickTop, 3.dp.toPx(), StrokeCap.Round)
+                drawLine(diagramInk.copy(alpha = 0.3f), Offset(asrTip, ground), Offset(stickX, ground), 5.dp.toPx())
+                drawLine(diagramInk.copy(alpha = 0.6f), Offset(noonTip, ground), Offset(stickX, ground), 5.dp.toPx())
+                drawLine(diagramInk, Offset(stickX, ground), stickTop, 3.dp.toPx(), StrokeCap.Round)
                 drawText(stickLayout, topLeft = Offset(stickX + 8.dp.toPx(), ground - stick / 2 - stickLayout.size.height / 2f))
 
                 // The angle a at the tip of the Asr shadow, labelled above the ray so the ray never crosses it.
@@ -971,18 +982,17 @@ internal fun AsrShadowDiagram(latitude: Double, explanation: InmDayExplanation) 
                 drawText(angleLayout, topLeft = Offset(angleLeft, minOf(rayAtRight, ground - arcRadius) - angleLayout.size.height - 3.dp.toPx()))
 
                 val firstRow = ground + 8.dp.toPx()
-                drawBracket(asrTip, noonTip, firstRow, bracketLayouts[0], lengthLeft)
-                drawBracket(noonTip, stickX, if (sharedRow) firstRow else firstRow + rowHeight, bracketLayouts[1], noonLeft.takeIf { sharedRow })
-                drawBracket(asrTip, stickX, firstRow + (rows - 1) * rowHeight, bracketLayouts[2], null)
+                drawBracket(asrTip, noonTip, firstRow, bracketLayouts[0], lengthLeft, diagramMuted)
+                drawBracket(noonTip, stickX, if (sharedRow) firstRow else firstRow + rowHeight, bracketLayouts[1], noonLeft.takeIf { sharedRow }, diagramMuted)
+                drawBracket(asrTip, stickX, firstRow + (rows - 1) * rowHeight, bracketLayouts[2], null, diagramMuted)
             }
         }
     }
 }
 
 /** A dimension line from [from] to [to] with its label underneath, at [labelLeft] or centred. */
-private fun DrawScope.drawBracket(from: Float, to: Float, y: Float, label: TextLayoutResult, labelLeft: Float?) {
+private fun DrawScope.drawBracket(from: Float, to: Float, y: Float, label: TextLayoutResult, labelLeft: Float?, color: Color) {
     val tick = 4.dp.toPx()
-    val color = PrayerSilencePalette.SecondaryText
     drawLine(color, Offset(from, y), Offset(to, y), 1.dp.toPx())
     drawLine(color, Offset(from, y - tick), Offset(from, y + tick), 1.dp.toPx())
     drawLine(color, Offset(to, y - tick), Offset(to, y + tick), 1.dp.toPx())
@@ -997,6 +1007,8 @@ private fun DrawScope.drawBracket(from: Float, to: Float, y: Float, label: TextL
  */
 @Composable
 internal fun SunriseDiagram(explanation: InmDayExplanation, maghrib: InmEventStep) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
+    val diagramMuted = PrayerSilencePalette.SecondaryText
     val dip = explanation.dipDeg
     // 0.83° = the sun's radius (16′) + refraction (34′), split in that ratio so the parts add up.
     val radiusDeg = 0.83 * 16 / 50
@@ -1067,20 +1079,20 @@ internal fun SunriseDiagram(explanation: InmDayExplanation, maghrib: InmEventSte
                     drawLine(PrayerSilencePalette.Tick, Offset(0f, horizontal), Offset(size.width, horizontal), 1.dp.toPx(), pathEffect = dashed)
                 }
                 drawText(zeroLayout, topLeft = Offset(size.width - zeroLayout.size.width, horizontal - zeroLayout.size.height - 2.dp.toPx()))
-                drawLine(PrayerSilencePalette.PrimaryText, Offset(0f, horizon), Offset(size.width, horizon), 1.5.dp.toPx())
+                drawLine(diagramInk, Offset(0f, horizon), Offset(size.width, horizon), 1.5.dp.toPx())
 
                 drawCircle(PrayerSilencePalette.GoldAccent.copy(alpha = 0.85f), sunRadius, Offset(sunX, seenCenter))
                 drawCircle(PrayerSilencePalette.GoldAccent, sunRadius, Offset(sunX, trueCenter), style = Stroke(1.5.dp.toPx(), pathEffect = dashed))
-                drawCircle(PrayerSilencePalette.PrimaryText, 2.5.dp.toPx(), Offset(sunX, trueCenter))
+                drawCircle(diagramInk, 2.5.dp.toPx(), Offset(sunX, trueCenter))
                 listOf(seenCenter, trueCenter).forEach { y ->
                     drawLine(PrayerSilencePalette.Tick, Offset(bracketX, y), Offset(sunX, y), 1.dp.toPx(), pathEffect = dashed)
                 }
 
                 val tick = 4.dp.toPx()
                 segments.forEach { (index, from, to) ->
-                    drawLine(PrayerSilencePalette.SecondaryText, Offset(bracketX, from), Offset(bracketX, to), 1.dp.toPx())
-                    drawLine(PrayerSilencePalette.SecondaryText, Offset(bracketX, from), Offset(bracketX + tick, from), 1.dp.toPx())
-                    drawLine(PrayerSilencePalette.SecondaryText, Offset(bracketX, to), Offset(bracketX + tick, to), 1.dp.toPx())
+                    drawLine(diagramMuted, Offset(bracketX, from), Offset(bracketX, to), 1.dp.toPx())
+                    drawLine(diagramMuted, Offset(bracketX, from), Offset(bracketX + tick, from), 1.dp.toPx())
+                    drawLine(diagramMuted, Offset(bracketX, to), Offset(bracketX + tick, to), 1.dp.toPx())
                     if (index == 0 && dipAbove) {
                         val layout = bracketLayouts[0]
                         drawLabel(PlacedLabel(layout, bracketX - 6.dp.toPx() - layout.size.width, from - layout.size.height - 2.dp.toPx()))
@@ -1102,6 +1114,7 @@ internal fun SunriseDiagram(explanation: InmDayExplanation, maghrib: InmEventSte
  */
 @Composable
 internal fun TwilightDiagram(explanation: InmDayExplanation, names: Map<InmEvent, String>) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
     val steps = explanation.events.associateBy { it.event }
     fun depth(event: InmEvent) = abs(steps.getValue(event).altitudeDeg).toFloat()
     fun value(event: InmEvent) = "${minusSigned(steps.getValue(event).altitudeDeg)}°"
@@ -1123,7 +1136,7 @@ internal fun TwilightDiagram(explanation: InmDayExplanation, names: Map<InmEvent
                 measurer.measure(value(event), NumberStyle)
         val labels = listOf(InmEvent.FAJR, InmEvent.SUNRISE, InmEvent.MAGHRIB, InmEvent.ISHA).associateWith(::label)
         val dayLayout = measurer.measure(dayLabel, LabelStyle.copy(color = PrayerSilencePalette.GoldAccent))
-        val nightLayout = measurer.measure(nightLabel, LabelStyle.copy(color = PrayerSilencePalette.PrimaryText))
+        val nightLayout = measurer.measure(nightLabel, LabelStyle.copy(color = diagramInk))
         val twoLines = labels.values.maxOf { (name, number) -> name.size.height + number.size.height }
         val horizon = maxOf(twoLines, dayLayout.size.height) + px(6.dp)
         val sun = px(6.dp)
@@ -1209,11 +1222,11 @@ internal fun TwilightDiagram(explanation: InmDayExplanation, names: Map<InmEvent
                     size = Size(2 * radius, 2 * radius),
                     style = Stroke(1.dp.toPx()),
                 )
-                drawLine(PrayerSilencePalette.PrimaryText, Offset(0f, horizon), Offset(size.width, horizon), 1.5.dp.toPx())
+                drawLine(diagramInk, Offset(0f, horizon), Offset(size.width, horizon), 1.5.dp.toPx())
 
-                angles.values.forEach { drawLine(PrayerSilencePalette.PrimaryText, observer, pointAt(radius, it), 1.5.dp.toPx()) }
+                angles.values.forEach { drawLine(diagramInk, observer, pointAt(radius, it), 1.5.dp.toPx()) }
                 angles.values.forEach { drawCircle(PrayerSilencePalette.GoldAccent, sun, pointAt(radius, it)) }
-                drawCircle(PrayerSilencePalette.PrimaryText, 3.dp.toPx(), observer)
+                drawCircle(diagramInk, 3.dp.toPx(), observer)
 
                 drawText(dayLayout, topLeft = Offset(observer.x - dayLayout.size.width / 2f, horizon - dayLayout.size.height - 4.dp.toPx()))
                 if (showNight) drawText(nightLayout, topLeft = Offset(observer.x - nightLayout.size.width / 2f, nightTop))
@@ -1238,6 +1251,8 @@ internal fun TwilightDiagram(explanation: InmDayExplanation, names: Map<InmEvent
  */
 @Composable
 internal fun RoundingDiagram(events: List<InmEventStep>, names: Map<InmEvent, String>) {
+    val diagramInk = PrayerSilencePalette.PrimaryText
+    val diagramBorder = PrayerSilencePalette.SoftBorder
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val nameStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = TextDark)
@@ -1268,7 +1283,7 @@ internal fun RoundingDiagram(events: List<InmEventStep>, names: Map<InmEvent, St
                                 1.dp.toPx(),
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
                             )
-                            drawLine(PrayerSilencePalette.SoftBorder, Offset(x(0), y), Offset(x(60), y), 2.dp.toPx())
+                            drawLine(diagramBorder, Offset(x(0), y), Offset(x(60), y), 2.dp.toPx())
                             listOf(0, 60).forEach {
                                 drawLine(PrayerSilencePalette.Tick, Offset(x(it), y - 4.dp.toPx()), Offset(x(it), y + 4.dp.toPx()), 1.dp.toPx())
                             }
@@ -1278,7 +1293,7 @@ internal fun RoundingDiagram(events: List<InmEventStep>, names: Map<InmEvent, St
                             drawLine(color, Offset(x(seconds), y), end, 2.dp.toPx())
                             drawArrowHead(end, if (up) 1f else -1f, color)
                             drawCircle(Color.White, 5.dp.toPx(), Offset(x(seconds), y))
-                            drawCircle(if (up) GreenPrimary else PrayerSilencePalette.PrimaryText, 3.5.dp.toPx(), Offset(x(seconds), y))
+                            drawCircle(if (up) GreenPrimary else diagramInk, 3.5.dp.toPx(), Offset(x(seconds), y))
                         }
                     }
                 }

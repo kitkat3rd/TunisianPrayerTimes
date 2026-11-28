@@ -26,11 +26,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.tunisianprayertimes.quran.QuranMushafText
 import com.tunisianprayertimes.quran.QuranVerseReference
 import com.tunisianprayertimes.quran.tafsir.*
-import com.tunisianprayertimes.ui.theme.BgCream
 import com.tunisianprayertimes.ui.theme.CardBg
-import com.tunisianprayertimes.ui.theme.CardBorder
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -296,11 +292,13 @@ internal fun QuranTafsirPanel(
         }
     }
     val appColors = MaterialTheme.colorScheme
-    val colors = remember(appColors) {
+    val appearance = LocalAppAppearance.current
+    val tintedSurface = AdhkarTintedSurface
+    val colors = remember(appColors, appearance, tintedSurface) {
         if (appColors.surface.luminance() < .4f) appColors else appColors.copy(
-            primary = GreenPrimary, surfaceTint = GreenPrimary, surface = BgCream, onSurface = TextDark,
-            surfaceContainer = BgCream, surfaceContainerHigh = CardBg, surfaceVariant = CardBg,
-            secondaryContainer = AdhkarSoftGreen, onSecondaryContainer = GreenPrimaryDark, outlineVariant = CardBorder,
+            primary = appearance.accent, surfaceTint = appearance.accent, surface = appearance.background, onSurface = TextDark,
+            surfaceContainer = appearance.background, surfaceContainerHigh = CardBg, surfaceVariant = CardBg,
+            secondaryContainer = tintedSurface, onSecondaryContainer = appearance.strongAccent, outlineVariant = appearance.border,
         )
     }
     MaterialTheme(colorScheme = colors) {

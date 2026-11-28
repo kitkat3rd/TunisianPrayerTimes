@@ -74,9 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.AppFontFamily
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +108,7 @@ class AdhanAlertActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = true
         }
         setContent {
-            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+            AndroidAppTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     val alert by AdhanPlaybackService.alert.collectAsStateWithLifecycle()
                     val shown = alert

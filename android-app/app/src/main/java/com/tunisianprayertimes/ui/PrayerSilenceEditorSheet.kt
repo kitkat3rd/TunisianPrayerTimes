@@ -42,7 +42,6 @@ import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceMode
 import com.tunisianprayertimes.silence.SilenceEnds
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.SilenceRed
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.Duration
@@ -174,7 +173,7 @@ internal fun PrayerSilenceEditorSheet(
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.prayer_editor_endpoint_title, endpointTitle, prayerName),
-                            color = GreenPrimaryDark,
+                            color = AppStrongAccent,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -295,7 +294,7 @@ private fun typedEndpointInstant(time: LocalTime, zone: ZoneId, reference: Insta
 @Composable
 private fun EndpointResultPreview(anchor: PrayerTimelineAnchor, ends: SilenceEnds, showOffset: Boolean) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        HorizontalDivider(color = GreenPrimaryDark.copy(alpha = 0.10f))
+        HorizontalDivider(color = AppStrongAccent.copy(alpha = 0.10f))
         Text(
             stringResource(R.string.prayer_editor_result_label),
             color = TextMuted,
@@ -315,13 +314,13 @@ private fun EndpointResultPreview(anchor: PrayerTimelineAnchor, ends: SilenceEnd
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PreviewEndpoint(startLabel, startClock, Modifier)
                     PreviewEndpoint(endLabel, endClock, Modifier)
-                    Text(durationText, color = PrayerSilencePalette.InteractiveTeal, fontWeight = FontWeight.SemiBold)
+                    Text(durationText, color = PrayerSilencePalette.Interactive, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PreviewEndpoint(startLabel, startClock, Modifier.weight(1f))
-                    Text(durationText, color = PrayerSilencePalette.InteractiveTeal, fontSize = 14.sp,
+                    Text(durationText, color = PrayerSilencePalette.Interactive, fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold)
                     PreviewEndpoint(endLabel, endClock, Modifier.weight(1f))
                 }
@@ -340,7 +339,7 @@ private fun PreviewEndpoint(label: String, clock: String, modifier: Modifier) {
         Text(label, color = TextMuted, fontSize = 12.sp)
         Text(
             text = clock,
-            color = GreenPrimaryDark,
+            color = AppStrongAccent,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -350,7 +349,7 @@ private fun PreviewEndpoint(label: String, clock: String, modifier: Modifier) {
 @Composable
 private fun PrayerEditorActions(canSave: Boolean, onSave: () -> Unit, onCancel: () -> Unit) {
     Column {
-        HorizontalDivider(color = GreenPrimaryDark.copy(alpha = 0.10f))
+        HorizontalDivider(color = AppStrongAccent.copy(alpha = 0.10f))
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
             val save: @Composable (Modifier) -> Unit = { modifier ->
                 Button(
@@ -358,14 +357,14 @@ private fun PrayerEditorActions(canSave: Boolean, onSave: () -> Unit, onCancel: 
                     enabled = canSave,
                     modifier = modifier.heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimaryDark),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppStrongAccent),
                 ) {
                     Text(stringResource(R.string.prayer_editor_apply), fontWeight = FontWeight.Bold)
                 }
             }
             val cancel: @Composable (Modifier) -> Unit = { modifier ->
                 TextButton(onClick = onCancel, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp)) {
-                    Text(stringResource(R.string.prayer_editor_cancel), color = GreenPrimaryDark)
+                    Text(stringResource(R.string.prayer_editor_cancel), color = AppStrongAccent)
                 }
             }
             if (maxWidth.value / LocalDensity.current.fontScale >= 240f) {

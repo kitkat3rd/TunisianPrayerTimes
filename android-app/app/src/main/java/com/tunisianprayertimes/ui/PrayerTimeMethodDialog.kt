@@ -68,8 +68,6 @@ import com.tunisianprayertimes.InmPrayerFormula
 import com.tunisianprayertimes.InmPrayerTimes
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.platform.PrayerDataLoader
-import com.tunisianprayertimes.ui.theme.BgCream
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.Instant
@@ -184,10 +182,10 @@ private fun GuidedMethodContent(
 ) {
     val names = eventNames()
     Column(
-        Modifier.fillMaxWidth().background(BgCream, RoundedCornerShape(16.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().background(AppBackground, RoundedCornerShape(16.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(stringResource(R.string.prayer_method_guide_intro_title), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = GreenPrimaryDark)
+        Text(stringResource(R.string.prayer_method_guide_intro_title), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AppStrongAccent)
         GuideText(stringResource(R.string.prayer_method_guide_intro_body))
         Text(
             stringResource(if (asExample) R.string.prayer_method_guide_example_scope else R.string.prayer_method_guide_scope),
@@ -296,7 +294,7 @@ private fun GuideTimeTransition(from: String, initial: String, change: String, t
         ValueRow(from, initial)
         Text(change, fontSize = 13.sp, lineHeight = 20.sp, color = PrayerSilencePalette.SecondaryText)
         HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
-        ValueRow(to, result, LtrMonospace.copy(fontWeight = FontWeight.Bold, color = GreenPrimaryDark))
+        ValueRow(to, result, LtrMonospace.copy(fontWeight = FontWeight.Bold, color = AppStrongAccent))
     }
 }
 
@@ -315,8 +313,8 @@ private fun GuideDisclosure(title: String, key: String, content: @Composable () 
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = GreenPrimaryDark)
-            Text(if (expanded) "−" else "+", fontSize = 22.sp, color = GreenPrimaryDark)
+            Text(title, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = AppStrongAccent)
+            Text(if (expanded) "−" else "+", fontSize = 22.sp, color = AppStrongAccent)
         }
         if (expanded) content()
     }
@@ -565,12 +563,12 @@ private fun SunQuantity(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
-            Text(value, style = LtrMonospace, color = GreenPrimaryDark, softWrap = false, maxLines = 1)
+            Text(value, style = LtrMonospace, color = AppStrongAccent, softWrap = false, maxLines = 1)
         }
         Text(meaning, fontSize = 13.sp, color = TextDark, lineHeight = 19.sp)
         diagram?.invoke()
         if (today != null) {
-            Text(today, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = GreenPrimaryDark, lineHeight = 19.sp)
+            Text(today, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AppStrongAccent, lineHeight = 19.sp)
         }
     }
 }
@@ -606,13 +604,13 @@ private fun ValueRow(label: String, value: String, valueStyle: TextStyle = LtrMo
 @Composable
 private fun EventResult(name: String, step: InmEventStep) {
     val nameStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark)
-    val valueStyle = LtrMonospace.copy(color = GreenPrimaryDark)
+    val valueStyle = LtrMonospace.copy(color = AppStrongAccent)
     val value = "${clock(step.exactMinutes)} → ${hhmm(step.shownMinutes)}"
     val measurer = rememberTextMeasurer()
     Column(
         Modifier
             .fillMaxWidth()
-            .background(BgCream, RoundedCornerShape(10.dp))
+            .background(AppBackground, RoundedCornerShape(10.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -687,7 +685,7 @@ private fun ResultTable(events: List<InmEventStep>, names: Map<InmEvent, String>
                         Text(names.getValue(step.event), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextDark)
                         Text(
                             "${clock(step.exactMinutes)} → ${hhmm(step.shownMinutes)}",
-                            style = LtrMonospace.copy(color = GreenPrimaryDark),
+                            style = LtrMonospace.copy(color = AppStrongAccent),
                             modifier = Modifier.align(Alignment.End),
                         )
                     }
@@ -719,7 +717,7 @@ private fun TableRow(
         Text(exact, style = cellStyle, textAlign = TextAlign.Center, softWrap = false, maxLines = 1, modifier = Modifier.width(exactWidth))
         Text(
             shown,
-            style = if (header) cellStyle else cellStyle.copy(color = GreenPrimaryDark, fontWeight = FontWeight.Bold),
+            style = if (header) cellStyle else cellStyle.copy(color = AppStrongAccent, fontWeight = FontWeight.Bold),
             textAlign = TextAlign.Center,
             softWrap = false,
             maxLines = 1,

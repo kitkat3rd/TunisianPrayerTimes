@@ -1,24 +1,34 @@
 package com.tunisianprayertimes.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tunisianprayertimes.LauncherIcon
 
 /** Design tokens for the prayer-times silence screen. */
 internal object PrayerSilencePalette {
     val Surface = Color(0xFFFFFFFF)
-    val PrimaryText = Color(0xFF164E46)
-    val SecondaryText = Color(0xFF4F6B65)
-    val InteractiveTeal = Color(0xFF087F75)
+    val PrimaryText: Color
+        @Composable @ReadOnlyComposable get() = LocalAppAppearance.current.primaryText
+    val SecondaryText: Color
+        @Composable @ReadOnlyComposable get() = LocalAppAppearance.current.secondaryText
+    val Interactive: Color
+        @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFF087F75), AppAccent)
     val GoldAccent = Color(0xFFA47B25)
-    val SoftBorder = Color(0xFFE1EAE5)
-    val InactiveTrack = Color(0xFFDCE5DF)
+    val SoftBorder: Color
+        @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFFE1EAE5), AppBorder)
+    val InactiveTrack: Color
+        @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFFDCE5DF), AppBorder)
     val Tick = Color(0xFF7F9C90)
     val TickOnRange = Color(0xCCFFFFFF)
-    val TintedStrip = Color(0xFFF0F5F2)
-    val FieldPressed = Color(0xFFE3EDE8)
+    val TintedStrip: Color
+        @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFFF0F5F2), AppBackground)
+    val FieldPressed: Color
+        @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFFE3EDE8), AppSelectedFill)
     val HandleFill = Color(0xFFFFFFFF)
-    val Halo = Color(0x1F087F75)
     val OnAccent = Color(0xFFFFFFFF)
     const val DeemphasisAlpha = 0.42f
 }

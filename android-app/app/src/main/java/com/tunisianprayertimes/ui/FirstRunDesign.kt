@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.ui.theme.CardBg
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 
 internal enum class FirstRunArt(@DrawableRes val image: Int) {
@@ -65,7 +64,7 @@ internal fun FirstRunHeader(
             )
             Spacer(Modifier.height(16.dp))
         }
-        Text(title, titleModifier.semantics { heading() }, color = GreenPrimaryDark,
+        Text(title, titleModifier.semantics { heading() }, color = AppStrongAccent,
             fontWeight = FontWeight.Bold, fontSize = 29.sp, lineHeight = 39.sp)
         if (!description.isNullOrBlank()) {
             Spacer(Modifier.height(4.dp))
@@ -93,7 +92,7 @@ internal fun FirstRunLibraryItem(
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, Modifier.semantics { heading() }, color = GreenPrimaryDark,
+            Text(title, Modifier.semantics { heading() }, color = AppStrongAccent,
                 fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, color = TextMuted, fontSize = 14.sp, lineHeight = 21.sp)
@@ -107,7 +106,7 @@ internal fun FirstRunLibraryItem(
 internal fun FirstRunLibraryAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
         onClick, modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE9F3ED), contentColor = GreenPrimaryDark),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE9F3ED), contentColor = AppStrongAccent),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
     ) { Text(label, fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium) }
 }

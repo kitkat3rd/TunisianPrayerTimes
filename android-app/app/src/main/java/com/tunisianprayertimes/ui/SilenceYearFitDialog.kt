@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.silence.SilenceFit
 import com.tunisianprayertimes.silence.SilenceMisfit
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -64,21 +63,21 @@ internal fun SilenceYearFitDialog(
                                     abs(offset),
                                 )
                             }
-                            Text(endLabel, color = GreenPrimaryDark, fontWeight = FontWeight.SemiBold)
+                            Text(endLabel, color = AppStrongAccent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
                 fit.laterFixedEnd?.let { time ->
                     onLaterFixedEnd?.let { apply ->
                         TextButton(onClick = apply) {
-                            Text(stringResource(R.string.silence_year_fit_use_fixed_end, shownClock(anchor, time)), color = GreenPrimaryDark, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.silence_year_fit_use_fixed_end, shownClock(anchor, time)), color = AppStrongAccent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.silence_year_fit_keep), color = GreenPrimaryDark) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.prayer_editor_cancel), color = GreenPrimaryDark) } },
+        confirmButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.silence_year_fit_keep), color = AppStrongAccent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.prayer_editor_cancel), color = AppStrongAccent) } },
     )
 }
 

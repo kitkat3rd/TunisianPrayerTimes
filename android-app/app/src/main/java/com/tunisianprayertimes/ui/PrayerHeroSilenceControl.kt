@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 
 @Composable
 internal fun PrayerHeroSilenceControl(
@@ -51,7 +50,10 @@ internal fun PrayerHeroSilenceControl(
             modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.HERO_PHONE_SILENCE_BUTTON),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = GreenPrimaryDark, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = LocalAppAppearance.current.strongAccent,
+                contentColor = Color.White,
+            ),
             border = outline,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -184,7 +184,7 @@ internal fun QuranDock(
     val height = quranDockHeight()
     Column(
         modifier.fillMaxWidth().then(if (stacked) Modifier.heightIn(min = height) else Modifier.height(height))
-            .background(AdhkarSoftGreen).testTag("quran_dock")
+            .background(AdhkarTintedSurface).testTag("quran_dock")
             .pointerInput(Unit) {
                 // Watched only, never consumed: the buttons and the strip under the finger work as before.
                 awaitEachGesture {
@@ -198,7 +198,7 @@ internal fun QuranDock(
                 }
             },
     ) {
-        HorizontalDivider(color = CardBorder)
+        HorizontalDivider(color = AppBorder)
         DockStrip(playback, track, session && notice == null, notice?.progress, onScrub, onScrubEnd, onExpand)
         val words: @Composable (Modifier) -> Unit = { wordsModifier ->
             // Centred in the row, as tall as its two lines: the dock's height counts them.
@@ -208,9 +208,9 @@ internal fun QuranDock(
                     .semantics { if (text.announce) liveRegion = LiveRegionMode.Polite },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f, fill = false)) { DockLine(text.title, 14.sp, FontWeight.SemiBold, GreenPrimaryDark) }
+                    Box(Modifier.weight(1f, fill = false)) { DockLine(text.title, 14.sp, FontWeight.SemiBold, AppStrongAccent) }
                     // The way up to the full player, drawn as what it is rather than a character after the title.
-                    if (session) Icon(painterResource(R.drawable.ic_expand_less), null, Modifier.padding(start = 2.dp).size(18.dp), tint = GreenPrimary)
+                    if (session) Icon(painterResource(R.drawable.ic_expand_less), null, Modifier.padding(start = 2.dp).size(18.dp), tint = AppAccent)
                 }
                 if (text.link != null) Row(verticalAlignment = Alignment.CenterVertically) {
                     // The link is the action: it keeps its width, the words before it give way.
@@ -222,7 +222,7 @@ internal fun QuranDock(
                         text.link,
                         Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onLink).testTag("quran_dock_link"),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimary,
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppAccent,
                         textDecoration = TextDecoration.Underline,
                     )
                 } else DockLine(
@@ -233,7 +233,7 @@ internal fun QuranDock(
                         else -> FontWeight.Normal
                     },
                     // Your turn, or what repeats: said in green, as the repeat button is drawn.
-                    if (playback.gapAfter != null || repeatLabel != null) GreenPrimary else TextMuted,
+                    if (playback.gapAfter != null || repeatLabel != null) AppAccent else TextMuted,
                 )
             }
         }
@@ -295,13 +295,13 @@ internal fun QuranReciterChip(name: String, onClick: () -> Unit, modifier: Modif
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = BgCream,
+        color = AppBackground,
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFC9BFAF)),
         modifier = modifier.heightIn(min = 36.dp).semantics { contentDescription = "القارئ: $name، اضغط للتغيير" },
     ) {
         Text(
             "$name ▾", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, maxLines = 1, softWrap = false,
+            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 1, softWrap = false,
         )
     }
 }
@@ -322,7 +322,7 @@ private fun DockNoticeWords(notice: QuranDockNotice, modifier: Modifier) {
             else Modifier.semantics(mergeDescendants = true) { if (!notice.busy) liveRegion = LiveRegionMode.Polite },
         ),
     ) {
-        DockLine(notice.title, 14.sp, FontWeight.SemiBold, GreenPrimaryDark)
+        DockLine(notice.title, 14.sp, FontWeight.SemiBold, AppStrongAccent)
         DockLine(notice.subtitle, 12.sp, FontWeight.Normal, TextMuted)
     }
 }
@@ -332,8 +332,8 @@ private fun RowScope.DockNoticeActions(notice: QuranDockNotice, onPrimary: () ->
     if (notice.busy) {
         Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
             val progress = notice.progress
-            if (progress != null) CircularProgressIndicator(progress = { progress }, Modifier.size(32.dp), color = GreenPrimary, strokeWidth = 3.dp, trackColor = CardBorder)
-            else CircularProgressIndicator(Modifier.size(28.dp), color = GreenPrimary, strokeWidth = 3.dp)
+            if (progress != null) CircularProgressIndicator(progress = { progress }, Modifier.size(32.dp), color = AppAccent, strokeWidth = 3.dp, trackColor = AppBorder)
+            else CircularProgressIndicator(Modifier.size(28.dp), color = AppAccent, strokeWidth = 3.dp)
         }
     }
     notice.secondary?.let { label ->
@@ -344,7 +344,7 @@ private fun RowScope.DockNoticeActions(notice: QuranDockNotice, onPrimary: () ->
     notice.primary?.let { label ->
         Button(
             onClick = onPrimary,
-            colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+            colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
             contentPadding = PaddingValues(horizontal = 14.dp),
             modifier = Modifier.heightIn(min = 40.dp).testTag("quran_dock_notice_primary"),
         ) { Text(label, fontSize = 13.sp, maxLines = 1) }
@@ -362,6 +362,7 @@ internal fun DockPlay(
     size: androidx.compose.ui.unit.Dp = 44.dp,
 ) {
     val pause = action == QuranPlayAction.Pause
+    val playColor = AppAccent
     val description = when {
         playback.gapAfter != null -> "مهلة للترديد، اضغط للإيقاف المؤقّت"
         pause -> "إيقاف مؤقّت"
@@ -378,15 +379,15 @@ internal fun DockPlay(
             val left = playback.gapRemainingMs.toFloat() / gap
             Canvas(Modifier.size(size + 8.dp)) {
                 val stroke = 3.dp.toPx()
-                drawArc(GreenPrimary.copy(alpha = 0.18f), 0f, 360f, false, topLeft = Offset(stroke / 2, stroke / 2),
+                drawArc(playColor.copy(alpha = 0.18f), 0f, 360f, false, topLeft = Offset(stroke / 2, stroke / 2),
                     size = Size(this.size.width - stroke, this.size.height - stroke), style = Stroke(stroke))
-                drawArc(GreenPrimary, -90f, 360f * left, false, topLeft = Offset(stroke / 2, stroke / 2),
+                drawArc(playColor, -90f, 360f * left, false, topLeft = Offset(stroke / 2, stroke / 2),
                     size = Size(this.size.width - stroke, this.size.height - stroke), style = Stroke(stroke, cap = StrokeCap.Round))
             }
         }
         Box(
             Modifier.size(if (gap != null) size - 4.dp else size).clip(CircleShape)
-                .background(if (action == QuranPlayAction.None) TextMuted.copy(alpha = 0.4f) else GreenPrimary),
+                .background(if (action == QuranPlayAction.None) TextMuted.copy(alpha = 0.4f) else playColor),
             contentAlignment = Alignment.Center,
         ) {
             if (playback.loading) CircularProgressIndicator(Modifier.size(size * 0.5f), color = Color.White, strokeWidth = 2.dp)
@@ -423,7 +424,7 @@ internal fun DockSkip(
     DisposableEffect(Unit) { onDispose { if (pressed) currentHold(null) } }
     Box(
         modifier.size(size).clip(CircleShape)
-            .background(if (pressed) GreenPrimary.copy(alpha = 0.14f) else Color.Transparent)
+            .background(if (pressed) AppAccent.copy(alpha = 0.14f) else Color.Transparent)
             .semantics {
                 role = Role.Button
                 contentDescription = description
@@ -463,7 +464,7 @@ internal fun DockSkip(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = if (enabled) GreenPrimaryDark else TextMuted.copy(alpha = 0.4f))
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = if (enabled) AppStrongAccent else TextMuted.copy(alpha = 0.4f))
     }
 }
 
@@ -506,18 +507,18 @@ internal fun DockRepeat(
         contentAlignment = Alignment.Center,
     ) {
         if (drill != null) {
-            Icon(painterResource(R.drawable.ic_adhkar_close), null, Modifier.size(22.dp), tint = GreenPrimaryDark)
+            Icon(painterResource(R.drawable.ic_adhkar_close), null, Modifier.size(22.dp), tint = AppStrongAccent)
             return@Box
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier.size(width = 40.dp, height = if (active && showLabel) 30.dp else 38.dp).clip(RoundedCornerShape(11.dp))
-                    .background(if (active) GreenPrimary else Color.Transparent),
+                    .background(if (active) AppAccent else Color.Transparent),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(R.drawable.ic_quran_repeat), null, Modifier.size(22.dp), tint = if (active) Color.White else TextMuted)
             }
-            if (showLabel && active && label != null) Text(label, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimary, maxLines = 1)
+            if (showLabel && active && label != null) Text(label, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = AppAccent, maxLines = 1)
         }
     }
 }
@@ -559,6 +560,7 @@ private fun DockStrip(
         return QuranScrub(ayah, verseStart, f)
     }
     val shown = scrub?.fraction ?: fraction
+    val progressColor = AppAccent
     Box(
         Modifier.fillMaxWidth().height(StripHeight)
             .semantics {
@@ -625,11 +627,11 @@ private fun DockStrip(
         if (enabled || downloadProgress != null) Canvas(Modifier.fillMaxWidth().height(if (active) 8.dp else 4.dp).padding(horizontal = 12.dp)) {
             val h = size.height
             val radius = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
-            drawRoundRect(if (window != null) GoldLight else GreenPrimary.copy(alpha = 0.18f), cornerRadius = radius)
+            drawRoundRect(if (window != null) GoldLight else progressColor.copy(alpha = 0.18f), cornerRadius = radius)
             // The canvas is laid out right to left already; progress grows from the start edge (right).
             val w = size.width * shown
-            drawRoundRect(GreenPrimary, topLeft = Offset(size.width - w, 0f), size = Size(w, h), cornerRadius = radius)
-            if (active) drawCircle(GreenPrimary, radius = 8.dp.toPx(), center = Offset(size.width - w, h / 2))
+            drawRoundRect(progressColor, topLeft = Offset(size.width - w, 0f), size = Size(w, h), cornerRadius = radius)
+            if (active) drawCircle(progressColor, radius = 8.dp.toPx(), center = Offset(size.width - w, h / 2))
         }
     }
 }

@@ -72,13 +72,12 @@ import com.tunisianprayertimes.NotificationAccess
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.AppFontFamily
+import com.tunisianprayertimes.ui.AndroidAppTheme
+import com.tunisianprayertimes.ui.AppAccent
 import com.tunisianprayertimes.ui.PrayerPlaceRequiredDialog
 import com.tunisianprayertimes.ui.PrayerSilencePalette
 import com.tunisianprayertimes.ui.rememberNotificationAccessAction
-import com.tunisianprayertimes.ui.theme.GreenPrimary
 import com.tunisianprayertimes.ui.theme.TextDark
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 
 /** «الأذان»: which prayers have their adhan played at their time, and in which voice. */
 class AdhanSettingsActivity : ComponentActivity() {
@@ -87,7 +86,7 @@ class AdhanSettingsActivity : ComponentActivity() {
         // The side keys on this screen set the adhan's own volume, the one «استماع» plays at.
         volumeControlStream = AdhanPlaybackService.ADHAN_STREAM
         setContent {
-            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+            AndroidAppTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Surface(Modifier.fillMaxSize(), color = PrayerSilencePalette.Surface) {
                         AdhanSettingsScreen(onBack = ::finish)
@@ -221,7 +220,7 @@ private fun AdhanSettingsScreen(onBack: () -> Unit) {
                 Switch(
                     checked = allEnabled,
                     onCheckedChange = null,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GreenPrimary),
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AppAccent),
                 )
             }
             if (anyEnabled) {
@@ -247,7 +246,7 @@ private fun AdhanSettingsScreen(onBack: () -> Unit) {
                     Switch(
                         checked = warnsBefore,
                         onCheckedChange = null,
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GreenPrimary),
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AppAccent),
                     )
                 }
             }
@@ -389,7 +388,7 @@ private fun AdhanPrayerRow(
             Switch(
                 checked = enabled,
                 onCheckedChange = null,
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GreenPrimary),
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AppAccent),
             )
         }
         if (enabled) {
@@ -405,12 +404,12 @@ private fun AdhanPrayerRow(
                 Text(
                     text = AdhanSettings.voiceTitle(context, voice),
                     fontSize = 13.sp,
-                    color = PrayerSilencePalette.InteractiveTeal,
+                    color = PrayerSilencePalette.Interactive,
                 )
                 Icon(
                     painter = painterResource(R.drawable.ic_qibla_chevron),
                     contentDescription = null,
-                    tint = PrayerSilencePalette.InteractiveTeal,
+                    tint = PrayerSilencePalette.Interactive,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -436,7 +435,7 @@ private fun PermissionNotice(text: String, action: String, onAction: () -> Unit)
             color = PrayerSilencePalette.PrimaryText,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onAction) { Text(action, color = GreenPrimary) }
+        TextButton(onClick = onAction) { Text(action, color = AppAccent) }
     }
 }
 
@@ -477,7 +476,7 @@ private fun AdhanVoiceDialog(
                         RadioButton(
                             selected = voice == selected,
                             onClick = null,
-                            colors = RadioButtonDefaults.colors(selectedColor = GreenPrimary),
+                            colors = RadioButtonDefaults.colors(selectedColor = AppAccent),
                         )
                         Text(
                             text = AdhanSettings.voiceTitle(context, voice),
@@ -497,7 +496,7 @@ private fun AdhanVoiceDialog(
                             Icon(
                                 painter = painterResource(if (isListening) R.drawable.ic_stop else R.drawable.ic_play_arrow),
                                 contentDescription = stringResource(if (isListening) R.string.adhan_voice_stop_listening else R.string.adhan_voice_listen),
-                                tint = PrayerSilencePalette.InteractiveTeal,
+                                tint = PrayerSilencePalette.Interactive,
                             )
                         }
                     }
@@ -505,7 +504,7 @@ private fun AdhanVoiceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.adhan_close), color = GreenPrimary) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.adhan_close), color = AppAccent) }
         },
     )
 }

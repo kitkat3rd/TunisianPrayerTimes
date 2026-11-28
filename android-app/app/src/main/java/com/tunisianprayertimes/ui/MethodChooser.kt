@@ -49,8 +49,6 @@ import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.ui.theme.BannerBg
 import com.tunisianprayertimes.ui.theme.BannerStroke
 import com.tunisianprayertimes.ui.theme.BannerText
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import java.time.LocalDate
 
@@ -108,7 +106,7 @@ internal fun MethodChooserSheet(question: MethodQuestion, onAnswered: () -> Unit
                 Text(
                     stringResource(R.string.method_chooser_title),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    fontSize = 20.sp, fontWeight = FontWeight.Bold, color = GreenPrimaryDark,
+                    fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AppStrongAccent,
                 )
             }
             if (askMethods) {
@@ -138,10 +136,10 @@ internal fun MethodChooserSheet(question: MethodQuestion, onAnswered: () -> Unit
                         enabled = canSave,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("method_chooser_save"),
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GreenPrimaryDark),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppStrongAccent),
                     ) { Text(stringResource(R.string.method_chooser_save), fontWeight = FontWeight.Bold) }
                     TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.prayer_editor_cancel), color = GreenPrimaryDark)
+                        Text(stringResource(R.string.prayer_editor_cancel), color = AppStrongAccent)
                     }
                 }
             }
@@ -162,11 +160,11 @@ internal fun MethodConfirmBanner(question: MethodQuestion, onChoose: () -> Unit,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             TextButton(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.today_suggested_method, method), fontSize = 14.sp, color = GreenPrimaryDark)
+                Text(stringResource(R.string.today_suggested_method, method), fontSize = 14.sp, color = AppStrongAccent)
             }
             if (!question.hasChooser) {
                 TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.method_confirm_title), color = GreenPrimaryDark)
+                    Text(stringResource(R.string.method_confirm_title), color = AppStrongAccent)
                 }
             }
         }
@@ -192,14 +190,14 @@ internal fun MethodConfirmBanner(question: MethodQuestion, onChoose: () -> Unit,
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (question.hasChooser) {
                 TextButton(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.method_confirm_choose), color = GreenPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.method_confirm_choose), color = AppAccent, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.method_confirm_ok), color = GreenPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.method_confirm_ok), color = AppAccent, fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.location_confirm_change), color = GreenPrimaryDark)
+                    Text(stringResource(R.string.location_confirm_change), color = AppStrongAccent)
                 }
             }
         }

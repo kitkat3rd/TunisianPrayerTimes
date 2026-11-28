@@ -20,10 +20,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 
 @Composable
-internal fun AppInfoButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = GreenPrimaryDark) {
+internal fun AppInfoButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = AppStrongAccent) {
     IconButton(onClick = onClick, modifier = modifier.size(48.dp)) {
         Icon(
             painter = painterResource(R.drawable.ic_adhkar_info),
@@ -42,7 +41,7 @@ internal fun AppInfoButton(title: String, text: String, modifier: Modifier = Mod
         AlertDialog(
             onDismissRequest = { open = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = GreenPrimaryDark,
+            titleContentColor = AppStrongAccent,
             textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text(title) },
             text = { Text(text, modifier = Modifier.verticalScroll(rememberScrollState())) },

@@ -50,11 +50,7 @@ import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.place.PrayerPlace
-import com.tunisianprayertimes.ui.theme.BgCream
 import com.tunisianprayertimes.ui.theme.CardBg
-import com.tunisianprayertimes.ui.theme.CardBorder
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -220,7 +216,7 @@ fun OnboardingScreen(pickerRequestId: Int? = null, onFinish: () -> Unit) {
     }
     val hasLookupResult = currentMatch != null || denied || lookup == LocationLookup.Unavailable
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(BgCream).safeDrawingPadding(),
+        Modifier.fillMaxSize().background(AppBackground).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -239,9 +235,9 @@ fun OnboardingScreen(pickerRequestId: Int? = null, onFinish: () -> Unit) {
                     ) {
                         Icon(
                             painterResource(if (currentMatch != null) R.drawable.ic_location else R.drawable.ic_my_location),
-                            contentDescription = null, tint = GreenPrimary, modifier = Modifier.size(32.dp),
+                            contentDescription = null, tint = AppAccent, modifier = Modifier.size(32.dp),
                         )
-                        Text(title, fontSize = 28.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, color = GreenPrimaryDark)
+                        Text(title, fontSize = 28.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, color = AppStrongAccent)
                         if (matchDetails != null) Text(matchDetails, fontSize = 18.sp, lineHeight = 28.sp, color = TextDark)
                     }
                 } else {
@@ -262,7 +258,7 @@ fun OnboardingScreen(pickerRequestId: Int? = null, onFinish: () -> Unit) {
                         modifier = surface.focusRequester(primaryFocus)
                             .testTag(if (currentMatch != null) "onboarding_confirm_location" else "onboarding_location_pick"),
                         shape = shape,
-                        colors = ButtonDefaults.buttonColors(containerColor = GreenPrimaryDark, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppStrongAccent, contentColor = Color.White),
                         contentPadding = actionPadding,
                     ) {
                         PlaceActionContent(
@@ -281,10 +277,10 @@ fun OnboardingScreen(pickerRequestId: Int? = null, onFinish: () -> Unit) {
                     modifier = surface.focusRequester(secondaryFocus)
                         .testTag(if (denied || currentMatch != null) "onboarding_location_pick" else "onboarding_location_locate"),
                     shape = shape,
-                    border = BorderStroke(1.dp, if (denied) GreenPrimaryDark else GreenPrimary.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.dp, if (denied) AppStrongAccent else AppAccent.copy(alpha = 0.65f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (denied) GreenPrimaryDark else CardBg,
-                        contentColor = if (denied) Color.White else GreenPrimaryDark,
+                        containerColor = if (denied) AppStrongAccent else CardBg,
+                        contentColor = if (denied) Color.White else AppStrongAccent,
                     ),
                     contentPadding = actionPadding,
                 ) {
@@ -310,19 +306,19 @@ fun OnboardingScreen(pickerRequestId: Int? = null, onFinish: () -> Unit) {
                     Text(progress, fontSize = 15.sp, lineHeight = 22.sp, color = TextDark,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     if (preparationFailed) TextButton(onClick = { selection?.let(::select) }) {
-                        Text(stringResource(R.string.first_run_retry), color = GreenPrimaryDark)
+                        Text(stringResource(R.string.first_run_retry), color = AppStrongAccent)
                     }
                 }
             }
             Column(Modifier.fillMaxWidth()) {
                 Spacer(Modifier.height(16.dp))
-                HorizontalDivider(color = CardBorder)
+                HorizontalDivider(color = AppBorder)
                 TextButton(
                     onClick = { select(FirstRunPlace.Browse) },
                     enabled = selection != FirstRunPlace.Browse || preparationFailed,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .onFocusChanged { browseFocused = it.isFocused }.testTag("onboarding_browse"),
-                    colors = ButtonDefaults.textButtonColors(contentColor = GreenPrimaryDark),
+                    colors = ButtonDefaults.textButtonColors(contentColor = AppStrongAccent),
                 ) {
                     Text(
                         stringResource(R.string.first_run_browse), modifier = Modifier.fillMaxWidth(),

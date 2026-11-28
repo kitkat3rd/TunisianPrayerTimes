@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.DelegationLocator
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.GreenPrimary
 
 @Composable
 internal fun PrayerHeaderGpsAction(
@@ -66,7 +65,7 @@ internal fun PrayerHeaderGpsAction(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(48.dp).clip(CircleShape).background(GreenPrimary.copy(alpha = 0.08f))
+        modifier = Modifier.size(48.dp).clip(CircleShape).background(AppAccent.copy(alpha = 0.08f))
             .clickable(enabled = !locating && !preparingPlace && requestedChoice == null, role = Role.Button) {
                 when {
                     DelegationLocator.hasLocationPermission(context) -> {
@@ -86,12 +85,12 @@ internal fun PrayerHeaderGpsAction(
         if (locating || preparingPlace) {
             val label = stringResource(if (locating) R.string.onboarding_location_locating else R.string.gps_auto_detect)
             CircularProgressIndicator(
-                color = GreenPrimary, strokeWidth = 2.dp,
+                color = AppAccent, strokeWidth = 2.dp,
                 modifier = Modifier.size(22.dp).semantics { contentDescription = label },
             )
         } else {
             Icon(painterResource(R.drawable.ic_my_location), stringResource(R.string.gps_auto_detect),
-                Modifier.size(22.dp), tint = GreenPrimary)
+                Modifier.size(22.dp), tint = AppAccent)
         }
     }
     if (recoveryOpen) {

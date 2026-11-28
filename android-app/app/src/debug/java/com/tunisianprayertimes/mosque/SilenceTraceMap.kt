@@ -140,6 +140,8 @@ internal fun SilenceTraceMap(
             focused != null -> "الموضع المحدّد ظاهر على الخريطة."
             else -> "الحدث المحدّد بلا إحداثيات."
         }
+        val gridColor = Colors.SoftBorder
+        val routeColor = Colors.Interactive
         Canvas(Modifier.fillMaxSize().semantics { contentDescription = description }
             .pointerInput(fixes, centerMeters, scale, selected) {
                 detectTapGestures { tap ->
@@ -154,12 +156,12 @@ internal fun SilenceTraceMap(
             // Align grid to the middle of the current view to keep coordinates and spacing stable.
             var x = (size.width / 2) % stepPx
             while (x < size.width) {
-                drawLine(Colors.SoftBorder, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                 x += stepPx
             }
             var y = (size.height / 2) % stepPx
             while (y < size.height) {
-                drawLine(Colors.SoftBorder, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                 y += stepPx
             }
             val drawnLabels = mutableListOf<Rect>()
@@ -191,7 +193,7 @@ internal fun SilenceTraceMap(
             fixes.forEach { fix ->
                 if (fix.route) {
                     val p = screen(fix.meters)
-                    val color = if (fix.index <= selected) Colors.InteractiveTeal else Colors.Tick
+                    val color = if (fix.index <= selected) routeColor else Colors.Tick
                     if (fix.connected) previous?.let { drawLine(color, it, p, 2.2.dp.toPx()) }
                     drawCircle(color, 1.9.dp.toPx(), p)
                     previous = p
@@ -206,14 +208,14 @@ internal fun SilenceTraceMap(
                 val p = screen(focused.meters)
                 if (radius != null && radius.isFinite() && radius > 0) {
                     val r = (radius * scale).coerceAtMost((size.width + size.height).toDouble()).toFloat()
-                    drawCircle(Colors.Halo, r, p)
-                    drawCircle(Colors.InteractiveTeal.copy(alpha = 0.4f), r, p, style = Stroke(1.dp.toPx()))
+                    drawCircle(routeColor.copy(alpha = 31f / 255f), r, p)
+                    drawCircle(routeColor.copy(alpha = 0.4f), r, p, style = Stroke(1.dp.toPx()))
                 }
                 drawCircle(Colors.Surface, 7.dp.toPx(), p)
                 if (nearbyRoute >= 0) {
-                    drawCircle(Colors.InteractiveTeal, 6.dp.toPx(), p, style = Stroke(2.dp.toPx()))
+                    drawCircle(routeColor, 6.dp.toPx(), p, style = Stroke(2.dp.toPx()))
                 } else {
-                    drawCircle(if (focused.route) Colors.InteractiveTeal else Colors.GoldAccent, 5.dp.toPx(), p)
+                    drawCircle(if (focused.route) routeColor else Colors.GoldAccent, 5.dp.toPx(), p)
                 }
             }
         }

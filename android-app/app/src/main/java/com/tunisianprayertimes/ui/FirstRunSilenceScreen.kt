@@ -55,10 +55,6 @@ import com.tunisianprayertimes.mosque.MosqueReadiness
 import com.tunisianprayertimes.mosque.MosqueSettingsActivity
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
-import com.tunisianprayertimes.ui.theme.BgCream
-import com.tunisianprayertimes.ui.theme.CardBorder
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -129,7 +125,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
     val currentChoiceReady = ready && savedMode == selected
     val title = stringResource(R.string.first_silence_title)
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(BgCream).safeDrawingPadding()
+        Modifier.fillMaxSize().background(AppBackground).safeDrawingPadding()
             .testTag("onboarding_silence").semantics { paneTitle = title },
         contentAlignment = Alignment.Center,
     ) {
@@ -170,12 +166,12 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                         modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = GreenPrimaryDark,
+                        color = AppStrongAccent,
                     )
                     MosqueMethodChoices(selected, supportsMosques) { selected = it }
                 }
             }
-            HorizontalDivider(Modifier.padding(horizontal = sidePadding), color = CardBorder)
+            HorizontalDivider(Modifier.padding(horizontal = sidePadding), color = AppBorder)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -191,7 +187,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                     enabled = !awaitingSetup,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(setupTag),
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 ) {
                     Text(
                         stringResource(primaryLabel), fontWeight = FontWeight.SemiBold,
@@ -205,7 +201,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                     },
                     enabled = !awaitingSetup,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("onboarding_silence_continue"),
-                    colors = ButtonDefaults.textButtonColors(contentColor = GreenPrimaryDark),
+                    colors = ButtonDefaults.textButtonColors(contentColor = AppStrongAccent),
                 ) {
                     Text(
                         stringResource(if (requested) R.string.first_silence_turn_off else R.string.first_silence_decline),

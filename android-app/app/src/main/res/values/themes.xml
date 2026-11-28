@@ -13,4 +13,16 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
     </style>
+    <style name="ThemeOverlay.TunisianPrayerTimes.BlueTimePicker" parent="ThemeOverlay.MaterialComponents.TimePicker">
+        <item name="colorPrimary">@color/blue_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+    </style>
+    <style name="ThemeOverlay.TunisianPrayerTimes.RoseTimePicker" parent="ThemeOverlay.MaterialComponents.TimePicker">
+        <item name="colorPrimary">@color/rose_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+    </style>
+    <style name="ThemeOverlay.TunisianPrayerTimes.LilacTimePicker" parent="ThemeOverlay.MaterialComponents.TimePicker">
+        <item name="colorPrimary">@color/lilac_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+    </style>
 </resources>

@@ -53,7 +53,6 @@ import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.silence.SilenceEnds
-import com.tunisianprayertimes.ui.theme.NextPrayerBg
 import java.time.Instant
 import kotlin.math.roundToInt
 
@@ -360,7 +359,7 @@ private fun HeaderNameGroup(
                     modifier = Modifier
                         .align(Alignment.CenterVertically)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(NextPrayerBg)
+                        .background(AppSelectedFill)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
@@ -395,7 +394,7 @@ private fun SilenceSwitchRow(
                     Icon(
                         painter = painterResource(R.drawable.ic_check),
                         contentDescription = null,
-                        tint = PrayerSilencePalette.InteractiveTeal,
+                        tint = PrayerSilencePalette.Interactive,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -404,8 +403,8 @@ private fun SilenceSwitchRow(
             },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = PrayerSilencePalette.InteractiveTeal,
-                checkedBorderColor = PrayerSilencePalette.InteractiveTeal,
+                checkedTrackColor = PrayerSilencePalette.Interactive,
+                checkedBorderColor = PrayerSilencePalette.Interactive,
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = PrayerSilencePalette.InactiveTrack,
                 uncheckedBorderColor = PrayerSilencePalette.InactiveTrack,
@@ -814,7 +813,7 @@ private fun SilenceDurationLabel(
             },
             fontSize = PrayerSilenceTypography.Duration,
             fontWeight = FontWeight.SemiBold,
-            color = PrayerSilencePalette.InteractiveTeal,
+            color = PrayerSilencePalette.Interactive,
             // The phrase itself keeps its natural Arabic ordering.
             style = TextStyle(fontFamily = AppFontFamily, textDirection = TextDirection.Content),
             maxLines = 1,

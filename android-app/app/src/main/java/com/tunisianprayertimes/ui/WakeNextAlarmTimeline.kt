@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.formatArabicMinutes
 import com.tunisianprayertimes.ui.theme.Gold
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -401,7 +400,7 @@ private fun TimelineNode(isMain: Boolean, isAwakeCheck: Boolean, state: WakeStop
         else -> null
     }
     val iconTint = when {
-        next -> GreenPrimaryDark
+        next -> AppStrongAccent
         isMain && rung -> StopGold.copy(alpha = 0.8f)
         isMain -> StopGold
         else -> Color.White.copy(alpha = 0.85f)

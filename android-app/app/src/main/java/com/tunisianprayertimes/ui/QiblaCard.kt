@@ -127,12 +127,8 @@ import com.tunisianprayertimes.normalizeDegrees
 import com.tunisianprayertimes.screenTiltDegrees
 import com.tunisianprayertimes.shortestSignedAngleDegrees
 import com.tunisianprayertimes.validCoordinates
-import com.tunisianprayertimes.ui.theme.BgCream
-import com.tunisianprayertimes.ui.theme.CardBorder
 import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.GoldLight
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import kotlinx.coroutines.Dispatchers
@@ -727,7 +723,9 @@ private fun QiblaHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(GreenPrimary, GreenPrimaryDark, QiblaHeroBottom)))
+            .background(Brush.verticalGradient(listOf(
+                AppAccent, AppStrongAccent, appearanceColor(QiblaHeroBottom, LocalAppAppearance.current.heroShade),
+            )))
             .border(1.dp, Gold.copy(alpha = 0.24f), shape)
             .padding(horizontal = 14.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -905,6 +903,9 @@ private fun QiblaCompassDial(
                 }
                 .size(dialSize),
         ) {
+            val hubColor = AppBackground
+            val alignedHubColor = appearanceColor(QiblaHubAligned, AppSelectedFill)
+            val alignedRingColor = AppAccent
             Canvas(modifier = Modifier.matchParentSize()) {
                 val px = { value: Dp -> value.toPx() * scale }
                 val bezelRadius = size.minDimension / 2f - px(QIBLA_BEZEL_INSET)
@@ -1025,12 +1026,12 @@ private fun QiblaCompassDial(
                 }
 
                 drawCircle(
-                    color = if (isAligned) QiblaHubAligned else BgCream,
+                    color = if (isAligned) alignedHubColor else hubColor,
                     radius = hubRadius,
                     center = center,
                 )
                 drawCircle(
-                    color = if (isAligned) GreenPrimary else Gold.copy(alpha = 0.6f),
+                    color = if (isAligned) alignedRingColor else Gold.copy(alpha = 0.6f),
                     radius = hubRadius,
                     center = center,
                     style = Stroke(width = px(1.5.dp)),
@@ -1053,7 +1054,7 @@ private fun QiblaCompassDial(
                             alpha = if (hasGuidance) 1f else 0.55f
                         }
                         .clip(CircleShape)
-                        .background(BgCream)
+                        .background(AppBackground)
                         .border(1.5.dp, if (isAligned) GoldLight else Gold, CircleShape),
                 ) {
                     Image(
@@ -1078,14 +1079,14 @@ private fun QiblaDialHub(turnDegrees: Double?, hasGuidance: Boolean, isAligned: 
             Icon(
                 painter = painterResource(R.drawable.ic_check),
                 contentDescription = null,
-                tint = if (isAligned) GreenPrimary else TextMuted,
+                tint = if (isAligned) AppAccent else TextMuted,
                 modifier = Modifier.size(30.dp),
             )
         } else {
             Text(
                 text = turnAmount?.let { amount -> "$amount°" } ?: QIBLA_NO_DEGREES,
                 fontSize = 26.sp,
-                color = if (turnAmount != null) GreenPrimaryDark else TextMuted,
+                color = if (turnAmount != null) AppStrongAccent else TextMuted,
                 fontWeight = FontWeight.Bold,
                 lineHeight = 30.sp,
             )
@@ -1100,7 +1101,7 @@ private fun QiblaDialHub(turnDegrees: Double?, hasGuidance: Boolean, isAligned: 
                 },
             ),
             fontSize = 11.sp,
-            color = if (isAligned) GreenPrimary else TextMuted,
+            color = if (isAligned) AppAccent else TextMuted,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 14.sp,
         )
@@ -1132,12 +1133,12 @@ private fun QiblaStandardBadge() {
     Text(
         text = stringResource(R.string.qibla_method_standard),
         fontSize = 11.sp,
-        color = GreenPrimary,
+        color = AppAccent,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 14.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(QiblaToggleTrack)
+            .background(appearanceColor(QiblaToggleTrack, AppSelectedFill))
             .padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
@@ -1210,7 +1211,7 @@ private fun QiblaMethodSheet(
                     text = stringResource(R.string.qibla_method_sheet_title),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = GreenPrimaryDark,
+                    color = AppStrongAccent,
                     modifier = Modifier.weight(1f),
                 )
                 AppInfoButton(
@@ -1270,8 +1271,8 @@ private fun QiblaMethodChoice(
                 },
             )
             .clip(shape)
-            .background(if (selected) QiblaChoiceSelected else Color.White)
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) GreenPrimary else CardBorder, shape)
+            .background(if (selected) appearanceColor(QiblaChoiceSelected, AppBackground) else Color.White)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) AppAccent else AppBorder, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(14.dp),
     ) {
@@ -1291,7 +1292,7 @@ private fun QiblaMethodChoice(
                 Text(
                     text = stringResource(qiblaMethodNameRes(method)),
                     fontSize = 15.sp,
-                    color = GreenPrimaryDark,
+                    color = AppStrongAccent,
                     fontWeight = FontWeight.Bold,
                 )
                 if (method == QiblaMethod.GreatCircle) {
@@ -1316,7 +1317,7 @@ private fun QiblaMethodChoice(
                 ?.let { degrees -> stringResource(R.string.qibla_degrees_value, roundedCompassDegree(degrees).toDouble()) }
                 ?: QIBLA_NO_DEGREES,
             fontSize = 18.sp,
-            color = if (selected) GreenPrimaryDark else TextMuted,
+            color = if (selected) AppStrongAccent else TextMuted,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1328,14 +1329,14 @@ private fun QiblaRadioMark(selected: Boolean) {
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(20.dp)
-            .border(2.dp, if (selected) GreenPrimaryDark else CardBorder, CircleShape),
+            .border(2.dp, if (selected) AppStrongAccent else AppBorder, CircleShape),
     ) {
         if (selected) {
             Box(
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(GreenPrimaryDark),
+                    .background(AppStrongAccent),
             )
         }
     }

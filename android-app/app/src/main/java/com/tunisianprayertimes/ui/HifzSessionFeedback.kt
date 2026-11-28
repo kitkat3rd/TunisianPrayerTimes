@@ -52,9 +52,9 @@ internal fun HifzSessionFeedback(
         },
         modifier = Modifier.testTag("hifz_session_save_error"),
     )
-    val textColor = if (problem != null) MaterialTheme.colorScheme.onErrorContainer else GreenPrimaryDark
+    val textColor = if (problem != null) MaterialTheme.colorScheme.onErrorContainer else AppStrongAccent
     Surface(
-        color = if (problem != null) MaterialTheme.colorScheme.errorContainer else AdhkarSoftGreen,
+        color = if (problem != null) MaterialTheme.colorScheme.errorContainer else AdhkarTintedSurface,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }
             .testTag("hifz_session_feedback"),

@@ -383,7 +383,7 @@ private fun StepperButton(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = PrayerSilencePalette.InteractiveTeal,
+            tint = PrayerSilencePalette.Interactive,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -495,7 +495,7 @@ private fun EndpointModeOption(
             .background(if (selected) PrayerSilencePalette.Surface else Color.Transparent)
             .border(
                 1.dp,
-                if (selected) PrayerSilencePalette.InteractiveTeal else Color.Transparent,
+                if (selected) PrayerSilencePalette.Interactive else Color.Transparent,
                 shape,
             )
             .selectable(

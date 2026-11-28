@@ -161,15 +161,15 @@ internal fun QuranResultStepper(
     val index = search.current
     // Only while the page in view is the one the list's current result opened.
     if (found == null || visible.getOrNull(index)?.hit != found) return
-    HorizontalDivider(color = CardBorder)
+    HorizontalDivider(color = AppBorder)
     Row(
-        Modifier.fillMaxWidth().background(AdhkarSoftGreen).padding(horizontal = 4.dp).testTag("quran_result_stepper"),
+        Modifier.fillMaxWidth().background(AdhkarTintedSurface).padding(horizontal = 4.dp).testTag("quran_result_stepper"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TextButton(onClick = { onOpen(index - 1) }, enabled = index > 0, modifier = Modifier.testTag("quran_result_previous")) { Text("السابق") }
         Text(
             "نتيجة ${quranNumber(index + 1)} من ${quranNumber(visible.size)}",
-            Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 13.sp, color = GreenPrimaryDark,
+            Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 13.sp, color = AppStrongAccent,
         )
         TextButton(onClick = { onOpen(index + 1) }, enabled = index < visible.lastIndex, modifier = Modifier.testTag("quran_result_next")) { Text("التالي") }
         TextButton(onClick = onList) { Text("القائمة") }
@@ -232,7 +232,7 @@ internal fun QuranSearchSheet(
         search.results.groupingBy { it.surahName }.eachCount().entries
             .sortedWith(compareBy({ -it.value }, { it.key })).take(12)
     }
-    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         Column(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp)) {
             QuranPanelHeader("البحث في القرآن", onDismiss) {
                 AppInfoButton(title = "البحث في القرآن", onClick = { showSearchInfo = true })
@@ -288,7 +288,7 @@ internal fun QuranSearchSheet(
                 if (search.query.isBlank() && recents.isNotEmpty()) {
                     item {
                         BesideOrBelow(Modifier.fillMaxWidth(), leading = {
-                            Text("آخر ما بحثت عنه", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimary)
+                            Text("آخر ما بحثت عنه", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppAccent)
                         }) {
                             TextButton(onClick = onClearRecents) { Text("امسح السجل", fontSize = 12.sp) }
                         }
@@ -371,11 +371,11 @@ private fun QuranSearchLocationRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimary)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppAccent)
             if (detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = TextMuted)
         }
         if (location !is QuranGoTo.Page) IconButton(onClick = { onOpen(true) }) {
-            Icon(painterResource(R.drawable.ic_play_arrow), "الاستماع إلى $title", tint = GreenPrimary)
+            Icon(painterResource(R.drawable.ic_play_arrow), "الاستماع إلى $title", tint = AppAccent)
         }
     }
 }
@@ -408,13 +408,13 @@ private fun QuranSearchResultRow(result: QuranSearchResult, query: String, onCli
             BesideOrBelow(Modifier.weight(1f), minLeadingEms = 8f, leading = {
                 Text(
                     "${result.surahName} · ${quranVerseLabel(result.verses)}",
-                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimary,
+                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppAccent,
                 )
             }) {
                 Text(quranPageLabel(result.page), Modifier.padding(start = 8.dp), fontSize = 12.sp, color = TextMuted)
             }
             IconButton(onClick = onPlay) {
-                Icon(painterResource(R.drawable.ic_play_arrow), when (result.verses.size) { 1 -> "الاستماع إلى الآية"; 2 -> "الاستماع إلى الآيتين"; else -> "الاستماع إلى الآيات" }, tint = GreenPrimary)
+                Icon(painterResource(R.drawable.ic_play_arrow), when (result.verses.size) { 1 -> "الاستماع إلى الآية"; 2 -> "الاستماع إلى الآيتين"; else -> "الاستماع إلى الآيات" }, tint = AppAccent)
             }
         }
         Text(text, Modifier.padding(top = 8.dp), fontFamily = QuranMushafFont, fontSize = 22.sp, lineHeight = 36.sp, color = TextDark)

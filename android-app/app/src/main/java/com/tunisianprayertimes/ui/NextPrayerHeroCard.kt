@@ -115,7 +115,8 @@ internal fun NextPrayerHeroCard(
         MosqueReadiness.locationIssue(issue)
     val phoneStatus = phoneStatusNoticeText(context, isPhoneSilenced, hasDnd, silenceReason,
         showMissingDnd = false, nowMillis = currentTimeMillis)
-    val shade = if (isPhoneSilenced) Color(0xFF302536) else Color(0xFF002A29)
+    val appearance = LocalAppAppearance.current
+    val shade = if (isPhoneSilenced) Color(0xFF302536) else appearance.heroShade
     HeroCardSurface(
         modifier = Modifier.testTag(TestTags.STATUS_CARD),
         crescentCenter = DpOffset(38.dp, 28.dp),

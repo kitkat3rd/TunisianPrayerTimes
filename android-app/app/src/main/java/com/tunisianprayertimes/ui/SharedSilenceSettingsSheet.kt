@@ -184,7 +184,7 @@ internal fun SharedSilenceSettingsSheet(
                                 checked = checked,
                                 onCheckedChange = null,
                                 colors = CheckboxDefaults.colors(
-                                    checkedColor = PrayerSilencePalette.InteractiveTeal,
+                                    checkedColor = PrayerSilencePalette.Interactive,
                                     uncheckedColor = PrayerSilencePalette.InactiveTrack,
                                     checkmarkColor = Color.White,
                                 ),
@@ -259,7 +259,7 @@ internal fun SharedSilenceSettingsSheet(
                         modifier = modifier.heightIn(min = 48.dp),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = PrayerSilencePalette.InteractiveTeal,
+                            containerColor = PrayerSilencePalette.Interactive,
                         ),
                     ) {
                         Text(applyLabel, fontWeight = FontWeight.Bold)

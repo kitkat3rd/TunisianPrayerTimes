@@ -98,6 +98,30 @@ internal fun SilencePolygon.singleExteriorCrossing(from: GeoPoint, to: GeoPoint)
     return crossing
 }
 
+/** Two measured exterior crossings immediately on either side of one convex corner. */
+internal fun SilencePolygon.crossingsNearConvexCorner(
+    first: ExteriorCrossing, second: ExteriorCrossing, maxDistance: Double,
+): Boolean {
+    val ring = openRing(exterior)
+    val i = first.segmentIndex
+    val j = second.segmentIndex
+    if (i !in ring.indices || j !in ring.indices || !maxDistance.isFinite() || maxDistance <= 0 ||
+        !first.point.isValid() || !second.point.isValid()) return false
+    val shared = when {
+        (i + 1) % ring.size == j -> j
+        (j + 1) % ring.size == i -> i
+        else -> return false
+    }
+    val corner = ring[shared]
+    if (first.point.distanceFrom(corner) > maxDistance || second.point.distanceFrom(corner) > maxDistance ||
+        first.point.distanceFrom(second.point) > maxDistance) return false
+    val turn = signedArea2(ring[(shared + ring.size - 1) % ring.size], corner, ring[(shared + 1) % ring.size])
+    if (kotlin.math.abs(turn) <= 1e-14) return false
+    // Using one vertex as origin keeps the signed area stable for small buildings away from (0, 0).
+    val area = ring.indices.sumOf { k -> signedArea2(ring.first(), ring[k], ring[(k + 1) % ring.size]) }
+    return turn * area > 0
+}
+
 private fun openRing(ring: List<GeoPoint>): List<GeoPoint> =
     if (ring.size > 1 && ring.first() == ring.last()) ring.dropLast(1) else ring
 

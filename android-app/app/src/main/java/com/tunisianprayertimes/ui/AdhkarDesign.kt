@@ -49,14 +49,17 @@ private fun TextStyle.adhkarUi() = copy(fontFamily = AppFontFamily,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     platformStyle = PlatformTextStyle(includeFontPadding = false))
 
-// Calm teal and warm accents layered on the app's cream, green, and gold palette.
-internal val AdhkarHeading = Color(0xFF123F3A)
+internal val AdhkarHeading: Color
+    @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFF123F3A), LocalAppAppearance.current.primaryText)
 internal val AdhkarSurface = Color(0xFFFFFFFF)
-internal val AdhkarBorder = Color(0xFFE8E7DF)
-internal val AdhkarSoftGreen = Color(0xFFE6F0EA)
+internal val AdhkarBorder: Color
+    @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFFE8E7DF), AppBorder)
+internal val AdhkarTintedSurface: Color
+    @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFFE6F0EA), AppSelectedFill)
 internal val AdhkarSoftGold = Color(0xFFFBF1D8)
 internal val AdhkarGoldAccent = Color(0xFFE3A93C)
-internal val AdhkarRingTrack = Color(0xFFDCE8E1)
+internal val AdhkarRingTrack: Color
+    @Composable @ReadOnlyComposable get() = appearanceColor(Color(0xFFDCE8E1), AppBorder)
 internal val AdhkarHeart = Color(0xFFE23B3B)
 
 @Composable internal fun AdhkarTheme(content: @Composable () -> Unit) {
@@ -64,7 +67,7 @@ internal val AdhkarHeart = Color(0xFFE23B3B)
     val p = adhkarPaletteOf(app)
     // The app theme leaves these roles at Material's lavender defaults; dialogs, menus and chips read them.
     val scheme = app.copy(surfaceContainerHigh = AdhkarSurface, surfaceContainer = AdhkarSurface,
-        secondaryContainer = AdhkarSoftGreen, onSecondaryContainer = AdhkarHeading)
+        secondaryContainer = AdhkarTintedSurface, onSecondaryContainer = AdhkarHeading)
     val t = MaterialTheme.typography
     val typography = Typography(
         displayLarge = t.displayLarge.adhkarUi(), displayMedium = t.displayMedium.adhkarUi(), displaySmall = t.displaySmall.adhkarUi(),

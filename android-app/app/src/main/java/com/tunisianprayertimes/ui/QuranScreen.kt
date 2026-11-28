@@ -353,7 +353,7 @@ fun QuranScreen(
     }
     AdhkarTheme {
         Box(
-            modifier.fillMaxSize().background(BgCream).statusBarsPadding()
+            modifier.fillMaxSize().background(AppBackground).statusBarsPadding()
                 .padding(horizontal = side).consumeWindowInsets(PaddingValues(horizontal = side)),
         ) {
             val scans = pages
@@ -835,6 +835,12 @@ private fun QuranReader(
     }
     /** The page the reader was on when the review opened: the review on the page turns back to it at the end. */
     var reviewFromPage by rememberSaveable { mutableStateOf<Int?>(null) }
+    /** The notebook as it stood when the review open was started from it ([HifzNotebookPlace.encode]); null otherwise. */
+    var notebookReturnCode by rememberSaveable { mutableStateOf<String?>(null) }
+    /** That place, for the notebook opening again once its review closed; used once, then cleared. */
+    var notebookReopenCode by rememberSaveable { mutableStateOf<String?>(null) }
+    /** Where the notebook stood as a review is asked for from it, taken up when that review starts. */
+    val pendingNotebookPlace = remember { arrayOfNulls<HifzNotebookPlace>(1) }
     /** A fix opened over the review or the notebook, which stay where they were. */
     var stackedFix by rememberSaveable { mutableStateOf<Long?>(null) }
     /** The notebook's points as listed when a fix was opened from it, «id,id,…»: the fix goes on through them. */
@@ -1878,6 +1884,9 @@ private fun QuranReader(
      */
     fun startReview(first: HifzPoint? = null) {
         if (hifzSessions.savingAnswer) return
+        // Started from the notebook: closing it goes back there. From anywhere else: to the mushaf.
+        notebookReturnCode = pendingNotebookPlace[0]?.encode()
+        pendingNotebookPlace[0] = null
         scope.launch {
             hifzSessions.initialize()
             hifzSessions.usePhone()
@@ -1969,9 +1978,21 @@ private fun QuranReader(
             pager.scrollToPage(back)
         }
         hifzSessions.close()
+        // A review started from the notebook closes back to it, its tab, search, filter and place as they were; one
+        // ending on a verse to show ([backToPage] false) goes to that verse.
+        val notebookPlace = notebookReturnCode.takeIf { backToPage }
+        notebookReturnCode = null
+        if (notebookPlace != null) {
+            notebookReopenCode = notebookPlace
+            panel = "hifz"
+        }
     }
 
     endReviewNow[0] = { back -> endReview(backToPage = back) }
+    // The notebook's place is for the one opening after its review: gone once the hub closes or gives way.
+    LaunchedEffect(panel) {
+        if (panel != "hifz" && panel != "hifz:record") notebookReopenCode = null
+    }
     val reviewActions = object : HifzReviewActions by hifzSessions.reviewActions {
         // Seen today; the time comes with [seen], which a test's own «أظهر» leaves out.
         override fun exposed(verses: Set<QuranVerseReference>) { updateLearning { it.exposeToday(verses) } }
@@ -2001,6 +2022,19 @@ private fun QuranReader(
         }
         override fun leaveCard() = leaveReviewCard()
         override fun more() = startReview()
+        override fun listenable(ids: List<Long>): List<Long> {
+            // As the notebook's listening: no point whose recitation would answer a question still waiting.
+            val all = HifzRepository.points.value
+            return all.listenable(all.filter { it.id in ids }, today, hifzNow, eligibleDueIds).map { it.id }
+        }
+        override fun returnsToNotebook() = notebookReturnCode != null
+        override fun offersCorrection() = true
+        // Over the end card, which stays; behind the question it would answer when another one's waits.
+        override fun correction(point: HifzPoint) {
+            fixGate = point.id.takeIf { spoils(point) != null }
+            fixOrder = ""
+            stackedFix = point.id
+        }
         override fun listenTo(ids: List<Long>) {
             // The checks are done: the review gives way to the reader, whose page follows the recitation, and the
             // listener's own place comes back once it ends.
@@ -2018,6 +2052,8 @@ private fun QuranReader(
      */
     fun startListReview(order: List<Long>, lead: Boolean = false) {
         if (hifzSessions.savingAnswer) return
+        notebookReturnCode = pendingNotebookPlace[0]?.encode()
+        pendingNotebookPlace[0] = null
         scope.launch {
             hifzSessions.initialize()
             hifzSessions.usePhone()
@@ -2559,7 +2595,7 @@ private fun QuranReader(
                     Box(Modifier.fillMaxWidth().height(2.dp), contentAlignment = Alignment.BottomCenter) {
                         // Search, recitation and verse selection are still being prepared behind the page.
                         if (!detailsFailing && (catalog == null || highlights == null)) {
-                            LinearProgressIndicator(Modifier.fillMaxSize().testTag("quran_preparing"), color = GreenPrimary, trackColor = CardBorder)
+                            LinearProgressIndicator(Modifier.fillMaxSize().testTag("quran_preparing"), color = AppAccent, trackColor = AppBorder)
                         }
                     }
                 }
@@ -2855,10 +2891,10 @@ private fun QuranReader(
                 // page waits under a plain cover rather than show the verses to recite.
                 if ((reviewActive && !hifzSessions.initialized) || ((reviewActive || reviewMode || (eligibleDueIds.isNotEmpty() && panel == null)) &&
                         !detailsFailing && (catalog == null || highlights == null)) || (duePagePoints.isNotEmpty() && highlights == null)) Box(
-                    Modifier.matchParentSize().background(BgCream).pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } },
+                    Modifier.matchParentSize().background(AppBackground).pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (!detailsFailing) CircularProgressIndicator(color = GreenPrimary)
+                    if (!detailsFailing) CircularProgressIndicator(color = AppAccent)
                 }
                 if (media != null && !pagesReady && media.pages != null) QuranPagesEmptyState(
                     media,
@@ -2894,12 +2930,12 @@ private fun QuranReader(
                                 if (target != null) scope.launch { autoTurned = target - 1; pager.animateScrollToPage(target - 1) }
                             },
                             colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-                            border = BorderStroke(1.dp, GreenPrimary),
+                            border = BorderStroke(1.dp, AppAccent),
                             modifier = Modifier.padding(bottom = 12.dp).testTag("quran_return_pill"),
                         ) {
-                            Icon(painterResource(R.drawable.ic_quran_locate), null, Modifier.size(18.dp), tint = GreenPrimary)
+                            Icon(painterResource(R.drawable.ic_quran_locate), null, Modifier.size(18.dp), tint = AppAccent)
                             Spacer(Modifier.width(8.dp))
-                            Text("عد إلى الآية المتلوّة", color = GreenPrimary, fontWeight = FontWeight.SemiBold)
+                            Text("عد إلى الآية المتلوّة", color = AppAccent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     when {
@@ -3404,6 +3440,9 @@ private fun QuranReader(
             later = hifzLaterTimes,
             continueDailyReview = hifzSessions.dailyCanContinue(eligibleDueIds),
             continueListLeft = hifzSessions.listLeft(),
+            // The notebook as a review started from it left it: the sheet takes it as it opens.
+            returnTo = HifzNotebookPlace.decode(notebookReopenCode),
+            onLeaveForReview = { pendingNotebookPlace[0] = it },
             actions = object : HifzHomeActions {
                 override fun recordShown() { if (panel == "hifz:record") panel = "hifz" }
                 override fun continueReview() = continueSharedReview()
@@ -3750,14 +3789,14 @@ private fun QuranHeader(
     val searchInBar = inBar >= 4
     Row(
         // Taller only with large text, which would otherwise cut the page's line off.
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(BgCream).padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(AppBackground).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
             Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(enabled = catalogReady, onClickLabel = "فتح الفهرس", onClick = onLocation)
                 .padding(vertical = 2.dp).testTag("quran_location"),
         ) {
-            Text("$title ▾", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$title ▾", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // With large text the full line would cut off the hizb: the shorter one then. The page's own violet marks
             // show its points: no count of them here.
             var compact by remember(subtitle) { mutableStateOf(false) }
@@ -3776,11 +3815,11 @@ private fun QuranHeader(
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier.size(33.dp).clip(CircleShape).background(if (reviewMode) GreenPrimary else Color.Transparent),
+                Modifier.size(33.dp).clip(CircleShape).background(if (reviewMode) AppAccent else Color.Transparent),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(R.drawable.ic_quran_review), null, Modifier.size(20.dp),
-                    tint = when { reviewMode -> Color.White; catalogReady -> GreenPrimary; else -> TextMuted })
+                    tint = when { reviewMode -> Color.White; catalogReady -> AppAccent; else -> TextMuted })
             }
         }
         // «استمع» in the bar, rather than a player always there: the dock comes with the recitation this starts. Filled
@@ -3790,28 +3829,28 @@ private fun QuranHeader(
             modifier = button.semantics { contentDescription = if (listenBusy) "جارٍ تجهيز التلاوة" else listenLabel }.testTag("quran_listen"),
         ) {
             when {
-                listenBusy -> CircularProgressIndicator(Modifier.size(20.dp), color = GreenPrimary, strokeWidth = 2.dp)
+                listenBusy -> CircularProgressIndicator(Modifier.size(20.dp), color = AppAccent, strokeWidth = 2.dp)
                 // Listening now: filled, and a tap opens the player; the dock already has the pause.
                 listen == QuranPlayAction.Pause -> Box(
-                    Modifier.size(33.dp).clip(CircleShape).background(GreenPrimary), contentAlignment = Alignment.Center,
+                    Modifier.size(33.dp).clip(CircleShape).background(AppAccent), contentAlignment = Alignment.Center,
                 ) {
                     Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(19.dp), tint = Color.White)
                 }
                 else -> Icon(
                     painterResource(R.drawable.ic_quran_headphones), null, icon,
-                    tint = if (listen == QuranPlayAction.None) TextMuted else GreenPrimary,
+                    tint = if (listen == QuranPlayAction.None) TextMuted else AppAccent,
                 )
             }
         }
         if (searchInBar) IconButton(onClick = onSearch, enabled = catalogReady, modifier = button.testTag("quran_search")) {
-            Icon(painterResource(R.drawable.ic_adhkar_search), "بحث", icon, tint = if (catalogReady) GreenPrimary else TextMuted)
+            Icon(painterResource(R.drawable.ic_adhkar_search), "بحث", icon, tint = if (catalogReady) AppAccent else TextMuted)
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = button.testTag("quran_menu")) {
                 BadgedBox(badge = { if (hifzDue > 0) Badge(containerColor = QuranHifzViolet) }) {
                     Icon(
                         painterResource(R.drawable.ic_quran_more_vert),
-                        if (hifzDue > 0) "خيارات القراءة · ${hifzCountLabel(hifzDue)} للمراجعة الآن" else "خيارات القراءة", icon, tint = GreenPrimary,
+                        if (hifzDue > 0) "خيارات القراءة · ${hifzCountLabel(hifzDue)} للمراجعة الآن" else "خيارات القراءة", icon, tint = AppAccent,
                     )
                 }
             }
@@ -3819,7 +3858,7 @@ private fun QuranHeader(
                 // Those the bar had no room for, first.
                 if (!searchInBar) DropdownMenuItem(
                     text = { Text("بحث") }, onClick = { menu = false; onSearch() }, enabled = catalogReady,
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_adhkar_search), null, Modifier.size(21.dp), tint = GreenPrimary) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_adhkar_search), null, Modifier.size(21.dp), tint = AppAccent) },
                     modifier = Modifier.testTag("quran_menu_search"),
                 )
                 // A tap on the page's margin hides the tools too; «استمع» took this button's place in the bar.
@@ -3858,7 +3897,7 @@ private fun QuranHeader(
             }
         }
     }
-    HorizontalDivider(color = CardBorder)
+    HorizontalDivider(color = AppBorder)
 }
 
 /** After a search result opened: the header walks through the results instead of a second bar. */
@@ -3866,22 +3905,22 @@ private fun QuranHeader(
 private fun QuranSearchHeader(index: Int, total: Int, query: String, onOpen: (Int) -> Unit, onList: () -> Unit, onClose: () -> Unit) {
     Row(
         // Taller only with large text, which would otherwise cut the query's line off.
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(AdhkarSoftGreen).padding(start = 16.dp, end = 4.dp).testTag("quran_result_stepper"),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(AdhkarTintedSurface).padding(start = 16.dp, end = 4.dp).testTag("quran_result_stepper"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "فتح قائمة النتائج", onClick = onList)) {
-            Text("نتيجة ${index + 1} من $total", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+            Text("نتيجة ${index + 1} من $total", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
             Text("«$query»", fontSize = 12.sp, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = { onOpen(index - 1) }, enabled = index > 0, modifier = Modifier.testTag("quran_result_previous")) {
-            Icon(painterResource(R.drawable.ic_adhkar_back), "النتيجة السابقة", tint = if (index > 0) GreenPrimary else TextMuted)
+            Icon(painterResource(R.drawable.ic_adhkar_back), "النتيجة السابقة", tint = if (index > 0) AppAccent else TextMuted)
         }
         IconButton(onClick = { onOpen(index + 1) }, enabled = index < total - 1, modifier = Modifier.testTag("quran_result_next")) {
-            Icon(painterResource(R.drawable.ic_adhkar_next), "النتيجة التالية", tint = if (index < total - 1) GreenPrimary else TextMuted)
+            Icon(painterResource(R.drawable.ic_adhkar_next), "النتيجة التالية", tint = if (index < total - 1) AppAccent else TextMuted)
         }
         IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_adhkar_close), "إنهاء البحث", tint = TextMuted) }
     }
-    HorizontalDivider(color = CardBorder)
+    HorizontalDivider(color = AppBorder)
 }
 
 /**
@@ -3909,7 +3948,7 @@ private fun quranSnackbarActionBelow(label: String?, message: String): Boolean {
 private fun QuranBubble(text: String) {
     Text(
         text,
-        Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(8.dp)).background(GreenPrimaryDark).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(8.dp)).background(AppStrongAccent).padding(horizontal = 10.dp, vertical = 6.dp),
         color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
     )
 }
@@ -3931,12 +3970,12 @@ private fun QuranReviewOnPage(away: Boolean, onBack: () -> Unit, folded: Boolean
         OutlinedButton(
             onClick = onBack,
             colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-            border = BorderStroke(1.dp, GreenPrimary),
+            border = BorderStroke(1.dp, AppAccent),
             modifier = Modifier.padding(top = 4.dp).testTag("hifz_review_back_to_point"),
         ) {
-            Icon(painterResource(R.drawable.ic_quran_locate), null, Modifier.size(18.dp), tint = GreenPrimary)
+            Icon(painterResource(R.drawable.ic_quran_locate), null, Modifier.size(18.dp), tint = AppAccent)
             Spacer(Modifier.width(8.dp))
-            Text("عد إلى الموضع", color = GreenPrimary, fontWeight = FontWeight.SemiBold)
+            Text("عد إلى الموضع", color = AppAccent, fontWeight = FontWeight.SemiBold)
         }
     }
     AnimatedVisibility(!away || !folded, enter = enter, exit = exit, label = "hifzReviewFade") {
@@ -3975,7 +4014,7 @@ private fun QuranDueBanner(title: String, onAsk: () -> Unit, onRead: () -> Unit,
         // Short of room, with large text in landscape, the words scroll and the two buttons keep their place.
         Text(
             title, Modifier.weight(1f, fill = false).then(if (largeText()) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onAsk, modifier = Modifier.heightIn(min = 48.dp).testTag("quran_due_banner_ask")) { Text("راجع أولًا") }
@@ -3987,7 +4026,7 @@ private fun QuranDueBanner(title: String, onAsk: () -> Unit, onRead: () -> Unit,
 @Composable
 private fun QuranHint(text: String, onClose: () -> Unit) {
     Row(
-        Modifier.padding(horizontal = 24.dp, vertical = 12.dp).clip(RoundedCornerShape(12.dp)).background(GreenPrimaryDark)
+        Modifier.padding(horizontal = 24.dp, vertical = 12.dp).clip(RoundedCornerShape(12.dp)).background(AppStrongAccent)
             .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("quran_hint"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -4010,7 +4049,7 @@ private fun QuranTextSizeBar(value: Float, followsPhone: Boolean, onChange: (Flo
     val percent = "${(value * 100).roundToInt()}%"
     Column(
         Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)
-            .border(1.dp, CardBorder, RoundedCornerShape(14.dp)).padding(horizontal = 8.dp, vertical = 4.dp).testTag("quran_text_size"),
+            .border(1.dp, AppBorder, RoundedCornerShape(14.dp)).padding(horizontal = 8.dp, vertical = 4.dp).testTag("quran_text_size"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4018,7 +4057,7 @@ private fun QuranTextSizeBar(value: Float, followsPhone: Boolean, onChange: (Flo
             Text(
                 ltr(percent),
                 Modifier.widthIn(min = 72.dp).semantics { contentDescription = "حجم الخط $percent"; liveRegion = LiveRegionMode.Polite },
-                textAlign = TextAlign.Center, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, maxLines = 1,
+                textAlign = TextAlign.Center, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 1,
             )
             TextButton(onClick = { larger?.let(onChange) }, enabled = larger != null, modifier = Modifier.testTag("quran_text_larger")) { Text("تكبير") }
         }
@@ -5401,7 +5440,7 @@ internal fun quranShortPageLabel(scan: Int): String = quranNumber(scan + 1)
 @Composable
 internal fun QuranPanelHeader(title: String, onDismiss: () -> Unit, action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+        Text(title, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
         action?.invoke()
         IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_adhkar_close), "إغلاق") }
     }

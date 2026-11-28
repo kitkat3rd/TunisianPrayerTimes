@@ -78,7 +78,7 @@ import com.tunisianprayertimes.adhkar.DhikrEntry
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Surface(onClick = { countText = ((integer(countText) ?: 0) + 1).coerceAtMost(100000).toString() },
-                        shape = CircleShape, color = AdhkarSoftGreen, modifier = Modifier.size(48.dp)) {
+                        shape = CircleShape, color = AdhkarTintedSurface, modifier = Modifier.size(48.dp)) {
                         Box(contentAlignment = Alignment.Center) {
                             DhikrIcon(R.drawable.ic_add, "زيادة العدد", tint = p.primary, modifier = Modifier.size(22.dp))
                         }
@@ -92,7 +92,7 @@ import com.tunisianprayertimes.adhkar.DhikrEntry
                         modifier = Modifier.weight(1f).testTag("adhkar_custom_count"),
                     )
                     Surface(onClick = { countText = ((integer(countText) ?: 1) - 1).coerceAtLeast(1).toString() },
-                        shape = CircleShape, color = AdhkarSoftGreen, modifier = Modifier.size(48.dp)) {
+                        shape = CircleShape, color = AdhkarTintedSurface, modifier = Modifier.size(48.dp)) {
                         Box(contentAlignment = Alignment.Center) {
                             DhikrIcon(R.drawable.ic_remove, "تقليص العدد", tint = p.primary, modifier = Modifier.size(22.dp))
                         }

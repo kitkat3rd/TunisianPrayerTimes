@@ -37,9 +37,6 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.quran.assets.QuranDownloadProblem
 import com.tunisianprayertimes.quran.assets.QuranPack
 import com.tunisianprayertimes.quran.assets.QuranPackStatus
-import com.tunisianprayertimes.ui.theme.BgCream
-import com.tunisianprayertimes.ui.theme.CardBorder
-import com.tunisianprayertimes.ui.theme.GreenPrimary
 import com.tunisianprayertimes.ui.theme.TextMuted
 
 @Composable
@@ -53,7 +50,7 @@ internal fun FirstRunQuranDownloadsContent(media: QuranMedia?, onContinue: () ->
     val title = stringResource(R.string.first_quran_offline_title)
     val confirmation = rememberMobileDataLauncher()
     Box(
-        Modifier.fillMaxSize().background(BgCream).safeDrawingPadding()
+        Modifier.fillMaxSize().background(AppBackground).safeDrawingPadding()
             .testTag("onboarding_quran_downloads").semantics { paneTitle = title },
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -70,8 +67,8 @@ internal fun FirstRunQuranDownloadsContent(media: QuranMedia?, onContinue: () ->
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (media.layout != null) {
                     Surface(
-                        modifier = Modifier.fillMaxWidth(), color = CardBorder,
-                        shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, CardBorder),
+                        modifier = Modifier.fillMaxWidth(), color = AppBorder,
+                        shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, AppBorder),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             media.pages?.let { pages ->
@@ -85,7 +82,7 @@ internal fun FirstRunQuranDownloadsContent(media: QuranMedia?, onContinue: () ->
                     }
                 }
             }
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = CardBorder)
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AppBorder)
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 if (media?.states?.values?.any { it.active } == true) {
                     Text(stringResource(R.string.first_quran_background), Modifier.padding(bottom = 6.dp),
@@ -94,7 +91,7 @@ internal fun FirstRunQuranDownloadsContent(media: QuranMedia?, onContinue: () ->
                 Button(
                     onClick = onContinue, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                         .testTag("onboarding_quran_continue"),
-                    shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                    shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 ) { Text(stringResource(R.string.first_quran_continue), fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -114,7 +111,7 @@ private fun FirstRunPackItem(media: QuranMedia, pack: QuranPack, confirm: () -> 
         Modifier.testTag(if (isBook) "quran_tafsir_card_${pack.tafsirBookId}" else "quran_pages_download"),
     ) {
         if ((!isBook && media.pagesReady) || state.status == QuranPackStatus.Available) {
-            Text(stringResource(R.string.first_quran_available), color = GreenPrimary, fontSize = 14.sp)
+            Text(stringResource(R.string.first_quran_available), color = AppAccent, fontSize = 14.sp)
             return@FirstRunLibraryItem
         }
         if (!isBook && !media.pagesStateKnown) {

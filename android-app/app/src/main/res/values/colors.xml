@@ -3,6 +3,9 @@
     <!-- Islamic teal & gold palette -->
     <color name="green_primary">#00695C</color>
     <color name="green_primary_dark">#004D40</color>
+    <color name="blue_primary">#22518D</color>
+    <color name="rose_primary">#893C58</color>
+    <color name="lilac_primary">#684A8F</color>
     <color name="green_accent">#B8860B</color>
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>

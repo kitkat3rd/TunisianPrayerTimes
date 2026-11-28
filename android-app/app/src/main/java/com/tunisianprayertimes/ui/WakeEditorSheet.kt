@@ -124,7 +124,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import com.tunisianprayertimes.ClockTime
 import com.tunisianprayertimes.DEFAULT_WAKE_VIBRATION_SECONDS
@@ -154,12 +153,8 @@ import com.tunisianprayertimes.WakeUpCheckType
 import com.tunisianprayertimes.formatArabicByDuration
 import com.tunisianprayertimes.formatArabicMinutes
 import com.tunisianprayertimes.normalizedWakeScheduleDays
-import com.tunisianprayertimes.ui.theme.BgCream
 import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.GoldLight
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 import com.tunisianprayertimes.ui.theme.SilenceRed
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
@@ -595,7 +590,7 @@ fun WakeEditorSheet(
                             ),
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
-                            color = PrayerNameColor,
+                            color = AppStrongAccent,
                         )
                     },
                     trailing = {
@@ -607,7 +602,7 @@ fun WakeEditorSheet(
                                 onClick = onDismissRequest,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.heightIn(min = 38.dp),
-                                border = BorderStroke(1.dp, GreenPrimary.copy(alpha = 0.34f)),
+                                border = BorderStroke(1.dp, AppAccent.copy(alpha = 0.34f)),
                             ) {
                                 Text(text = stringResource(R.string.wake_editor_cancel))
                             }
@@ -874,7 +869,7 @@ private fun WakeEditorSectionCard(
                         text = title,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = PrayerNameColor,
+                        color = AppStrongAccent,
                     )
 
                     // Once open, the rows say the same thing as the summary.
@@ -900,7 +895,7 @@ private fun WakeEditorSectionCard(
                                 R.string.wake_editor_section_expand
                             },
                         ),
-                        tint = GreenPrimaryDark,
+                        tint = AppStrongAccent,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -1000,7 +995,7 @@ private fun WakeScheduleTypeRow(
         Text(
             text = stringResource(R.string.wake_editor_mode_change),
             fontSize = 13.sp,
-            color = GreenPrimaryDark,
+            color = AppStrongAccent,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
     }
@@ -1034,7 +1029,7 @@ private fun WakeModePickerSheet(
                 text = stringResource(R.string.wake_editor_mode_sheet_title),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrayerNameColor,
+                color = AppStrongAccent,
             )
 
             WakeModePickerRow(
@@ -1071,9 +1066,9 @@ private fun WakeModePickerRow(
             .heightIn(min = 48.dp)
             .clip(shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .background(if (selected) GreenPrimary.copy(alpha = 0.10f) else GoldLight.copy(alpha = 0.08f))
+            .background(if (selected) AppAccent.copy(alpha = 0.10f) else GoldLight.copy(alpha = 0.08f))
             .border(
-                BorderStroke(1.dp, if (selected) GreenPrimary else Gold.copy(alpha = 0.20f)),
+                BorderStroke(1.dp, if (selected) AppAccent else Gold.copy(alpha = 0.20f)),
                 shape,
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1085,15 +1080,15 @@ private fun WakeModePickerRow(
             modifier = Modifier.weight(1f),
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = if (selected) GreenPrimaryDark else TextDark,
+            color = if (selected) AppStrongAccent else TextDark,
         )
 
         RadioButton(
             selected = selected,
             onClick = null,
             colors = RadioButtonDefaults.colors(
-                selectedColor = GreenPrimary,
-                unselectedColor = GreenPrimary.copy(alpha = 0.55f),
+                selectedColor = AppAccent,
+                unselectedColor = AppAccent.copy(alpha = 0.55f),
             ),
         )
     }
@@ -1172,7 +1167,7 @@ private fun WakeRepetitionSelector(
             text = stringResource(R.string.wake_editor_repeat_days_title),
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = PrayerNameColor,
+            color = AppStrongAccent,
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1225,10 +1220,10 @@ private fun WakeRepetitionChip(
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
-        color = if (selected) GreenPrimary else Color.White,
+        color = if (selected) AppAccent else Color.White,
         border = BorderStroke(
             1.dp,
-            if (selected) GreenPrimary else Gold.copy(alpha = 0.28f),
+            if (selected) AppAccent else Gold.copy(alpha = 0.28f),
         ),
     ) {
         Text(
@@ -1254,10 +1249,10 @@ private fun WakeScheduleDayChip(
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
-        color = if (selected) GreenPrimary else Color.White,
+        color = if (selected) AppAccent else Color.White,
         border = BorderStroke(
             1.dp,
-            if (selected) GreenPrimary else Gold.copy(alpha = 0.28f),
+            if (selected) AppAccent else Gold.copy(alpha = 0.28f),
         ),
     ) {
         Text(
@@ -1281,7 +1276,7 @@ private fun WakePrayerRelativeModeControls(
         text = stringResource(R.string.wake_editor_anchor_prayer_title),
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
-        color = PrayerNameColor,
+        color = AppStrongAccent,
     )
     WakeAnchorPrayerSelector(
         selectedPrayer = selectedPrayer,
@@ -1292,7 +1287,7 @@ private fun WakePrayerRelativeModeControls(
         text = stringResource(R.string.wake_editor_relative_title),
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
-        color = PrayerNameColor,
+        color = AppStrongAccent,
     )
     offsetControls()
 }
@@ -1308,7 +1303,7 @@ private fun showWakeTimePicker(
     if (fragmentManager.isStateSaved || fragmentManager.findFragmentByTag(tag) != null) {
         return
     }
-    val picker = MaterialTimePicker.Builder()
+    val picker = appTimePickerBuilder(activity)
         .setTimeFormat(TimeFormat.CLOCK_24H)
         .setHour(hour)
         .setMinute(minute)
@@ -1343,7 +1338,7 @@ private fun WakeFromNowModeControls(
             modifier = Modifier.fillMaxWidth(),
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
-            color = GreenPrimaryDark,
+            color = AppStrongAccent,
             textAlign = TextAlign.Center,
         )
 
@@ -1393,8 +1388,8 @@ private fun WakeDurationAdjustChip(
         modifier = modifier
             .heightIn(min = 48.dp),
         shape = shape,
-        color = GreenPrimary.copy(alpha = 0.06f),
-        border = BorderStroke(1.dp, GreenPrimary.copy(alpha = 0.20f)),
+        color = AppAccent.copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, AppAccent.copy(alpha = 0.20f)),
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
@@ -1451,7 +1446,7 @@ private fun WakeDurationAdjustZone(
             text = text,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
-            color = if (enabled) GreenPrimaryDark else TextMuted.copy(alpha = 0.38f),
+            color = if (enabled) AppStrongAccent else TextMuted.copy(alpha = 0.38f),
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
@@ -1524,12 +1519,12 @@ private fun WakeChoiceButton(
             1.dp,
             when {
                 !enabled -> TextMuted.copy(alpha = 0.24f)
-                selected -> GreenPrimary
-                else -> GreenPrimary.copy(alpha = 0.34f)
+                selected -> AppAccent
+                else -> AppAccent.copy(alpha = 0.34f)
             },
         ),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected) GreenPrimary else Color.White,
+            containerColor = if (selected) AppAccent else Color.White,
             contentColor = if (selected) Color.White else TextDark,
             disabledContainerColor = GoldLight.copy(alpha = 0.12f),
             disabledContentColor = TextMuted.copy(alpha = 0.62f),
@@ -1609,7 +1604,7 @@ private fun WakeEditorHeroCard(
     val alignWithTime = Modifier.padding(start = WakeHeroTextInset)
     HeroCardSurface(
         overlay = if (enabled) WakeHeroDim else WakeHeroPausedOverlay,
-        artworkColorFilter = if (enabled) null else WakeHeroPausedArtwork,
+        artworkColorFilter = if (enabled) LocalAppAppearance.current.heroArtworkFilter else WakeHeroPausedArtwork,
     ) {
         Column(
             modifier = Modifier
@@ -1713,12 +1708,12 @@ private fun WakeEditorHeroCard(
                             modifier = Modifier.weight(1f, fill = false),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = GreenPrimaryDark,
+                            color = AppStrongAccent,
                         )
                         Icon(
                             painter = painterResource(R.drawable.ic_adhkar_clock),
                             contentDescription = null,
-                            tint = GreenPrimaryDark,
+                            tint = AppStrongAccent,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -1836,7 +1831,7 @@ private fun WakeRecurringSilenceConflictDialog(
                     text = stringResource(titleRes),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = PrayerNameColor,
+                    color = AppStrongAccent,
                 )
                 Text(
                     text = detailText,
@@ -1881,7 +1876,7 @@ private fun WakeRecurringSilenceConflictDialog(
                                 onClick = onDone,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                                colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                             ) {
                                 Text(
                                     text = stringResource(R.string.wake_editor_conflict_choice_done),
@@ -1892,8 +1887,8 @@ private fun WakeRecurringSilenceConflictDialog(
                                 onClick = onDismiss,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, GreenPrimary.copy(alpha = 0.34f)),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = GreenPrimaryDark),
+                                border = BorderStroke(1.dp, AppAccent.copy(alpha = 0.34f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppStrongAccent),
                             ) {
                                 Text(
                                     text = stringResource(R.string.wake_editor_cancel),
@@ -1910,8 +1905,8 @@ private fun WakeRecurringSilenceConflictDialog(
                                 onClick = onBackToChoices,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, GreenPrimary.copy(alpha = 0.34f)),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = GreenPrimaryDark),
+                                border = BorderStroke(1.dp, AppAccent.copy(alpha = 0.34f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppStrongAccent),
                             ) {
                                 Text(
                                     text = stringResource(R.string.wake_editor_conflict_choice_back),
@@ -2002,9 +1997,9 @@ private fun WakeSwitch(
         },
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
-            checkedTrackColor = GreenPrimary,
-            checkedBorderColor = GreenPrimary,
-            checkedIconColor = GreenPrimary,
+            checkedTrackColor = AppAccent,
+            checkedBorderColor = AppAccent,
+            checkedIconColor = AppAccent,
             uncheckedThumbColor = TextMuted,
             uncheckedTrackColor = Color.White,
             uncheckedBorderColor = TextMuted,
@@ -2075,10 +2070,10 @@ private fun WakeExtraAlarmsSection(
                 onClick = onAdd,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, GreenPrimary.copy(alpha = 0.35f)),
+                border = BorderStroke(1.dp, AppAccent.copy(alpha = 0.35f)),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = GreenPrimary.copy(alpha = 0.05f),
-                    contentColor = GreenPrimaryDark,
+                    containerColor = AppAccent.copy(alpha = 0.05f),
+                    contentColor = AppStrongAccent,
                 ),
             ) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -2204,7 +2199,7 @@ private fun WakeExtraTimelineRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .then(if (isMain) Modifier.background(GreenPrimary.copy(alpha = 0.05f)) else Modifier)
+            .then(if (isMain) Modifier.background(AppAccent.copy(alpha = 0.05f)) else Modifier)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -2237,7 +2232,7 @@ private fun WakeExtraTimelineRow(
                     modifier = Modifier
                         .size(16.dp)
                         .clip(CircleShape)
-                        .background(GreenPrimary)
+                        .background(AppAccent)
                         .border(BorderStroke(3.dp, Color.White), CircleShape),
                 )
             } else {
@@ -2255,7 +2250,7 @@ private fun WakeExtraTimelineRow(
             modifier = Modifier.widthIn(min = 50.dp),
             fontSize = if (isMain) 21.sp else 20.sp,
             fontWeight = FontWeight.Bold,
-            color = if (isMain) GreenPrimaryDark else TextDark,
+            color = if (isMain) AppStrongAccent else TextDark,
             maxLines = 1,
             style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr, fontFeatureSettings = "tnum"),
         )
@@ -2264,7 +2259,7 @@ private fun WakeExtraTimelineRow(
                 text = description,
                 fontSize = 13.sp,
                 fontWeight = if (isMain) FontWeight.Bold else FontWeight.Medium,
-                color = if (isMain) GreenPrimaryDark else TextDark,
+                color = if (isMain) AppStrongAccent else TextDark,
                 lineHeight = 18.sp,
             )
             if (detail != null) {
@@ -2279,7 +2274,7 @@ private fun WakeExtraTimelineRow(
             Icon(
                 painter = painterResource(R.drawable.ic_edit),
                 contentDescription = null,
-                tint = GreenPrimary,
+                tint = AppAccent,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -2301,16 +2296,16 @@ internal fun WakeSegmentedChoice(
             options.indices.chunked(columns).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).height(IntrinsicSize.Min)
-                        .clip(shape).border(BorderStroke(1.dp, GreenPrimary.copy(alpha = 0.35f)), shape),
+                        .clip(shape).border(BorderStroke(1.dp, AppAccent.copy(alpha = 0.35f)), shape),
                 ) {
                     row.forEachIndexed { position, index ->
                         val selected = index == selectedIndex
                         if (position > 0) Box(
-                            Modifier.width(1.dp).fillMaxHeight().background(GreenPrimary.copy(alpha = 0.25f)),
+                            Modifier.width(1.dp).fillMaxHeight().background(AppAccent.copy(alpha = 0.25f)),
                         )
                         Box(
                             modifier = Modifier.weight(1f).fillMaxHeight()
-                                .background(if (selected) GreenPrimary else Color.White)
+                                .background(if (selected) AppAccent else Color.White)
                                 .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(index) })
                                 .padding(horizontal = 8.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center,
@@ -2462,7 +2457,7 @@ private fun WakeWakeCheckControls(
             text = stringResource(R.string.wake_editor_after_ring_title),
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = PrayerNameColor,
+            color = AppStrongAccent,
         )
 
         WakeSwitchSettingRow(
@@ -2556,7 +2551,7 @@ internal fun WakeChallengeEditLink(
             modifier = Modifier.weight(1f),
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = GreenPrimaryDark,
+            color = AppStrongAccent,
         )
         Text(
             text = stringResource(
@@ -2564,12 +2559,12 @@ internal fun WakeChallengeEditLink(
             ),
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = GreenPrimary,
+            color = AppAccent,
         )
         Icon(
             painter = painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
             contentDescription = null,
-            tint = GreenPrimary,
+            tint = AppAccent,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -2737,7 +2732,7 @@ private fun WakeUpCheckPreviewDialog(
     } else {
         null
     }
-    val gradient = Brush.verticalGradient(listOf(GreenPrimaryDark, GreenPrimary, BgCream))
+    val gradient = Brush.verticalGradient(listOf(AppStrongAccent, AppAccent, AppBackground))
     // The games stop at the end of a step; the preview says so, the way the alarm screen does.
     var finished by remember(checkType, difficulty) { mutableStateOf(false) }
 
@@ -2825,7 +2820,7 @@ private fun WakeUpCheckPreviewDialog(
                                     .padding(12.dp),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = GreenPrimaryDark,
+                                color = AppStrongAccent,
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -2835,7 +2830,7 @@ private fun WakeUpCheckPreviewDialog(
                         onClick = onDismiss,
                         modifier = Modifier.fillMaxWidth(),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = GreenPrimaryDark,
+                            containerColor = AppStrongAccent,
                         ),
                     ) {
                         Text(stringResource(R.string.wake_editor_check_preview_close))
@@ -2911,7 +2906,7 @@ private fun WakeRingtoneSelector(
             text = label,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = if (enabled) PrayerNameColor else TextMuted,
+            color = if (enabled) AppStrongAccent else TextMuted,
         )
 
         WakeRingtoneRow(
@@ -3004,13 +2999,13 @@ private fun WakeRingtoneRow(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(GreenPrimary.copy(alpha = 0.10f)),
+                    .background(AppAccent.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_volume_on),
                     contentDescription = null,
-                    tint = GreenPrimaryDark,
+                    tint = AppStrongAccent,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -3063,7 +3058,7 @@ private fun WakeRingtonePreviewButton(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(GreenPrimary.copy(alpha = 0.10f)),
+                .background(AppAccent.copy(alpha = 0.10f)),
             contentAlignment = Alignment.Center,
         ) {
             // Playback icons keep their direction in RTL.
@@ -3072,7 +3067,7 @@ private fun WakeRingtonePreviewButton(
                 contentDescription = stringResource(
                     if (isPreviewing) R.string.wake_ringtone_preview_stop else R.string.wake_ringtone_preview_play,
                 ),
-                tint = GreenPrimaryDark,
+                tint = AppStrongAccent,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -3122,7 +3117,7 @@ private fun WakeRingtonePickerSheet(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrayerNameColor,
+                color = AppStrongAccent,
             )
 
             WakeRingtoneGroupHeader(text = stringResource(R.string.wake_ringtone_group_adhan))
@@ -3200,7 +3195,7 @@ private fun WakeRingtoneOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) GreenPrimary.copy(alpha = 0.08f) else Color.Transparent),
+            .background(if (selected) AppAccent.copy(alpha = 0.08f) else Color.Transparent),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -3217,8 +3212,8 @@ private fun WakeRingtoneOptionRow(
                 onClick = null,
                 modifier = Modifier.padding(horizontal = 8.dp),
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = GreenPrimary,
-                    unselectedColor = GreenPrimary.copy(alpha = 0.55f),
+                    selectedColor = AppAccent,
+                    unselectedColor = AppAccent.copy(alpha = 0.55f),
                 ),
             )
             Text(
@@ -3226,7 +3221,7 @@ private fun WakeRingtoneOptionRow(
                 modifier = Modifier.weight(1f),
                 fontSize = 14.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) GreenPrimaryDark else TextDark,
+                color = if (selected) AppStrongAccent else TextDark,
                 lineHeight = 20.sp,
             )
         }

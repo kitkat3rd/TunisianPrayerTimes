@@ -227,8 +227,8 @@ internal fun LocalityPickerSheet(
                         val rows = section.rows
                         stickyHeader(key = "governorate:$governorId") {
                             Text(
-                                governorName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GreenPrimary,
-                                modifier = Modifier.fillMaxWidth().background(BgCream)
+                                governorName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppAccent,
+                                modifier = Modifier.fillMaxWidth().background(AppBackground)
                                     .padding(horizontal = 20.dp, vertical = 8.dp)
                                     .testTag("locality_governorate_$governorId"),
                             )
@@ -253,7 +253,7 @@ internal fun LocalityPickerSheet(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         locality.name, fontSize = 15.sp,
-                                        color = if (selected) GreenPrimaryDark else TextDark,
+                                        color = if (selected) AppStrongAccent else TextDark,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     )
                                     if (subtitle.isNotBlank()) {
@@ -262,7 +262,7 @@ internal fun LocalityPickerSheet(
                                 }
                                 if (selected) Icon(
                                     painterResource(R.drawable.ic_check), contentDescription = null,
-                                    tint = GreenPrimary, modifier = Modifier.size(18.dp),
+                                    tint = AppAccent, modifier = Modifier.size(18.dp),
                                 )
                             }
                             HorizontalDivider(color = Divider, modifier = Modifier.padding(horizontal = 20.dp))
@@ -273,8 +273,8 @@ internal fun LocalityPickerSheet(
                         val rows = section.rows
                         stickyHeader(key = "country:$countryName") {
                             Text(
-                                countryName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GreenPrimary,
-                                modifier = Modifier.fillMaxWidth().background(BgCream).padding(horizontal = 20.dp, vertical = 8.dp),
+                                countryName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppAccent,
+                                modifier = Modifier.fillMaxWidth().background(AppBackground).padding(horizontal = 20.dp, vertical = 8.dp),
                             )
                         }
                         items(rows, key = { "city:" + it.ref.id }, contentType = { "city" }) { row ->
@@ -290,7 +290,7 @@ internal fun LocalityPickerSheet(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         row.displayName, fontSize = 15.sp,
-                                        color = if (selected) GreenPrimaryDark else TextDark,
+                                        color = if (selected) AppStrongAccent else TextDark,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     )
                                     cities.areaOf(row.ref.id)?.let { area ->
@@ -302,7 +302,7 @@ internal fun LocalityPickerSheet(
                                 }
                                 if (selected) Icon(
                                     painterResource(R.drawable.ic_check), contentDescription = null,
-                                    tint = GreenPrimary, modifier = Modifier.size(18.dp),
+                                    tint = AppAccent, modifier = Modifier.size(18.dp),
                                 )
                             }
                             HorizontalDivider(color = Divider, modifier = Modifier.padding(horizontal = 20.dp))

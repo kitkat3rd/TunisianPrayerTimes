@@ -79,7 +79,7 @@ internal fun MosqueAreasSettings(
                     enabled = areas.available,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = PrayerSilencePalette.InteractiveTeal,
+                        containerColor = PrayerSilencePalette.Interactive,
                         contentColor = PrayerSilencePalette.OnAccent,
                     ),
                     modifier = Modifier.heightIn(min = 48.dp),

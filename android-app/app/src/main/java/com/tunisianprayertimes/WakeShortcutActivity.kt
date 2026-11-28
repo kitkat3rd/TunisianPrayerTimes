@@ -22,9 +22,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.lifecycleScope
-import com.tunisianprayertimes.ui.AppFontFamily
+import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.PrayerPlaceRequiredDialog
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import com.tunisianprayertimes.wake.PrayerWakeRepository
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
 import com.tunisianprayertimes.wake.displayName
@@ -68,7 +67,7 @@ class WakeShortcutActivity : ComponentActivity() {
         action == WakeShortcutActions.BEFORE_ADHAN && !PrefsManager.hasConfirmedPlace(this)
 
     private fun showShortcutSetup(action: String) = setContent {
-        TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+        AndroidAppTheme {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 var choosingCity by rememberSaveable { mutableStateOf(needsCity(action)) }
                 if (choosingCity) {

@@ -687,7 +687,7 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
 private fun AdhkarPageTabs(selected: String, onSelect: (String) -> Unit) {
     val p = LocalAdhkarPalette.current
     Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        shape = RoundedCornerShape(18.dp), color = AdhkarSoftGreen.copy(alpha = .7f),
+        shape = RoundedCornerShape(18.dp), color = AdhkarTintedSurface.copy(alpha = .7f),
         border = BorderStroke(1.dp, p.primary.copy(alpha = .12f))) {
         Row(Modifier.padding(4.dp)) {
             listOf("today" to "اليوم", "library" to "المكتبة").forEach { (id, label) ->
@@ -718,7 +718,7 @@ private fun AdhkarTodayPage(
     onToggleRule: (DhikrReminder, Boolean) -> Unit,
 ) {
     val p = LocalAdhkarPalette.current
-    val slots = remember { reminderSlots() }
+    val slots = reminderSlots()
     val savedRules = remember(state.reminders) { slots.associate { it.key to savedRuleFor(it.key, state.reminders) } }
     // Reminders that no longer fit every day at the place since a change of place or method (6.9).
     val appContext = androidx.compose.ui.platform.LocalContext.current
@@ -734,7 +734,7 @@ private fun AdhkarTodayPage(
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("الأذكار", Modifier.weight(1f), color = p.forest, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Surface(onClick = onSearch, modifier = Modifier.size(46.dp).testTag("adhkar_search_action"),
-                    shape = RoundedCornerShape(16.dp), color = AdhkarSoftGreen) {
+                    shape = RoundedCornerShape(16.dp), color = AdhkarTintedSurface) {
                     Box(contentAlignment = Alignment.Center) {
                         DhikrIcon(R.drawable.ic_adhkar_search, "البحث في المكتبة", modifier = Modifier.size(22.dp))
                     }
@@ -775,7 +775,7 @@ private fun AdhkarTodayPage(
             val kind = slots.firstOrNull { it.key == reminderSlotKey(rule) }
             val slot = AdhkarReminderSlot(if (kind != null && savedRules[kind.key]?.id == rule.id) kind.key else rule.id, rule,
                 reminderTitle(rule, state).ifBlank { "تذكير" }, kind?.icon ?: icon, kind?.iconTint ?: p.primary,
-                kind?.iconBackground ?: AdhkarSoftGreen)
+                kind?.iconBackground ?: AdhkarTintedSurface)
             HomeReminderRow(slot = slot, saved = rule,
                 onRead = { onOpenReminder(rule) },
                 onToggle = { checked -> onToggleRule(rule, checked) },
@@ -794,7 +794,7 @@ private fun TodaySectionHeader(title: String, icon: Int, action: String? = null,
         Text(title, Modifier.weight(1f), color = AdhkarHeading, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (action != null && onAction != null) {
             Surface(onClick = onAction, modifier = if (actionTag != null) Modifier.testTag(actionTag) else Modifier,
-                shape = RoundedCornerShape(50), color = AdhkarSoftGreen) {
+                shape = RoundedCornerShape(50), color = AdhkarTintedSurface) {
                 Text(action, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     color = p.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -877,7 +877,7 @@ private fun AdhkarLibraryPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("المكتبة", Modifier.weight(1f), color = p.forest, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Surface(onClick = onAddCustom, modifier = Modifier.size(44.dp).testTag("adhkar_add_custom"),
-                    shape = RoundedCornerShape(15.dp), color = AdhkarSoftGreen) {
+                    shape = RoundedCornerShape(15.dp), color = AdhkarTintedSurface) {
                     Box(contentAlignment = Alignment.Center) {
                         DhikrIcon(R.drawable.ic_adhkar_plus, "إضافة ذكر", modifier = Modifier.size(21.dp))
                     }
@@ -1081,7 +1081,7 @@ private fun DhikrRemindersSheet(
             switchedOnHere = switchedOnHere.filterValues { id -> state.reminders.any { it.id == id } }
         }
     }
-    val slots = remember { reminderSlots() }
+    val slots = reminderSlots()
     val suggestedSlots = remember(state.reminders, switchedOnHere) {
         slots.mapNotNull { slot ->
             val kept = switchedOnHere[slot.key]
@@ -1353,18 +1353,25 @@ private data class AdhkarReminderSlot(
     val iconBackground: Color,
 )
 
-private fun reminderSlots(): List<AdhkarReminderSlot> = listOf(
-    AdhkarReminderSlot("salawat", salawatDhikrPreset(), "الصلاة على النبي ﷺ",
-        R.drawable.ic_adhkar_salawat, Color(0xFF0F6B5D), AdhkarSoftGold),
-    AdhkarReminderSlot("tahlil", tahlilDhikrPreset(), "لا إله إلا الله",
-        R.drawable.ic_adhkar_tahlil, Color(0xFF0F6B5D), AdhkarSoftGreen),
-    AdhkarReminderSlot("morning", morningCollectionPreset(), "أذكار الصباح",
-        R.drawable.ic_adhkar_sun, AdhkarGoldAccent, AdhkarSoftGold),
-    AdhkarReminderSlot("evening", eveningCollectionPreset(), "أذكار المساء",
-        R.drawable.ic_adhkar_moon, Color(0xFF0F6B5D), AdhkarSoftGreen),
-    AdhkarReminderSlot("night", nightCollectionPreset(), "أذكار الليل بعد المغرب",
-        R.drawable.ic_adhkar_moon, Color(0xFF0F6B5D), AdhkarSoftGreen),
-)
+@Composable
+private fun reminderSlots(): List<AdhkarReminderSlot> {
+    val tint = appearanceColor(Color(0xFF0F6B5D), AppAccent)
+    val background = AdhkarTintedSurface
+    return remember(tint, background) {
+        listOf(
+            AdhkarReminderSlot("salawat", salawatDhikrPreset(), "الصلاة على النبي ﷺ",
+                R.drawable.ic_adhkar_salawat, tint, AdhkarSoftGold),
+            AdhkarReminderSlot("tahlil", tahlilDhikrPreset(), "لا إله إلا الله",
+                R.drawable.ic_adhkar_tahlil, tint, background),
+            AdhkarReminderSlot("morning", morningCollectionPreset(), "أذكار الصباح",
+                R.drawable.ic_adhkar_sun, AdhkarGoldAccent, AdhkarSoftGold),
+            AdhkarReminderSlot("evening", eveningCollectionPreset(), "أذكار المساء",
+                R.drawable.ic_adhkar_moon, tint, background),
+            AdhkarReminderSlot("night", nightCollectionPreset(), "أذكار الليل بعد المغرب",
+                R.drawable.ic_adhkar_moon, tint, background),
+        )
+    }
+}
 
 private fun savedRuleFor(key: String, reminders: List<DhikrReminder>): DhikrReminder? = when (key) {
     // Any salawat reminder, whatever its days: the suggestion is not offered again next to it.

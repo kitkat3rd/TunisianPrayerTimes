@@ -44,7 +44,7 @@ internal fun MosqueMethodChoices(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 color = if (selected) PrayerSilencePalette.TintedStrip else PrayerSilencePalette.Surface,
-                border = BorderStroke(1.dp, if (selected) PrayerSilencePalette.InteractiveTeal else PrayerSilencePalette.SoftBorder),
+                border = BorderStroke(1.dp, if (selected) PrayerSilencePalette.Interactive else PrayerSilencePalette.SoftBorder),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
@@ -57,7 +57,7 @@ internal fun MosqueMethodChoices(
                     ) {
                         RadioButton(
                             selected = selected, onClick = null, enabled = enabled,
-                            colors = RadioButtonDefaults.colors(selectedColor = PrayerSilencePalette.InteractiveTeal),
+                            colors = RadioButtonDefaults.colors(selectedColor = PrayerSilencePalette.Interactive),
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(

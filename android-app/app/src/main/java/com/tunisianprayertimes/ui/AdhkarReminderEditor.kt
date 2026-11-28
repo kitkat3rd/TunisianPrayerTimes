@@ -327,7 +327,7 @@ import org.json.JSONObject
                     onClick = { selectingDhikr = true }) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(AdhkarSoftGreen), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(AdhkarTintedSurface), contentAlignment = Alignment.Center) {
                             DhikrIcon(when {
                                 selectedEntry?.id == DhikrCatalog.SALAWAT_ID && collection == null -> R.drawable.ic_adhkar_salawat
                                 else -> (collection ?: selectedEntry?.takeUnless { it.custom }?.categories?.firstOrNull())
@@ -407,7 +407,7 @@ import org.json.JSONObject
                             }, label = { Text(dhikrWeekdays[day - 1], fontSize = 13.sp) }, modifier = Modifier.heightIn(min = 44.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = FilterChipDefaults.filterChipColors(containerColor = AdhkarSurface, labelColor = p.muted,
-                                    selectedContainerColor = AdhkarSoftGreen, selectedLabelColor = AdhkarHeading),
+                                    selectedContainerColor = AdhkarTintedSurface, selectedLabelColor = AdhkarHeading),
                                 border = FilterChipDefaults.filterChipBorder(enabled = true, selected = day in days,
                                     borderColor = AdhkarBorder, selectedBorderColor = p.primary, selectedBorderWidth = 1.dp))
                         }
@@ -927,7 +927,7 @@ private fun TemplateCard(title: String, subtitle: String, icon: Int?, selected: 
     val p = LocalAdhkarPalette.current
     Box(modifier) {
         Surface(selected = selected, onClick = onClick, shape = RoundedCornerShape(16.dp),
-            color = if (selected) AdhkarSoftGreen else AdhkarSurface,
+            color = if (selected) AdhkarTintedSurface else AdhkarSurface,
             border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) p.primary else AdhkarBorder)) {
             Column(Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -1000,7 +1000,7 @@ private fun StepButton(icon: Int, description: String, enabled: Boolean = true, 
         if (!repeated) currentClick()
         repeated = false
     }, enabled = enabled, interactionSource = interactionSource,
-        shape = CircleShape, color = AdhkarSoftGreen, modifier = Modifier.size(48.dp)) {
+        shape = CircleShape, color = AdhkarTintedSurface, modifier = Modifier.size(48.dp)) {
         Box(contentAlignment = Alignment.Center) {
             DhikrIcon(icon, description, tint = p.primary.copy(alpha = if (enabled) 1f else .38f), modifier = Modifier.size(22.dp))
         }
@@ -1087,7 +1087,7 @@ private const val DHIKR_TIME_PICKER_TAG = "adhkar_period_time"
 private fun showDhikrTimePicker(activity: AppCompatActivity, title: String, minuteOfDay: Int): MaterialTimePicker? {
     val manager = activity.supportFragmentManager
     if (manager.isStateSaved || manager.findFragmentByTag(DHIKR_TIME_PICKER_TAG) != null) return null
-    return MaterialTimePicker.Builder().setTimeFormat(TimeFormat.CLOCK_24H).setTheme(R.style.ThemeOverlay_Adhkar_TimePicker)
+    return appTimePickerBuilder(activity, lightSurface = true).setTimeFormat(TimeFormat.CLOCK_24H)
         .setHour(minuteOfDay / 60).setMinute(minuteOfDay % 60).setTitleText(title).build()
         .also { it.showNow(manager, DHIKR_TIME_PICKER_TAG) }
 }

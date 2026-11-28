@@ -79,9 +79,6 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.ui.theme.Divider
 import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.GoldLight
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.util.Locale
 import kotlin.math.PI
@@ -133,6 +130,7 @@ internal fun PrayerDayOverviewCard(
     data: NightTimesCardData,
     onEditWakeAlarm: (String) -> Unit,
 ) {
+    val selectedStopColor = AppStrongAccent
     val skyBlue = Color(0xFF92D8F3)
     val deepNight = Color(0xFF16345C)
     // The dial's texts follow the phone's full text size, like the rest of the page: at a large size its panel grows
@@ -848,7 +846,7 @@ internal fun PrayerDayOverviewCard(
                         }
                         fun drawPrayerTimelineMarker(center: Offset) {
                             drawCircle(Color.White.copy(alpha = 0.96f), radius = 5.0f * scaleX, center = center)
-                            drawCircle(GreenPrimaryDark.copy(alpha = 0.94f), radius = 3.0f * scaleX, center = center)
+                            drawCircle(selectedStopColor.copy(alpha = 0.94f), radius = 3.0f * scaleX, center = center)
                             drawCircle(GoldLight.copy(alpha = 0.72f), radius = 1.05f * scaleX, center = center)
                         }
                         // Prayer/event markers stay visible even in a very narrow gap between events.
@@ -1191,7 +1189,7 @@ private fun TimelineAlarmClusterSheet(
                 fontSize = 18.sp,
                 lineHeight = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrayerNameColor,
+                color = AppStrongAccent,
             )
             sortedAlarms.forEach { alarm ->
                 TimelineAlarmClusterRow(
@@ -1215,8 +1213,8 @@ private fun TimelineAlarmClusterRow(
             .fillMaxWidth()
             .clip(shape)
             .clickable { onEditAlarm(alarm.wakeAlarmId) }
-            .background(if (alarm.isSubAlarm) GoldLight.copy(alpha = 0.12f) else GreenPrimary.copy(alpha = 0.08f))
-            .border(BorderStroke(1.dp, if (alarm.isSubAlarm) Gold.copy(alpha = 0.22f) else GreenPrimary.copy(alpha = 0.24f)), shape)
+            .background(if (alarm.isSubAlarm) GoldLight.copy(alpha = 0.12f) else AppAccent.copy(alpha = 0.08f))
+            .border(BorderStroke(1.dp, if (alarm.isSubAlarm) Gold.copy(alpha = 0.22f) else AppAccent.copy(alpha = 0.24f)), shape)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -1230,7 +1228,7 @@ private fun TimelineAlarmClusterRow(
                 fontSize = 18.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.Black,
-                color = PrayerNameColor,
+                color = AppStrongAccent,
                 maxLines = 1,
             )
             Text(

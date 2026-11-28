@@ -76,9 +76,6 @@ import com.tunisianprayertimes.WakeUpCheckType
 import com.tunisianprayertimes.wake.wakeAlarmAccess
 import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.GoldLight
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.util.Calendar
@@ -174,7 +171,7 @@ internal fun FajrAlarmSuggestionRow(
             .heightIn(min = 56.dp)
             .clip(shape)
             .background(Color.White)
-            .border(BorderStroke(1.dp, GreenPrimary.copy(alpha = 0.35f)), shape)
+            .border(BorderStroke(1.dp, AppAccent.copy(alpha = 0.35f)), shape)
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -189,7 +186,7 @@ internal fun FajrAlarmSuggestionRow(
             Icon(
                 painter = painterResource(R.drawable.ic_prayer_fajr_twilight),
                 contentDescription = null,
-                tint = GreenPrimaryDark,
+                tint = AppStrongAccent,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -197,7 +194,7 @@ internal fun FajrAlarmSuggestionRow(
             text = stringResource(R.string.wake_fajr_suggestion_row),
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
-            color = PrayerNameColor,
+            color = AppStrongAccent,
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 12.dp),
@@ -228,7 +225,7 @@ internal fun FajrAlarmStartOption(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(GreenPrimary)
+            .background(AppAccent)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -315,7 +312,7 @@ internal fun FajrAlarmSetupSheet(
                 text = stringResource(R.string.wake_fajr_suggestion_title),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrayerNameColor,
+                color = AppStrongAccent,
                 modifier = Modifier.semantics { heading() },
             )
 
@@ -363,7 +360,7 @@ internal fun FajrAlarmSetupSheet(
                         ),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = GreenPrimaryDark,
+                        color = AppStrongAccent,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -381,7 +378,7 @@ internal fun FajrAlarmSetupSheet(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_add),
@@ -426,11 +423,11 @@ private fun FajrPersistenceOption(
             .heightIn(min = 48.dp)
             .clip(shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .background(if (selected) GreenPrimary.copy(alpha = 0.10f) else Color.White)
+            .background(if (selected) AppAccent.copy(alpha = 0.10f) else Color.White)
             .border(
                 BorderStroke(
                     if (selected) 1.5.dp else 1.dp,
-                    if (selected) GreenPrimary.copy(alpha = 0.70f) else Gold.copy(alpha = 0.25f),
+                    if (selected) AppAccent.copy(alpha = 0.70f) else Gold.copy(alpha = 0.25f),
                 ),
                 shape,
             )
@@ -447,14 +444,14 @@ private fun FajrPersistenceOption(
                 text = title,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) GreenPrimaryDark else TextDark,
+                color = if (selected) AppStrongAccent else TextDark,
             )
             if (selected) {
                 Text(
                     text = body,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    color = GreenPrimaryDark,
+                    color = AppStrongAccent,
                 )
             }
         }
@@ -462,8 +459,8 @@ private fun FajrPersistenceOption(
             modifier = Modifier
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (selected) GreenPrimary else Color.Transparent)
-                .border(BorderStroke(1.5.dp, if (selected) GreenPrimary else TextMuted.copy(alpha = 0.45f)), CircleShape),
+                .background(if (selected) AppAccent else Color.Transparent)
+                .border(BorderStroke(1.5.dp, if (selected) AppAccent else TextMuted.copy(alpha = 0.45f)), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
@@ -481,7 +478,7 @@ private fun FajrPersistenceOption(
 /** One rising bar per level, [filled] of them lit: how insistent the level is, at a glance. */
 @Composable
 private fun PersistenceLevelBars(filled: Int, selected: Boolean) {
-    val litColor = if (selected) GreenPrimary else Gold
+    val litColor = if (selected) AppAccent else Gold
     val unlitColor = TextMuted.copy(alpha = 0.20f)
     val bars = FajrAlarmPersistence.entries.size
     Canvas(modifier = Modifier.size(width = 26.dp, height = 18.dp)) {
@@ -590,7 +587,7 @@ internal fun SuhoorAlarmSetupSheet(
                 text = if (fastDayLabel == null) "منبّه السحور" else "منبّه السحور يوم $fastDayLabel",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrayerNameColor,
+                color = AppStrongAccent,
                 modifier = Modifier.semantics { heading() },
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -623,7 +620,7 @@ internal fun SuhoorAlarmSetupSheet(
                         text = "يرنّ الساعة ${formatClock(fajrAtMillis - minutesBefore * 60_000L)} • الفجر ${formatClock(fajrAtMillis)}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = GreenPrimaryDark,
+                        color = AppStrongAccent,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -641,7 +638,7 @@ internal fun SuhoorAlarmSetupSheet(
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 ) {
                     Text(
                         text = buttonLabel,

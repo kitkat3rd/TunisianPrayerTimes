@@ -66,11 +66,7 @@ import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
 import com.tunisianprayertimes.adhkar.MushafPassages
 import com.tunisianprayertimes.quran.QuranMushafText
 import com.tunisianprayertimes.remembrance.DeathReminder
-import com.tunisianprayertimes.ui.theme.CardBorder
 import com.tunisianprayertimes.ui.theme.Gold
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 import kotlinx.coroutines.Dispatchers
@@ -113,7 +109,7 @@ private fun rememberRemembranceSwitch(
 private fun RemembranceText(item: DeathRemembranceTexts.Remembrance) {
     val mushaf = if (item.quran) MushafPassages.text(item.id) else null
     if (mushaf != null) {
-        MushafPassage(mushaf, QuranMushafText.plain(mushaf), 17.sp, 34.sp, GreenPrimaryDark, Modifier.fillMaxWidth())
+        MushafPassage(mushaf, QuranMushafText.plain(mushaf), 17.sp, 34.sp, AppStrongAccent, Modifier.fillMaxWidth())
     } else if (!item.quran) {
         Text(item.text, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont, fontSize = 16.sp, lineHeight = 31.sp,
             color = TextDark, textAlign = TextAlign.Start)
@@ -146,7 +142,7 @@ private fun RemembranceSource(item: DeathRemembranceTexts.Remembrance) {
                         Toast.makeText(context, "تعذّر فتح رابط المصدر.", Toast.LENGTH_SHORT).show()
                     }
                 }) {
-                    Text(link.label, color = GreenPrimary, fontSize = 13.sp)
+                    Text(link.label, color = AppAccent, fontSize = 13.sp)
                 }
             }
             item.sourceUrl?.let { url ->
@@ -155,7 +151,7 @@ private fun RemembranceSource(item: DeathRemembranceTexts.Remembrance) {
                         Toast.makeText(context, "تعذّر فتح رابط المصدر.", Toast.LENGTH_SHORT).show()
                     }
                 }) {
-                    Text("اقرأ المصدر في المتصفّح", color = GreenPrimary, fontSize = 13.sp)
+                    Text("اقرأ المصدر في المتصفّح", color = AppAccent, fontSize = 13.sp)
                 }
             }
         }
@@ -168,10 +164,10 @@ private fun RemembranceDisclosure(label: String, expanded: Boolean, onClick: () 
         onClick = onClick,
         modifier = Modifier.semantics { stateDescription = if (expanded) "مفتوح" else "مطويّ" },
     ) {
-        Text(label, color = GreenPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        Text(label, color = AppAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f, fill = false))
         Icon(painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
-            contentDescription = null, tint = GreenPrimary, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+            contentDescription = null, tint = AppAccent, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
 }
 
@@ -179,9 +175,9 @@ private fun RemembranceDisclosure(label: String, expanded: Boolean, onClick: () 
 @Composable
 private fun RemembranceReading(item: DeathRemembranceTexts.Remembrance) {
     var reflectionExpanded by remember(item.id) { mutableStateOf(false) }
-    Text(item.headline, color = PrayerNameColor, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
+    Text(item.headline, color = AppStrongAccent, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.fillMaxWidth().semantics { heading() })
-    Text(item.deed, color = GreenPrimaryDark, fontSize = 15.sp, lineHeight = 23.sp)
+    Text(item.deed, color = AppStrongAccent, fontSize = 15.sp, lineHeight = 23.sp)
     HorizontalDivider(color = Gold.copy(alpha = 0.18f))
     RemembranceText(item)
     RemembranceSource(item)
@@ -235,11 +231,11 @@ internal fun DeathRemembranceNoticeCard(
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onSettings) {
-                    Text("إعدادات التذكير", color = GreenPrimary, fontSize = 13.sp)
+                    Text("إعدادات التذكير", color = AppAccent, fontSize = 13.sp)
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onClose) {
-                    Text("إغلاق", color = GreenPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("إغلاق", color = AppAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -281,7 +277,7 @@ internal fun DeathRemembranceCard(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .clip(shape)
             .background(Color.White)
-            .border(BorderStroke(1.dp, CardBorder), shape)
+            .border(BorderStroke(1.dp, AppBorder), shape)
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -291,7 +287,7 @@ internal fun DeathRemembranceCard(modifier: Modifier = Modifier) {
                 modifier = Modifier.semantics { heading() })
         }
         RemembranceReading(item)
-        HorizontalDivider(color = CardBorder)
+        HorizontalDivider(color = AppBorder)
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClickLabel = "إعدادات التذكير") { sheet = true }
@@ -299,7 +295,7 @@ internal fun DeathRemembranceCard(modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("إعدادات التذكير", color = GreenPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("إعدادات التذكير", color = AppAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 if (enabled && access.action == ReminderNotificationAction.None) {
                     Text(remember(revision) { reminderStatus(context) }, color = TextMuted, fontSize = 12.sp, lineHeight = 18.sp)
                 }
@@ -353,7 +349,7 @@ private fun DeathRemembranceSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("تذكير ذكر الموت", color = PrayerNameColor, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                Text("تذكير ذكر الموت", color = AppStrongAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f).semantics { heading() })
                 AppInfoButton(
                     title = "موعد التذكير",
@@ -373,7 +369,7 @@ private fun DeathRemembranceSheet(
                             leadingIcon = if (choice == frequency) {
                                 { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp)) }
                             } else null,
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = GreenPrimary.copy(alpha = 0.12f)),
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppAccent.copy(alpha = 0.12f)),
                         )
                     }
                 }
@@ -385,7 +381,7 @@ private fun DeathRemembranceSheet(
                 if (pausedUntil != null) {
                     Text("متوقف حتى ${pausedUntil.dayMonth()}", color = TextDark, fontSize = 14.sp)
                     TextButton(onClick = { DeathReminder.resume(context); changed() }) {
-                        Text("استأنف التذكير", color = GreenPrimary, fontWeight = FontWeight.SemiBold)
+                        Text("استأنف التذكير", color = AppAccent, fontWeight = FontWeight.SemiBold)
                     }
                 } else {
                     OutlinedButton(
@@ -395,8 +391,8 @@ private fun DeathRemembranceSheet(
                                 changed()
                             }
                         },
-                        border = BorderStroke(1.dp, GreenPrimary.copy(alpha = .4f)),
-                    ) { Text("أوقف التذكير شهرًا", color = GreenPrimary) }
+                        border = BorderStroke(1.dp, AppAccent.copy(alpha = .4f)),
+                    ) { Text("أوقف التذكير شهرًا", color = AppAccent) }
                 }
             }
             HorizontalDivider(color = Gold.copy(alpha = 0.18f))

@@ -3,7 +3,7 @@
 Usage: python -I export_app.py [--launcher-placement SCALE TRANSLATE_Y] [proposal-dir] [name=proposal-dir ...]
        (default: 15-final-teal; a directory is relative to round3/)
 Current Android launcher export:
-       python -I export_app.py --launcher-placement 1.13 -1.63368 ../round4/06-one-axis-cream blue=../round4/12-one-axis-blue-cream
+       python -I export_app.py --launcher-placement 1.13 -1.63368 ../round4/06-one-axis-cream blue=../round4/12-one-axis-blue-cream rose=../round4/13-one-axis-rose-cream lilac=../round4/14-one-axis-lilac-cream
 
 The first proposal is the app's own icon, and the one the store pictures show. Each
 name=proposal-dir is another colour of it that the app's user can choose (LauncherIcon.kt).

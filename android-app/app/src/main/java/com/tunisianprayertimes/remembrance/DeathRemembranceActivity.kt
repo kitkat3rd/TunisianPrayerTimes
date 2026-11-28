@@ -11,9 +11,8 @@ import androidx.appcompat.app.AppCompatActivity
 import com.tunisianprayertimes.MainActivity
 import com.tunisianprayertimes.MainTabNavigation
 import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
+import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.DeathRemembranceNoticeCard
-import com.tunisianprayertimes.ui.AppFontFamily
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import java.util.Locale
 
 /**
@@ -37,7 +36,7 @@ class DeathRemembranceActivity : AppCompatActivity() {
         )
         val item = readingFrom(intent) ?: DeathReminder.remembranceFor(DeathReminder.today(this))
         setContent {
-            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+            AndroidAppTheme {
                 DeathRemembranceNoticeCard(
                     item = item,
                     onSettings = {

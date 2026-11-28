@@ -332,7 +332,7 @@ import kotlin.math.sign
                         onDragStopped = { velocity -> settleSwipe(velocity) })
                     .testTag("adhkar_reader_body")) {
                     // Position belongs to the reading, not to the way it was opened; a lone dhikr has none.
-                    if (session.itemIds.size > 1) Surface(shape = RoundedCornerShape(50), color = AdhkarSoftGreen,
+                    if (session.itemIds.size > 1) Surface(shape = RoundedCornerShape(50), color = AdhkarTintedSurface,
                         modifier = Modifier.align(Alignment.CenterHorizontally)) {
                         Text(positionLabel,
                             Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = p.muted, fontSize = 12.sp)
@@ -457,7 +457,7 @@ import kotlin.math.sign
                 val current = entry.currentVariant
                 entry.variants.forEach { variant ->
                     val selected = variant.id == current?.id
-                    Surface(shape = RoundedCornerShape(18.dp), color = if (selected) AdhkarSoftGreen else AdhkarSurface,
+                    Surface(shape = RoundedCornerShape(18.dp), color = if (selected) AdhkarTintedSurface else AdhkarSurface,
                         border = BorderStroke(1.dp, if (selected) p.primary else AdhkarBorder),
                         modifier = Modifier.fillMaxWidth()
                             .selectable(selected, role = Role.RadioButton) { wordings = false; onVariant(variant.id) }
@@ -560,7 +560,7 @@ private fun DhikrPage(
                     val stepCount = (count - completedBefore).coerceIn(0, step.repetitions)
                     val activeStep = count in completedBefore until (completedBefore + step.repetitions)
                     Surface(shape = RoundedCornerShape(18.dp),
-                        color = if (activeStep) AdhkarSoftGreen else AdhkarSurface,
+                        color = if (activeStep) AdhkarTintedSurface else AdhkarSurface,
                         border = BorderStroke(1.dp, if (activeStep) p.primary else AdhkarBorder),
                         modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -730,7 +730,7 @@ internal fun readerSwipeDirection(
 @Composable
 private fun CounterButton(icon: Int, description: String, enabled: Boolean, size: Int, tag: String, onClick: () -> Unit) {
     val p = LocalAdhkarPalette.current
-    Box(Modifier.size(size.dp).clip(CircleShape).background(AdhkarSoftGreen)
+    Box(Modifier.size(size.dp).clip(CircleShape).background(AdhkarTintedSurface)
         .clickable(enabled = enabled, onClick = onClick)
         .testTag(tag), contentAlignment = Alignment.Center) {
         DhikrIcon(icon, description, tint = if (enabled) p.primary else p.muted, modifier = Modifier.size((size * 0.4f).dp))
@@ -741,7 +741,7 @@ private fun CounterButton(icon: Int, description: String, enabled: Boolean, size
 @Composable
 private fun ReaderToggleChip(icon: Int, description: String, label: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
     val p = LocalAdhkarPalette.current
-    Surface(shape = RoundedCornerShape(50), color = AdhkarSoftGreen,
+    Surface(shape = RoundedCornerShape(50), color = AdhkarTintedSurface,
         modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button,
             onClickLabel = description, onClick = onClick).testTag(tag)) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {

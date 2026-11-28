@@ -193,7 +193,7 @@ internal fun hifzReviewGapsPhrase(): String = HifzReviewGaps.take(HifzMasteredSt
 /** Chosen: one style everywhere a choice is made, solid, never a tint that reads as «suggested». */
 @Composable
 internal fun hifzChoiceColors() = FilterChipDefaults.filterChipColors(
-    selectedContainerColor = GreenPrimary, selectedLabelColor = Color.White,
+    selectedContainerColor = AppAccent, selectedLabelColor = Color.White,
 )
 
 /** The unsaved reminder choice, including an explicit time distinct from the settings' default. */
@@ -238,10 +238,10 @@ internal fun HifzPlanDialog(
         text = {
           // Scrolled, its edges say so: a line cut under the title is the list going on, not a glitch.
           Column {
-            if (scroll.canScrollBackward) HorizontalDivider(color = CardBorder)
+            if (scroll.canScrollBackward) HorizontalDivider(color = AppBorder)
             Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).testTag("hifz_plan_chooser"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (settings.reminder) {
-                    Text("أوقات التثبيت بعد الخطأ", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text("أوقات التثبيت بعد الخطأ", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
                             selected = chosenTimes == null, onClick = { chosenPlan = chosenPlan.copy(times = null) },
@@ -263,7 +263,7 @@ internal fun HifzPlanDialog(
                 } else Text("التذكير متوقّف في الإعدادات: تجد أسئلتها في «مراجعة اليوم».", fontSize = 13.sp, color = TextMuted)
                 // No once-a-day switch: the plan counts days, one right answer a day (16 November).
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("أيام التذكّر دون مساعدة", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text("أيام التذكّر دون مساعدة", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     AppInfoButton("خطة المراجعة", "نحتسب إجابة صحيحة واحدة في اليوم. يعتمد العدد المقترح على مراجعاتك الأخيرة.\n\n${hifzLaterReminders(settings)}")
                 }
                 // Different counts only: the suggestion may already be the most.
@@ -287,10 +287,10 @@ internal fun HifzPlanDialog(
                 if (done > 0) Text(
                     "تذكّرتها دون مساعدة في ${HifzReminder.daysPhrase(done)} منذ سجّلت الخطأ، " +
                         if (count <= done) "وهذا يكفي لما اخترت." else "وهذا محسوب لك.",
-                    fontSize = 13.sp, color = if (count <= done) GreenPrimaryDark else TextMuted, modifier = Modifier.testTag("hifz_plan_done_count"),
+                    fontSize = 13.sp, color = if (count <= done) AppStrongAccent else TextMuted, modifier = Modifier.testTag("hifz_plan_done_count"),
                 )
             }
-            if (scroll.canScrollForward) HorizontalDivider(color = CardBorder)
+            if (scroll.canScrollForward) HorizontalDivider(color = AppBorder)
           }
         },
         confirmButton = {
@@ -382,7 +382,7 @@ internal fun HifzVerseText(
     from: Int = 0,
     to: Int = words.size,
     marked: Set<Int> = emptySet(),
-    markColor: Color = GreenPrimary,
+    markColor: Color = AppAccent,
     partAt: Int? = null,
     hidden: Set<Int>? = null,
     lead: String = "",
@@ -419,7 +419,7 @@ internal fun HifzVerseText(
 
 @Composable
 private fun HifzSection(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, CardBorder), modifier = modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, AppBorder), modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (title.isNotEmpty()) Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextMuted)
             content()
@@ -441,7 +441,7 @@ internal fun HifzLadder(point: HifzPoint) {
         fresh -> "تذكّرتها دون مساعدة في ${HifzReminder.daysPhrase(point.freshDone)} من ${point.recalls}. تتباعد مواعيد مراجعتها بعد ذلك"
         else -> hifzHoldsAfter(point.checksToHold)
     }
-    val color = if (fresh) QuranHifzViolet else GreenPrimary
+    val color = if (fresh) QuranHifzViolet else AppAccent
     val (filled, all) = if (fresh) point.freshDone to point.recalls else point.step.coerceAtMost(HifzMasteredStep) to HifzMasteredStep
     Row(
         Modifier.clearAndSetSemantics { contentDescription = label }.testTag("hifz_ladder"),
@@ -689,7 +689,7 @@ internal fun HifzRecordSheet(
     LaunchedEffect(choiceKey) {
         if (choice == HifzSlipChoice.Word) { withFrameNanos {}; scroll.animateScrollTo(scroll.maxValue) }
     }
-    AppModalBottomSheet(onDismissRequest = close, sheetState = sheetState, containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = close, sheetState = sheetState, containerColor = AppBackground) {
         BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp).testTag("hifz_record_sheet")) {
         val room = maxHeight
         Column(Modifier.fillMaxSize()) {
@@ -723,10 +723,10 @@ internal fun HifzRecordSheet(
                     linesBefore = 1, last = passageHere,
                 )
                 if (choice != null && !choosingKind) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AdhkarSoftGreen).padding(start = 14.dp, end = 4.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AdhkarTintedSurface).padding(start = 14.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(choice.label, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text(choice.label, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     TextButton(onClick = { choosingKind = true }) { Text("غيّر") }
                 }
                 if (choice == null || choosingKind) Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -735,8 +735,8 @@ internal fun HifzRecordSheet(
                     val told = onVerse.any { HifzSlipChoice.of(it.kind) == option }
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) AdhkarSoftGreen else Color.White)
-                            .border(1.dp, if (selected) GreenPrimary else CardBorder, RoundedCornerShape(12.dp))
+                            .background(if (selected) AdhkarTintedSurface else Color.White)
+                            .border(1.dp, if (selected) AppAccent else AppBorder, RoundedCornerShape(12.dp))
                             .selectable(selected, role = Role.RadioButton) {
                                 // A passage is chosen on the mushaf: the sheet steps aside, and comes back with it.
                                 if (option == HifzSlipChoice.Passage) onPickPassage?.invoke(verse, passageLast)
@@ -746,9 +746,9 @@ internal fun HifzRecordSheet(
                             .testTag("hifz_kind_${option.key}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (selected) Text("✓ ", Modifier.clearAndSetSemantics {}, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                        if (selected) Text("✓ ", Modifier.clearAndSetSemantics {}, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                         Column(Modifier.weight(1f)) {
-                            Text(option.label, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = GreenPrimaryDark)
+                            Text(option.label, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = AppStrongAccent)
                             // Already told of this verse: the line above says how many times the verse went wrong.
                             if (told) Text("سجّلته من قبل", fontSize = 12.sp, color = QuranHifzViolet)
                         }
@@ -756,7 +756,7 @@ internal fun HifzRecordSheet(
                 } }
                 when (choice) {
                     HifzSlipChoice.Word -> if (words != null) {
-                        Text("اختر كلمة أو أكثر", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, modifier = Modifier.padding(top = 6.dp))
+                        Text("اختر كلمة أو أكثر", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, modifier = Modifier.padding(top = 6.dp))
                         HifzWordPicker(words, wrongWords.toSet(), suggested = null, multi = true) { i ->
                             wrongWords = if (i in wrongWords) wrongWords - i else wrongWords + i
                             touched = true
@@ -768,8 +768,8 @@ internal fun HifzRecordSheet(
                         )
                     }
                     HifzSlipChoice.LookAlike -> {
-                        Text("ما الآية التي انتقلت إليها بالخطأ؟", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, modifier = Modifier.padding(top = 6.dp))
-                        if (lookAlikes == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = GreenPrimary, trackColor = CardBorder)
+                        Text("ما الآية التي انتقلت إليها بالخطأ؟", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, modifier = Modifier.padding(top = 6.dp))
+                        if (lookAlikes == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AppAccent, trackColor = AppBorder)
                         val similar = suggestions.filter { it.second == HifzKind.Similar }
                         val endings = suggestions.filter { it.second == HifzKind.Ending }
                         similar.forEach { (candidate, k) ->
@@ -834,7 +834,7 @@ internal fun HifzRecordSheet(
                     // How long the passage is, and its ends; the last one is changed on the mushaf again.
                     HifzSlipChoice.Passage -> if (passageLast != null) {
                         Text(
-                            hifzPassageSummary(verse.ayah, passageLast), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimary,
+                            hifzPassageSummary(verse.ayah, passageLast), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppAccent,
                             modifier = Modifier.testTag("hifz_passage_summary"),
                         )
                         TextButton(
@@ -850,7 +850,7 @@ internal fun HifzRecordSheet(
             // fold, none is saved without saying when it will be asked, and a slip counted again says so.
             if (kind != null) Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 // Where the scrolled part ends: a row cut by it reads as going on, not as broken.
-                HorizontalDivider(Modifier.padding(bottom = 4.dp), color = CardBorder)
+                HorizontalDivider(Modifier.padding(bottom = 4.dp), color = AppBorder)
                 // With large text, or the keyboard up, these lines could take the sheet: they scroll in a quarter of it.
                 Column(Modifier.heightIn(max = room * 0.25f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 when {
@@ -866,7 +866,7 @@ internal fun HifzRecordSheet(
                 }
                 if (editing == null) plan?.let {
                     // Named for what it changes: the kind above has its own «تغيير».
-                    val linkStyle = TextLinkStyles(SpanStyle(color = GreenPrimary, fontWeight = FontWeight.SemiBold))
+                    val linkStyle = TextLinkStyles(SpanStyle(color = AppAccent, fontWeight = FontWeight.SemiBold))
                     Text(
                         buildAnnotatedString {
                             append(it)
@@ -909,7 +909,7 @@ internal fun HifzRecordSheet(
                         } else onSave(verse, kind, chosenOther, slipWords, both, HifzPlan(pace, times, daily))
                     },
                     enabled = ready,
-                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                     modifier = Modifier.fillMaxWidth().testTag("hifz_record_save"),
                 ) {
                     Text(
@@ -958,9 +958,9 @@ internal fun HifzRecordSheet(
 @Composable
 private fun HifzChoiceRow(title: String, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) AdhkarSoftGreen else Color.White)
-            .border(1.dp, if (selected) GreenPrimary else CardBorder, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(12.dp),
-    ) { Text((if (selected) "✓ " else "") + title, fontSize = 14.sp, color = GreenPrimaryDark) }
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) AdhkarTintedSurface else Color.White)
+            .border(1.dp, if (selected) AppAccent else AppBorder, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(12.dp),
+    ) { Text((if (selected) "✓ " else "") + title, fontSize = 14.sp, color = AppStrongAccent) }
 }
 
 /** A suggested look-alike: where it is, how it goes on after the shared words, and why. */
@@ -980,13 +980,13 @@ private fun HifzLookAlikeRow(catalog: QuranCatalog, verse: QuranVerseReference, 
     val from = ((partAt ?: o.runB) - 2).coerceIn(0, (words.size - 1).coerceAtLeast(0))
     val where = if (candidate.verse.surah == verse.surah) "السورة نفسها" else "سورة أخرى"
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) AdhkarSoftGreen else Color.White)
-            .border(1.dp, if (selected) GreenPrimary else CardBorder, RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) AdhkarTintedSurface else Color.White)
+            .border(1.dp, if (selected) AppAccent else AppBorder, RoundedCornerShape(12.dp)).clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp).testTag("hifz_lookalike_${candidate.verse.surah}_${candidate.verse.ayah}"),
     ) {
         Text(
             (if (selected) "✓ " else "") + listOfNotNull(hifzVerseName(catalog, candidate.verse), hifzPage(catalog, candidate.verse), where).joinToString(" · "),
-            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
         )
         if (!selected) HifzVerseText(words, from = from, partAt = partAt, lead = if (from > 0) "… " else "", fontSize = 16.sp, color = TextDark, maxLines = 2)
         Text(
@@ -1044,14 +1044,15 @@ internal fun HifzVerseFinder(
         if (found.isNotEmpty()) Text(hifzResultsLabel(found.size), fontSize = 12.sp, color = TextMuted)
         found.take(visibleCount).forEach { verse ->
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, AppBorder, RoundedCornerShape(12.dp))
                     .clickable { onChosen(verse) }.padding(horizontal = 12.dp, vertical = 8.dp).testTag("hifz_found_${verse.surah}_${verse.ayah}"),
             ) {
                 Text(listOfNotNull(hifzVerseName(catalog, verse), hifzPage(catalog, verse)).joinToString(" · "), fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 catalog.verse(verse)?.let { found ->
                     val w = hifzWords(found)
-                    val snippet = remember(found, text) {
+                    val matchColor = AppStrongAccent
+                    val snippet = remember(found, text, matchColor) {
                         // Matched on the words' comparison keys, as the search found the verse: the printed words
                         // are in the mushaf's spelling, with marks the typed text never has.
                         val terms = normalizeQuranSearch(text).split(' ').filter { it.length >= 2 }
@@ -1061,7 +1062,7 @@ internal fun HifzVerseFinder(
                         buildAnnotatedString {
                             if (from > 0) append("… ")
                             for (i in from until to) {
-                                if (i in matches) withStyle(SpanStyle(color = GreenPrimaryDark, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)) { append(w.printed[i]) }
+                                if (i in matches) withStyle(SpanStyle(color = matchColor, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)) { append(w.printed[i]) }
                                 else append(w.printed[i])
                                 append(' ')
                             }
@@ -1123,8 +1124,8 @@ internal fun HifzWordPicker(words: HifzWords, selected: Set<Int>, suggested: Int
             val hinted = i == suggested && !on
             Text(
                 printed,
-                Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) GreenPrimary else Color.White)
-                    .border(if (hinted) 1.5.dp else 1.dp, when { on -> GreenPrimary; hinted -> QuranHifzViolet; else -> CardBorder }, RoundedCornerShape(8.dp))
+                Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) AppAccent else Color.White)
+                    .border(if (hinted) 1.5.dp else 1.dp, when { on -> AppAccent; hinted -> QuranHifzViolet; else -> AppBorder }, RoundedCornerShape(8.dp))
                     .toggleable(on, role = if (multi) Role.Checkbox else Role.RadioButton) { onSelect(i) }
                     .sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(horizontal = 10.dp, vertical = 10.dp),
                 fontFamily = QuranMushafFont, fontSize = 16.sp, color = if (on) Color.White else TextDark, textAlign = TextAlign.Center,
@@ -1202,7 +1203,7 @@ internal fun HifzFixSheet(
     var forward by remember { mutableStateOf(true) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val step: (Int) -> Unit = { delta -> forward = delta > 0; onStep(delta) }
-    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         AnimatedContent(
             targetState = point.id,
             transitionSpec = {
@@ -1317,24 +1318,24 @@ private fun HifzFixContent(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("التصحيح", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, autoSize = WholeWords(20.sp))
+                Text("التصحيح", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, autoSize = WholeWords(20.sp))
                 // Behind its question, nothing that would show the verse: neither its page nor its record.
                 if (onOpen != null && gate == null) {
                     // Beside three icons, the words leave «التصحيح» no room on a narrow phone, or with large text.
                     val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400 ||
                         androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
                     if (narrow) IconButton(onClick = onOpen, modifier = Modifier.testTag("hifz_fix_open")) {
-                        Icon(painterResource(R.drawable.ic_quran_locate), "عرض الآية في المصحف", Modifier.size(22.dp), tint = GreenPrimaryDark)
+                        Icon(painterResource(R.drawable.ic_quran_locate), "عرض الآية في المصحف", Modifier.size(22.dp), tint = AppStrongAccent)
                     } else TextButton(onClick = onOpen, modifier = Modifier.testTag("hifz_fix_open")) { Text("في المصحف") }
                 }
                 // One mistake: corrected from here. Several: each from its own part, below.
                 // A forgotten passage has nothing to correct: it is deleted, or forgotten again.
                 if (onEdit != null && gate == null && point.mistakes.size == 1 && !point.passage) IconButton(onClick = { onEdit(0) }, modifier = Modifier.testTag("hifz_fix_edit")) {
-                    Icon(painterResource(R.drawable.ic_edit), "تعديل الموضع", Modifier.size(20.dp), tint = GreenPrimaryDark)
+                    Icon(painterResource(R.drawable.ic_edit), "تعديل الموضع", Modifier.size(20.dp), tint = AppStrongAccent)
                 }
                 // One tap, no question: the undo comes with what it deleted.
                 IconButton(onClick = onDelete, modifier = Modifier.testTag("hifz_fix_delete")) {
-                    Icon(painterResource(R.drawable.ic_delete), "حذف الموضع", Modifier.size(20.dp), tint = GreenPrimaryDark)
+                    Icon(painterResource(R.drawable.ic_delete), "حذف الموضع", Modifier.size(20.dp), tint = AppStrongAccent)
                 }
                 IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_adhkar_close), "إغلاق") }
             }
@@ -1354,7 +1355,7 @@ private fun HifzFixContent(
             }
             BesideOrBelow(Modifier.fillMaxWidth(), leading = {
                 Column {
-                    Text(hifzPointTitle(catalog, point), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text(hifzPointTitle(catalog, point), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     Text(
                         listOfNotNull(
                             hifzSlipsLabel(point.slips), "يحتاج عناية".takeIf { point.needsCare },
@@ -1371,8 +1372,8 @@ private fun HifzFixContent(
                         onClick = { planOpen = true }, modifier = Modifier.testTag("hifz_fix_plan_change"),
                     ) { Text("غيّر", fontSize = 13.sp) }
                     if (remind) HifzNotificationsWarning(listOf(HifzReminder.CHANNEL_ID), Modifier.padding(top = 2.dp))
-                    if (!point.mastered && point.fresh == 0) Text(hifzHoldsAfter(point.checksToHold), fontSize = 12.sp, color = GreenPrimary)
-                     point.recentFeedback?.let { Text(it, fontSize = 13.sp, color = GreenPrimaryDark) }
+                    if (!point.mastered && point.fresh == 0) Text(hifzHoldsAfter(point.checksToHold), fontSize = 12.sp, color = AppAccent)
+                     point.recentFeedback?.let { Text(it, fontSize = 13.sp, color = AppStrongAccent) }
                 }
             }) {
                 HifzLadder(point)
@@ -1397,7 +1398,7 @@ private fun HifzFixContent(
             }
             HifzSection("ما يذكّرك بها") {
                 if (!editKey) {
-                    if (key.isNotBlank()) Text(withQuranQuotes(key), fontSize = 15.sp, color = GreenPrimaryDark, modifier = Modifier.testTag("hifz_saved_key"))
+                    if (key.isNotBlank()) Text(withQuranQuotes(key), fontSize = 15.sp, color = AppStrongAccent, modifier = Modifier.testTag("hifz_saved_key"))
                     TextButton(onClick = { editKey = true }, modifier = Modifier.testTag("hifz_edit_key")) {
                         Text(if (key.isBlank()) "أضف ملاحظة" else "عدّل ملاحظتك")
                     }
@@ -1438,10 +1439,10 @@ private fun HifzFixContent(
             // What counts a slip or deletes the point, apart at the end: never the first thing under the finger.
             val again = undoAgain?.takeIf { it.second == point }
             if (again != null) BesideOrBelow(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AdhkarSoftGreen).padding(start = 12.dp), minLeadingEms = 8f,
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AdhkarTintedSurface).padding(start = 12.dp), minLeadingEms = 8f,
                 leading = {
                     Column(Modifier.padding(vertical = 6.dp)) {
-                        Text("سُجّل الخطأ مرة أخرى", fontSize = 13.sp, color = GreenPrimaryDark)
+                        Text("سُجّل الخطأ مرة أخرى", fontSize = 13.sp, color = AppStrongAccent)
                         // When it is asked again, now that it is fresh again: said here, not found later.
                         plan?.let { Text(it, fontSize = 12.sp, color = TextMuted) }
                     }
@@ -1464,13 +1465,13 @@ private fun HifzFixContent(
             if (audio != null && audioControls != null) HifzAudioStrip(audio, audioControls)
             // With large text these lines could take the sheet: they scroll in a quarter of it, the buttons under them.
             if (gate == null && drillCompleted) Column(Modifier.heightIn(max = room * 0.25f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("اكتمل الاستماع للتدريب", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+                Text("اكتمل الاستماع للتدريب", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
                     modifier = Modifier.testTag("hifz_drill_completed"))
                 Text("الاستماع لا يُحسب جوابًا دون مساعدة.", fontSize = 12.sp, color = TextMuted)
                 plan?.let { Text(it, fontSize = 12.sp, color = TextMuted, modifier = Modifier.testTag("hifz_drill_next_question")) }
             }
             if (gate == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onDrill, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary), modifier = Modifier.weight(1f).testTag("hifz_drill")) {
+                Button(onClick = onDrill, colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = Modifier.weight(1f).testTag("hifz_drill")) {
                     Text(if (drillCompleted) "أعد التدريب" else "تدرّب", fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(onClick = onListen, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
@@ -1511,9 +1512,9 @@ internal fun Modifier.hifzStepSwipe(canBack: Boolean, canNext: Boolean, onStep: 
 private fun HifzFixGateBox(catalog: QuranCatalog, opened: HifzPoint, gate: HifzFixGate) {
     Surface(shape = RoundedCornerShape(16.dp), color = GoldLight, modifier = Modifier.fillMaxWidth().testTag("hifz_fix_gate")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("حان وقتُ السؤال عن ${hifzVerseAbout(catalog, gate.due.verse)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+            Text("حان وقتُ السؤال عن ${hifzVerseAbout(catalog, gate.due.verse)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
             Text(hifzGateSentence(catalog, gate.due, opened), fontSize = 14.sp, color = TextDark)
-            Button(onClick = gate.onReview, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary), modifier = Modifier.testTag("hifz_gate_review")) {
+            Button(onClick = gate.onReview, colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = Modifier.testTag("hifz_gate_review")) {
                 Text("اسألني الآن")
             }
         }
@@ -1541,7 +1542,7 @@ private fun HifzPointHistory(point: HifzPoint) {
             // Every right answer ever given, counted or not: the list below keeps only the latest that moved nothing.
             if (point.rightAnswers > 0) Text(
                 "تذكّرتها دون مساعدة ${HifzReminder.recallsPhrase(point.rightAnswers)} في ${HifzReminder.daysPhrase(point.rightDays.coerceAtLeast(1))}",
-                fontSize = 13.sp, color = GreenPrimaryDark, modifier = Modifier.testTag("hifz_point_totals"),
+                fontSize = 13.sp, color = AppStrongAccent, modifier = Modifier.testTag("hifz_point_totals"),
             )
             val recent = point.checks.asReversed()
             (if (all) recent else recent.take(3)).forEach { check ->
@@ -1555,7 +1556,7 @@ private fun HifzPointHistory(point: HifzPoint) {
                 // An answer that moved nothing is listed in a quieter colour, with no word about it.
                 Text("$date · $outcome", fontSize = 13.sp, color = when {
                     !check.counted -> TextMuted
-                    check.grade == HifzGrade.Held -> GreenPrimaryDark
+                    check.grade == HifzGrade.Held -> AppStrongAccent
                     else -> TextDark
                 })
             }
@@ -1745,14 +1746,14 @@ internal fun HifzFixBody(
             }
         }
     }
-    if (practice) fixes.map { hifzPracticeHint(point, it.mistake) }.distinct().forEach { Text(it, fontSize = 14.sp, color = GreenPrimaryDark) }
+    if (practice) fixes.map { hifzPracticeHint(point, it.mistake) }.distinct().forEach { Text(it, fontSize = 14.sp, color = AppStrongAccent) }
     if (learningNotes) {
         val reasons = fixes.flatMap { it.reasons }.distinct()
         if (reasons.isNotEmpty()) HifzSection("لماذا يلتبس؟") {
             reasons.forEach { Text(withQuranQuotes(it), fontSize = 14.sp, color = TextDark) }
         }
         if (note && point.key.isNotBlank()) HifzSection("ما يذكّرك بها") {
-            Text(withQuranQuotes(point.key), fontSize = 15.sp, color = GreenPrimaryDark)
+            Text(withQuranQuotes(point.key), fontSize = 15.sp, color = AppStrongAccent)
         }
     }
 }
@@ -1785,7 +1786,7 @@ private fun HifzExactCorrection(catalog: QuranCatalog, fix: HifzFix, onEdit: (()
                 Modifier.testTag("hifz_exact_contrast"),
             ) {
                 HifzContrastFragment(hifzVerseName(catalog, fix.point.verse), fix.words, fix.focus, fix.partAt, mistake.kind == HifzKind.Ending)
-                HorizontalDivider(color = CardBorder)
+                HorizontalDivider(color = AppBorder)
                 HifzContrastFragment("الشبيهة · ${hifzVerseName(catalog, other)}", otherWords, fix.otherFocus, fix.otherPartAt, mistake.kind == HifzKind.Ending)
             }
         }
@@ -1798,7 +1799,7 @@ private fun HifzContrastFragment(label: String, words: HifzWords, focus: Set<Int
     val pivot = (partAt ?: focus.minOrNull() ?: (words.size - 3)).coerceIn(0, (words.size - 1).coerceAtLeast(0))
     val from = (pivot - 2).coerceAtLeast(0)
     val to = if (ending) words.size else (pivot + 6).coerceAtMost(words.size)
-    Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+    Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
     HifzVerseText(words, from = from, to = to, marked = focus, fontSize = 21.sp,
         lead = if (from > 0) "… " else "", trail = if (to < words.size) " …" else "")
 }
@@ -1830,7 +1831,7 @@ internal fun HifzReminderSettingsControls(settings: HifzSettings, onChange: (Hif
     var quietClock by rememberSaveable { mutableStateOf<String?>(null) }
     if (settings.reminder || !PrefsManager.hasConfirmedPlace(LocalContext.current)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("أوقات التذكير", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+            Text("أوقات التذكير", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
             if (settings.reminder) AppInfoButton(
                 "مواعيد تذكير المراجعة",
                 "تتبع المراجعات المتباعدة هذه الأوقات. ويمكن تخصيص أوقات التثبيت لكل آية.\n\n" +
@@ -1856,7 +1857,7 @@ internal fun HifzReminderSettingsControls(settings: HifzSettings, onChange: (Hif
             }
         }
     }
-    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = CardBorder)
+    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = AppBorder)
     HifzPolicyCount("هدفك اليومي من الأسئلة", settings.dailyGoal, 1..50, "hifz_daily_goal") { onChange(settings.copy(dailyGoal = it)) }
     quietClock?.let { field ->
         val start = field == "start"
@@ -1878,14 +1879,14 @@ private fun HifzPolicySwitch(label: String, checked: Boolean, tag: String, onCha
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange)
         .testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 14.sp)
-        Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = GreenPrimary))
+        Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = AppAccent))
     }
 }
 
 @Composable
 private fun HifzPolicyCount(label: String, value: Int, range: IntRange, tag: String, onChange: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().testTag(tag)) {
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { onChange(value - 1) }, enabled = value > range.first,
                 modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "تقليل $label" }.testTag("${tag}_less")) { Text("−") }
@@ -1911,7 +1912,7 @@ internal fun HifzTimesChoice(
     onChange: (HifzTimes) -> Unit,
 ) {
     val colors = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = GreenPrimary, selectedLabelColor = Color.White, selectedLeadingIconColor = Color.White,
+        selectedContainerColor = AppAccent, selectedLabelColor = Color.White, selectedLeadingIconColor = Color.White,
     )
     val preset = HifzTimesPreset.of(times)
     // A choice shows at once, and the next tap builds on it, before the save comes back with it.
@@ -1956,11 +1957,11 @@ internal fun HifzTimesChoice(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HifzTimesEditor(times: HifzTimes, onChange: (HifzTimes) -> Unit) {
-    val soft = GreenPrimary.copy(alpha = 0.14f)
+    val soft = AppAccent.copy(alpha = 0.14f)
     // The time being changed, -1 for a new one; null while no clock is open.
     var picking by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(
-        Modifier.fillMaxWidth().border(1.dp, CardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
+        Modifier.fillMaxWidth().border(1.dp, AppBorder, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("hifz_times_editor"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1983,7 +1984,7 @@ private fun HifzTimesEditor(times: HifzTimes, onChange: (HifzTimes) -> Unit) {
                 InputChip(
                     selected = true, onClick = { picking = minute }, label = { Text(clock) },
                     // Edit and remove are separate full-size actions: removal is explicit in the clock dialog.
-                    colors = InputChipDefaults.inputChipColors(selectedContainerColor = soft, selectedLabelColor = GreenPrimaryDark),
+                    colors = InputChipDefaults.inputChipColors(selectedContainerColor = soft, selectedLabelColor = AppStrongAccent),
                     modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "تعديل وقت التذكير الساعة $clock" }
                         .testTag("hifz_times_time_$minute"),
                 )
@@ -2037,8 +2038,8 @@ private fun HifzTimeDialog(minute: Int, onPick: (Int) -> Unit, onRemove: (() -> 
                 TimePicker(
                     state, Modifier.testTag("hifz_time_picker"),
                     colors = TimePickerDefaults.colors(
-                        selectorColor = GreenPrimary, clockDialSelectedContentColor = Color.White,
-                        timeSelectorSelectedContainerColor = GreenPrimary.copy(alpha = 0.16f), timeSelectorSelectedContentColor = GreenPrimaryDark,
+                        selectorColor = AppAccent, clockDialSelectedContentColor = Color.White,
+                        timeSelectorSelectedContainerColor = AppAccent.copy(alpha = 0.16f), timeSelectorSelectedContentColor = AppStrongAccent,
                     ),
                 )
             }
@@ -2122,20 +2123,20 @@ internal class HifzAudioControls(
 @Composable
 internal fun HifzAudioStrip(audio: HifzAudio, controls: HifzAudioControls, modifier: Modifier = Modifier) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).border(1.dp, AppBorder, RoundedCornerShape(14.dp))
             .testTag("hifz_audio_strip"),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(18.dp), tint = GreenPrimary)
+            Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(18.dp), tint = AppAccent)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 // Alone, it may take a second line rather than be cut short.
                 // Large text takes them to a second line rather than cut their end, where the verse's number is.
                 Text(
-                    audio.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+                    audio.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
                     maxLines = if (audio.line.isEmpty()) 3 else 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (audio.line.isNotEmpty()) Text(audio.line, fontSize = 12.sp, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -2143,13 +2144,13 @@ internal fun HifzAudioStrip(audio: HifzAudio, controls: HifzAudioControls, modif
             if (!audio.waiting) IconButton(onClick = if (audio.playing) controls.pause else controls.resume, modifier = Modifier.testTag("hifz_audio_toggle")) {
                 Icon(
                     painterResource(if (audio.playing) R.drawable.ic_quran_pause else R.drawable.ic_play_arrow),
-                    if (audio.playing) "إيقاف مؤقّت" else "تشغيل", tint = GreenPrimaryDark,
+                    if (audio.playing) "إيقاف مؤقّت" else "تشغيل", tint = AppStrongAccent,
                 )
             }
             // Pause and stop side by side as the player shows them: a word beside the pause glyph read as its label.
             if (audio.waiting) TextButton(onClick = controls.stop, modifier = Modifier.testTag("hifz_audio_stop")) { Text("إلغاء") }
             else if (audio.stoppable) IconButton(onClick = controls.stop, modifier = Modifier.testTag("hifz_audio_stop")) {
-                Icon(painterResource(R.drawable.ic_stop), "إيقاف الاستماع", tint = GreenPrimaryDark)
+                Icon(painterResource(R.drawable.ic_stop), "إيقاف الاستماع", tint = AppStrongAccent)
             }
         }
         if (!audio.waiting && audio.playing) audio.nextRepetitionLabel?.let { label ->
@@ -2166,7 +2167,7 @@ internal fun HifzAudioStrip(audio: HifzAudio, controls: HifzAudioControls, modif
 internal fun HifzHowItWorksDialog(onDismiss: () -> Unit) {
     @Composable
     fun part(title: String, vararg lines: String) {
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, modifier = Modifier.padding(top = 6.dp))
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, modifier = Modifier.padding(top = 6.dp))
         lines.forEach { Text(it, fontSize = 14.sp) }
     }
     AlertDialog(

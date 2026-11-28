@@ -62,41 +62,41 @@ internal fun HifzListenSheet(
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = BgCream,
+        containerColor = AppBackground,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                 .testTag("hifz_listen_sheet"),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("الاستماع إلى المواضع", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+            Text("الاستماع إلى المواضع", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
             if (waiting > 0) Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(GoldLight).padding(start = 12.dp, end = 4.dp, top = 8.dp)
                     .testTag("hifz_listen_waiting"),
             ) {
-                Text(hifzListenWaitingLine(waiting), Modifier.padding(end = 8.dp), fontSize = 14.sp, color = GreenPrimaryDark)
+                Text(hifzListenWaitingLine(waiting), Modifier.padding(end = 8.dp), fontSize = 14.sp, color = AppStrongAccent)
                 if (onReview != null) TextButton(onClick = onReview, modifier = Modifier.testTag("hifz_listen_review")) { Text("ابدأ مراجعة اليوم") }
                 else Spacer(Modifier.height(8.dp))
             }
             if (candidates.isNotEmpty()) {
                 // Only when there is something to choose: some held, some not.
                 if (held in 1 until candidates.size) {
-                    Text("المواضع", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text("المواضع", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         QuranChoiceChip("التي لم تثبت · ${candidates.size - held}", !mastered, "hifz_listen_learning") { mastered = false }
                         QuranChoiceChip("كلها · ${candidates.size}", mastered, "hifz_listen_all") { mastered = true }
                     }
                 }
-                Text("تكرار كل موضع", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("تكرار كل موضع", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HifzListenTimes.forEach { n -> QuranChoiceChip(quranTimes(n), n == times, "hifz_listen_times_$n") { times = n } }
                 }
-                Text("بعد آخر موضع", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("بعد آخر موضع", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuranChoiceChip("تكرار القائمة", endless, "hifz_listen_endless") { endless = true }
                     QuranChoiceChip("إيقاف الاستماع", !endless, "hifz_listen_stop") { endless = false }
                 }
-                Text("وقفة للترديد", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("وقفة للترديد", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuranChoiceChip("بلا وقفة", !pause, "hifz_listen_no_pause") { pause = false }
                     QuranChoiceChip("بمدة تلاوة الموضع", pause, "hifz_listen_pause") { pause = true }
@@ -104,7 +104,7 @@ internal fun HifzListenSheet(
                 Button(
                     onClick = { HifzListenSettings.write(context, settings); onStart(heard, settings) },
                     enabled = heard.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_listen_start"),
                 ) {
                     Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(18.dp))

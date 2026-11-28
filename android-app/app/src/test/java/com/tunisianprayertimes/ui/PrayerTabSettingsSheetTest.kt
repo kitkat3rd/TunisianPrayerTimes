@@ -5,16 +5,20 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.provider.Settings
 import android.view.inspector.WindowInspector
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,21 +26,23 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
+import com.tunisianprayertimes.LauncherIcon
 import com.tunisianprayertimes.PlaceResolution
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.place.ZoneSource
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -48,6 +54,7 @@ class PrayerTabSettingsSheetTest {
     @get:Rule val compose = createComposeRule()
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private var rootPrimary = Color.Unspecified
     private val tunis = PrayerPlace.Inm(615)
     private val paris = PrayerPlace.Coordinates(
         4_885_600, 235_200, null, "Europe/Paris", ZoneSource.CATALOGUE, "FR", null, null, "75",
@@ -59,37 +66,83 @@ class PrayerTabSettingsSheetTest {
         fontScale: Float = 1f,
         onBackgroundTravelChange: (Boolean) -> Unit = {},
     ) {
+        RuntimeEnvironment.setFontScale(fontScale)
         val selectedDate = LocalDate.of(2026, 11, 24).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         compose.setContent {
             var page by remember { mutableStateOf<PrayerTabSettingsPage?>(PrayerTabSettingsPage.Overview) }
             var autoLocation by remember { mutableStateOf(true) }
-            val density = LocalDensity.current.density
-            CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
-                TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
-                    page?.let {
-                        PrayerTabSettingsSheet(
-                            page = it,
-                            onPageChange = { page = it },
-                            place = place,
-                            selectedDate = selectedDate,
-                            onTimesChanged = {},
-                            autoSilenceEnabled = true,
-                            onAutoSilenceChange = {},
-                            callEndVibrationEnabled = true,
-                            onCallEndVibrationChange = {},
-                            autoLocationEnabled = autoLocation,
-                            onAutoLocationChange = { autoLocation = it },
-                            access = access,
-                            onBackgroundTravelChange = onBackgroundTravelChange,
-                            onDismiss = { page = null },
-                        )
-                    }
+            AndroidAppTheme {
+                val primary = MaterialTheme.colorScheme.primary
+                SideEffect { rootPrimary = primary }
+                page?.let {
+                    PrayerTabSettingsSheet(
+                        page = it,
+                        onPageChange = { page = it },
+                        place = place,
+                        selectedDate = selectedDate,
+                        onTimesChanged = {},
+                        autoSilenceEnabled = true,
+                        onAutoSilenceChange = {},
+                        callEndVibrationEnabled = true,
+                        onCallEndVibrationChange = {},
+                        autoLocationEnabled = autoLocation,
+                        onAutoLocationChange = { autoLocation = it },
+                        access = access,
+                        onBackgroundTravelChange = onBackgroundTravelChange,
+                        appearance = LocalAppAppearance.current.icon,
+                        onAppearanceChange = { LauncherIcon.choose(context, it) },
+                        onDismiss = { page = null },
+                    )
                 }
             }
         }
     }
 
     private fun row(id: Int) = compose.onNodeWithText(context.getString(id))
+
+    @Test
+    fun appearanceChoicesFitAtLargeArabicTextAndSwitchTheLauncher() {
+        showSettings(tunis, fontScale = 1.6f)
+        val teal = row(R.string.launcher_icon_teal)
+
+        row(R.string.prayer_appearance_title).performScrollTo().assertIsDisplayed()
+        teal.performScrollTo().assertIsDisplayed().assertIsSelected()
+        var previous = LauncherIcon.Teal
+        for (icon in LauncherIcon.entries - LauncherIcon.Teal) {
+            row(icon.label).performScrollTo().assertIsDisplayed().assertIsNotSelected().performClick().assertIsSelected()
+            row(previous.label).assertIsNotSelected()
+            assertEquals(icon, LauncherIcon.current(context))
+            compose.runOnIdle { assertEquals(icon.appPalette.accent, rootPrimary) }
+            previous = icon
+        }
+        saveAppearancePreview("large-text")
+
+        teal.performScrollTo().performClick().assertIsSelected()
+        assertEquals(LauncherIcon.Teal, LauncherIcon.current(context))
+        compose.runOnIdle { assertEquals(LauncherIcon.Teal.appPalette.accent, rootPrimary) }
+    }
+
+    @Test
+    fun existingLilacIconSetsTheAdhkarThemeAtLaunch() {
+        LauncherIcon.choose(context, LauncherIcon.Lilac)
+        var background = Color.Unspecified
+        var accent = Color.Unspecified
+        compose.setContent {
+            AndroidAppTheme {
+                AdhkarTheme {
+                    val palette = LocalAdhkarPalette.current
+                    SideEffect {
+                        background = palette.background
+                        accent = palette.primary
+                    }
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(LauncherIcon.Lilac.appPalette.background, background)
+            assertEquals(LauncherIcon.Lilac.appPalette.accent, accent)
+        }
+    }
 
     @Test
     fun blockedMosqueChannelIsShownAlongsideTheSelectedSilenceSetting() {
@@ -172,6 +225,20 @@ class PrayerTabSettingsSheetTest {
     }
 
     @Test
+    fun allAppearancesAreVisibleInTwoRowsAtPhoneWidth() {
+        showSettings(tunis)
+        row(R.string.launcher_icon_lilac).performScrollTo()
+        row(R.string.launcher_icon_teal).assertIsSelected()
+        val tileTops = LauncherIcon.entries.map { icon ->
+            row(icon.label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        }
+        assertEquals(tileTops[0], tileTops[1])
+        assertEquals(tileTops[2], tileTops[3])
+        assertTrue(tileTops[2] > tileTops[0])
+        saveAppearancePreview("default-text")
+    }
+
+    @Test
     fun blockedTravelChannelCanBeRepairedWithoutTurningOffTravel() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -195,5 +262,18 @@ class PrayerTabSettingsSheetTest {
             val window = WindowInspector.getGlobalWindowViews().last { it.isAttachedToWindow }
             requireNotNull(window.findViewTreeOnBackPressedDispatcherOwner()).onBackPressedDispatcher.onBackPressed()
         }
+    }
+
+    private fun saveAppearancePreview(name: String) {
+        val bitmap = compose.runOnIdle {
+            val window = WindowInspector.getGlobalWindowViews().last { it.isAttachedToWindow && it.width > 0 && it.height > 0 }
+            Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888).also {
+                window.draw(Canvas(it))
+            }
+        }
+        val output = File("build/outputs/prayer-appearance-preview/$name.png")
+        requireNotNull(output.parentFile).mkdirs()
+        output.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        bitmap.recycle()
     }
 }

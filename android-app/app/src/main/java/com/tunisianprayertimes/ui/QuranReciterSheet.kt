@@ -60,7 +60,7 @@ internal fun QuranReciterSheet(
     /** The voice chosen while listening, downloading before it replaces the one heard. */
     switchingTo: String? = null,
 ) {
-    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         // Large text makes it taller than the screen: it scrolls then.
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).testTag("quran_reciter_sheet")) {
             QuranPanelHeader("القارئ", onDismiss)
@@ -82,12 +82,12 @@ internal fun QuranReciterSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = reciter.id == selected, onClick = null, modifier = Modifier.padding(horizontal = 10.dp),
-                        colors = RadioButtonDefaults.colors(selectedColor = GreenPrimary))
+                        colors = RadioButtonDefaults.colors(selectedColor = AppAccent))
                     // With large text the button goes under the name, which would otherwise be a word wide.
                     BesideOrBelow(Modifier.weight(1f), minLeadingEms = 8f, leading = {
                         Column {
-                            Text(reciter.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
-                            if (forSurah != null) Text(forSurah, fontSize = 12.sp, color = GreenPrimary)
+                            Text(reciter.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                            if (forSurah != null) Text(forSurah, fontSize = 12.sp, color = AppAccent)
                             if (status != null) Text(status, fontSize = 12.sp, color = TextMuted)
                         }
                     }) {
@@ -96,7 +96,7 @@ internal fun QuranReciterSheet(
                         }
                     }
                 }
-                HorizontalDivider(color = CardBorder)
+                HorizontalDivider(color = AppBorder)
             }
             BesideOrBelow(Modifier.fillMaxWidth().padding(top = 8.dp), leading = {
                 Text("رواية قالون عن نافع", fontSize = 12.sp, color = TextMuted)
@@ -117,7 +117,7 @@ internal fun QuranDownloadsSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         Column(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp).testTag("quran_downloads_sheet")) {
             QuranPanelHeader("التنزيلات", onDismiss)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -161,9 +161,9 @@ internal fun QuranDownloadsSheet(
 
 @Composable
 internal fun DownloadCard(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = Color.White, border = BorderStroke(1.dp, CardBorder)) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = Color.White, border = BorderStroke(1.dp, AppBorder)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
             content()
         }
     }
@@ -220,7 +220,7 @@ internal fun QuranTafsirDownloadCard(
                 val progress = if (state.status == QuranPackStatus.Transferring) 1f else (state.downloadedBytes.toFloat() / total).coerceIn(0f, 1f)
                 Text(if (state.status == QuranPackStatus.Transferring) "جارٍ تجهيز الكتاب…" else "جارٍ التنزيل · ${quranPercent(progress)} من $size")
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().testTag("quran_tafsir_progress"),
-                    color = GreenPrimary, trackColor = CardBorder)
+                    color = AppAccent, trackColor = AppBorder)
             }
         }
         if (state.active) TextButton(onClick = {
@@ -254,33 +254,33 @@ internal fun QuranPagesEmptyState(media: QuranMedia, onDownload: () -> Unit, onU
     val pages = media.pages ?: return
     val state = media.state(pages)
     val progress = media.progress(listOf(pages))
-    Surface(modifier.widthIn(max = 320.dp).padding(24.dp).testTag("quran_pages_empty"), shape = RoundedCornerShape(20.dp), color = BgCream, border = BorderStroke(1.dp, CardBorder)) {
+    Surface(modifier.widthIn(max = 320.dp).padding(24.dp).testTag("quran_pages_empty"), shape = RoundedCornerShape(20.dp), color = AppBackground, border = BorderStroke(1.dp, AppBorder)) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_tab_quran), null, Modifier.size(40.dp), tint = GreenPrimary)
+            Icon(painterResource(R.drawable.ic_tab_quran), null, Modifier.size(40.dp), tint = AppAccent)
             when (state.status) {
                 QuranPackStatus.Pending, QuranPackStatus.Downloading, QuranPackStatus.Transferring -> {
-                    Text("جارٍ تنزيل الصفحات · ${quranPercent(progress ?: 0f)}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
-                    LinearProgressIndicator(progress = { progress ?: 0f }, Modifier.fillMaxWidth(), color = GreenPrimary, trackColor = CardBorder)
+                    Text("جارٍ تنزيل الصفحات · ${quranPercent(progress ?: 0f)}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                    LinearProgressIndicator(progress = { progress ?: 0f }, Modifier.fillMaxWidth(), color = AppAccent, trackColor = AppBorder)
                 }
                 QuranPackStatus.WaitingForWifi, QuranPackStatus.NeedsConfirmation -> {
                     val needsConfirmation = state.status == QuranPackStatus.NeedsConfirmation
                     Text(if (needsConfirmation) "بانتظار تأكيد تنزيل الصفحات" else "الصفحات بانتظار شبكة Wi-Fi",
-                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
-                    Button(onClick = onUseMobileData, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary)) {
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                    Button(onClick = onUseMobileData, colors = ButtonDefaults.buttonColors(containerColor = AppAccent)) {
                         Text(if (needsConfirmation) "تأكيد التنزيل" else "نزّل ${quranSize(pages.archive.bytes)} عبر بيانات الهاتف")
                     }
                 }
                 QuranPackStatus.Failed -> {
-                    Text(quranDownloadProblemText(state.problem), fontSize = 14.sp, color = GreenPrimaryDark)
-                    Button(onClick = onDownload, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary)) { Text("أعد المحاولة") }
+                    Text(quranDownloadProblemText(state.problem), fontSize = 14.sp, color = AppStrongAccent)
+                    Button(onClick = onDownload, colors = ButtonDefaults.buttonColors(containerColor = AppAccent)) { Text("أعد المحاولة") }
                 }
                 else -> {
-                    Text("صفحات المصحف غير محمّلة", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text("صفحات المصحف غير محمّلة", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     Text("${quranSize(pages.archive.bytes)} · تنزيل لمرة واحدة", fontSize = 13.sp, color = TextMuted)
-                    Button(onClick = onDownload, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary), modifier = Modifier.testTag("quran_pages_download_button")) {
+                    Button(onClick = onDownload, colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = Modifier.testTag("quran_pages_download_button")) {
                         Text("نزّل الصفحات")
                     }
                 }

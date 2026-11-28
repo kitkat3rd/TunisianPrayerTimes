@@ -24,11 +24,10 @@ import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
-import com.tunisianprayertimes.ui.AppFontFamily
+import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.ui.PrayerSettingsLink
 import com.tunisianprayertimes.ui.PrayerSettingsSwitch
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -59,7 +58,7 @@ class MosqueFeedbackActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+            AndroidAppTheme {
                 Surface(Modifier.fillMaxSize()) { FeedbackScreen(intent, ::finish) }
             }
         }

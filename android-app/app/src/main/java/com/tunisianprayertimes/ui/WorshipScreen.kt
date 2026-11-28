@@ -42,9 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 
 /** Whether the Qibla is open in «عباداتي»: closed at first, then as the reader last left it. */
 private object WorshipQiblaPrefs {
@@ -72,7 +69,7 @@ internal fun WorshipPage(placeRevision: Int) {
             ) {
                 Text(
                     stringResource(R.string.main_tab_worship), fontSize = 28.sp, lineHeight = 40.sp,
-                    fontWeight = FontWeight.Bold, color = PrayerNameColor,
+                    fontWeight = FontWeight.Bold, color = AppStrongAccent,
                     modifier = Modifier.padding(end = 12.dp).semantics { heading() },
                 )
                 QiblaToggle(qiblaExpanded) {
@@ -104,7 +101,7 @@ private fun QiblaToggle(expanded: Boolean, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(GreenPrimary.copy(alpha = if (expanded) .14f else .07f))
+            .background(AppAccent.copy(alpha = if (expanded) .14f else .07f))
             .clickable(role = Role.Button, onClickLabel = if (expanded) "طيّ القبلة" else "فتح القبلة", onClick = onToggle)
             .semantics { stateDescription = if (expanded) "مفتوح" else "مطويّ" }
             .testTag("worship_section_toggle")
@@ -113,9 +110,9 @@ private fun QiblaToggle(expanded: Boolean, onToggle: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_tab_qibla), null, Modifier.size(20.dp), tint = GreenPrimaryDark)
-        Text("القبلة", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+        Icon(painterResource(R.drawable.ic_tab_qibla), null, Modifier.size(20.dp), tint = AppStrongAccent)
+        Text("القبلة", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
             modifier = Modifier.semantics { heading() })
-        Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(16.dp).rotate(arrowTurn), tint = GreenPrimary)
+        Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(16.dp).rotate(arrowTurn), tint = AppAccent)
     }
 }

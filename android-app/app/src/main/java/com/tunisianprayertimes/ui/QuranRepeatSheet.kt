@@ -27,8 +27,6 @@ import com.tunisianprayertimes.quran.QuranCatalog
 import com.tunisianprayertimes.quran.QuranVerseReference
 import com.tunisianprayertimes.quran.audio.QuranRepeatRange
 import com.tunisianprayertimes.quran.audio.quranTimes
-import com.tunisianprayertimes.ui.theme.BgCream
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.TextMuted
 
 private val QuranRepeatPresets = listOf(2, 3, 5, 10)
@@ -66,7 +64,7 @@ internal fun QuranRepeatSheet(
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = BgCream,
+        containerColor = AppBackground,
     ) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp).testTag("quran_repeat_sheet")) {
           BoxWithConstraints {
@@ -74,7 +72,7 @@ internal fun QuranRepeatSheet(
           val room = if (largeText()) maxHeight else window
           Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("الآيات التي تتكرّر", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("الآيات التي تتكرّر", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_adhkar_close), "إغلاق") }
             }
             Column(
@@ -132,7 +130,7 @@ internal fun QuranRepeatSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 HorizontalDivider()
-                Text("كم مرة؟", color = GreenPrimaryDark, fontWeight = FontWeight.SemiBold)
+                Text("كم مرة؟", color = AppStrongAccent, fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = endless, onClick = { endless = true }, label = { Text("بلا توقّف") },
@@ -262,7 +260,7 @@ private fun QuranRepeatVersePicker(
         }
         verse?.let { catalog.verse(it)?.mushafText }?.let { text ->
             Text(
-                text, fontFamily = QuranMushafFont, fontSize = 18.sp, lineHeight = 30.sp, color = GreenPrimaryDark,
+                text, fontFamily = QuranMushafFont, fontSize = 18.sp, lineHeight = 30.sp, color = AppStrongAccent,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }

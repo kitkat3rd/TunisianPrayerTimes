@@ -15,7 +15,7 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
     }
 
     enum class Arrival { INSIDE, EDGE, EARLIER_PRECISE, WALKED_IN }
-    enum class Departure { CLEAR_OUTSIDE, SUSTAINED_OUTSIDE, EXTERIOR_PATH, ENTRANCE_RETURN }
+    enum class Departure { CLEAR_OUTSIDE, SUSTAINED_OUTSIDE, EXTERIOR_PATH, ENTRANCE_RETURN, ENTRANCE_CORNER }
     private data class Reading(val point: GeoPoint, val at: Long, val accuracy: Double, val distance: Double) {
         fun separation(other: Reading): Double {
             val (x, y) = project(point, other.point)
@@ -514,8 +514,8 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
             if (supported) lastSupport = at
             val exterior = exteriorDeparture(Reading(fix.point, at, a, distance))
             val pathExit = exteriorPath.duringVisit(fix, sourceDistance, otherDistance, inHole, indoorSupport)
-            val doorExit = entranceReturn?.observe(fix, sourceDistance, otherDistance, inHole, now) == true
-            val departure = exterior ?: Departure.EXTERIOR_PATH.takeIf { pathExit } ?: Departure.ENTRANCE_RETURN.takeIf { doorExit }
+            val doorExit = entranceReturn?.observe(fix, sourceDistance, otherDistance, inHole, now)
+            val departure = exterior ?: Departure.EXTERIOR_PATH.takeIf { pathExit } ?: doorExit
             if (departure != null && now - at <= MAX_DEPARTURE_GAP_MILLIS) {
                 reset()
                 departureOnLastFix = departure

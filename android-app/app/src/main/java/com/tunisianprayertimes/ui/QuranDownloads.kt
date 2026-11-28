@@ -29,8 +29,6 @@ import com.tunisianprayertimes.quran.assets.QuranPackState
 import com.tunisianprayertimes.quran.assets.QuranPackStatus
 import com.tunisianprayertimes.quran.tafsir.TafsirBook
 import com.tunisianprayertimes.quran.tafsir.TafsirRepository
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.CardBorder
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -338,7 +336,7 @@ internal fun QuranPagesDownloadBanner(
             LinearProgressIndicator(
                 progress = { if (state.status == QuranPackStatus.Transferring) 1f else progress ?: 0f },
                 modifier = Modifier.fillMaxWidth().height(2.dp).testTag("quran_pages_progress"),
-                color = GreenPrimary, trackColor = CardBorder,
+                color = AppAccent, trackColor = AppBorder,
             )
         }
     }
@@ -387,7 +385,7 @@ internal fun QuranRecitationDownloadsSection(
             QuranPackStatus.Pending, QuranPackStatus.Downloading, QuranPackStatus.Transferring -> {
                 val progress = media.progress(packs) ?: 0f
                 Text("جارٍ تنزيل التلاوات · ${quranPercent(progress)}", fontSize = 12.sp, color = TextMuted)
-                LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth(), color = GreenPrimary, trackColor = CardBorder)
+                LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth(), color = AppAccent, trackColor = AppBorder)
             }
             else -> Unit
         }

@@ -77,11 +77,11 @@ internal fun QuranIndexSheet(
     val surahName = { n: Int -> catalog.surahs.getOrNull(n - 1)?.name.orEmpty() }
     // With large text, all above the tabs would leave the list a sliver: it scrolls away with the list then.
     val collapse = rememberCollapsingHeaderState()
-    AppModalBottomSheet(onDismissRequest = actions::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = actions::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         CollapsingHeaderColumn(collapse, Modifier.fillMaxWidth().fillMaxHeight(), header = {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("الفهرس", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text("الفهرس", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     Text("مصحف برواية قالون عن نافع", fontSize = 12.sp, color = TextMuted)
                 }
                 IconButton(onClick = actions::dismiss) { Icon(painterResource(R.drawable.ic_adhkar_close), "إغلاق") }
@@ -107,7 +107,7 @@ internal fun QuranIndexSheet(
             }
             if (hifzDue >= 0) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Color.White).border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                    .background(Color.White).border(1.dp, AppBorder, RoundedCornerShape(12.dp))
                     .clickable(onClick = actions::openHifz).padding(horizontal = 12.dp, vertical = 12.dp).testTag("quran_index_hifz"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -115,7 +115,7 @@ internal fun QuranIndexSheet(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     if (hifzDue > 0) "المراجعة · ${hifzCountLabel(hifzDue)} الآن" else "المراجعة",
-                    Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+                    Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
                 )
                 Text("‹", fontSize = 18.sp, color = TextMuted)
             }
@@ -130,7 +130,7 @@ internal fun QuranIndexSheet(
         }) {
             val tabs = listOfNotNull("السور", if (divisions != null) "الأحزاب" else null, "الأخيرة")
             val selected = tab.coerceIn(0, tabs.lastIndex)
-            PrimaryTabRow(selectedTabIndex = selected, containerColor = BgCream, contentColor = GreenPrimaryDark, modifier = Modifier.padding(horizontal = 16.dp)) {
+            PrimaryTabRow(selectedTabIndex = selected, containerColor = AppBackground, contentColor = AppStrongAccent, modifier = Modifier.padding(horizontal = 16.dp)) {
                 tabs.forEachIndexed { index, name ->
                     // Each name whole, on one line: large text shrinks it a little rather than break it.
                     Tab(selected = selected == index, onClick = { tab = index; collapse.hiddenPx = 0f }, text = {
@@ -155,10 +155,10 @@ private fun ContinueCard(title: String, detail: String, onClick: () -> Unit, onP
     ) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6E5A2E))
-            Text(detail, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (onPlay != null) Box(
-            Modifier.size(40.dp).clip(CircleShape).background(GreenPrimary).clickable(onClick = onPlay).semantics { contentDescription = "متابعة الاستماع" },
+            Modifier.size(40.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onPlay).semantics { contentDescription = "متابعة الاستماع" },
             contentAlignment = Alignment.Center,
         ) { Icon(painterResource(R.drawable.ic_play_arrow), null, Modifier.size(20.dp), tint = Color.White) }
     }
@@ -167,8 +167,8 @@ private fun ContinueCard(title: String, detail: String, onClick: () -> Unit, onP
 @Composable
 private fun PlayRound(onClick: () -> Unit, description: String) {
     IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = description }) {
-        Box(Modifier.size(32.dp).clip(CircleShape).border(1.5.dp, GreenPrimary, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_play_arrow), null, Modifier.size(16.dp), tint = GreenPrimary)
+        Box(Modifier.size(32.dp).clip(CircleShape).border(1.5.dp, AppAccent, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_play_arrow), null, Modifier.size(16.dp), tint = AppAccent)
         }
     }
 }
@@ -191,17 +191,17 @@ private fun ColumnScope.SurahList(
     LazyColumn(Modifier.weight(1f).nestedScroll(rememberSheetScrollGuard(state)).nestedScroll(collapse), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         items(catalog.surahs, key = { it.number }) { surah ->
             Row(
-                Modifier.fillMaxWidth().background(if (surah.name in current) AdhkarSoftGreen else Color.Transparent)
+                Modifier.fillMaxWidth().background(if (surah.name in current) AdhkarTintedSurface else Color.Transparent)
                     .clickable { actions.openSurah(surah.number, surah.page) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
                     .testTag("quran_index_surah_${surah.number}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(32.dp).border(1.5.dp, Color(0xFFC9BFAF), CircleShape), contentAlignment = Alignment.Center) {
-                    Text("${surah.number}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GreenPrimaryDark, maxLines = 1, autoSize = WholeWords(12.sp, maxLines = 1))
+                    Text("${surah.number}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppStrongAccent, maxLines = 1, autoSize = WholeWords(12.sp, maxLines = 1))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(surah.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text(surah.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                     Text(surahDetail(surah.verseCount, surah.page), fontSize = 12.sp, color = TextMuted)
                 }
                 if (surah.number in missing) Icon(
@@ -239,13 +239,13 @@ private fun ColumnScope.AhzabList(
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextMuted,
                 )
                 Row(
-                    Modifier.fillMaxWidth().background(if (hizb == currentHizb) AdhkarSoftGreen else Color.Transparent)
+                    Modifier.fillMaxWidth().background(if (hizb == currentHizb) AdhkarTintedSurface else Color.Transparent)
                         .clickable { open = if (open == hizb) 0 else hizb }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                         .testTag("quran_index_hizb_$hizb"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("الحزب $hizb", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                        Text("الحزب $hizb", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                         Text("${quranVerseLabel(surahName(start.start.surah), start.start.ayah)} · ${quranPageLabel(start.page)}", fontSize = 12.sp, color = TextMuted)
                     }
                     Icon(
@@ -269,7 +269,7 @@ private fun ThumnRow(thumn: QuranThumn, catalog: QuranCatalog, surahName: (Int) 
             .padding(start = 28.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(thumnName(thumn.thumn), Modifier.widthIn(min = 92.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+        Text(thumnName(thumn.thumn), Modifier.widthIn(min = 92.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
         BesideOrBelow(Modifier.weight(1f), minLeadingEms = 0f, alignment = Alignment.CenterVertically, leading = {
             Text("$opening…", fontFamily = QuranMushafFont, fontSize = 15.sp, color = TextDark, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }) {

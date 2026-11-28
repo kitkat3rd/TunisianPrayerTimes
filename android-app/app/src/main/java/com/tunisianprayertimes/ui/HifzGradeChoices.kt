@@ -41,7 +41,7 @@ internal fun HifzGradeChoices(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("هل تذكّرتها قبل أن تكشفها؟", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextDark)
             IconButton(onClick = { infoOpen = true }, modifier = Modifier.size(48.dp).testTag("${tagPrefix}_info")) {
-                Icon(painterResource(R.drawable.ic_adhkar_info), "شرح خيارات الإجابة", Modifier.size(20.dp), tint = GreenPrimaryDark)
+                Icon(painterResource(R.drawable.ic_adhkar_info), "شرح خيارات الإجابة", Modifier.size(20.dp), tint = AppStrongAccent)
             }
         }
         // Assistance changes which answers are offered, so its reason must not be hidden in help.
@@ -73,7 +73,7 @@ internal fun HifzGradeChoices(
                 if (explanation != null) Text(explanation, fontSize = 14.sp, color = TextMuted)
                 grades.forEach { grade ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(hifzGradeLabel(grade, assisted), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                        Text(hifzGradeLabel(grade, assisted), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                         Text(outcomes.getValue(grade)?.text(withBack = true, short = false) ?: "موعد المراجعة لا يتغيّر.", fontSize = 14.sp)
                     }
                 }

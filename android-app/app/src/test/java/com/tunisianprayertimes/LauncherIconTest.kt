@@ -31,7 +31,7 @@ class LauncherIconTest {
         LauncherShortcuts.refresh(context)
         assertEquals(LauncherIcon.Teal, LauncherIcon.current(context))
 
-        for (chosen in listOf(LauncherIcon.Blue, LauncherIcon.Teal)) {
+        for (chosen in (LauncherIcon.entries - LauncherIcon.Teal) + LauncherIcon.Teal) {
             LauncherIcon.choose(context, chosen)
 
             assertEquals(chosen, LauncherIcon.current(context))

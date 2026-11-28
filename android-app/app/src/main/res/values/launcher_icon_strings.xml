@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="launcher_icon_title">لون الأيقونة</string>
+    <string name="prayer_appearance_title">المظهر</string>
     <string name="launcher_icon_teal">أخضر</string>
     <string name="launcher_icon_blue">أزرق</string>
+    <string name="launcher_icon_rose">وردي</string>
+    <string name="launcher_icon_lilac">ليلكي</string>
 </resources>

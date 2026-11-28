@@ -50,7 +50,7 @@ import com.tunisianprayertimes.ScheduleRefreshCoordinator
 import com.tunisianprayertimes.SilenceStatus
 import com.tunisianprayertimes.SilenceAccessSettings
 import com.tunisianprayertimes.mosque.presence.*
-import com.tunisianprayertimes.ui.AppFontFamily
+import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.AppInfoButton
 import com.tunisianprayertimes.ui.PrayerPlaceRequiredDialog
 import com.tunisianprayertimes.ui.PrayerSettingsDivider
@@ -58,7 +58,6 @@ import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.ui.PrayerSettingsLink
 import com.tunisianprayertimes.ui.PrayerSilencePalette
 import com.tunisianprayertimes.ui.rememberNotificationAccessAction
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -93,7 +92,7 @@ class MosqueSettingsActivity : ComponentActivity() {
             AutomaticSilenceMode.entries.firstOrNull { it.name == intent.getStringExtra(ACTIVATION_MODE) }
         } else null
         setContent {
-            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+            AndroidAppTheme {
                 Surface(Modifier.fillMaxSize(), color = PrayerSilencePalette.Surface) {
                     val owner = remember { SilenceOwner.entries.firstOrNull { it.name == intent.getStringExtra(RULE_OWNER) } }
                     MosqueSettingsScreen(

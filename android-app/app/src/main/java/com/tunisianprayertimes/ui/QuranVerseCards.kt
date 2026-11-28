@@ -73,11 +73,11 @@ internal fun QuranVerseCard(
     onTafsir: (() -> Unit)? = null,
 ) {
     QuranFloatingCard(modifier.testTag("quran_verse_card"), scrollKey = title) {
-        if (hidesAfterMs != null) QuranCountdownLine(title, hidesAfterMs, GreenPrimary.copy(alpha = 0.55f))
+        if (hidesAfterMs != null) QuranCountdownLine(title, hidesAfterMs, AppAccent.copy(alpha = 0.55f))
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 2.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             // The chip goes under the title when large text leaves no room beside it.
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, Modifier.align(Alignment.CenterVertically), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text(title, Modifier.align(Alignment.CenterVertically), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 if (hasPoint) Surface(
                     onClick = onNotebook,
                     shape = RoundedCornerShape(15.dp),
@@ -128,7 +128,7 @@ private fun RowScope.CardAction(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: androidx.compose.ui.graphics.Color = GreenPrimaryDark,
+    tint: androidx.compose.ui.graphics.Color = AppStrongAccent,
     description: String = label,
 ) {
     Column(
@@ -165,7 +165,7 @@ internal fun QuranSurahCard(
     QuranFloatingCard(modifier.testTag("quran_surah_card"), scrollKey = surahName to (count == null)) {
         if (count == null) {
             Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 2.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("سورة $surahName", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("سورة $surahName", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
                     Icon(painterResource(R.drawable.ic_adhkar_close), "إلغاء التحديد", Modifier.size(18.dp), tint = TextMuted)
                 }
@@ -185,7 +185,7 @@ internal fun QuranSurahCard(
             )
         } else Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("كرّر سورة $surahName", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("كرّر سورة $surahName", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
                     Icon(painterResource(R.drawable.ic_adhkar_close), "إلغاء", Modifier.size(18.dp), tint = TextMuted)
                 }
@@ -194,7 +194,7 @@ internal fun QuranSurahCard(
                 QuranCountChips(count, onCount = onCount, onOther = { asking = true }, minimum = 2, tagPrefix = "quran_surah_times")
             }
             Button(
-                onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 modifier = Modifier.fillMaxWidth().padding(end = 10.dp).testTag("quran_surah_start"),
             ) { Text("ابدأ") }
         }
@@ -248,7 +248,7 @@ internal fun QuranRangeCard(
     QuranFloatingCard(modifier.testTag("quran_range_card")) {
         Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text(title, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 IconButton(onClick = onCancel, modifier = Modifier.size(40.dp)) {
                     Icon(painterResource(R.drawable.ic_adhkar_close), "إلغاء", Modifier.size(18.dp), tint = TextMuted)
                 }
@@ -268,7 +268,7 @@ internal fun QuranRangeCard(
                 QuranCountChips(times ?: 0, onCount = { n -> onTimes(n.takeIf { it > 0 }) }, onOther = { asking = true }, tagPrefix = "quran_range_times")
             }
             Button(
-                onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 modifier = Modifier.fillMaxWidth().padding(end = 10.dp).testTag("quran_range_start"),
             ) { Text("ابدأ") }
         }
@@ -292,8 +292,8 @@ internal fun QuranFloatingCard(
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
         shape = RoundedCornerShape(16.dp),
-        color = BgCream,
-        border = BorderStroke(1.dp, CardBorder),
+        color = AppBackground,
+        border = BorderStroke(1.dp, AppBorder),
         shadowElevation = 6.dp,
     ) { Column(if (scrolls) Modifier.verticalScroll(scroll) else Modifier, content = content) }
 }

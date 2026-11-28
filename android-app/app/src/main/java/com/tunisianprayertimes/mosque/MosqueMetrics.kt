@@ -339,7 +339,7 @@ internal object MosqueMetrics {
         // The v1 aggregate uses stable outcome buckets. The walk report retains the precise reason.
         val departure =
             when (engine.detector.departureOnLastFix) {
-                Departure.CLEAR_OUTSIDE, Departure.ENTRANCE_RETURN -> "clear_outside"
+                Departure.CLEAR_OUTSIDE, Departure.ENTRANCE_RETURN, Departure.ENTRANCE_CORNER -> "clear_outside"
                 Departure.SUSTAINED_OUTSIDE -> "sustained_outside"
                 Departure.EXTERIOR_PATH -> "exterior_path"
                 null -> null

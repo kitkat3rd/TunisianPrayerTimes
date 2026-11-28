@@ -19,8 +19,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 
 @Composable
 internal fun PrayerDataUnavailable(
@@ -29,6 +27,7 @@ internal fun PrayerDataUnavailable(
     onChooseLocation: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    val appearance = LocalAppAppearance.current
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -38,14 +37,14 @@ internal fun PrayerDataUnavailable(
             text = stringResource(if (isToday) R.string.prayer_data_unavailable_today else R.string.prayer_data_unavailable_date),
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            color = PrayerNameColor,
+            color = appearance.strongAccent,
             textAlign = TextAlign.Center,
         )
         if (!isToday) {
             Button(
                 onClick = onReturnToToday,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("prayer_data_return_today"),
-                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = appearance.accent),
             ) {
                 Text(stringResource(R.string.date_go_back_today), textAlign = TextAlign.Center)
             }
@@ -54,7 +53,7 @@ internal fun PrayerDataUnavailable(
             Button(
                 onClick = onRetry,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("prayer_data_retry"),
-                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = appearance.accent),
             ) {
                 Text(stringResource(R.string.today_retry_timetable))
             }
@@ -62,7 +61,7 @@ internal fun PrayerDataUnavailable(
         OutlinedButton(
             onClick = onChooseLocation,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("prayer_data_choose_location"),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = GreenPrimary),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = appearance.accent),
         ) {
             Text(stringResource(R.string.prayer_data_choose_location), textAlign = TextAlign.Center)
         }

@@ -54,8 +54,6 @@ import com.tunisianprayertimes.adhan.AdhanSettingsActivity
 import com.tunisianprayertimes.engine.EventStatus
 import com.tunisianprayertimes.engine.EventTime
 import com.tunisianprayertimes.place.PrayerPlace
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
-import com.tunisianprayertimes.ui.theme.NextPrayerBg
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -149,7 +147,7 @@ internal fun FirstRunFeatureSuggestion() {
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text(stringResource(R.string.today_dismiss_setup), color = GreenPrimaryDark)
+                Text(stringResource(R.string.today_dismiss_setup), color = AppStrongAccent)
             }
         }
     }
@@ -174,7 +172,7 @@ internal fun CompactPrayerTimeRow(
         silenceSummary = silenceSummary,
     ) {
         if (anchor != null) PrayerSilenceClock(prayer, prayerClockText(anchor.minutes), null)
-        else Text(stringResource(R.string.today_time_missing), color = PrayerSilencePalette.SecondaryText)
+        else Text(stringResource(R.string.today_time_missing), color = LocalAppAppearance.current.secondaryText)
     }
 }
 
@@ -195,7 +193,7 @@ internal fun CompactSunriseRow(event: EventTime?, date: LocalDate, phoneZone: Zo
     ) {
         Text(
             text = time?.let { prayerClockText(it.hour * 60 + it.minute) } ?: stringResource(R.string.today_time_missing),
-            color = PrayerSilencePalette.SecondaryText,
+            color = LocalAppAppearance.current.secondaryText,
             fontSize = 16.sp,
         )
     }
@@ -212,9 +210,10 @@ private fun CompactTimetableRow(
     clock: @Composable () -> Unit,
 ) {
     val editLabel = stringResource(R.string.timetable_edit_prayer, name)
+    val appearance = LocalAppAppearance.current
     Column(
         modifier = modifier.fillMaxWidth()
-            .background(if (isNext) NextPrayerBg else Color.Transparent)
+            .background(if (isNext) appearance.selectedFill else Color.Transparent)
             .then(if (onOpenEditor == null) Modifier.semantics(mergeDescendants = true) { }
                 else Modifier.clickable(role = Role.Button, onClickLabel = editLabel, onClick = onOpenEditor))
             .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
@@ -226,21 +225,21 @@ private fun CompactTimetableRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PrayerSilencePalette.PrimaryText)
+                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = appearance.primaryText)
                 if (isNext) {
-                    Text(stringResource(R.string.prayer_timeline_up_next), fontSize = 12.sp, color = GreenPrimaryDark)
+                    Text(stringResource(R.string.prayer_timeline_up_next), fontSize = 12.sp, color = appearance.strongAccent)
                 }
                 markers()
             }
             clock()
             if (onOpenEditor != null) {
-                Icon(painterResource(R.drawable.ic_qibla_chevron), null, Modifier.size(16.dp), tint = PrayerSilencePalette.SecondaryText)
+                Icon(painterResource(R.drawable.ic_qibla_chevron), null, Modifier.size(16.dp), tint = appearance.secondaryText)
             } else {
                 Spacer(Modifier.size(16.dp))
             }
         }
         if (silenceSummary != null) {
-            Text(silenceSummary, Modifier.fillMaxWidth(), fontSize = 12.sp, lineHeight = 17.sp, color = PrayerSilencePalette.SecondaryText)
+            Text(silenceSummary, Modifier.fillMaxWidth(), fontSize = 12.sp, lineHeight = 17.sp, color = appearance.secondaryText)
         }
     }
 }

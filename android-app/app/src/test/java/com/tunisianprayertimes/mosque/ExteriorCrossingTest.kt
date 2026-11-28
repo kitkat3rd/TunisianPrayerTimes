@@ -2,9 +2,12 @@ package com.tunisianprayertimes.mosque
 
 import com.tunisianprayertimes.mosque.presence.GeoPoint
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
+import com.tunisianprayertimes.mosque.presence.crossingsNearConvexCorner
 import com.tunisianprayertimes.mosque.presence.singleExteriorCrossing
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExteriorCrossingTest {
@@ -42,5 +45,42 @@ class ExteriorCrossingTest {
         val wings = SilencePolygon(outer.take(3) + listOf(point(6, 8), point(6, 2),
             point(2, 2), point(2, 8), point(0, 8)))
         assertNull(wings.singleExteriorCrossing(point(-1, 5), point(7, 5)))
+    }
+
+    @Test fun crossingsOnEitherSideOfANearbyConvexCornerMatchBothWaysAroundTheRing() {
+        for (vertices in listOf(outer, outer.reversed())) {
+            for (ring in listOf(vertices, vertices + vertices.first())) {
+                val polygon = SilencePolygon(ring)
+                val west = requireNotNull(polygon.singleExteriorCrossing(point(-1, 1), point(1, 1)))
+                val south = requireNotNull(polygon.singleExteriorCrossing(point(1, -1), point(1, 1)))
+                assertTrue(polygon.crossingsNearConvexCorner(west, south, 16.0))
+                assertTrue(polygon.crossingsNearConvexCorner(south, west, 16.0))
+                assertFalse(polygon.crossingsNearConvexCorner(west, south, 13.0)) // Each is 11 m from the corner, 16 m apart.
+                assertFalse(polygon.crossingsNearConvexCorner(west, west, 20.0))
+                val east = requireNotNull(polygon.singleExteriorCrossing(point(9, 1), point(7, 1)))
+                assertFalse(polygon.crossingsNearConvexCorner(west, east, 150.0))
+            }
+        }
+    }
+
+    @Test fun aRecessOrTwoCollinearWallsCannotAuthorizeACornerReturn() {
+        val recess = listOf(point(0, 0), point(8, 0), point(8, 3), point(3, 3), point(3, 8), point(0, 8))
+        for (ring in listOf(recess, recess.reversed())) {
+            val polygon = SilencePolygon(ring)
+            val first = requireNotNull(polygon.singleExteriorCrossing(point(4, 2), point(4, 4)))
+            val second = requireNotNull(polygon.singleExteriorCrossing(point(2, 4), point(4, 4)))
+            assertFalse(polygon.crossingsNearConvexCorner(first, second, 20.0))
+        }
+        val straight = SilencePolygon(listOf(outer[0], point(4, 0)) + outer.drop(1))
+        val a = requireNotNull(straight.singleExteriorCrossing(point(3, -1), point(3, 1)))
+        val b = requireNotNull(straight.singleExteriorCrossing(point(5, -1), point(5, 1)))
+        assertFalse(straight.crossingsNearConvexCorner(a, b, 30.0))
+    }
+
+    @Test fun closeCrossingsFarDownTheSidesOfASharpCornerCannotMatch() {
+        val tip = SilencePolygon(listOf(point(0, 0), point(20, 0), point(20, 2)))
+        val a = requireNotNull(tip.singleExteriorCrossing(point(11, -1), point(11, 1)))
+        val b = requireNotNull(tip.singleExteriorCrossing(point(11, 1), point(11, 2)))
+        assertFalse(tip.crossingsNearConvexCorner(a, b, 20.0))
     }
 }

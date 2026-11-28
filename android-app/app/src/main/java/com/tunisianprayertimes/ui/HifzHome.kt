@@ -100,6 +100,27 @@ internal data class HifzLaterTimes(
 )
 
 /**
+ * Where the notebook stood when a review started from it: its tab, search, surah filter and place in the list. Closing
+ * that review comes back to the notebook there, not to the mushaf (owner's plan, 16 November).
+ */
+@Immutable
+internal data class HifzNotebookPlace(val tab: Int, val query: String, val surah: Int?, val index: Int, val offset: Int) {
+    /** «tab,surah,index,offset|search»: kept across a process death with the review. */
+    fun encode(): String = listOf(tab, surah ?: -1, index, offset).joinToString(",") + "|" + query
+
+    companion object {
+        fun decode(value: String?): HifzNotebookPlace? {
+            val parts = value?.split('|', limit = 2)?.takeIf { it.size == 2 } ?: return null
+            val numbers = parts[0].split(',').map { it.toIntOrNull() ?: return null }
+            if (numbers.size != 4) return null
+            return HifzNotebookPlace(
+                numbers[0], parts[1], numbers[1].takeIf { it > 0 }, numbers[2].coerceAtLeast(0), numbers[3].coerceAtLeast(0),
+            )
+        }
+    }
+}
+
+/**
  * «المراجعة»: the day's questions, which never give their answers before they are asked; the notebook of mistakes;
  * recording a mistake made away from the mushaf; and listening to the points, on the road or at the gym, all but those
  * whose question waits. A mistake is recorded, then asked, verse covered, until it holds.
@@ -133,18 +154,24 @@ internal fun HifzHomeSheet(
     /** The cards a list review left unfinished still asks, any day: «تابع المراجعة» goes on with it. */
     continueListLeft: Int = 0,
     sessionFeedback: @Composable () -> Unit = {},
+    /** A review started from the notebook has ended: the notebook opens again as it stood then. */
+    returnTo: HifzNotebookPlace? = null,
+    /** A review is about to start from here: where the notebook stands, or null from the hub. */
+    onLeaveForReview: (HifzNotebookPlace?) -> Unit = {},
 ) {
     /** Every point due now, by the priority the review takes them in. */
     val eligible = remember(points, eligibleDueIds) { points.filter { eligibleDueIds == null || it.id in eligibleDueIds } }
     val dueAll = remember(eligible, today, now) { eligible.dueToday(today, now) }
     var howItWorks by rememberSaveable { mutableStateOf(false) }
-    var notebook by rememberSaveable { mutableStateOf(false) }
+    var notebook by rememberSaveable { mutableStateOf(returnTo != null) }
     val focus = LocalFocusManager.current
     val homeScroll = rememberLazyListState()
-    val notebookScroll = rememberLazyListState()
-    var tab by rememberSaveable { mutableIntStateOf(1) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var surahFilter by rememberSaveable { mutableStateOf<Int?>(null) }
+    val notebookScroll = rememberLazyListState(returnTo?.index ?: 0, returnTo?.offset ?: 0)
+    var tab by rememberSaveable { mutableIntStateOf(returnTo?.tab ?: 1) }
+    var query by rememberSaveable { mutableStateOf(returnTo?.query.orEmpty()) }
+    var surahFilter by rememberSaveable { mutableStateOf(returnTo?.surah) }
+    /** Opened again where a review left it: its place is kept, not taken back to the top. */
+    val keepPlace = remember { booleanArrayOf(returnTo != null) }
     var away by rememberSaveable { mutableStateOf(false) }
     /** The points «الاستماع إلى المواضع» was opened for: the whole notebook, or the notebook's list as filtered. */
     var listenIds by rememberSaveable { mutableStateOf<LongArray?>(null) }
@@ -155,7 +182,8 @@ internal fun HifzHomeSheet(
         }
     }
     LaunchedEffect(notebook) {
-        if (notebook) notebookScroll.scrollToItem(0)
+        if (notebook && !keepPlace[0]) notebookScroll.scrollToItem(0)
+        keepPlace[0] = false
     }
     // Saving returns here before the result arrives. Inserting the notice above the keyed first item keeps
     // that item anchored, so explicitly bring the new confirmation and its Undo into view.
@@ -183,8 +211,12 @@ internal fun HifzHomeSheet(
      * A tap on a row gives that point's test, never its answer (owner, 16 November). Its own question waiting: the
      * day's review from it, as before (owner, 23 October). Otherwise its test first, then the rows after it.
      */
+    /** Where the notebook stands, for a review started from it to come back to; null on the hub. */
+    fun place(): HifzNotebookPlace? = if (!notebook) null else
+        HifzNotebookPlace(tab, query, surahFilter, notebookScroll.firstVisibleItemIndex, notebookScroll.firstVisibleItemScrollOffset)
     fun openRow(point: HifzPoint) {
         focus.clearFocus()
+        onLeaveForReview(place())
         if (points.spoiledBy(point, today, now, eligibleDueIds)?.id == point.id) actions.reviewFrom(point)
         else actions.reviewListFrom(order.dropWhile { it != point.id }.ifEmpty { listOf(point.id) })
     }
@@ -205,29 +237,29 @@ internal fun HifzHomeSheet(
         notebook = true
     }
     val listScroll = if (notebook) notebookScroll else homeScroll
-    AppModalBottomSheet(onDismissRequest = actions::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = actions::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         BackHandler(enabled = notebook) { returnHome() }
         Column(Modifier.fillMaxWidth().fillMaxHeight().testTag("hifz_home")) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (notebook) IconButton(onClick = { returnHome() }, modifier = Modifier.testTag("hifz_notebook_back")) {
-                    Icon(painterResource(R.drawable.ic_adhkar_back), "العودة إلى المراجعة", tint = GreenPrimaryDark)
+                    Icon(painterResource(R.drawable.ic_adhkar_back), "العودة إلى المراجعة", tint = AppStrongAccent)
                 } else {
                     QuranHifzSquare(18.dp)
                     Spacer(Modifier.width(8.dp))
                 }
                 // Large text shrinks it a little rather than break its word.
                 Text(
-                    if (notebook) "دفتر المراجعة" else "المراجعة", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+                    if (notebook) "دفتر المراجعة" else "المراجعة", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
                     autoSize = WholeWords(20.sp),
                 )
                 if (!notebook) {
                     AppInfoButton("المراجعة", onClick = { howItWorks = true }, modifier = Modifier.testTag("hifz_home_how_it_works"))
                     IconButton(onClick = actions::settings, modifier = Modifier.testTag("hifz_settings")) {
-                        Icon(painterResource(R.drawable.ic_settings), "إعدادات المراجعة", tint = GreenPrimaryDark)
+                        Icon(painterResource(R.drawable.ic_settings), "إعدادات المراجعة", tint = AppStrongAccent)
                     }
                 } else if (points.isNotEmpty()) {
                     IconButton(onClick = { away = true }) {
-                        Icon(painterResource(R.drawable.ic_add), "سجّل موضعًا", tint = GreenPrimaryDark)
+                        Icon(painterResource(R.drawable.ic_add), "سجّل موضعًا", tint = AppStrongAccent)
                     }
                 }
                 IconButton(onClick = actions::dismiss) { Icon(painterResource(R.drawable.ic_adhkar_close), "إغلاق") }
@@ -242,12 +274,12 @@ internal fun HifzHomeSheet(
                 notice?.let { told ->
                     item(key = "notice") {
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AdhkarSoftGreen).padding(start = 12.dp, end = 4.dp).testTag("hifz_notice"),
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AdhkarTintedSurface).padding(start = 12.dp, end = 4.dp).testTag("hifz_notice"),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(told.text, Modifier.weight(1f).padding(vertical = 8.dp), fontSize = 13.sp, color = GreenPrimaryDark)
+                                Text(told.text, Modifier.weight(1f).padding(vertical = 8.dp), fontSize = 13.sp, color = AppStrongAccent)
                                 IconButton(onClick = onNoticeClosed, modifier = Modifier.size(48.dp)) {
-                                    Icon(painterResource(R.drawable.ic_adhkar_close), "إخفاء", Modifier.size(14.dp), tint = GreenPrimaryDark)
+                                    Icon(painterResource(R.drawable.ic_adhkar_close), "إخفاء", Modifier.size(14.dp), tint = AppStrongAccent)
                                 }
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -266,34 +298,34 @@ internal fun HifzHomeSheet(
                     val resume = listResume || (continueDailyReview && reviewAvailable)
                     Surface(
                         shape = RoundedCornerShape(16.dp), color = if (reviewAvailable || resume) GoldLight else Color.White,
-                        border = if (reviewAvailable || resume) null else BorderStroke(1.dp, CardBorder),
+                        border = if (reviewAvailable || resume) null else BorderStroke(1.dp, AppBorder),
                     ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (listResume) {
-                                Text("بقي أن نسألك عن ${HifzReminder.pointsAbout(continueListLeft)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                                Text("بقي أن نسألك عن ${HifzReminder.pointsAbout(continueListLeft)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                             } else if (resume) {
                                 // Counted as for a new review: going on asks everything due now.
-                                Text("بقي أن نسألك عن ${HifzReminder.pointsAbout(dueAll.size)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                                Text("بقي أن نسألك عن ${HifzReminder.pointsAbout(dueAll.size)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                             } else if (dueAll.isNotEmpty()) {
                                 // Only the questions available now, matching the notebook's «الآن» chip.
-                                Text("نسألك الآن عن ${HifzReminder.pointsAbout(dueAll.size)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                                Text("نسألك الآن عن ${HifzReminder.pointsAbout(dueAll.size)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                                 // No «استمع إليها» here: hearing the answers first would be no check at all. They can be heard
                                 // once the review is done.
                             } else if (points.isEmpty()) {
-                                Text("سجّل أول موضع للمراجعة", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                                Text("سجّل أول موضع للمراجعة", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                                 Text("يمكنك أيضًا الضغط على آية في المصحف واختيار «أخطأت».", fontSize = 13.sp, color = TextMuted)
-                                Button(onClick = { away = true }, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary)) {
+                                Button(onClick = { away = true }, colors = ButtonDefaults.buttonColors(containerColor = AppAccent)) {
                                     Text("اختر الآية")
                                 }
                             } else {
                                 // Finishing the available review does not claim that future questions were answered.
                                 val reviewedToday = points.any { point -> point.checks.any { it.day == today } }
-                                Text(if (reviewedToday) "أكملت المراجعة" else "لا توجد أسئلة للمراجعة الآن", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                                Text(if (reviewedToday) "أكملت المراجعة" else "لا توجد أسئلة للمراجعة الآن", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                             }
                             if (reviewAvailable || resume) {
                                 Button(
                                     onClick = if (resume) actions::continueReview else actions::review,
-                                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                                     modifier = Modifier.testTag(if (resume) "hifz_continue_shared" else "hifz_start_review"),
                                 ) {
                                     Text(if (resume) "تابع المراجعة" else "ابدأ مراجعة اليوم")
@@ -310,20 +342,20 @@ internal fun HifzHomeSheet(
                 if (!notebook) item(key = "notebook_entry") {
                     Surface(
                         onClick = { openNotebook() }, modifier = Modifier.fillMaxWidth().testTag("hifz_open_notebook"),
-                        shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, CardBorder),
+                        shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, AppBorder),
                     ) {
                         Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
                                     if (points.isEmpty()) "دفتر المراجعة" else "دفتر المراجعة · ${hifzCountLabel(points.size)}",
-                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
                                 )
                                 // How far the mistakes have come: those held; nothing to say before one is.
                                 val held = points.count { it.mastered }
                                 if (held > 0) Text("ثبت منها ${hifzCountLabel(held)}", fontSize = 12.sp, color = TextMuted)
                             }
                             // It opens, as a row in a list does.
-                            Icon(painterResource(R.drawable.ic_adhkar_next), null, Modifier.size(18.dp), tint = GreenPrimaryDark)
+                            Icon(painterResource(R.drawable.ic_adhkar_next), null, Modifier.size(18.dp), tint = AppStrongAccent)
                         }
                     }
                 }
@@ -331,14 +363,14 @@ internal fun HifzHomeSheet(
                 if (!notebook && points.isNotEmpty()) item(key = "listen_entry") {
                     Surface(
                         onClick = { listenIds = points.map { it.id }.toLongArray() }, modifier = Modifier.fillMaxWidth().testTag("hifz_open_listen"),
-                        shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, CardBorder),
+                        shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, AppBorder),
                     ) {
                         Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(20.dp), tint = GreenPrimary)
+                            Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(20.dp), tint = AppAccent)
                             Spacer(Modifier.width(12.dp))
                             Text("استمع إلى مواضعك", Modifier.weight(1f), fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
-                            Icon(painterResource(R.drawable.ic_adhkar_next), null, Modifier.size(18.dp), tint = GreenPrimaryDark)
+                                fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                            Icon(painterResource(R.drawable.ic_adhkar_next), null, Modifier.size(18.dp), tint = AppStrongAccent)
                         }
                     }
                 }
@@ -361,7 +393,7 @@ internal fun HifzHomeSheet(
                         // «الآن»: the questions that can be asked now; one due later today is not among them yet.
                         listOf("الآن ${dueAll.size}", "الكل ${points.size}", "ثبتت $held").forEachIndexed { index, label ->
                             FilterChip(selected = tab == index, onClick = { tab = index }, label = { Text(label) },
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = GreenPrimary, selectedLabelColor = Color.White))
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppAccent, selectedLabelColor = Color.White))
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -374,7 +406,7 @@ internal fun HifzHomeSheet(
                     // Only a genuinely smaller selection needs its own action; the footer already reviews all points.
                     if (order.isNotEmpty() && order.toSet() != allOrder.toSet()) {
                         OutlinedButton(
-                            onClick = { focus.clearFocus(); actions.reviewList(order) },
+                            onClick = { focus.clearFocus(); onLeaveForReview(place()); actions.reviewList(order) },
                             modifier = Modifier.fillMaxWidth().testTag("hifz_notebook_practice"),
                         ) { Text("راجع هذه المواضع") }
                     }
@@ -396,7 +428,7 @@ internal fun HifzHomeSheet(
                 }
                 if (notebook && shown.isEmpty()) item(key = "empty_notebook") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (points.isEmpty()) "لم تسجّل مواضع بعد" else "لا مواضع تطابق اختيارك", fontSize = 14.sp, color = GreenPrimaryDark)
+                        Text(if (points.isEmpty()) "لم تسجّل مواضع بعد" else "لا مواضع تطابق اختيارك", fontSize = 14.sp, color = AppStrongAccent)
                         if (points.isEmpty()) TextButton(onClick = { away = true }) { Text("سجّل موضعًا") }
                         else TextButton(onClick = { query = ""; surahFilter = null; tab = 1 }) { Text("اعرض كل المواضع") }
                     }
@@ -418,8 +450,8 @@ internal fun HifzHomeSheet(
                 if (audio != null && audioControls != null) HifzAudioStrip(audio, audioControls)
                 if (practiceAll != null) {
                     Button(
-                        onClick = { focus.clearFocus(); actions.reviewList(allOrder) }, enabled = practiceAll.points.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                        onClick = { focus.clearFocus(); onLeaveForReview(place()); actions.reviewList(allOrder) }, enabled = practiceAll.points.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                         modifier = Modifier.fillMaxWidth().testTag("hifz_notebook_practice_all"),
                     ) { Text("راجع كل مواضع الدفتر (${practiceAll.selectedCount})") }
                 }
@@ -509,16 +541,16 @@ private fun HifzPointRow(
             .padding(horizontal = 12.dp, vertical = 10.dp).testTag("hifz_point_${point.verse.surah}_${point.verse.ayah}"),
         leading = {
             Column {
-                Text(hifzPointTitle(catalog, point), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text(hifzPointTitle(catalog, point), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 Text(hifzListDetail(point, today, due, next), fontSize = 12.sp, color = TextMuted)
-                point.recentFeedback?.let { Text(it, fontSize = 12.sp, color = if (point.needsCare) QuranHifzViolet else GreenPrimary) }
+                point.recentFeedback?.let { Text(it, fontSize = 12.sp, color = if (point.needsCare) QuranHifzViolet else AppAccent) }
             }
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HifzLadder(point)
             IconButton(onClick = onCorrection, modifier = Modifier.testTag("hifz_point_correction_${point.id}")) {
-                Icon(painterResource(R.drawable.ic_adhkar_info), "التصحيح", Modifier.size(20.dp), tint = GreenPrimaryDark)
+                Icon(painterResource(R.drawable.ic_adhkar_info), "التصحيح", Modifier.size(20.dp), tint = AppStrongAccent)
             }
         }
     }
@@ -574,7 +606,7 @@ internal fun HifzSettingsSheet(
         }
         onDispose { unsubscribe() }
     }
-    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         Column(
             Modifier.fillMaxWidth().nestedScroll(rememberSheetScrollGuard(scroll)).verticalScroll(scroll)
                 .padding(horizontal = 16.dp).padding(bottom = 24.dp).testTag("hifz_settings_sheet"),
@@ -611,7 +643,7 @@ internal fun HifzSettingsSheet(
 private fun HifzSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 15.sp)
-        Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = GreenPrimary))
+        Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = AppAccent))
     }
 }
 

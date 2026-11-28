@@ -110,6 +110,14 @@ internal interface HifzReviewActions {
      * this review only, those its end lists: an earlier one may be due again.
      */
     fun listenTo(ids: List<Long>)
+    /** Of [ids], those that can be heard now: none whose recitation would answer a question still waiting. */
+    fun listenable(ids: List<Long>): List<Long> = ids
+    /** Closing goes back to the notebook the review was started from, not to the mushaf: the end card says so. */
+    fun returnsToNotebook(): Boolean = false
+    /** Whether the end card offers each answered point's correction ([correction]). */
+    fun offersCorrection(): Boolean = false
+    /** [point]'s correction from the end card, behind the question it would answer when another one's waits. */
+    fun correction(point: HifzPoint) {}
     /** Verses shown or heard on purpose: their points are not asked right after. */
     fun exposed(verses: Set<QuranVerseReference>) {}
     /** Each time an answer is shown or heard, already exposed or not: a fresh point is asked a while after it. */
@@ -747,7 +755,7 @@ internal fun HifzReviewSheet(
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = confirm)
     // Closed only once it is hidden: a Back the sheet refused shows what was answered, with «تابع الآن».
-    AppModalBottomSheet(onDismissRequest = { if (!sheetState.isVisible) actions.dismiss() }, sheetState = sheetState, containerColor = BgCream) {
+    AppModalBottomSheet(onDismissRequest = { if (!sheetState.isVisible) actions.dismiss() }, sheetState = sheetState, containerColor = AppBackground) {
         // Back, predictive or not, stops on what was answered first, without leaving the sheet shrunk.
         BackHandler(enabled = !state.atEnd(queue) && state.graded > 0) { state.requestEnd(queue, actions) }
         // A swipe goes to the next card or back, as the arrows do.
@@ -797,7 +805,7 @@ internal fun HifzReviewSheet(
                     val talkBack = rememberTouchExploration()
                     val previous = point.verse.takeIf { it.ayah > 1 }?.let { QuranVerseReference(it.surah, it.ayah - 1) }
                     val inText: @Composable () -> Unit = {
-                        Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, CardBorder)) {
+                        Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, AppBorder)) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 // The question above names the verse before: its text needs no label of its own.
                                 previous?.let { HifzReviewCueText(catalog, it) }
@@ -903,18 +911,18 @@ internal fun HifzReviewCard(
             // Quiet over the question, which is what the card asks.
             HifzReviewTitle(state, queue, point, actions, fontSize = 13.sp, color = TextMuted, weight = FontWeight.Medium, stepSize = 36.dp) {
                 if (point != null && !state.atEnd(queue)) IconButton(onClick = { deleting = point }, modifier = Modifier.size(36.dp).testTag("hifz_review_delete")) {
-                    Icon(painterResource(R.drawable.ic_delete), "حذف الموضع", Modifier.size(18.dp), tint = GreenPrimaryDark)
+                    Icon(painterResource(R.drawable.ic_delete), "حذف الموضع", Modifier.size(18.dp), tint = AppStrongAccent)
                 }
                 // While grading, the info button beside the recall question includes the general help too.
                 if (point == null || !state.revealed(point) || state.training(point) || state.folded || state.stopping) {
                     IconButton(onClick = { state.howItWorks = true }, modifier = Modifier.size(36.dp).testTag("hifz_how_it_works")) {
-                        Icon(painterResource(R.drawable.ic_adhkar_info), "كيف تعمل مراجعة اليوم؟", Modifier.size(18.dp), tint = GreenPrimaryDark)
+                        Icon(painterResource(R.drawable.ic_adhkar_info), "كيف تعمل مراجعة اليوم؟", Modifier.size(18.dp), tint = AppStrongAccent)
                     }
                 }
                 IconButton(onClick = state::toggleFold, modifier = Modifier.size(36.dp).testTag("hifz_review_fold")) {
                     Icon(
                         painterResource(if (state.folded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
-                        if (state.folded) "عرض بطاقة المراجعة" else "طيّ البطاقة لرؤية الصفحة", Modifier.size(22.dp), tint = GreenPrimaryDark,
+                        if (state.folded) "عرض بطاقة المراجعة" else "طيّ البطاقة لرؤية الصفحة", Modifier.size(22.dp), tint = AppStrongAccent,
                     )
                 }
             }
@@ -952,12 +960,12 @@ internal fun HifzReviewCard(
                     }
                     HifzReviewHint(state, point, actions)
                     if (eraserHint) Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AdhkarSoftGreen).padding(start = 10.dp).testTag("hifz_review_eraser_hint"),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AdhkarTintedSurface).padding(start = 10.dp).testTag("hifz_review_eraser_hint"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("المس الغطاء لتكشف كلمة، ومرّر إصبعك عليه ببطء لتكشف أكثر، أو بسرعة لتقلب الصفحة.", Modifier.weight(1f).padding(vertical = 6.dp), fontSize = 12.sp, color = GreenPrimaryDark)
+                        Text("المس الغطاء لتكشف كلمة، ومرّر إصبعك عليه ببطء لتكشف أكثر، أو بسرعة لتقلب الصفحة.", Modifier.weight(1f).padding(vertical = 6.dp), fontSize = 12.sp, color = AppStrongAccent)
                         IconButton(onClick = onEraserHintClosed, modifier = Modifier.size(36.dp)) {
-                            Icon(painterResource(R.drawable.ic_adhkar_close), "إخفاء الإرشاد", Modifier.size(14.dp), tint = GreenPrimaryDark)
+                            Icon(painterResource(R.drawable.ic_adhkar_close), "إخفاء الإرشاد", Modifier.size(14.dp), tint = AppStrongAccent)
                         }
                     }
                 } else {
@@ -1042,7 +1050,7 @@ private fun HifzReviewTitle(
     point: HifzPoint?,
     actions: HifzReviewActions,
     fontSize: TextUnit = 18.sp,
-    color: Color = GreenPrimaryDark,
+    color: Color = AppStrongAccent,
     weight: FontWeight = FontWeight.SemiBold,
     /** The arrows' size: smaller on the page's card. */
     stepSize: Dp = 48.dp,
@@ -1067,11 +1075,11 @@ private fun HifzReviewTitle(
             IconButton(
                 onClick = { if (state.settled()) state.step(queue, actions, -1) }, enabled = state.canStepBack(queue),
                 modifier = Modifier.size(stepSize).testTag("hifz_review_previous"),
-            ) { Icon(painterResource(R.drawable.ic_adhkar_back), "الموضع السابق", Modifier.size(18.dp), tint = GreenPrimaryDark) }
+            ) { Icon(painterResource(R.drawable.ic_adhkar_back), "الموضع السابق", Modifier.size(18.dp), tint = AppStrongAccent) }
             IconButton(
                 onClick = { if (state.settled()) state.step(queue, actions, 1) }, enabled = state.canStepForward(queue),
                 modifier = Modifier.size(stepSize).testTag("hifz_review_next_card"),
-            ) { Icon(painterResource(R.drawable.ic_adhkar_next), "الموضع التالي", Modifier.size(18.dp), tint = GreenPrimaryDark) }
+            ) { Icon(painterResource(R.drawable.ic_adhkar_next), "الموضع التالي", Modifier.size(18.dp), tint = AppStrongAccent) }
         }
         if (!atEnd) TextButton(
             onClick = { state.requestEnd(queue, actions) }, contentPadding = PaddingValues(horizontal = 8.dp),
@@ -1100,7 +1108,7 @@ internal fun HifzReviewHeading(
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (revealed) Text(
             if (training) hifzPointName(catalog, point) else hifzPointTitle(catalog, point), Modifier.weight(1f, fill = false),
-            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
         ) else Text(
             if (surahShown) hifzQuestion(catalog, point) else hifzQuestionAbout(catalog, point),
             Modifier.weight(1f, fill = false), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextDark,
@@ -1193,12 +1201,13 @@ internal fun HifzAnswerLine(fix: HifzFix) {
         HifzKind.Similar -> fix.wordingLabel
         HifzKind.Skip, HifzKind.Start, HifzKind.Passage -> "أولها"
     }
-    val text = remember(fix) {
+    val emphasisColor = AppAccent
+    val text = remember(fix, emphasisColor) {
         buildAnnotatedString {
             if (shown.first() > 0) append("… ")
             shown.forEachIndexed { n, i ->
                 if (n > 0) append(if (i > shown[n - 1] + 1) " … " else " ")
-                if (i in fix.stressed) withStyle(SpanStyle(color = GreenPrimary, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)) {
+                if (i in fix.stressed) withStyle(SpanStyle(color = emphasisColor, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)) {
                     append(words.printed[i])
                 } else append(words.printed[i])
             }
@@ -1258,7 +1267,7 @@ private fun ColumnScope.HifzReviewControls(
             ) { Text("استمع إلى ${quranAyah(point.verse.ayah - 1)}", textAlign = TextAlign.Center) }
             Button(
                 onClick = { state.reveal(queue, actions) },
-                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary), shape = wordsSafeShape(ButtonDefaults.shape),
+                colors = ButtonDefaults.buttonColors(containerColor = AppAccent), shape = wordsSafeShape(ButtonDefaults.shape),
                 modifier = Modifier.weight(1f).fillMaxHeight().testTag("hifz_reveal"),
             ) { Text("أظهر") }
         }
@@ -1272,7 +1281,7 @@ private fun ColumnScope.HifzReviewControls(
                 val label = if (drilled) "استمع وكرّر مرة أخرى" else "استمع وكرّر"
                 val drillModifier = Modifier.fillMaxWidth().testTag("hifz_review_drill")
                 if (!drilled) Button(
-                    onClick = { state.drill(point, actions) }, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary), modifier = drillModifier,
+                    onClick = { state.drill(point, actions) }, colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = drillModifier,
                 ) { Text(label) }
                 else OutlinedButton(onClick = { state.drill(point, actions) }, modifier = drillModifier) { Text(label) }
             }
@@ -1281,7 +1290,7 @@ private fun ColumnScope.HifzReviewControls(
             val nextModifier = Modifier.fillMaxWidth().testTag("hifz_review_next")
             if (drilled && !running) Button(
                 onClick = { if (state.settled()) state.next(queue, actions) },
-                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary), modifier = nextModifier,
+                colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = nextModifier,
             ) { Text(nextLabel) }
             else OutlinedButton(onClick = { if (state.settled()) state.next(queue, actions) }, modifier = nextModifier) { Text(nextLabel) }
             // The word it went wrong at this time, after «نسيت أو أخطأت», and the note: side by side, one row.
@@ -1308,7 +1317,7 @@ private fun ColumnScope.HifzReviewControls(
             HifzReviewNote(state, point, actions, editable = false)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.testTag("hifz_review_answered")) {
                 state.answer(point)?.let {
-                    Text(hifzAnsweredLabel(it), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                    Text(hifzAnsweredLabel(it), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 }
                 state.outcome(point)?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = TextMuted) }
             }
@@ -1356,12 +1365,12 @@ internal fun HifzReviewWordPicker(
     onCancel: () -> Unit,
 ) {
     val words = remember(catalog, point.verse) { catalog.verse(point.verse)?.let { hifzWords(it) } } ?: return
-    Text("أي كلمة؟", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+    Text("أي كلمة؟", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
     HifzWordPicker(words, chosen, suggested = null, multi = true, onSelect = onChoose)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(
             onClick = onAdd, enabled = chosen.isNotEmpty(),
-            colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary), modifier = Modifier.testTag("hifz_review_words_add"),
+            colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = Modifier.testTag("hifz_review_words_add"),
         ) { Text("أضفها") }
         TextButton(onClick = onCancel) { Text("إلغاء") }
     }
@@ -1466,7 +1475,7 @@ private fun HifzRoundResults(round: HifzTally) {
             round.again to "نسيت أو أخطأت",
         ).forEach { (count, label) ->
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(count.toString(), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text(count.toString(), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 Text(label, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center, color = TextDark)
             }
         }
@@ -1513,16 +1522,16 @@ private fun HifzReviewEnd(
         }
         when {
             stopped -> {
-                Text("توقّفت المراجعة", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("توقّفت المراجعة", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 Text(hifzRoundSummary(state.round), fontSize = 14.sp, color = TextDark, textAlign = TextAlign.Center)
                 if (remaining > 0) Text("بقي أن نسألك عن ${HifzReminder.pointsAbout(remaining)}.", fontSize = 14.sp, color = TextMuted)
             }
             state.graded > 0 -> {
                 // A card skipped and never answered: the review ended, but was not completed.
-                Text(if (remaining > 0) "انتهت المراجعة" else "أكملت المراجعة", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark, textAlign = TextAlign.Center)
+                Text(if (remaining > 0) "انتهت المراجعة" else "أكملت المراجعة", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, textAlign = TextAlign.Center)
                 Text(hifzRoundSummary(state.round), fontSize = 14.sp, color = TextDark, textAlign = TextAlign.Center)
             }
-            else -> Text(if (stillDue > 0 || remaining > 0) "انتهت المراجعة" else "لا أسئلة الآن", fontSize = 16.sp, color = GreenPrimaryDark)
+            else -> Text(if (stillDue > 0 || remaining > 0) "انتهت المراجعة" else "لا أسئلة الآن", fontSize = 16.sp, color = AppStrongAccent)
         }
         // A list review's cards skipped, which Back reaches; in a review of due points they are still due, said below.
         if (!stopped && state.list && remaining > 0) Text(
@@ -1540,7 +1549,7 @@ private fun HifzReviewEnd(
             // Due now, yet not in this review: due since it began, or due again.
             if (stillDue > 0) Text(
                 "ينتظرك الآن ${HifzReminder.otherPoints(stillDue)}.",
-                fontSize = 14.sp, color = GreenPrimaryDark, textAlign = TextAlign.Center,
+                fontSize = 14.sp, color = AppStrongAccent, textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("hifz_review_remaining"),
             )
             else if (next != null) Text("المراجعة القادمة $next", fontSize = 14.sp, color = TextMuted, textAlign = TextAlign.Center)
@@ -1553,20 +1562,30 @@ private fun HifzReviewEnd(
             modifier = Modifier.testTag("hifz_review_deferred"),
         )
         if (state.graded > 0 && details) {
-            // Future recall requirements describe these answers, not the work still due now.
-            lines.forEach { line ->
-                Text(
-                    line.text, fontSize = 14.sp, textAlign = TextAlign.Center,
-                    fontWeight = if (line.milestone) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (line.milestone) GreenPrimary else TextDark, modifier = Modifier.testTag("hifz_review_progress"),
-                )
+            // Future recall requirements describe these answers, not the work still due now. Each answered point's
+            // correction is one tap away, as from its notebook row (owner's plan, 16 November).
+            val corrections = actions.offersCorrection()
+            lines.forEachIndexed { index, line ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        line.text, Modifier.weight(1f).testTag("hifz_review_progress"), fontSize = 14.sp, textAlign = TextAlign.Center,
+                        fontWeight = if (line.milestone) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (line.milestone) AppAccent else TextDark,
+                    )
+                    val point = answered.getOrNull(index)
+                    if (corrections && point != null) IconButton(
+                        onClick = { actions.correction(point) }, modifier = Modifier.testTag("hifz_review_correction_${point.id}"),
+                    ) { Icon(painterResource(R.drawable.ic_adhkar_info), "التصحيح", Modifier.size(20.dp), tint = AppStrongAccent) }
+                }
             }
             if (day.points.any { it !in state.gradedIds } || day.graded > state.graded) Text(
                 hifzDaySummary(day, before = day.points.count { it !in state.gradedIds }),
                 fontSize = 13.sp, color = TextMuted, textAlign = TextAlign.Center,
             )
-            if (!stopped && state.gradedIds.isNotEmpty()) TextButton(
-                onClick = { actions.listenTo(state.gradedIds) }, modifier = Modifier.testTag("hifz_review_listen_done"),
+            // Only what can be heard now: never the recitation that would answer a question still waiting.
+            val listenIds = remember(state.gradedIds, due) { actions.listenable(state.gradedIds) }
+            if (!stopped && listenIds.isNotEmpty()) TextButton(
+                onClick = { actions.listenTo(listenIds) }, modifier = Modifier.testTag("hifz_review_listen_done"),
             ) { Text("استمع إلى ما راجعته") }
         }
       }
@@ -1574,25 +1593,27 @@ private fun HifzReviewEnd(
         if (state.graded > 0) TextButton(
             onClick = { details = !details }, modifier = Modifier.testTag("hifz_review_details_toggle"),
         ) { Text(if (details) "إخفاء التفاصيل" else "تفاصيل النتائج") }
+        // Where closing goes: the notebook the review was started from, else the mushaf.
+        val back = if (actions.returnsToNotebook()) "العودة إلى الدفتر" else "العودة إلى المصحف"
         if (stopped) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(onClick = state::resume, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary), modifier = Modifier.testTag("hifz_review_resume")) {
+                Button(onClick = state::resume, colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = Modifier.testTag("hifz_review_resume")) {
                     Text("تابع الآن")
                 }
-                OutlinedButton(onClick = actions::dismiss, modifier = Modifier.testTag("hifz_review_later")) { Text("العودة إلى المصحف") }
+                OutlinedButton(onClick = actions::dismiss, modifier = Modifier.testTag("hifz_review_later")) { Text(back) }
             }
             return@Column
         }
         // The way on is the widest: those questions when some are due, else back to the reading.
         if (stillDue > 0) Button(
-            onClick = actions::more, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+            onClick = actions::more, colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
             modifier = Modifier.fillMaxWidth().testTag("hifz_review_more"),
         ) { Text(when (stillDue) { 1 -> "راجعه الآن"; 2 -> "راجعهما الآن"; else -> "راجعها الآن" }) }
         else Button(
-            onClick = actions::dismiss, colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+            onClick = actions::dismiss, colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
             modifier = Modifier.fillMaxWidth().testTag("hifz_review_done"),
-        ) { Text("العودة إلى المصحف") }
-        if (stillDue > 0) TextButton(onClick = actions::dismiss, modifier = Modifier.testTag("hifz_review_done")) { Text("العودة إلى المصحف") }
+        ) { Text(back) }
+        if (stillDue > 0) TextButton(onClick = actions::dismiss, modifier = Modifier.testTag("hifz_review_done")) { Text(back) }
     }
 }
 
@@ -1724,15 +1745,15 @@ private val HifzPoint.restartsOnAgain: Boolean get() = step > 0 || fresh in 1 un
     recallsAfterAgain != recalls
 
 /**
- * Each answer in its own light tone, read at a glance and by more than its colour, its name being said: remembered
- * green, hesitated plain, forgotten warm.
+ * Each answer has a label and a distinct colour for the grade.
  */
 @Immutable
 private data class HifzGradeTone(val container: Color, val border: Color, val content: Color)
 
+@Composable
 private fun hifzGradeTone(grade: HifzGrade): HifzGradeTone = when (grade) {
-    HifzGrade.Held -> HifzGradeTone(AdhkarSoftGreen, GreenPrimary.copy(alpha = 0.55f), GreenPrimaryDark)
-    HifzGrade.Hesitated -> HifzGradeTone(Color.White, CardBorder, TextDark)
+    HifzGrade.Held -> HifzGradeTone(AdhkarTintedSurface, AppAccent.copy(alpha = 0.55f), AppStrongAccent)
+    HifzGrade.Hesitated -> HifzGradeTone(Color.White, AppBorder, TextDark)
     HifzGrade.Again -> HifzGradeTone(BannerBg, BannerStroke.copy(alpha = 0.75f), Color(0xFF7A3B12))
 }
 

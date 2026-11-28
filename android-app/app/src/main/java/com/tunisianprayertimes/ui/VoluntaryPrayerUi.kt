@@ -47,9 +47,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.CardBorder
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 import com.tunisianprayertimes.ui.theme.TextMuted
 import com.tunisianprayertimes.worship.NightPrayerWindow
 import com.tunisianprayertimes.worship.VoluntaryPrayerTimes
@@ -136,10 +133,10 @@ internal fun VoluntaryPrayerCards(
                 modifier = Modifier.testTag("worship_place_offset"),
             )
         }
-        Surface(shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, CardBorder), color = Color.White) {
+        Surface(shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, AppBorder), color = Color.White) {
             DuhaRow(times, now, displayZone, loading, onDetails = { explanation = "duha" })
         }
-        Surface(shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, CardBorder), color = Color.White) {
+        Surface(shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, AppBorder), color = Color.White) {
             NightPrayerRow(times?.night, now, displayZone, loading, onDetails = { explanation = "night" })
         }
     }
@@ -243,8 +240,8 @@ private fun PrayerTimeRow(
                     FlowRow(Modifier.weight(1f).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         itemVerticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(painterResource(icon), null, Modifier.size(19.dp), tint = GreenPrimary)
-                            Text(title, color = PrayerNameColor, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                            Icon(painterResource(icon), null, Modifier.size(19.dp), tint = AppAccent)
+                            Text(title, color = AppStrongAccent, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                                 lineHeight = 24.sp, modifier = Modifier.semantics { heading() })
                         }
                         period?.let { Text(it, color = TextMuted, fontSize = 12.sp, lineHeight = 18.sp) }
@@ -273,7 +270,7 @@ private fun TimePoint(label: Int, at: Instant, zone: ZoneId) {
     Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(label), color = TextMuted, fontSize = 13.sp, lineHeight = 20.sp)
-        Text(worshipClockFormat.format(at.atZone(zone)), color = PrayerNameColor, fontWeight = FontWeight.SemiBold,
+        Text(worshipClockFormat.format(at.atZone(zone)), color = AppStrongAccent, fontWeight = FontWeight.SemiBold,
             fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.sp)
     }
 }
@@ -292,9 +289,9 @@ internal fun WorshipTimeExplanation(duha: Boolean, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(if (duha) R.string.worship_duha_title else R.string.worship_night_title),
-                color = PrayerNameColor, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                color = AppStrongAccent, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
             Text(stringResource(if (duha) R.string.worship_duha_explanation else R.string.worship_night_explanation),
-                color = PrayerNameColor, fontSize = 15.sp, lineHeight = 27.sp)
+                color = AppStrongAccent, fontSize = 15.sp, lineHeight = 27.sp)
             Text(stringResource(if (duha) R.string.worship_duha_calculation else R.string.worship_night_calculation),
                 color = TextMuted, fontSize = 14.sp, lineHeight = 25.sp)
             if (duha) {
@@ -310,11 +307,11 @@ internal fun WorshipTimeExplanation(duha: Boolean, onDismiss: () -> Unit) {
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.worship_source_prayer_times), color = GreenPrimary)
+                    Text(stringResource(R.string.worship_source_prayer_times), color = AppAccent)
                 }
             }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("worship_time_close")) {
-                Text(stringResource(R.string.worship_times_close), color = GreenPrimary)
+                Text(stringResource(R.string.worship_times_close), color = AppAccent)
             }
         }
     }

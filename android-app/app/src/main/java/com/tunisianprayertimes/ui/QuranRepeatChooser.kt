@@ -70,14 +70,14 @@ internal fun QuranRepeatChooser(
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = BgCream,
+        containerColor = AppBackground,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                 .testTag("quran_repeat_chooser"),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("ماذا تريد أن تكرّر؟", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+            Text("ماذا تريد أن تكرّر؟", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 RepeatChoice("سورة $surahName كلها", scope == QuranRepeatScope.Surah, "quran_repeat_surah") {
                     onScope(QuranRepeatScope.Surah)
@@ -95,19 +95,19 @@ internal fun QuranRepeatChooser(
                 }
             }
             if (scope == QuranRepeatScope.Surah || scope == QuranRepeatScope.Verse) {
-                Text("كم مرة؟", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("كم مرة؟", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 QuranCountChips(count, onCount = onCount, onOther = { asking = true }, minimum = 2)
             }
             // What comes at the end of the surah, when it is not recited again.
             if ((scope == QuranRepeatScope.None || scope == QuranRepeatScope.Verse) && nextSurahName != null) {
-                Text("وفي آخر السورة؟", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+                Text("وفي آخر السورة؟", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // What happens, not an order: «توقّف» alone would read as stop now.
                     QuranChoiceChip("تنتقل إلى سورة $nextSurahName", continueAfterSurah, "quran_repeat_end_next") { onContinue(true) }
                     QuranChoiceChip("يتوقّف الاستماع", !continueAfterSurah, "quran_repeat_end_stop") { onContinue(false) }
                 }
             }
-            HorizontalDivider(color = CardBorder)
+            HorizontalDivider(color = AppBorder)
             Surface(
                 onClick = { gapOpen = !gapOpen }, color = Color.Transparent, shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.semantics { stateDescription = if (gapOpen) "الخيارات ظاهرة" else "الخيارات مطويّة" },
@@ -115,13 +115,13 @@ internal fun QuranRepeatChooser(
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     // With large text the choice goes under the name rather than squeeze it into a narrow column.
                     BesideOrBelow(Modifier.weight(1f), leading = {
-                        Text("وقفة بعد كل آية لتردّدها", fontSize = 15.sp, color = GreenPrimaryDark)
+                        Text("وقفة بعد كل آية لتردّدها", fontSize = 15.sp, color = AppStrongAccent)
                     }) {
-                        Text(quranGapChoiceLabel(gapFactor), Modifier.padding(start = 8.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimary)
+                        Text(quranGapChoiceLabel(gapFactor), Modifier.padding(start = 8.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppAccent)
                     }
                     Icon(
                         painterResource(if (gapOpen) R.drawable.ic_expand_less else R.drawable.ic_expand_more), null,
-                        Modifier.padding(start = 4.dp).size(20.dp), tint = GreenPrimary,
+                        Modifier.padding(start = 4.dp).size(20.dp), tint = AppAccent,
                     )
                 }
             }
@@ -130,7 +130,7 @@ internal fun QuranRepeatChooser(
             }
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("quran_repeat_done"),
             ) { Text("تم", fontSize = 16.sp) }
         }
@@ -142,8 +142,8 @@ internal fun QuranRepeatChooser(
 private fun RepeatChoice(label: String, selected: Boolean, tag: String, detail: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .border(BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) GreenPrimary else CardBorder), RoundedCornerShape(14.dp))
-            .background(if (selected) AdhkarSoftGreen else Color.White)
+            .border(BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) AppAccent else AppBorder), RoundedCornerShape(14.dp))
+            .background(if (selected) AdhkarTintedSurface else Color.White)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -152,11 +152,11 @@ private fun RepeatChoice(label: String, selected: Boolean, tag: String, detail: 
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(22.dp).border(2.dp, if (selected) GreenPrimary else Color(0xFF9E9E9E), CircleShape),
+            Modifier.size(22.dp).border(2.dp, if (selected) AppAccent else Color(0xFF9E9E9E), CircleShape),
             contentAlignment = Alignment.Center,
-        ) { if (selected) Box(Modifier.size(11.dp).clip(CircleShape).background(GreenPrimary)) }
+        ) { if (selected) Box(Modifier.size(11.dp).clip(CircleShape).background(AppAccent)) }
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GreenPrimaryDark)
+            Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
             if (detail != null) Text(detail, fontSize = 13.sp, color = TextMuted)
         }
     }
@@ -183,10 +183,10 @@ internal fun QuranChoiceChip(label: String, selected: Boolean, tag: String, onCl
         // On a second line rather than cut, with large text: the surah named at its end must show.
         label = { Text(label, fontSize = 14.sp, maxLines = 2) },
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = Color.White, selectedContainerColor = AdhkarSoftGreen, selectedLabelColor = GreenPrimaryDark,
+            containerColor = Color.White, selectedContainerColor = AdhkarTintedSurface, selectedLabelColor = AppStrongAccent,
         ),
         border = FilterChipDefaults.filterChipBorder(
-            enabled = true, selected = selected, borderColor = Color(0xFFC9BFAF), selectedBorderColor = GreenPrimary,
+            enabled = true, selected = selected, borderColor = Color(0xFFC9BFAF), selectedBorderColor = AppAccent,
         ),
         modifier = Modifier.testTag(tag),
     )

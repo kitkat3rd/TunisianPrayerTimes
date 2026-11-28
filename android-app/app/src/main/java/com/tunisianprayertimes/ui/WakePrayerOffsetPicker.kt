@@ -64,8 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.ui.theme.Gold
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
@@ -170,7 +168,7 @@ internal fun WakePrayerOffsetControls(
                             .testTag("wake_offset_result"),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = GreenPrimaryDark,
+                        color = AppStrongAccent,
                         textAlign = TextAlign.Center,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
@@ -218,7 +216,7 @@ private fun WakeOffsetPresets(
                     .semantics { contentDescription = description }
                     .testTag("wake_offset_preset_$preset"),
                 shape = shape,
-                color = if (selected) GreenPrimary else Color.White,
+                color = if (selected) AppAccent else Color.White,
                 border = if (selected) null else BorderStroke(1.dp, Gold.copy(alpha = 0.35f)),
             ) {
                 Box(
@@ -227,7 +225,7 @@ private fun WakeOffsetPresets(
                 ) {
                     Text(
                         text = label,
-                        color = if (selected) Color.White else GreenPrimaryDark,
+                        color = if (selected) Color.White else AppStrongAccent,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
@@ -354,7 +352,7 @@ internal fun WakeDurationWheels(
                 .fillMaxWidth()
                 .height(WheelRowHeight)
                 .clip(RoundedCornerShape(12.dp))
-                .background(GreenPrimary.copy(alpha = 0.09f)),
+                .background(AppAccent.copy(alpha = 0.09f)),
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(28.dp),
@@ -452,7 +450,7 @@ private fun WakeNumberWheel(
                         text = value.toString(),
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
-                        color = GreenPrimaryDark,
+                        color = AppStrongAccent,
                         maxLines = 1,
                         softWrap = false,
                         style = LocalTextStyle.current.copy(
@@ -467,7 +465,7 @@ private fun WakeNumberWheel(
             text = unit,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            color = GreenPrimaryDark.copy(alpha = 0.85f),
+            color = AppStrongAccent.copy(alpha = 0.85f),
             maxLines = 1,
             softWrap = false,
         )

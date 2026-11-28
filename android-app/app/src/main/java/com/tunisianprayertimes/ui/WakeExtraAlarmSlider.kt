@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -345,6 +346,8 @@ internal fun WakeExtraAlarmSlider(
                     .maxOfOrNull { alarm -> alarm.minutesOffset }
                 val draggedId = drag?.id
 
+                val rangeColor = PrayerSilencePalette.Interactive
+                val trackColor = PrayerSilencePalette.InactiveTrack
                 Canvas(
                     modifier = Modifier
                         .matchParentSize()
@@ -353,7 +356,7 @@ internal fun WakeExtraAlarmSlider(
                 ) {
                     val trackThicknessPx = TrackThickness.toPx()
                     drawLine(
-                        PrayerSilencePalette.InactiveTrack,
+                        trackColor,
                         Offset(edgeInsetPx, centerYPx),
                         Offset(size.width - edgeInsetPx, centerYPx),
                         trackThicknessPx,
@@ -362,7 +365,7 @@ internal fun WakeExtraAlarmSlider(
                     // Filled from the main alarm out to the farthest extra alarm on each side.
                     listOfNotNull(farthestBefore?.let { -it }, farthestAfter).forEach { signedOffset ->
                         drawLine(
-                            PrayerSilencePalette.InteractiveTeal,
+                            rangeColor,
                             Offset(centerXPx, centerYPx),
                             Offset(xForOffset(signedOffset, drawnSpan), centerYPx),
                             trackThicknessPx,
@@ -404,6 +407,7 @@ internal fun WakeExtraAlarmSlider(
                                 radiusPx = handleRadiusPx,
                                 dragging = alarm.id == draggedId,
                                 highlighted = alarm.id == highlightedId,
+                                color = rangeColor,
                             )
                         }
                     // Over the handles: on a zoomed-out timeline an alarm a few minutes away sits
@@ -627,7 +631,7 @@ private fun ExtraAlarmAddButton(
             modifier = Modifier
                 .size(AddButtonSize)
                 .border(
-                    BorderStroke(1.5.dp, PrayerSilencePalette.InteractiveTeal.copy(alpha = 0.55f)),
+                    BorderStroke(1.5.dp, PrayerSilencePalette.Interactive.copy(alpha = 0.55f)),
                     CircleShape,
                 ),
             contentAlignment = Alignment.Center,
@@ -635,7 +639,7 @@ private fun ExtraAlarmAddButton(
             Icon(
                 painter = painterResource(R.drawable.ic_add),
                 contentDescription = description,
-                tint = PrayerSilencePalette.InteractiveTeal,
+                tint = PrayerSilencePalette.Interactive,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -727,19 +731,20 @@ private fun DrawScope.drawAlarmHandle(
     radiusPx: Float,
     dragging: Boolean,
     highlighted: Boolean,
+    color: Color,
 ) {
     if (dragging) {
-        drawCircle(PrayerSilencePalette.Halo, radiusPx + 9.dp.toPx(), Offset(x, centerY))
+        drawCircle(color.copy(alpha = 31f / 255f), radiusPx + 9.dp.toPx(), Offset(x, centerY))
     }
     drawCircle(PrayerSilencePalette.HandleFill, radiusPx, Offset(x, centerY))
     drawCircle(
-        color = PrayerSilencePalette.InteractiveTeal,
+        color = color,
         radius = radiusPx,
         center = Offset(x, centerY),
         style = Stroke(width = 2.dp.toPx()),
     )
     if (dragging || highlighted) {
-        drawCircle(PrayerSilencePalette.InteractiveTeal, radiusPx * 0.34f, Offset(x, centerY))
+        drawCircle(color, radiusPx * 0.34f, Offset(x, centerY))
     }
 }
 

@@ -64,10 +64,7 @@ import com.tunisianprayertimes.OffsetDirection
 import com.tunisianprayertimes.PrayerWakeSubAlarm
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.WakePlaybackOptions
-import com.tunisianprayertimes.ui.theme.BgCream
 import com.tunisianprayertimes.ui.theme.Gold
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
 import com.tunisianprayertimes.ui.theme.SilenceRed
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
@@ -109,7 +106,7 @@ internal fun WakeExtraAlarmEditor(
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = BgCream,
+        containerColor = AppBackground,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         modifier = Modifier.testTag("wake_extra_alarm_editor"),
     ) {
@@ -121,7 +118,7 @@ internal fun WakeExtraAlarmEditor(
                 Text(
                     text = stringResource(if (isNew) R.string.wake_extra_new_title else R.string.wake_extra_edit_title),
                     modifier = Modifier.weight(1f).semantics { heading() },
-                    color = GreenPrimaryDark,
+                    color = AppStrongAccent,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -143,7 +140,7 @@ internal fun WakeExtraAlarmEditor(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 Surface(
-                    color = GreenPrimary.copy(alpha = 0.065f),
+                    color = AppAccent.copy(alpha = 0.065f),
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -155,7 +152,7 @@ internal fun WakeExtraAlarmEditor(
                         Text(stringResource(R.string.wake_editor_extra_rings_at), color = TextMuted, fontSize = 12.sp)
                         Text(
                             text = if (validMinutes == null) "—" else timeTextFor(draft.signedOffsetMinutes),
-                            color = GreenPrimaryDark,
+                            color = AppStrongAccent,
                             fontSize = 42.sp,
                             lineHeight = 48.sp,
                             fontWeight = FontWeight.Bold,
@@ -172,7 +169,7 @@ internal fun WakeExtraAlarmEditor(
                                     validMinutes,
                                 )
                             },
-                            color = GreenPrimaryDark,
+                            color = AppStrongAccent,
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
                             textAlign = TextAlign.Center,
@@ -231,7 +228,7 @@ internal fun WakeExtraAlarmEditor(
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,
                                 textDirection = TextDirection.Ltr,
-                                color = GreenPrimaryDark,
+                                color = AppStrongAccent,
                             ),
                             singleLine = true,
                             isError = minutesText.isNotEmpty() && validMinutes == null,
@@ -241,7 +238,7 @@ internal fun WakeExtraAlarmEditor(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = GreenPrimary,
+                                focusedBorderColor = AppAccent,
                                 unfocusedBorderColor = Gold.copy(alpha = 0.45f),
                                 focusedContainerColor = Color.White,
                                 unfocusedContainerColor = Color.White,
@@ -272,14 +269,14 @@ internal fun WakeExtraAlarmEditor(
                                         onClick = { focusManager.clearFocus(); setMinutes(preset) },
                                     )
                                     .semantics { contentDescription = description },
-                                color = if (selected) GreenPrimary else Color.White,
+                                color = if (selected) AppAccent else Color.White,
                                 shape = RoundedCornerShape(12.dp),
                                 border = if (selected) null else BorderStroke(1.dp, Gold.copy(alpha = 0.35f)),
                             ) {
                                 Text(
                                     text = preset.toString(),
                                     modifier = Modifier.padding(vertical = 12.dp),
-                                    color = if (selected) Color.White else GreenPrimaryDark,
+                                    color = if (selected) Color.White else AppStrongAccent,
                                     textAlign = TextAlign.Center,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
@@ -303,7 +300,7 @@ internal fun WakeExtraAlarmEditor(
                             Icon(
                                 painter = painterResource(R.drawable.ic_adhkar_bell),
                                 contentDescription = null,
-                                tint = GreenPrimary,
+                                tint = AppAccent,
                                 modifier = Modifier.size(23.dp),
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -318,7 +315,7 @@ internal fun WakeExtraAlarmEditor(
                             Icon(
                                 painter = painterResource(if (soundExpanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
                                 contentDescription = stringResource(R.string.wake_extra_sound_customize),
-                                tint = GreenPrimary,
+                                tint = AppAccent,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -392,7 +389,7 @@ internal fun WakeExtraAlarmEditor(
             }
             HorizontalDivider(color = Gold.copy(alpha = 0.22f))
             Row(
-                modifier = Modifier.fillMaxWidth().background(BgCream).padding(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().background(AppBackground).padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -401,7 +398,7 @@ internal fun WakeExtraAlarmEditor(
                     enabled = validMinutes != null,
                     modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("wake_extra_save"),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 ) {
                     Text(stringResource(if (isNew) R.string.wake_extra_add else R.string.wake_extra_save), fontWeight = FontWeight.Bold)
                 }
@@ -424,7 +421,7 @@ private fun ExtraAlarmMinuteButton(increase: Boolean, enabled: Boolean, onClick:
             Icon(
                 painter = painterResource(if (increase) R.drawable.ic_add else R.drawable.ic_remove),
                 contentDescription = stringResource(if (increase) R.string.wake_editor_subalarm_increase else R.string.wake_editor_subalarm_decrease),
-                tint = if (enabled) GreenPrimary else TextMuted.copy(alpha = 0.35f),
+                tint = if (enabled) AppAccent else TextMuted.copy(alpha = 0.35f),
                 modifier = Modifier.size(22.dp),
             )
         }

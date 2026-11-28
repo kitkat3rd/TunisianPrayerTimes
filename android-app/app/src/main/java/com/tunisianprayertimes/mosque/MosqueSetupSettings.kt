@@ -66,7 +66,7 @@ internal fun MosqueSetupSettings(
     }
     if (issues == null) {
         SetupMessage(R.string.mosque_setup_checking)
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = PrayerSilencePalette.InteractiveTeal)
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = PrayerSilencePalette.Interactive)
         return
     }
 

@@ -152,7 +152,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.ContextCompat
-import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import com.tunisianprayertimes.ClockTime
 import com.tunisianprayertimes.AnalyticsTracker
@@ -167,6 +166,7 @@ import com.tunisianprayertimes.LocalityRepository
 import com.tunisianprayertimes.withAvailablePrayerSource
 import com.tunisianprayertimes.ManualSilenceMode
 import com.tunisianprayertimes.ManualSilenceScheduler
+import com.tunisianprayertimes.LauncherIcon
 import com.tunisianprayertimes.MainTabNavigation
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerRelativeOffset
@@ -235,14 +235,8 @@ import com.tunisianprayertimes.WakeAlarmComputer
 import com.tunisianprayertimes.ui.theme.BannerBg
 import com.tunisianprayertimes.ui.theme.BannerStroke
 import com.tunisianprayertimes.ui.theme.BannerText
-import com.tunisianprayertimes.ui.theme.BgCream
-import com.tunisianprayertimes.ui.theme.CardBorder
 import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.GoldLight
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
-import com.tunisianprayertimes.ui.theme.NextPrayerBg
-import com.tunisianprayertimes.ui.theme.PrayerNameColor
 import com.tunisianprayertimes.ui.theme.RamadanBg
 import com.tunisianprayertimes.ui.theme.SilenceRed
 import com.tunisianprayertimes.ui.theme.TextDark
@@ -1117,6 +1111,7 @@ fun MainScreen(
         issues = access?.issues.orEmpty(),
         mosqueEnabled = autoSilenceEnabled && configuredSilenceMode == AutomaticSilenceMode.TIME_AND_MOSQUE,
     ) {
+        val appearancePalette = LocalAppAppearance.current
         if (isAdhkar) {
             adhkarStateHolder.SaveableStateProvider("adhkar") {
                 AdhkarScreen(
@@ -1145,7 +1140,7 @@ fun MainScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(BgCream)
+                .background(LocalAppAppearance.current.background)
                 .padding(bottom = with(density) { bottomNavigationOccupiedPx.toDp() })
                 .statusBarsPadding()
                 .verticalScroll(selectedDestinationScrollState)
@@ -1276,7 +1271,8 @@ fun MainScreen(
                         )
 
                         if (LocalDensity.current.fontScale > 1.3f) {
-                            NextPrayerHeroVerse(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = GreenPrimaryDark)
+                            NextPrayerHeroVerse(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                color = LocalAppAppearance.current.strongAccent)
                         }
                         if (manualOptionsOpen) ManualSilenceOptionsSheet(
                             hasDnd = hasDnd,
@@ -1419,6 +1415,8 @@ fun MainScreen(
                                         refreshTick++
                                     }
                                 },
+                                appearance = appearancePalette.icon,
+                                onAppearanceChange = { LauncherIcon.choose(context, it) },
                                 onDismiss = { prayerTabSettingsPage = null },
                             )
                         }
@@ -1479,7 +1477,7 @@ fun MainScreen(
                 // A hairline over the bar's top edge, drawn so it adds nothing to the measured height.
                 .drawWithContent {
                     drawContent()
-                    drawLine(CardBorder, Offset.Zero, Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
+                    drawLine(appearancePalette.border, Offset.Zero, Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
                 },
             color = Color.White,
         ) {
@@ -1507,11 +1505,11 @@ fun MainScreen(
                             val selected = currentDestinationIndex == index
                             val label = stringResource(destination.labelRes)
                             val tabPillColor by animateColorAsState(
-                                targetValue = if (selected) NextPrayerBg else Color.Transparent,
+                                targetValue = if (selected) appearancePalette.selectedFill else Color.Transparent,
                                 label = "bottomTabPill"
                             )
                             val tabContentColor by animateColorAsState(
-                                targetValue = if (selected) GreenPrimaryDark else TextMuted,
+                                targetValue = if (selected) appearancePalette.strongAccent else TextMuted,
                                 label = "bottomTabContent"
                             )
 
@@ -1554,7 +1552,7 @@ fun MainScreen(
                                                     .offset(x = 3.dp, y = (-2).dp)
                                                     .size(7.dp)
                                                     .clip(CircleShape)
-                                                    .background(GreenPrimary)
+                                                    .background(AppAccent)
                                                     .testTag("quran_tab_playing")
                                             )
                                         }
@@ -1740,7 +1738,7 @@ private fun AwakeCheckBanner(onConfirm: () -> Unit) {
                 onClick = onConfirm,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary)
+                colors = ButtonDefaults.buttonColors(containerColor = AppAccent)
             ) {
                 Text(
                     text = stringResource(R.string.awake_check_confirm),
@@ -2033,13 +2031,13 @@ internal fun LocationPickerCard(
                         fontSize = 22.sp,
                         lineHeight = 28.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (hasLocation) GreenPrimaryDark else TextMuted,
+                        color = if (hasLocation) LocalAppAppearance.current.strongAccent else TextMuted,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Icon(
                         painter = painterResource(R.drawable.ic_expand_more),
                         contentDescription = null,
-                        tint = PrayerSilencePalette.SecondaryText,
+                        tint = LocalAppAppearance.current.secondaryText,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -2594,7 +2592,7 @@ private fun PrayerSettingsCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(GreenPrimary.copy(alpha = 0.06f))
+                            .background(AppAccent.copy(alpha = 0.06f))
                             .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -2619,7 +2617,7 @@ private fun PrayerSettingsCard(
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Text(stringResource(R.string.prayer_silence_undo), color = GreenPrimaryDark)
+                            Text(stringResource(R.string.prayer_silence_undo), color = AppStrongAccent)
                         }
                     }
                 }
@@ -2674,7 +2672,7 @@ private fun PrayerSettingsCard(
                         Prayer.AID_FITR, Prayer.AID_ADHA -> { {
                             val shown = Math.floorMod(anchor.minutes, 1440)
                             val fitr = prayer == Prayer.AID_FITR
-                            val picker = MaterialTimePicker.Builder()
+                            val picker = appTimePickerBuilder(activity)
                                 .setTimeFormat(TimeFormat.CLOCK_24H)
                                 .setHour(shown / 60).setMinute(shown % 60)
                                 .setTitleText(context.getString(if (fitr) R.string.pick_aid_fitr_time else R.string.pick_aid_adha_time))
@@ -2730,7 +2728,7 @@ private fun PrayerSettingsCard(
                     }
                     JumuaMode.FIXED -> {
                         val start = jumua?.let { Math.floorMod(it.minutes, 1440) } ?: (13 * 60)
-                        val picker = MaterialTimePicker.Builder()
+                        val picker = appTimePickerBuilder(activity)
                             .setTimeFormat(TimeFormat.CLOCK_24H)
                             .setHour(start / 60)
                             .setMinute(start % 60)
@@ -3235,8 +3233,8 @@ private fun WakeAlarmFloatingAddButton(
             .size(WakeAlarmAddButtonSize),
         shape = shape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = GreenPrimary,
-            disabledContainerColor = GreenPrimary,
+            containerColor = AppAccent,
+            disabledContainerColor = AppAccent,
             disabledContentColor = Color.White,
         ),
         contentPadding = PaddingValues(0.dp),
@@ -3277,7 +3275,7 @@ private fun WakeQuickAddSheet(
                 text = stringResource(R.string.wake_quick_add_title),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrayerNameColor,
+                color = AppStrongAccent,
             )
             WakeQuickPreset.values().forEach { preset ->
                 WakeQuickPresetRow(
@@ -3306,9 +3304,9 @@ private fun WakeQuickPresetRow(
             .heightIn(min = 48.dp)
             .clip(shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .background(if (recommended) GreenPrimary.copy(alpha = 0.10f) else GoldLight.copy(alpha = 0.10f))
+            .background(if (recommended) AppAccent.copy(alpha = 0.10f) else GoldLight.copy(alpha = 0.10f))
             .border(
-                BorderStroke(1.dp, if (recommended) GreenPrimary.copy(alpha = 0.40f) else Gold.copy(alpha = 0.22f)),
+                BorderStroke(1.dp, if (recommended) AppAccent.copy(alpha = 0.40f) else Gold.copy(alpha = 0.22f)),
                 shape,
             )
             .padding(horizontal = 13.dp, vertical = 11.dp),
@@ -3320,12 +3318,12 @@ private fun WakeQuickPresetRow(
             modifier = Modifier.weight(1f),
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = if (recommended) GreenPrimaryDark else TextDark,
+            color = if (recommended) AppStrongAccent else TextDark,
         )
         Icon(
             painter = painterResource(R.drawable.ic_add),
             contentDescription = null,
-            tint = if (recommended) GreenPrimary else TextMuted,
+            tint = if (recommended) AppAccent else TextMuted,
             modifier = Modifier
                 .padding(start = 10.dp)
                 .size(20.dp),
@@ -3701,7 +3699,7 @@ internal fun WakeNextAlarmDetails(
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = GreenPrimaryDark,
+                    color = AppStrongAccent,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(
@@ -3739,7 +3737,7 @@ private fun JumuaTimeDialog(
         title = {
             Text(
                 text = stringResource(R.string.jomoaa_time_choice_title),
-                color = PrayerNameColor,
+                color = AppStrongAccent,
                 fontWeight = FontWeight.Bold,
             )
         },
@@ -3779,7 +3777,7 @@ private fun JumuaChoice(title: String, hint: String?, time: String?, selected: B
             hint?.let { Text(text = it, color = TextMuted, fontSize = 12.sp, lineHeight = 16.sp) }
         }
         // A clock in Arabic text, isolated left to right.
-        time?.let { Text(text = "⁦$it⁩", color = PrayerNameColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp)) }
+        time?.let { Text(text = "⁦$it⁩", color = AppStrongAccent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp)) }
     }
 }
 
@@ -3797,7 +3795,7 @@ private fun WakeAlarmDeleteDialog(
         title = {
             Text(
                 text = stringResource(R.string.wake_alarm_delete_title, alarmName),
-                color = PrayerNameColor,
+                color = AppStrongAccent,
                 fontWeight = FontWeight.Bold,
             )
         },
@@ -3852,7 +3850,7 @@ private fun WakeAlarmEmptyState(
                 text = stringResource(R.string.wake_quick_add_title),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrayerNameColor,
+                color = AppStrongAccent,
             )
 
             Column(
@@ -3883,7 +3881,7 @@ private fun WakeAlarmFeatureChip(text: String) {
         Text(
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            color = PrayerNameColor,
+            color = AppStrongAccent,
             text = text,
         )
     }
@@ -4112,7 +4110,7 @@ private fun PrayerRow(
         if (undoBefore != null && undoAfter == config) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                    .background(GreenPrimary.copy(alpha = 0.06f)).padding(horizontal = 10.dp),
+                    .background(AppAccent.copy(alpha = 0.06f)).padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -4132,7 +4130,7 @@ private fun PrayerRow(
                     },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("prayer_timeline_undo_${prayer.name}"),
                 ) {
-                    Text(stringResource(R.string.prayer_silence_undo), color = GreenPrimaryDark)
+                    Text(stringResource(R.string.prayer_silence_undo), color = AppStrongAccent)
                 }
             }
         }
@@ -4326,7 +4324,7 @@ internal fun WakeAlarmRow(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         border = BorderStroke(
             width = 1.dp,
-            color = GreenPrimary.copy(alpha = 0.14f)
+            color = AppAccent.copy(alpha = 0.14f)
         )
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -4349,7 +4347,7 @@ internal fun WakeAlarmRow(
                             text = formatTimeOfDay(alarmTimeMillis),
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold,
-                            color = GreenPrimaryDark,
+                            color = AppStrongAccent,
                             maxLines = 1,
                             style = TextStyle(fontFamily = AppFontFamily, textDirection = TextDirection.Ltr, fontFeatureSettings = "tnum"),
                         )
@@ -4358,7 +4356,7 @@ internal fun WakeAlarmRow(
                         text = listOfNotNull(scheduleText, nextDayText).joinToString(separator = " • "),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = GreenPrimaryDark,
+                        color = AppStrongAccent,
                         lineHeight = 18.sp,
                     )
                     if (statusText != null) {
@@ -4366,7 +4364,7 @@ internal fun WakeAlarmRow(
                             text = statusText,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isRunning && enabled) SilenceRed else PrayerNameColor,
+                            color = if (isRunning && enabled) SilenceRed else AppStrongAccent,
                             lineHeight = 18.sp,
                         )
                     }
@@ -4399,7 +4397,7 @@ internal fun WakeAlarmRow(
             if (enabled && isTimer && wakeConfig.silenceUntilAlarm && wakeConfig.hasFutureWakeTriggers(nowMillis)) {
                 WakeTimerSilenceNotice(savedTimer = wakeConfig)
             }
-            HorizontalDivider(color = GreenPrimary.copy(alpha = 0.1f))
+            HorizontalDivider(color = AppAccent.copy(alpha = 0.1f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4410,7 +4408,7 @@ internal fun WakeAlarmRow(
                     if (showSkipNextAction) {
                         TextButton(
                             onClick = onSkipNext,
-                            colors = ButtonDefaults.textButtonColors(contentColor = GreenPrimaryDark),
+                            colors = ButtonDefaults.textButtonColors(contentColor = AppStrongAccent),
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -4483,7 +4481,7 @@ private fun WakeAlarmRingStrip(rings: List<Pair<Int, Long>>, nextRingAtMillis: L
                 fontWeight = if (isMain || isNext) FontWeight.Bold else FontWeight.Medium,
                 color = when {
                     isNext -> Gold
-                    isMain -> GreenPrimaryDark
+                    isMain -> AppStrongAccent
                     else -> TextMuted
                 },
                 style = TextStyle(fontFamily = AppFontFamily, textDirection = TextDirection.Ltr, fontFeatureSettings = "tnum"),
@@ -4669,7 +4667,7 @@ private fun ManualSilenceOptionsSheet(
     var customDurationOpen by rememberSaveable { mutableStateOf(false) }
     val showCustomDuration = customDurationOpen || resolvedTotalMinutes !in ManualSilenceDurationPresets
     val accent by animateColorAsState(
-        targetValue = if (silenceActive) SilencedHeroEnd else PrayerSilencePalette.InteractiveTeal,
+        targetValue = if (silenceActive) SilencedHeroEnd else PrayerSilencePalette.Interactive,
         label = "manualSilenceAccent",
     )
     val subtitle = when {
@@ -4869,7 +4867,7 @@ private fun ManualSilenceOptionChip(
             .widthIn(min = 56.dp)
             .clip(shape)
             .background(if (selected) PrayerSilencePalette.Surface else PrayerSilencePalette.TintedStrip)
-            .border(1.dp, if (selected) PrayerSilencePalette.InteractiveTeal else Color.Transparent, shape)
+            .border(1.dp, if (selected) PrayerSilencePalette.Interactive else Color.Transparent, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
@@ -5183,10 +5181,10 @@ private fun ProvisionalPlaceBanner(onConfirm: () -> Unit, onChange: () -> Unit) 
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.location_confirm_title), color = GreenPrimaryDark, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.location_confirm_title), color = AppStrongAccent, fontWeight = FontWeight.SemiBold)
             }
             TextButton(onClick = onChange, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.today_change_place), color = GreenPrimaryDark)
+                Text(stringResource(R.string.today_change_place), color = AppStrongAccent)
             }
         }
     }
