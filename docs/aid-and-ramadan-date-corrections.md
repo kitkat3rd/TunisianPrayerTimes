@@ -18,10 +18,10 @@ The remote file can correct three official dates for a Hijri year:
 - `eidFitrDate`: the Gregorian date of Aid el-Fitr, 1 Shawwal.
 - `eidAdhaDate`: the Gregorian date of Aid el-Adha, 10 Dhul Hijja.
 
-Release `v2.143` requests this old GitHub Pages address, which returned HTTP 404 for the published 1447 file on 28 November 2026:
+The shared phone and TV downloader on `codex` requests each year at the following address.
 
 ```text
-https://bsafwen.github.io/TunisianPrayerTimes/data/official-islamic-dates/{hijriYear}.json
+https://kitkat3rd.github.io/TunisianPrayerTimes/data/official-islamic-dates/{hijriYear}.json
 ```
 
 The canonical source file lives with the other app data, not in the GitHub Pages webroot:
@@ -30,7 +30,7 @@ The canonical source file lives with the other app data, not in the GitHub Pages
 data/official-islamic-dates/{hijriYear}.json
 ```
 
-The Pages deployment serves this file under `https://kitkat3rd.github.io/TunisianPrayerTimes/` and also publishes the legacy path `ramadan-override-{hijriYear}.json` there. Check the actual published year on this host after a production merge.
+The downloader also tries `ramadan-override-{hijriYear}.json` on the same host if the primary request fails. Phone release `v2.143` still uses `bsafwen.github.io` and needs an app update to use the new address.
 
 Example:
 

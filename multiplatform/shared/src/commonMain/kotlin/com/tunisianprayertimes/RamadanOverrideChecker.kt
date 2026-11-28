@@ -38,7 +38,7 @@ import com.tunisianprayertimes.time.TunisTime
  */
 object RamadanOverrideChecker {
 
-    private const val BASE_URL = "https://bsafwen.github.io/TunisianPrayerTimes"
+    private const val BASE_URL = "https://kitkat3rd.github.io/TunisianPrayerTimes"
     private const val OFFICIAL_DATES_PATH = "data/official-islamic-dates"
     private const val CONNECT_TIMEOUT = 10_000
     private const val READ_TIMEOUT = 15_000

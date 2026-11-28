@@ -51,11 +51,11 @@ class PollingDecisionTest {
     @Test
     fun officialDateUrls_useRenamedDataPath() {
         assertEquals(
-            "https://bsafwen.github.io/TunisianPrayerTimes/data/official-islamic-dates/1447.json",
+            "https://kitkat3rd.github.io/TunisianPrayerTimes/data/official-islamic-dates/1447.json",
             RamadanOverrideChecker.officialDatesUrlForTest(1447),
         )
         assertEquals(
-            "https://bsafwen.github.io/TunisianPrayerTimes/ramadan-override-1447.json",
+            "https://kitkat3rd.github.io/TunisianPrayerTimes/ramadan-override-1447.json",
             RamadanOverrideChecker.legacyOverrideUrlForTest(1447),
         )
     }

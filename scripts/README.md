@@ -29,7 +29,7 @@ Previously, a human had to watch the news, edit the JSON, and push to GitHub.
 - All dates are **Gregorian ISO 8601** (not Hijri)
 - `null` means "not yet announced"
 - `lastUpdated` is informational only (not parsed by apps)
-- Files live at `data/official-islamic-dates/{hijriYear}.json` and are served via GitHub Pages at `https://bsafwen.github.io/TunisianPrayerTimes/data/official-islamic-dates/{hijriYear}.json`
+- Files live at `data/official-islamic-dates/{hijriYear}.json` and are served via GitHub Pages at `https://kitkat3rd.github.io/TunisianPrayerTimes/data/official-islamic-dates/{hijriYear}.json`
 - Pages also publishes generated `ramadan-override-{hijriYear}.json` compatibility copies for already-released app versions.
 
 ## Solution
