@@ -63,9 +63,9 @@ class ProvisionalArrivalTest {
 
     @Test fun anIndoorCentreNearTheWallNeedsARecentReadingOutside() {
         observing().expectUnconfirmed(doorway + inside, silent = false)
-        // The outdoor reading is more than a minute old by the time the centre crosses the wall.
-        val lateDoorway = doorway.map { it.copy(seconds = it.seconds + 34) }
-        observing().expectUnconfirmed(listOf(outdoor) + lateDoorway + inside.copy(seconds = 66), silent = false)
+        // The outdoor reading is more than five minutes old by the time the centre crosses the wall.
+        val lateDoorway = doorway.map { it.copy(seconds = it.seconds + 274) }
+        observing().expectUnconfirmed(listOf(outdoor) + lateDoorway + inside.copy(seconds = 306), silent = false)
     }
 
     @Test fun aCoarseReadingCannotStartSilence() {
@@ -158,23 +158,38 @@ class ProvisionalArrivalTest {
             Sample(160, 5, 30, 8.0)), false)
     }
 
-    @Test fun aCrossingCannotConfirmAStopAfterAnImpossibleJumpOrProviderOutage() {
-        val crossing = listOf(Sample(50, 5, 0, 8.0))
-        for (later in listOf(
-            (52..100 step 2).map { Sample(it, 5, 98, 8.0) },
-            (130..170 step 2).map { Sample(it, 5, 0, 8.0) },
-        )) {
-            val observation = observing(areas = listOf(narrow))
-            observation.expectUnconfirmed(approach, silent = false)
-            observation.expectUnconfirmed(crossing, silent = true)
-            for (sample in later) {
-                observation.feed(sample)
-                assertNull("unsupported stop at ${sample.seconds}s", observation.detector.arrival)
-            }
-            // Indoor readings keep temporary silence for half a minute each. They never confirm this stop.
-            observation.tick(later.last().seconds * 1_000L + 30_000L)
-            assertFalse(observation.desired)
+    @Test fun aCrossingCannotConfirmAStopAfterAnImpossibleJump() {
+        val observation = observing(areas = listOf(narrow))
+        observation.expectUnconfirmed(approach, silent = false)
+        observation.expectUnconfirmed(listOf(Sample(50, 5, 0, 8.0)), silent = true)
+        // Two seconds later the readings are 98 m along the hall. One place or the other is wrong, so the walk
+        // measured to the first says nothing about the second, and a minute there is too short to stand alone.
+        val later = (52..100 step 2).map { Sample(it, 5, 98, 8.0) }
+        for (sample in later) {
+            observation.feed(sample)
+            assertNull("unsupported stop at ${sample.seconds}s", observation.detector.arrival)
         }
+        // Indoor readings keep temporary silence for half a minute each. They never confirm this stop.
+        observation.tick(later.last().seconds * 1_000L + 30_000L)
+        assertFalse(observation.desired)
+    }
+
+    @Test fun afterAnOutageTheCrossingIsForgottenAndAPhoneFoundWellIndoorsFourTimesIsStillAVisitor() {
+        val observation = observing(areas = listOf(narrow))
+        observation.expectUnconfirmed(approach, silent = false)
+        observation.expectUnconfirmed(listOf(Sample(50, 5, 0, 8.0)), silent = true)
+        // Eighty seconds without a reading end the temporary silence, and the stop it could have confirmed.
+        observation.tick(129_000)
+        assertFalse(observation.desired)
+        // The same place, mid-hall, read again and again. No reading of a hall this narrow has its whole circle
+        // indoors, but four of them twenty seconds apart agree.
+        for (at in 130..168 step 2) {
+            observation.feed(Sample(at, 5, 0, 8.0))
+            assertNull("found indoors at $at s", observation.detector.arrival)
+        }
+        observation.feed(Sample(170, 5, 0, 8.0))
+        assertEquals(AdaptiveVisitDetector.Arrival.INSIDE, observation.detector.arrival)
+        assertTrue(observation.desired)
     }
 
     @Test fun aSamplingBurstEndingBeforeTheDoorPreservesAFreshExteriorAnchor() {

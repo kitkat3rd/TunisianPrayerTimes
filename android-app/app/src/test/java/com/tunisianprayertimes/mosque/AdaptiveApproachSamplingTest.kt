@@ -167,23 +167,41 @@ class AdaptiveApproachSamplingTest {
 
     @Test fun aCentreIndoorsWithNoSignOfAWalkGetsOneShortCloserLook() {
         val m = resting()
-        // No reading of the last minute shows how the phone came to be two metres across the wall.
-        m.fix(200_000, -2.0, 7.0)
+        // No reading of the last five minutes shows how the phone came to be two metres across the wall.
+        m.fix(400_000, -2.0, 7.0)
         assertEquals(Sampling.PRECISE, m.sampling)
-        assertEquals(230_000L, m.requestEnd)
+        assertEquals(430_000L, m.requestEnd)
         assertFalse(m.desired)
-        for (at in 202_000L..228_000L step 2_000L) {
+        for (at in 402_000L..428_000L step 2_000L) {
             m.fix(at, -2.0, 7.0)
             assertFalse(m.desired)
         }
-        m.tick(230_000)
+        m.tick(430_000)
         assertEquals(Sampling.BALANCED, m.sampling)
-        for (at in 260_000L..800_000L step 30_000L) {
+        for (at in 460_000L..1_000_000L step 30_000L) {
             m.fix(at, -2.0, 7.0)
             assertEquals("lingering at $at", Sampling.BALANCED, m.sampling)
             assertFalse(m.desired)
         }
         assertNull(m.detector.arrival)
+    }
+
+    @Test fun aCentreIndoorsMinutesAfterThePhoneWasSeenOutsideIsAWalkInThatFellBetweenTwoLooks() {
+        val m = resting()
+        // Three minutes on, the next reading is five metres indoors. The phone was 37 m outside when last seen.
+        m.fix(200_000, -5.0, 7.0)
+        assertTrue(m.desired)
+        assertEquals(Sampling.PRECISE, m.sampling)
+        assertEquals(245_000L, m.requestEnd)
+        // It stays there, and nothing rules that out. Twenty-five seconds later it is a visit.
+        for (at in 202_000L..224_000L step 2_000L) {
+            m.fix(at, -5.0, 7.0)
+            assertTrue(m.desired)
+            assertNull(m.detector.arrival)
+        }
+        m.fix(226_000, -5.0, 7.0)
+        assertEquals(AdaptiveVisitDetector.Arrival.EDGE, m.detector.arrival)
+        assertTrue(m.desired)
     }
 
     @Test fun aMeasuredCrossingSilencesAtOnceAndIsReadPreciselyUntilTheVisitIsConfirmed() {

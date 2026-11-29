@@ -1,8 +1,10 @@
 # Mosque arrival and departure: faster decisions (2026-11-29)
 
 This note replaces the arrival cue, the departure rules and the sampling rules of
-`MOSQUE_SILENCING_ADAPTIVE_PLAN_2026-11-25.html`. The rules that confirm a visit (a stop indoors, a
-measured walk in, a stop at the edge) are unchanged. Detector version in reports: 2.
+`MOSQUE_SILENCING_ADAPTIVE_PLAN_2026-11-25.html`, and its rule for how long a visit lasts without good
+readings. The rules that confirm a visit (a stop indoors, a measured walk in, a stop at the edge) remain,
+with two added for readings that cannot tell. Detector version in reports: 3. Version 2 was this note
+without the section on such readings.
 
 ## Why
 
@@ -29,6 +31,9 @@ For a minute after it is lifted, only a reading at least 5 m indoors brings it b
 after a visit, walking up to the wall is not taken for arriving. Mosques marked for stronger evidence
 never get temporary silence.
 
+A reading indoors counts as a walk in when the phone was outside within the last five minutes. Walking up
+to the wall is still a matter of the last minute.
+
 **Silence ends** when the readings follow the visitor out: an indoor reading, then readings outside that
 move like a walk (4 m or more apart, never a leap), the latest clear of the wall by half its radius,
 and the visitor at least 15 m from where a reading of the last minute and a half placed them indoors.
@@ -47,6 +52,63 @@ visitor moves, for half a minute after a release, and when the window opens on a
 earlier. The phone's significant-motion sensor, which needs no permission, starts them when walking
 begins. Balanced readings too coarse to place the phone for 45 seconds get a short precise look every
 two minutes.
+
+## Readings that cannot tell
+
+Indoors a phone seldom knows where it is. Its readings grow vague, land beside a wall, or land across the
+street. The earlier rules asked for proof at each step: a reading with its whole accuracy circle indoors to
+confirm a visit that was not seen walking in, another within 30 seconds to honour the visit when the
+silence period opened, and another every 15 minutes to keep it. A seat within a few metres of a wall, or a
+hall narrower than the circle, never gives one. So a vague reading counted as absence. Now it counts as
+what it is, no information, and three things follow.
+
+**Seen walking in, not seen leaving, is a visit.** After a measured walk in, one accurate reading well
+indoors (8 m or better, at least 3 m and half its radius inside) marks where the visitor was seen. So does
+any reading with its whole circle indoors. If over the next 25 seconds, and at least three readings, none
+rules out that they stayed there, the visit is confirmed. A reading rules it out when its circle no longer
+reaches the outline, when it is accurate and more than 3 m beyond the wall, or when it is too far from the
+place for the two circles to meet. A leap no walker could make is skipped.
+
+**Found well indoors, again and again, is a visit.** Monitoring can start on a phone already inside: early
+for Friday prayer, or staying on between two prayers. Four readings well indoors, 20 seconds apart, within
+three minutes, at one place, confirm it. One centre beyond the wall in between and the count starts again,
+which keeps a neighbour's stray readings from adding up. Mosques marked for stronger evidence get neither
+of these two rules.
+
+**A visit lasts until readings rule it out.** It ends on a departure, at the end of the period, or after
+15 minutes in which no reading's circle reached the mosque. When the silence period opens on a visit
+confirmed earlier, a reading of the last 30 seconds that does not rule it out is enough. Past the scheduled
+end the schedule no longer argues that the prayer is still on, so the visit then needs such a reading
+every 5 minutes, no vaguer than 100 m. The earlier plan held that poor readings across the street cannot
+keep renewing a visit. Within the scheduled period they now can, because the same rule was ending visits
+of people who were still at prayer.
+
+Simulated visits, one reading a second, offered to the engine as the location service would
+(`MosqueUncertainReadingsTest`):
+
+| Situation | Version 2 | Now |
+|---|---|---|
+| Seated 4 m from a wall for half an hour, readings accurate to 5 m | audible after 15 minutes | silent throughout |
+| The same seat, arriving 5 minutes before the silence period opens | never silenced | silent from the opening |
+| Seated mid-hall, then readings of radius 25 m or 50 m | audible after 15 minutes | silent throughout |
+| Seated mid-hall, then readings of radius 150 m | audible after 5 minutes | silent throughout |
+| A hall 12 m deep, readings of radius 12 m or 20 m | audible after 15 minutes | silent throughout |
+| Confirmed, then readings 15 m beyond the wall whose circle reaches it, for 25 minutes | audible after 15 minutes | silent throughout |
+| Good readings for 4 to 7 m past the door, then wide circles centred across the street | 45 seconds of silence | a visit |
+| Coarse balanced readings, no motion sensor, the walk in falls between two looks, seat beside a wall or in a small hall | never silenced in 7 of 16 cases | silenced in all 16, at worst 44 seconds after the wall |
+| Already indoors when monitoring starts, seated 4 m from a wall, readings accurate to 8 m | never silenced | silenced after about a minute |
+
+Unchanged, and still wrong for the visitor:
+
+| Situation | Version 2 and now |
+|---|---|
+| Readings go wide at the door itself, before any lands well indoors | 45 seconds of silence, as for someone who went into the house opposite |
+| Already indoors when monitoring starts, beside a wall with readings of radius 12 m or more | never silenced |
+| Confirmed, then readings 15 m beyond the wall that claim 5 m accuracy | released after 30 to 55 seconds, silent again 15 to 25 seconds after they return |
+
+The recorded walks replay as before where balanced readings are satellite readings. With balanced readings
+widened to 60 m and no motion sensor, silence now starts 4.4 seconds after the first reading indoors on
+average, where it was 6.3.
 
 ## Evidence
 
@@ -93,10 +155,15 @@ With every balanced reading widened to 60 m:
 The recordings end one to three minutes after the walk out. Without the motion sensor, a visitor whose
 balanced readings are that coarse is found to have left only by a short precise look, taken every two
 minutes. So the published behaviour depends on the motion sensor firing when a walk begins, and finding
-the visits it used to miss costs two to three times the precise sampling. Both are untested in the field. The route recorder also kept the satellite receiver warm, so no recording shows the first
-readings of a receiver that has just been switched on, which wander more. The development build now
-records each sensor signal, and its walk screen can turn the route recorder off for a walk that shows the
-monitor as its users have it.
+the visits it used to miss costs two to three times the precise sampling. Both are untested in the field.
+The route recorder also kept the satellite receiver warm, so no recording shows the first readings of a
+receiver that has just been switched on, which wander more. The development build now records each sensor
+signal, and its walk screen can turn the route recorder off for a walk that shows the monitor as its users
+have it.
+
+The recorded mosque is large and its visitor sits some 20 m from the nearest wall. Of 2,208 readings taken
+indoors, none landed more than 2 m outside the outline. Small halls, seats beside walls and readings across
+the street are covered by simulation only.
 
 ## Known limits
 
@@ -107,6 +174,15 @@ monitor as its users have it.
   stronger evidence, the switch that waits for a confirmed stop indoors.
 - Someone who lingers at the door after leaving can be taken for a visitor again by one reading that lands
   back indoors beside the last one. They stay silenced until they walk on.
+- A visitor who leaves unseen and stays where readings cannot rule the mosque out, in the house opposite
+  with a wide accuracy circle, stays silenced until the scheduled end. Version 2 gave up after 15 minutes.
+- A neighbour within a few metres of the wall is more easily taken for a visitor: by walking home and
+  getting one accurate reading well inside the mosque before the readings grow vague, or by accurate
+  readings that sit well inside it for a minute. The switch for stronger evidence turns both rules off.
+- A reading that is wrong and claims to be accurate is believed. Telling it from the truth needs evidence
+  of another kind: a motion sensor that shows the visitor has not walked.
+- A phone already indoors when monitoring starts, beside a wall, with readings vaguer than about 10 m, is
+  not found.
 - A phone parked outside every wake circle still waits for Android's geofence, which can take minutes.
 - A visitor seated within a few metres of a wall, with readings biased outwards, can be released early.
   The readings must first show a walk of 15 m.

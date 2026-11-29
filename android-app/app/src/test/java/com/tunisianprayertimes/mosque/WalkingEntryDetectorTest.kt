@@ -80,10 +80,10 @@ class WalkingEntryDetectorTest {
         feed(sparse, entry.last())
         assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, sparse.detector.arrival)
 
-        // Readings outside from more than a minute ago measure nothing. Silence then waits for a reading
+        // Readings outside from more than five minutes ago measure nothing. Silence then waits for a reading
         // whose whole accuracy circle is indoors, and the walk alone cannot confirm the visit.
         val expired = observing()
-        stillUnconfirmed(expired, approach + entry, 78..82)
+        stillUnconfirmed(expired, approach + crossing.map { it.copy(sec = it.sec + 320) }, 344..348)
     }
 
     @Test fun anUnsampledTurnFromAParallelPathCanEstablishEntryThroughDifferentWalls() {
@@ -122,19 +122,19 @@ class WalkingEntryDetectorTest {
     }
 
     @Test fun aWalkInIsMeasuredFromARecentReachableReadingOutside() {
-        val inside = listOf(Sample(66, 2), Sample(71, 10), Sample(77, 14))
+        val inside = listOf(Sample(366, 2), Sample(371, 10), Sample(377, 14))
         val broken = listOf(
-            Sample(3, -32),  // No recent measurement before crossing.
-            Sample(61, -76), // Impossible displacement within five seconds.
+            Sample(3, -32),   // Nothing in the five minutes before crossing.
+            Sample(361, -76), // Impossible displacement within five seconds.
         )
-        // Silence still starts once the whole accuracy circle is indoors, at 71 s.
-        for (anchor in broken) stillUnconfirmed(observing(), listOf(anchor) + inside, 71..77)
-        stillUnconfirmed(observing(), inside, 71..77)
+        // Silence still starts once the whole accuracy circle is indoors, at 371 s.
+        for (anchor in broken) stillUnconfirmed(observing(), listOf(anchor) + inside, 371..377)
+        stillUnconfirmed(observing(), inside, 371..377)
 
         // A centre outside is enough, however near the wall or uncertain it is.
-        for (anchor in listOf(Sample(39, -14, accuracy = 7.0), Sample(39, -32, accuracy = 12.0))) {
+        for (anchor in listOf(Sample(339, -14, accuracy = 7.0), Sample(339, -32, accuracy = 12.0))) {
             val o = observing()
-            stillUnconfirmed(o, listOf(anchor) + inside.dropLast(1), 66..71)
+            stillUnconfirmed(o, listOf(anchor) + inside.dropLast(1), 366..371)
             feed(o, inside.last())
             assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, o.detector.arrival)
             assertTrue(o.desired)

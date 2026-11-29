@@ -167,16 +167,29 @@ class AdaptiveDepartureSamplingTest {
         assertTrue(observation.desired)
     }
 
-    @Test fun usableReadingsThatDoNotSupportTheVisitGetOneLongCheckAfterThreeMinutes() {
+    @Test fun readingsThatLeaveRoomForTheVisitorKeepTheVisitAndAskForNoCheck() {
         val observation = seated()
-        // Five metres indoors with a 12 m radius: neither clearly indoors nor grounds for an exit check.
-        for (at in 45_000L..645_000L step 30_000L) {
+        // Five metres indoors with a 12 m radius proves nothing, and rules nothing out. Indoors, most readings
+        // are like this one, so the visit continues, twenty minutes here, without spending precise readings on it.
+        for (at in 45_000L..1_245_000L step 30_000L) {
             observation.fix(at, -5, accuracy = 12.0)
-            // The last supporting reading was at 17 s. Later checks end on their first reading indoors.
-            val shouldProbe = at in 225_000L until 345_000L
-            assertEquals("sampling at $at", if (shouldProbe) Sampling.PRECISE else Sampling.BALANCED, observation.sampling)
-            assertTrue(observation.desired)
+            assertEquals("sampling at $at", Sampling.BALANCED, observation.sampling)
+            assertTrue("silence at $at", observation.desired)
         }
+    }
+
+    @Test fun readingsThatRuleTheVisitorOutGetALongCheckAndEndTheVisitAfterFifteenMinutes() {
+        val observation = seated()
+        // Twenty metres outside with a 15 m radius: the circle no longer reaches the mosque, yet no reading is
+        // clear enough to be a departure. The last reading that left room for the visitor was at 17 s.
+        var checked = false
+        for (at in 45_000L..975_000L step 30_000L) {
+            observation.fix(at, 20, accuracy = 15.0)
+            if (observation.requestEnd?.let { it - at > 60_000L } == true) checked = true
+            assertEquals("silence at $at", at < 917_000L, observation.desired)
+        }
+        assertTrue("one long precise check before giving up", checked)
+        assertNull(observation.detector.arrival)
     }
 
     @Test fun shallowIndoorReturnCancelsTheCheckAndDoorwayJitterKeepsSilence() {

@@ -115,7 +115,7 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
                 put("schema", 1)
                 put("channel", BuildConfig.MOSQUE_REPORT_CHANNEL)
                 put("build", BuildConfig.VERSION_CODE)
-                put("detector", 2)
+                put("detector", 3)
                 put("catalogue", BuildConfig.MOSQUE_CATALOG_VERSION)
                 put("android_api_level", Build.VERSION.SDK_INT)
                 put(

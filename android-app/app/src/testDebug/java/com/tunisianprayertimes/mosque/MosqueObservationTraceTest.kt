@@ -79,7 +79,8 @@ class MosqueObservationTraceTest {
                 MosqueObservationTrace.engine(c, id, engine, areas, fix)
                 MosqueObservationTrace.engine(c, id, engine, areas)
             }
-            engine.tick(316_000)
+            // Fifteen minutes with no reading that leaves room for the visitor.
+            engine.tick(916_000)
             MosqueObservationTrace.engine(c, id, engine, areas)
             val entries = SilenceTraceStore.entries(c, id)
             val arrival = entries.single { it.kind == "mosque_presence" && areas.single().name in it.detail }

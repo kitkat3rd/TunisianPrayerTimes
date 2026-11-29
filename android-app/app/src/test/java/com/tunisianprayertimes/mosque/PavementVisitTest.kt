@@ -157,14 +157,27 @@ class PavementVisitTest {
         assertEquals(narrow.id, visit.observation.detector.confirmedAreaId)
         assertTrue(visit.observation.desired)
 
+        // One reading well indoors, then readings two metres outside the wall. With a 7 m radius they do not
+        // rule out that the visitor stayed, and a hall this narrow often reads that way. It is a visit.
+        val atTheWall = Walk(listOf(narrow))
+        approach(atTheWall)
+        atTheWall.fix(5, 0, 7.0)
+        repeat(4) {
+            atTheWall.fix(-2, 0, 7.0)
+            assertTrue("one ambiguous exterior centre cannot undo the recent crossing", atTheWall.observation.desired)
+            assertNull(atTheWall.observation.detector.arrival)
+        }
+        atTheWall.fix(-2, 0, 7.0)
+        assertEquals(AdaptiveVisitDetector.Arrival.EARLIER_PRECISE, atTheWall.observation.detector.arrival)
+        assertTrue(atTheWall.observation.desired)
+
+        // The same reading indoors, then readings six metres outside. Readings this accurate are believed.
         val passer = Walk(listOf(narrow))
         approach(passer)
         passer.fix(5, 0, 7.0)
         val until = passer.time + 45_000L
-        passer.fix(-2, 0, 7.0)
-        assertTrue("one ambiguous exterior centre cannot undo the recent crossing", passer.observation.desired)
-        repeat(12) {
-            passer.fix(-2, 0, 7.0)
+        repeat(13) {
+            passer.fix(-6, 0, 7.0)
             assertNull("one stray point inside cannot authorize a stop outside", passer.observation.detector.arrival)
             assertEquals("silence at ${passer.time}", passer.time < until, passer.observation.desired)
         }
@@ -197,7 +210,7 @@ class PavementVisitTest {
         walk.approachOnPavement()
         walk.enterAndPray()
         walk.reachDoor()
-        walk.observation.detector.finalRelease = true
+        walk.observation.detector.pastScheduledEnd = true
         walk.fix(-5, 0)
         walk.fix(-5, -8)
         assertTrue(walk.observation.desired)

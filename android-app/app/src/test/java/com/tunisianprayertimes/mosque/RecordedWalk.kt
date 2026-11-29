@@ -173,7 +173,7 @@ internal class WalkReplay(
                     active = open
                     engine.period(active, clock)
                 }
-                engine.detector.finalRelease = active && clock >= walk.windowEnd
+                engine.detector.pastScheduledEnd = active && clock >= walk.windowEnd
                 // Steps reach the app through the wake-up motion sensor only while it is armed.
                 while (nextStep < walk.steps.size && walk.steps[nextStep] <= clock) {
                     val step = walk.steps[nextStep++]

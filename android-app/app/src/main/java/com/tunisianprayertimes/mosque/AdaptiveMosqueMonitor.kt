@@ -190,7 +190,7 @@ internal object AdaptiveMosqueMonitor {
         r.continuing = continuing
         engine.period(periods.silence != null || continuing, now)
         // Past the nominal end this monitor stops with the visit, and could not restore a mistaken release.
-        engine.detector.finalRelease = continuing
+        engine.detector.pastScheduledEnd = continuing
         val previouslyDisabled = engine.isUnavailable
         engine.locationDisabled(hardLoss, now)
         if (hardLoss && !previouslyDisabled) MosqueObservationService.cancelNative(c)

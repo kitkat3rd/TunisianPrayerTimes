@@ -107,7 +107,7 @@ class AdaptiveObservationTest {
         assertNull(d.arrival)
     }
 
-    @Test fun alreadySeatedWorshipperIsRecognizedUnderBothPoliciesAndExpiresWithoutFreshSupport() {
+    @Test fun alreadySeatedWorshipperIsRecognizedUnderBothPoliciesAndPresumedThereForFifteenMinutes() {
         for (strict in listOf(false, true)) {
             val observation = AdaptiveObservation(areas(strict), 0)
             observation.start(0)
@@ -122,7 +122,12 @@ class AdaptiveObservationTest {
             assertEquals(AdaptiveVisitDetector.Arrival.INSIDE, observation.detector.arrival)
             assertTrue(observation.desired)
             assertEquals(AdaptiveObservation.Sampling.BALANCED, observation.sampling)
+            // Five minutes without a reading is no sign of leaving.
             observation.tick(316_000)
+            assertTrue(observation.desired)
+            observation.tick(915_999)
+            assertTrue(observation.desired)
+            observation.tick(916_000)
             assertFalse(observation.desired)
         }
     }

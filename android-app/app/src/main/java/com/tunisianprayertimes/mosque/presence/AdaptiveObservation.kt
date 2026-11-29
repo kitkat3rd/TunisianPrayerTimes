@@ -145,7 +145,8 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
             }
         }
         tick(now)
-        // A visit confirmed earlier silences on its next reading indoors. Balanced readings can be a minute apart.
+        // A visit confirmed earlier silences on its next reading that does not rule it out. Balanced readings
+        // can be a minute apart.
         if (active && !unavailable && detector.arrival != null && !requested && sampling == Sampling.BALANCED) {
             burst(now, EXIT_PROBE_MILLIS)
         }
@@ -414,10 +415,11 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
                 change(sampling, force = true) // Start the diagnostic only when Android accepts this request.
             }
         }
-        val support = detector.lastSupport
-        if (detector.arrival != null && support != null && sampling == Sampling.BALANCED &&
-            now - support >= 180_000) probeVisit(now, supportExpired = true)
-        val fresh = support != null && now - support <= 30_000 && !detector.checkingExterior
+        // A visit is presumed to continue until readings rule it out. Indoors they seldom prove it.
+        val possible = detector.lastPossible
+        if (detector.arrival != null && possible != null && sampling == Sampling.BALANCED &&
+            now - possible >= 180_000) probeVisit(now, supportExpired = true)
+        val fresh = possible != null && now - possible <= 30_000 && !detector.checkingExterior
         requested = eligiblePeriod && (fallback || detector.tentativeUntil != null ||
             detector.arrival != null && (requested || fresh))
     }
