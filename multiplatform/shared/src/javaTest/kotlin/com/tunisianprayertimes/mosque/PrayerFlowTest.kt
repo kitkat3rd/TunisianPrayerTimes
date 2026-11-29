@@ -1,6 +1,10 @@
 package com.tunisianprayertimes.mosque
 
 import com.tunisianprayertimes.DayPrayerTimes
+import com.tunisianprayertimes.IslamicDays
+import com.tunisianprayertimes.RamadanNight
+import com.tunisianprayertimes.RamadanOverrideChecker.RamadanOverride
+import com.tunisianprayertimes.TunisianHijriCalendar
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerTime
 import java.time.LocalDate
@@ -311,6 +315,27 @@ class PrayerFlowTest {
         assertTrue(ramadan.ramadanSettings)
         assertFalse(ordinary.ramadanSettings)
         assertTrue(PrayerFlow.eventsFor(tuesday, times(), schedule, islamicDay(tuesday, ramadanDay = 5)).dropLast(1).none { it.ramadanSettings })
+    }
+
+    @Test
+    fun newFitrDecisionsUpdateTheIshaOfTheSameEvening() {
+        val start = LocalDate.of(2026, 2, 19)
+        val evening = LocalDate.of(2026, 3, 19)
+        val schedule = MosqueSchedule.DEFAULT.withRamadan(Prayer.ISHA, PrayerOverride(salahMinutes = 75))
+        fun isha(fitr: LocalDate?): PrayerEvent {
+            val cal = TunisianHijriCalendar(mapOf(1447 to RamadanOverride(1447, start, fitr, null)))
+            return PrayerFlow.eventsFor(evening, times(), schedule, IslamicDays.of(evening, cal),
+                nextDay = IslamicDays.of(evening.plusDays(1), cal)).single { it.prayer == Prayer.ISHA }
+        }
+        val possible = isha(null)
+        assertEquals(RamadanNight.ESTIMATED, possible.ramadanNight)
+        assertTrue(possible.ramadanSettings)
+        val ordinary = isha(evening.plusDays(1))
+        assertEquals(RamadanNight.ORDINARY, ordinary.ramadanNight)
+        assertFalse(ordinary.ramadanSettings)
+        val thirtieth = isha(evening.plusDays(2))
+        assertEquals(RamadanNight.CONFIRMED, thirtieth.ramadanNight)
+        assertTrue(thirtieth.ramadanSettings)
     }
 
     @Test

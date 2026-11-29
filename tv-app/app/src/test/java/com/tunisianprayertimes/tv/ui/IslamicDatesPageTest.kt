@@ -2,94 +2,89 @@ package com.tunisianprayertimes.tv.ui
 
 import com.tunisianprayertimes.DateSource
 import com.tunisianprayertimes.EventDate
+import com.tunisianprayertimes.TunisianHijriCalendar
 import com.tunisianprayertimes.YearDates
+import com.tunisianprayertimes.mosque.MosqueSettingsFile.DateEvent
 import com.tunisianprayertimes.tv.ui.kiosk.HealthLevel
-import com.tunisianprayertimes.tv.ui.kiosk.HealthRow
-import com.tunisianprayertimes.tv.ui.settings.DateStep
 import com.tunisianprayertimes.tv.ui.settings.EstimatedDates
 import com.tunisianprayertimes.tv.ui.settings.stepDate
+import com.tunisianprayertimes.tv.ui.settings.dateLabel
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Ramadan and Eid dates page: what a press saves, and when an estimate is brought to the admin. */
 class IslamicDatesPageTest {
-
     private val ramadan = LocalDate.of(2027, 2, 8)
-    private fun estimate(date: LocalDate = ramadan) = EventDate(date, DateSource.ESTIMATE, withoutManual = ramadan, announced = false)
-    private fun manual(date: LocalDate) = EventDate(date, DateSource.MANUAL, withoutManual = ramadan, announced = false)
-
-    // Where the date goes once the admin's own is cleared: here the estimate itself.
-    private val onEstimate = { ramadan }
+    private val fitr = LocalDate.of(2027, 3, 9)
+    private val adha = LocalDate.of(2027, 5, 16)
+    private fun estimate(date: LocalDate) = EventDate(date, DateSource.ESTIMATE, date, announced = false)
+    private val year = YearDates(1448, estimate(ramadan), estimate(fitr), estimate(adha))
+    private val noneDismissed = { _: Int, _: DateEvent, _: LocalDate -> false }
 
     @Test
-    fun aPressMovesTheDateAndBackOntoTheAutomaticDateIsAutomaticAgain() {
-        assertEquals(DateStep(ramadan.minusDays(1)), stepDate(estimate(), manual = null, days = -1, onEstimate))
-        // + then −: back on the estimate, so a later announcement still applies.
-        assertEquals(DateStep(null), stepDate(manual(ramadan.minusDays(1)), manual = ramadan.minusDays(1), days = 1, onEstimate))
-        // Three days either side at most.
-        assertEquals(DateStep(ramadan.plusDays(3)), stepDate(manual(ramadan.plusDays(2)), manual = ramadan.plusDays(2), days = 1, onEstimate))
-        assertNull(stepDate(manual(ramadan.plusDays(3)), manual = ramadan.plusDays(3), days = 1, onEstimate))
-        assertNull(stepDate(manual(ramadan.minusDays(3)), manual = ramadan.minusDays(3), days = -1, onEstimate))
+    fun steppingChangesOnlyTheChosenDayWithinTheAllowedRange() {
+        assertEquals(fitr.plusDays(1), stepDate(fitr, fitr, 1))
+        assertEquals(fitr, stepDate(fitr.minusDays(1), fitr, 1))
+        assertEquals(fitr.minusDays(3), stepDate(fitr.minusDays(3), fitr, -1))
+        assertEquals(fitr.plusDays(3), stepDate(fitr.plusDays(3), fitr, 1))
+        // An imported date outside the local range can still be moved toward it.
+        assertEquals(fitr.plusDays(4), stepDate(fitr.plusDays(5), fitr, -1))
+        assertEquals(fitr.plusDays(5), stepDate(fitr.plusDays(5), fitr, 1))
     }
 
     @Test
-    fun aDateSetFurtherOffFromThePhoneStepsBackTowardTheEstimate() {
-        // The phone and a key allow five days: from there, only a step back is taken.
-        val far = ramadan.plusDays(5)
-        assertEquals(DateStep(ramadan.plusDays(4)), stepDate(manual(far), manual = far, days = -1, onEstimate))
-        assertNull(stepDate(manual(far), manual = far, days = 1, onEstimate))
-        assertEquals(DateStep(ramadan.minusDays(4)), stepDate(manual(ramadan.minusDays(5)), manual = ramadan.minusDays(5), days = 1, onEstimate))
-        assertEquals(DateStep(ramadan.plusDays(3)), stepDate(manual(ramadan.plusDays(4)), manual = ramadan.plusDays(4), days = -1, onEstimate))
+    fun missingEventProducesAnAdminReminderInTheNationalWatchWindow() {
+        val watch = year.eidFitr.watchWindow
+        for (day in listOf(watch.start, fitr, watch.endInclusive)) {
+            val notice = EstimatedDates.notices(day, year, noneDismissed).single()
+            assertEquals(DateEvent.EID_FITR, notice.event)
+            assertEquals(HealthLevel.WARNING, notice.healthRow.level)
+            assertTrue(notice.wallMark.contains(TvStrings.EID_FITR))
+        }
+        assertTrue(EstimatedDates.notices(watch.start.minusDays(1), year, noneDismissed).isEmpty())
+        assertTrue(EstimatedDates.notices(watch.endInclusive.plusDays(1), year, noneDismissed).isEmpty())
     }
 
     @Test
-    fun backToAutomaticIsWhereTheOtherDatesPutTheEvent() {
-        // The admin's Ramadan a day late moved the estimated Eid with it: the Eid's automatic date is a day late too.
-        val eid = LocalDate.of(2027, 3, 10)
-        val moved = { eid.plusDays(1) }
-        val row = EventDate(eid.plusDays(2), DateSource.MANUAL, withoutManual = eid, announced = false)
-        // Onto the estimate is still the admin's date: cleared, the Eid would stay a day late.
-        assertEquals(DateStep(eid), stepDate(row.copy(date = eid.plusDays(1)), manual = eid.plusDays(1), days = -1, moved))
-        // Onto where the other dates put it is automatic.
-        assertEquals(DateStep(null), stepDate(row, manual = eid.plusDays(2), days = -1, moved))
+    fun adhaReminderCoversTheAnnouncementOfTheFirstOfDhulHijja() {
+        val window = TunisianHijriCalendar().announcementWindow(1448, 12)
+        val dates = year.copy(eidAdha = year.eidAdha.copy(watchWindow = window))
+        val notice = EstimatedDates.notices(dates.eidAdha.date.minusDays(10), dates, noneDismissed).single()
+        assertEquals(DateEvent.EID_ADHA, notice.event)
     }
 
     @Test
-    fun aPressStepsFromTheAdminsOwnDate() {
-        // An admin's date the calendar could not keep: the row shows the estimate, the press moves the admin's date.
-        assertEquals(DateStep(ramadan.plusDays(3)), stepDate(estimate(), manual = ramadan.plusDays(2), days = 1, onEstimate))
-        // Without one, a date the other dates moved is kept by hand even on the automatic date.
-        assertEquals(DateStep(ramadan), stepDate(estimate(ramadan.plusDays(1)), manual = null, days = -1, onEstimate))
+    fun dismissalOnlyHidesTheExactPendingDate() {
+        val dismissed = { hijriYear: Int, event: DateEvent, date: LocalDate ->
+            hijriYear == 1448 && event == DateEvent.EID_FITR && date == fitr
+        }
+        assertTrue(EstimatedDates.notices(fitr, year, dismissed).isEmpty())
+        assertEquals(DateSource.ESTIMATE, year.eidFitr.source)
+        val changed = year.copy(eidFitr = estimate(fitr.plusDays(1)))
+        assertEquals(fitr.plusDays(1), EstimatedDates.notices(fitr, changed, dismissed).single().value.date)
+        assertEquals(DateEvent.RAMADAN_START, EstimatedDates.notices(ramadan, year, dismissed).single().event)
+        val announced = changed.copy(eidFitr = EventDate(fitr.plusDays(1), DateSource.OFFICIAL, fitr.plusDays(1), true))
+        assertTrue(EstimatedDates.notices(fitr, announced, dismissed).isEmpty())
     }
 
     @Test
-    fun anEstimateIsBroughtToTheAdminFromThreeDaysBefore() {
-        assertFalse(EstimatedDates.isAhead(ramadan.minusDays(4), estimate()))
-        assertTrue(EstimatedDates.isAhead(ramadan.minusDays(3), estimate()))
-        assertTrue(EstimatedDates.isAhead(ramadan, estimate()))
-        assertFalse(EstimatedDates.isAhead(ramadan.plusDays(1), estimate()))
-        // An announced or confirmed date is not.
-        assertFalse(EstimatedDates.isAhead(ramadan, estimate().copy(source = DateSource.OFFICIAL)))
-        assertFalse(EstimatedDates.isAhead(ramadan, manual(ramadan)))
+    fun theDateShownIncludesOnlyTheRemainingPossibleDays() {
+        val earliest = LocalDate.of(2027, 3, 10)
+        val latest = earliest.plusDays(1)
+        assertEquals("10 أو 11 مارس 2027", dateLabel(estimate(earliest).copy(candidateDates = earliest..latest)))
+        assertEquals(TvStrings.gregorianDate(latest), dateLabel(EventDate(latest, DateSource.OFFICIAL, latest, true)))
+    }
 
-        val fitr = EventDate(LocalDate.of(2027, 3, 9), DateSource.ESTIMATE, LocalDate.of(2027, 3, 9), announced = false)
-        val adha = EventDate(LocalDate.of(2027, 5, 16), DateSource.ESTIMATE, LocalDate.of(2027, 5, 16), announced = false)
-        val year = YearDates(1448, estimate(), fitr, adha)
-        assertEquals(TvStrings.RAMADAN_START to estimate(), EstimatedDates.ahead(ramadan.minusDays(1), year))
-        assertEquals(TvStrings.EID_FITR to fitr, EstimatedDates.ahead(LocalDate.of(2027, 3, 7), year))
-        assertNull(EstimatedDates.ahead(LocalDate.of(2027, 4, 1), year))
-        // Online, the announcement is on its way: nothing to confirm.
-        assertNull(EstimatedDates.pending(ramadan, online = true))
-
-        assertEquals(emptyList<HealthRow>(), EstimatedDates.rows(null))
-        val row = EstimatedDates.rows(TvStrings.EID_FITR to fitr).single()
-        assertEquals(HealthLevel.WARNING, row.level)
-        assertEquals("تاريخ عيد الفطر (${TvStrings.gregorianDate(fitr.date)}) تقديري: الشاشة لم تتلقَّ الإعلان الرسمي", row.text)
-        assertEquals(TvStrings.ESTIMATED_DATE_FIX, row.fix)
-        assertEquals("تاريخ عيد الفطر تقديري: الإعدادات ← رمضان والعيد", TvStrings.estimatedDateMark(TvStrings.EID_FITR))
+    @Test
+    fun aLocalChoiceKeepsItsDateAndShowsTheNationalDifferenceEvenAfterDismissal() {
+        val sameDay = EventDate(fitr, DateSource.MANUAL, fitr, announced = true)
+        assertTrue(EstimatedDates.notices(fitr, year.copy(eidFitr = sameDay), noneDismissed).isEmpty())
+        val different = sameDay.copy(withoutManual = fitr.plusDays(1))
+        val notice = EstimatedDates.notices(fitr, year.copy(eidFitr = different)) { _, _, _ -> true }.single()
+        assertEquals(fitr, notice.value.date)
+        assertTrue(notice.wallMark.contains(TvStrings.EID_FITR))
+        assertTrue(notice.healthRow.text.contains(TvStrings.gregorianDate(fitr)))
+        assertTrue(notice.healthRow.text.contains(TvStrings.gregorianDate(fitr.plusDays(1))))
     }
 }

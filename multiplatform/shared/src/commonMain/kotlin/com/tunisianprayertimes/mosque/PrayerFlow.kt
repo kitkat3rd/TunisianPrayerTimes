@@ -4,6 +4,7 @@ import com.tunisianprayertimes.DayPrayerTimes
 import com.tunisianprayertimes.IslamicDay
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerTime
+import com.tunisianprayertimes.RamadanNight
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -80,6 +81,8 @@ data class PrayerEvent(
      * waits for the dua is [IqamahMove.FELL_BACK]; a move that ends at the cap is [IqamahMove.CAPPED].
      */
     val iqamahMove: IqamahMove? = null,
+    /** The calendar status when this Isha was planned, even when the mosque uses its regular timing. */
+    val ramadanNight: RamadanNight = RamadanNight.ORDINARY,
 )
 
 data class FlowState(val phase: FlowPhase, val event: PrayerEvent?, val phaseEndsAt: LocalDateTime?) {
@@ -112,7 +115,8 @@ object PrayerFlow {
         nextDay: IslamicDay? = null,
     ): List<PrayerEvent> {
         val isRamadan = day?.isRamadan == true
-        val nightIsRamadan = nextDay?.isRamadan ?: isRamadan
+        val night = nextDay?.precedingRamadanNight
+            ?: day?.takeIf { it.isRamadan }?.precedingRamadanNight ?: RamadanNight.ORDINARY
         val noon = if (date.dayOfWeek == DayOfWeek.FRIDAY && schedule.holds(Prayer.JOMOAA)) Prayer.JOMOAA else Prayer.DHUHR
         val slots: List<Pair<Prayer, PrayerTime>> = listOf(
             Prayer.FAJR to times.fajr,
@@ -124,7 +128,7 @@ object PrayerFlow {
         val adhans = slots.map { (_, time) -> date.atTime(time.hour, time.minute) }
         val sunrise = date.atTime(times.shurukHour, times.shurukMinute)
         val daily = slots.mapIndexed { index, (prayer, _) ->
-            val ramadanDay = if (prayer == Prayer.ISHA) nightIsRamadan else isRamadan
+            val ramadanDay = if (prayer == Prayer.ISHA) night != RamadanNight.ORDINARY else isRamadan
             val settings = schedule.settingsOn(prayer, ramadanDay)
             // The iqamah must leave the prayer before the next adhan, and Fajr's before sunrise.
             val latest = listOfNotNull(
@@ -132,13 +136,12 @@ object PrayerFlow {
                 sunrise.minusMinutes(salahMinutes(settings)).takeIf { prayer == Prayer.FAJR },
             ).minOrNull()
             event(date, prayer, adhans[index], adhanScreen = true, latest, settings, schedule.fallbackMinutes(prayer), timing)
-                .copy(ramadanSettings = ramadanDay && schedule.ramadan[prayer]?.isEmpty == false)
+                .copy(
+                    ramadanSettings = ramadanDay && schedule.ramadan[prayer]?.isEmpty == false,
+                    ramadanNight = if (prayer == Prayer.ISHA) night else RamadanNight.ORDINARY,
+                )
         }
-        val eid = when {
-            day?.isEidFitr == true -> Prayer.AID_FITR
-            day?.isEidAdha == true -> Prayer.AID_ADHA
-            else -> null
-        }?.takeIf(schedule::holds) ?: return daily
+        val eid = day?.confirmedEidPrayer?.takeIf(schedule::holds) ?: return daily
         // The Eid prayer has no adhan: it is timed from sunrise and prayed before Dhuhr. The adhkar
         // after the obligatory prayers do not follow it: its time already includes the khutba.
         val eidEvent = event(date, eid, sunrise, adhanScreen = false, adhans[1].minusMinutes(1), schedule.settings(eid),

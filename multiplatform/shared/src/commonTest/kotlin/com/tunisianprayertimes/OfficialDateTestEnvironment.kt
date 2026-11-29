@@ -1,38 +1,51 @@
 package com.tunisianprayertimes
 
 import java.time.LocalDate
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
-/** Run public app consumers against an isolated, entirely offline official-date store. */
-internal class OfficialDateTestEnvironment {
+/** Isolates the app's singleton calendar and its persistent signed files for one test. */
+internal class OfficialDateTestEnvironment(
+    private val manual: () -> Map<Int, ManualIslamicDates> = { emptyMap() },
+    private val verifyEnvelope: (String, Int) -> VerifiedYearRecord? = { _, _ -> null },
+    private val fetchYear: (Int) -> VerifiedYearRecord? = { throw AssertionError("Unexpected network request") },
+) {
     private val previousStore = OfficialIslamicDates.store
-    private val previousOverride = RamadanOverrideChecker.cachedOverride
     private val previousDate = RamadanOverrideChecker.testDateOverride
     val savedYears = mutableMapOf<Int, String>()
-    var legacyJson: String? = null
+    private var bundleRevision = 0L
 
     init {
-        RamadanOverrideChecker.cachedOverride = null
         RamadanOverrideChecker.testDateOverride = LocalDate.of(2026, 3, 19)
         restart()
     }
 
+    fun setBundle(dates: RamadanOverrideChecker.RamadanOverride) {
+        val bundle = buildJsonObject {
+            put("hijriYear", dates.hijriYear)
+            put("revision", ++bundleRevision)
+            put("ramadanStart", dates.ramadanStart?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
+            put("eidFitrDate", dates.eidFitrDate?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
+            put("eidAdhaDate", dates.eidAdhaDate?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
+        }
+        OfficialIslamicDates.importJson(bundle.toString())
+    }
+
     fun restart() {
-        RamadanOverrideChecker.cachedOverride = null
         OfficialIslamicDates.store = OfficialIslamicDateStore(
-            readSavedYear = { savedYears[it] },
-            writeSavedYear = { year, json -> savedYears[year] = json },
-            readLegacy = { legacyJson },
-            fetchYear = { throw AssertionError("This test must not fetch from the network") },
-            nanoTime = { 0L },
+            readSavedYear = savedYears::get,
+            writeSavedYears = savedYears::putAll,
+            verifyEnvelope = verifyEnvelope,
+            fetchYear = fetchYear,
             currentHijriYear = { 1447 },
-            onRecord = { RamadanOverrideChecker.cachedOverride = it },
-            legacyOverride = { RamadanOverrideChecker.cachedOverride },
+            manual = manual,
         )
     }
 
     fun close() {
         OfficialIslamicDates.store = previousStore
-        RamadanOverrideChecker.cachedOverride = previousOverride
         RamadanOverrideChecker.testDateOverride = previousDate
     }
 }

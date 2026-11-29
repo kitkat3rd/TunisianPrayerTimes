@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.AudioManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,7 @@ import java.util.Calendar
 class SilenceSchedulerIntegrationTest {
 
     private lateinit var context: Context
+    private lateinit var officialDates: OfficialDateTestStore
     private lateinit var shadowAlarmManager: ShadowAlarmManager
 
     @Before
@@ -36,24 +38,12 @@ class SilenceSchedulerIntegrationTest {
         shadowAlarmManager = Shadows.shadowOf(alarmManager)
         context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-        setCachedOverrideForTest(null)
+        officialDates = OfficialDateTestStore()
     }
 
-    private fun setCachedOverrideForTest(override: RamadanOverrideChecker.RamadanOverride?) {
-        val field = RamadanOverrideChecker::class.java.getDeclaredField("cachedOverride")
-        field.isAccessible = true
-        field.set(RamadanOverrideChecker, override)
-    }
-
-    private fun setOfficial1447Override() {
-        setCachedOverrideForTest(
-            RamadanOverrideChecker.RamadanOverride(
-                hijriYear = 1447,
-                ramadanStart = LocalDate.of(2026, 2, 19),
-                eidFitrDate = LocalDate.of(2026, 3, 20),
-                eidAdhaDate = LocalDate.of(2026, 5, 27),
-            )
-        )
+    @After
+    fun restoreDates() {
+        officialDates.close()
     }
 
     private fun calendarAt(year: Int, month: Int, day: Int, hour: Int, minute: Int): Calendar {
@@ -288,7 +278,7 @@ class SilenceSchedulerIntegrationTest {
     fun eidFitrOverride_schedulesDefaultShurukSilence() {
         PrefsManager.setEnabled(context, true)
         PrefsManager.setDelegationId(context, 615)
-        setOfficial1447Override()
+        officialDates.publish1447()
 
         val now = calendarAt(2026, Calendar.MARCH, 20, 3, 0)
         val times = PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2026, 3, 20)!!
@@ -305,7 +295,7 @@ class SilenceSchedulerIntegrationTest {
     fun eidAdhaOverride_schedulesDefaultShurukSilence() {
         PrefsManager.setEnabled(context, true)
         PrefsManager.setDelegationId(context, 615)
-        setOfficial1447Override()
+        officialDates.publish1447()
 
         val now = calendarAt(2026, Calendar.MAY, 27, 3, 0)
         val times = PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2026, 5, 27)!!
@@ -323,7 +313,7 @@ class SilenceSchedulerIntegrationTest {
         PrefsManager.setEnabled(context, true)
         PrefsManager.setDelegationId(context, 615)
         PrefsManager.setAidAdhaTime(context, 7, 15)
-        setOfficial1447Override()
+        officialDates.publish1447()
 
         val now = calendarAt(2026, Calendar.MAY, 27, 3, 0)
 

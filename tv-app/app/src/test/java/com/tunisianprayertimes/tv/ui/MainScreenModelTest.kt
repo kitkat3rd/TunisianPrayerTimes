@@ -1,7 +1,9 @@
 package com.tunisianprayertimes.tv.ui
 
 import com.tunisianprayertimes.DayPrayerTimes
+import com.tunisianprayertimes.HijriCalendarDate
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.PrayerTime
 import com.tunisianprayertimes.mosque.AdhkarSlide
 import com.tunisianprayertimes.mosque.DayBanner
@@ -53,7 +55,10 @@ class MainScreenModelTest {
         iqamah: Map<Prayer, LocalTime> = this.iqamah,
         banner: DayBanner? = null,
         ramadanTomorrow: Boolean = false,
-    ): MainScreenState = MainScreenModel.at(now, today, tomorrow, iqamah, tomorrowFajrIqamah, banner, ramadanTomorrow)
+    ): MainScreenState = MainScreenModel.at(
+        now, today, tomorrow, iqamah, tomorrowFajrIqamah, banner,
+        if (ramadanTomorrow) RamadanNight.CONFIRMED else RamadanNight.ORDINARY,
+    )
 
     private fun MainScreenState.names() = tiles.map { it.name }
     private fun MainScreenState.passed() = tiles.filter { it.passed }.map { it.name }
@@ -236,9 +241,22 @@ class MainScreenModelTest {
 
     @Test
     fun arafahAndEidAreNotedByTheDate() {
-        assertEquals("يوم عرفة", at(tuesday.atTime(10, 0), banner = DayBanner.Arafah).dayNote)
+        assertEquals("يوم عرفة", at(tuesday.atTime(10, 0), banner = DayBanner.Arafah()).dayNote)
         assertEquals("عيد مبارك", at(tuesday.atTime(10, 0), banner = DayBanner.Eid(Prayer.AID_FITR, null)).dayNote)
-        assertEquals("أذان الظهر بعد", at(tuesday.atTime(10, 0), banner = DayBanner.Arafah).hero?.label)
+        assertEquals("أذان الظهر بعد", at(tuesday.atTime(10, 0), banner = DayBanner.Arafah()).hero?.label)
+    }
+
+    @Test
+    fun thePossibleThirtiethNightIsLabelledWithoutPromisingAnotherFast() {
+        val now = ramadanDay.atTime(16, 20)
+        val state = MainScreenModel.at(now, ramadanToday, ramadanTomorrowTimes, ramadanIqamah,
+            tomorrowFajrIqamah, DayBanner.Ramadan(FastCountdown(FastCountdown.Kind.IFTAR, ramadanDay.atTime(18, 17))),
+            RamadanNight.ESTIMATED)
+        assertEquals(TvStrings.POSSIBLE_TARAWIH, state.tiles.single { it.prayer == Prayer.ISHA }.note)
+        assertEquals("الإقامة 18:27", state.hero?.detail)
+        val hijri = HijriCalendarDate(1448, 10, 1, true)
+        assertTrue(TvStrings.hijriDate(hijri).contains(TvStrings.SOURCE_ESTIMATE))
+        assertFalse(TvStrings.hijriDate(hijri.copy(isEstimated = false)).contains(TvStrings.SOURCE_ESTIMATE))
     }
 
     @Test

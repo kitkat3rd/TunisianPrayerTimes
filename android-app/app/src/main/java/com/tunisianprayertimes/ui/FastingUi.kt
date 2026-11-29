@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.PrefsManager
+import com.tunisianprayertimes.OfficialIslamicDates
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.fasting.FastingReminder
 import com.tunisianprayertimes.ui.theme.Gold
@@ -112,7 +114,7 @@ private data class FastingCardState(
     val canSuhoor: Boolean = false,
 )
 
-private fun fastingCardState(context: android.content.Context, now: Instant = Instant.now()): FastingCardState {
+private fun fastingCardState(context: android.content.Context, now: Instant): FastingCardState {
     val enabled = FastingReminder.isEnabled(context)
     val eve = FastingReminder.tonight(context, now)
     val chosenDay = eve != null && FastingReminder.isChosen(context, eve)
@@ -150,7 +152,7 @@ private fun fastingCardState(context: android.content.Context, now: Instant = In
  * the next reminder or why there is none; on the eve itself, the intention's deadline and the suhoor alarm.
  */
 @Composable
-internal fun FastingCard(modifier: Modifier = Modifier) {
+internal fun FastingCard(modifier: Modifier = Modifier, displayClock: () -> Instant = Instant::now) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
@@ -170,8 +172,9 @@ internal fun FastingCard(modifier: Modifier = Modifier) {
         revision++
     }
     val switch = rememberFastingSwitch(access, onPlaceRequired = { placeAction = FastingPlaceAction.Reminder }) { revision++ }
-    val state by produceState<FastingCardState?>(initialValue = null, revision) {
-        value = withContext(Dispatchers.IO) { fastingCardState(context) }
+    val dates by OfficialIslamicDates.updates.collectAsState()
+    val state by produceState<FastingCardState?>(initialValue = null, revision, dates) {
+        value = withContext(Dispatchers.IO) { fastingCardState(context, displayClock()) }
     }
     val setSuhoor: (FastingReminder.Eve, Int, FajrAlarmPersistence) -> Unit = { target, minutes, level ->
         scope.launch {
@@ -303,16 +306,21 @@ internal fun FastingCard(modifier: Modifier = Modifier) {
                         }
                         else -> Unit
                     }
-                    current.lines.forEach { Text(it, color = TextMuted, fontSize = 13.sp, lineHeight = 19.sp) }
+                    current.lines.forEach { Text(it, Modifier.fillMaxWidth(), color = TextMuted, fontSize = 13.sp, lineHeight = 19.sp) }
                 }
                 !current.enabled || access.action == ReminderNotificationAction.None ->
-                    current.lines.forEach { Text(it, color = TextMuted, fontSize = 13.sp, lineHeight = 19.sp) }
+                    current.lines.forEach { Text(it, Modifier.fillMaxWidth(), color = TextMuted, fontSize = 13.sp, lineHeight = 19.sp) }
             }
             if (current?.enabled == true) ReminderNotificationsWarning(access, "تذكير الصيام")
         }
     }
 
-    if (sheet) FastingSheet(access, revision, setSuhoor, onDismiss = { sheet = false }, onChanged = { revision++ })
+    if (sheet) {
+        val lines = state?.let { current ->
+            if (current.tonight != null) listOfNotNull(current.occasion) + current.lines else current.lines
+        }.orEmpty()
+        FastingSheet(access, revision, lines, displayClock, setSuhoor, onDismiss = { sheet = false }, onChanged = { revision++ })
+    }
     suhoorSheet?.takeIf { editTonightsAlarm }?.let { target ->
         val fajr = target.fajr ?: return@let
         SuhoorAlarmSetupSheet(
@@ -336,7 +344,6 @@ internal fun FastingCard(modifier: Modifier = Modifier) {
 }
 
 private data class FastingSheetContent(
-    val lines: List<String> = emptyList(),
     val nextSuhoor: FastingReminder.Eve? = null,
     val scheduledSuhoor: FastingReminder.ScheduledSuhoor? = null,
 )
@@ -348,6 +355,8 @@ private fun LocalDate.suhoorDayLabel(): String = "${FastingReminder.dayName(dayO
 private fun FastingSheet(
     access: ReminderNotificationAccess,
     alarmRevision: Int,
+    statusLines: List<String>,
+    displayClock: () -> Instant,
     onAddSuhoor: (FastingReminder.Eve, Int, FajrAlarmPersistence) -> Unit,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
@@ -366,12 +375,12 @@ private fun FastingSheet(
     val enabled = remember(revision) { FastingReminder.isEnabled(context) }
     val fasts = remember(revision) { FastingReminder.fasts(context) }
     val placeConfirmed = PrefsManager.hasConfirmedPlace(context)
-    val content by produceState(FastingSheetContent(), revision, alarmRevision) {
+    val dates by OfficialIslamicDates.updates.collectAsState()
+    val content by produceState(FastingSheetContent(), revision, alarmRevision, dates) {
         value = withContext(Dispatchers.IO) {
-            val now = Instant.now()
+            val now = displayClock()
             val scheduled = FastingReminder.scheduledSuhoor(context, now)
             FastingSheetContent(
-                lines = FastingReminder.statusLines(context, now),
                 nextSuhoor = if (enabled && placeConfirmed && scheduled == null) FastingReminder.nextSuhoorEve(context, now) else null,
                 scheduledSuhoor = scheduled,
             )
@@ -434,12 +443,12 @@ private fun FastingSheet(
                 }
                 ReminderNotificationsWarning(access, "تذكير الصيام")
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Modifier.fillMaxWidth().testTag("fasting_status_sheet").clip(RoundedCornerShape(12.dp))
                         .border(BorderStroke(1.dp, Gold.copy(alpha = 0.25f)), RoundedCornerShape(12.dp)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (access.action == ReminderNotificationAction.None) {
-                        content.lines.forEach { Text(it, color = TextDark, fontSize = 14.sp, lineHeight = 21.sp) }
+                        statusLines.forEach { Text(it, Modifier.fillMaxWidth(), color = TextDark, fontSize = 14.sp, lineHeight = 21.sp) }
                     }
                     if (!PrefsManager.canUsePlaceForAutomation(context)) {
                         TextButton(onClick = needReminderPlace) { Text("اختيار المدينة", color = AppAccent) }

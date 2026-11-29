@@ -75,8 +75,7 @@ class BootReceiver : BroadcastReceiver() {
             .onFailure { Log.w("BootReceiver", "Failed to refresh the remembrance reminder", it) }
         runCatching { com.tunisianprayertimes.adhan.AdhanScheduler.refresh(context) }
             .onFailure { Log.w("BootReceiver", "Failed to refresh the adhans", it) }
-        AnalyticsTracker.installRamadanOverrideReporter(context)
-        RamadanOverrideChecker.startPollingIfNeeded()
+        OfficialDateRefreshWorker.request(context)
         return ScheduleRefreshCoordinator.syncAll(context).analyticsResult
     }
 

@@ -627,8 +627,8 @@ class DashboardTest {
 
     @Test
     fun thePhonesAutomaticDateIsWhereTheTvReturns() {
-        // A Ramadan start set a day after the estimate carries Shawwal with it: «تلقائي» on the Eid al-Fitr
-        // is that merged date, the one the TV's own page returns to, not the estimate alone.
+        // A late start in 1448 moves the earliest possible Eid because Ramadan must last at least 29 days.
+        // Returning Eid to automatic must retain the mosque's chosen first fast.
         val year = 1448
         val estimate = com.tunisianprayertimes.IslamicDays.yearDates(year, com.tunisianprayertimes.ManualIslamicDates())
         val manual = com.tunisianprayertimes.ManualIslamicDates(
@@ -636,7 +636,7 @@ class DashboardTest {
             eidFitr = estimate.eidFitr.date.plusDays(3),
         )
         val merged = com.tunisianprayertimes.IslamicDays.yearDates(year, manual.copy(eidFitr = null)).eidFitr.date
-        assertEquals(merged, com.tunisianprayertimes.tv.ui.settings.automaticDate(year, manual, MosqueSettingsFile.DateEvent.EID_FITR))
+        assertEquals(merged, com.tunisianprayertimes.tv.ui.settings.automaticDate(year, manual, MosqueSettingsFile.DateEvent.EID_FITR).date)
         assertNotEquals(estimate.eidFitr.date, merged)
     }
 }

@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.tv.ui
 
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.PrayerTime
 import com.tunisianprayertimes.mosque.FlowPhase
 import com.tunisianprayertimes.mosque.IqamahRule
@@ -67,6 +68,35 @@ class RunningPrayerTest {
         val past = RunningPrayer.stateAt(at("19:43:00"), listOf(isha(10)), wall.pin)
         assertEquals(FlowPhase.IQAMAH_COUNTDOWN, past.state.phase)
         assertEquals(at("19:45:00"), past.state.event!!.iqamahAt)
+    }
+
+    @Test
+    fun aNewRamadanDecisionBeforeIqamahLeavesTheRunningIshaAndItsWallTimeAlone() {
+        val original = isha(30).copy(ramadanNight = RamadanNight.ESTIMATED, ramadanSettings = true)
+        val revised = isha(10).copy(ramadanNight = RamadanNight.ORDINARY)
+        val started = RunningPrayer.stateAt(at("19:31"), listOf(original), null)
+        val decision = RunningPrayer.stateAt(at("19:35"), listOf(revised), started.pin)
+        assertEquals(FlowPhase.IQAMAH_COUNTDOWN, decision.state.phase)
+        assertEquals(at("20:00"), decision.state.phaseEndsAt)
+        assertEquals(listOf(original), RunningPrayer.timesAsStarted(listOf(revised), decision.pin))
+        assertEquals(FlowPhase.SALAH, RunningPrayer.stateAt(at("20:01"), listOf(revised), decision.pin).state.phase)
+        // Before the adhan the revised ordinary settings apply.
+        val before = RunningPrayer.stateAt(at("19:29"), listOf(original), null)
+        assertEquals(revised, RunningPrayer.stateAt(at("19:31"), listOf(revised), before.pin).state.event)
+    }
+
+    @Test
+    fun withdrawingEidDuringItsPrayerLetsTheCongregationFinish() {
+        val eid = isha(30, at("06:20")).copy(prayer = Prayer.AID_FITR)
+        val fajr = isha(20, at("04:40")).copy(prayer = Prayer.FAJR)
+        val started = RunningPrayer.stateAt(at("06:51"), listOf(fajr, eid), null)
+        assertEquals(FlowPhase.SALAH, started.state.phase)
+        val withdrawn = RunningPrayer.stateAt(at("06:52"), listOf(fajr), started.pin)
+        assertEquals(eid, withdrawn.state.event)
+        assertEquals(FlowPhase.SALAH, withdrawn.state.phase)
+        assertEquals(FlowPhase.IDLE, RunningPrayer.stateAt(at("07:11"), listOf(fajr), withdrawn.pin).state.phase)
+        assertEquals(FlowPhase.IDLE, RunningPrayer.stateAt(at("06:52"), listOf(fajr), started.pin,
+            schedule = MosqueSchedule.DEFAULT.with(Prayer.AID_FITR, MosqueSchedule.DEFAULT.settings(Prayer.AID_FITR).copy(held = false))).state.phase)
     }
 
     /** Isha at 19:30 as the flow makes it: the adhan screen 2 minutes, then the dua until 19:33. */

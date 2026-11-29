@@ -44,6 +44,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
+import com.tunisianprayertimes.OfficialDateTestStore
 import com.tunisianprayertimes.OfficialIslamicDates
 import com.tunisianprayertimes.OffsetDirection
 import com.tunisianprayertimes.Prayer
@@ -80,8 +81,7 @@ import java.util.TimeZone
 class HijriCalendarUiTest {
     @get:Rule val compose = createComposeRule()
 
-    private lateinit var previousStore: Any
-    private val storeField = OfficialIslamicDates::class.java.getDeclaredField("store").apply { isAccessible = true }
+    private lateinit var officialDates: OfficialDateTestStore
     private val lifecycleOwner = object : LifecycleOwner {
         val registry = LifecycleRegistry.createUnsafe(this)
         override val lifecycle: Lifecycle get() = registry
@@ -99,16 +99,7 @@ class HijriCalendarUiTest {
         // Android grants this merged-manifest signature permission on install;
         // Robolectric's bare Application needs the same grant explicitly on API26.
         Shadows.shadowOf(application).grantPermissions("${application.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        previousStore = requireNotNull(storeField.get(null))
-        // The shared store is intentionally internal to its Gradle module. Reflect
-        // only this dependency-injection boundary, without touching cache internals.
-        val storeConstructor = Class.forName("com.tunisianprayertimes.OfficialIslamicDateStore")
-            .declaredConstructors.single { it.parameterCount == 8 }
-        storeField.set(null, storeConstructor.newInstance(
-            { _: Int -> null as String? }, { _: Int, _: String -> }, { null as String? },
-            { _: Int -> null as RamadanOverride? }, { 0L }, { 1447 },
-            { _: RamadanOverride -> }, { null as RamadanOverride? },
-        ))
+        officialDates = OfficialDateTestStore()
         lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
     }
 
@@ -117,15 +108,17 @@ class HijriCalendarUiTest {
         // Stop the real lifecycle refresh before returning the singleton to the application.
         compose.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.CREATED }
         compose.waitForIdle()
-        storeField.set(null, previousStore)
+        officialDates.close()
     }
 
     @Test
     fun nextAlarmCardShowsBothDatesForAnExtraRingAfterMidnight() {
         fontScale = 1.2f
         RuntimeEnvironment.setFontScale(fontScale)
-        publishDates(includeFitr = false)
-        val midnight = calendarDateMillis(fitr)
+        val firstFast = LocalDate.of(2026, 2, 18)
+        val earlyEid = firstFast.plusDays(29)
+        publishDates(includeFitr = false, start = firstFast, eid = earlyEid)
+        val midnight = calendarDateMillis(earlyEid)
         val minute = 60_000L
         val alarm = PrayerWakeConfig(
             prayer = Prayer.FAJR,
@@ -145,9 +138,9 @@ class HijriCalendarUiTest {
             }
         }
         val hijri = assertCompleteText("30 رمضان 1447 هـ", singleLine = true)
-        val gregorian = assertCompleteText("الجمعة 20 مارس", singleLine = true)
+        val gregorian = assertCompleteText("الخميس 19 مارس", singleLine = true)
         assertTrue("The Hijri date appears above the Gregorian date", hijri.bottom <= gregorian.top)
-        compose.runOnIdle { publishDates(includeFitr = true) }
+        compose.runOnIdle { publishDates(includeFitr = true, start = firstFast, eid = earlyEid) }
         assertCompleteText("1 شوال 1447 هـ", singleLine = true)
     }
 
@@ -345,21 +338,23 @@ class HijriCalendarUiTest {
 
     @Test
     fun incomingFitrAnnouncementUpdatesTheOpenSelectionWithoutChangingItsCivilDayOrViewedMonth() {
-        publishDates(includeFitr = false)
-        showDialog(fitr, ramadanStart to fitr.plusDays(30))
-        val provisional = hijriDateLabel(TunisianHijriCalendar(OfficialIslamicDates.updates.value).date(fitr))
+        val firstFast = LocalDate.of(2026, 2, 18)
+        val earlyEid = firstFast.plusDays(29)
+        publishDates(includeFitr = false, start = firstFast, eid = earlyEid)
+        showDialog(earlyEid, firstFast to earlyEid.plusDays(30))
+        val provisional = hijriDateLabel(TunisianHijriCalendar(OfficialIslamicDates.updates.value).date(earlyEid))
         assertTrue("Fixture exercises provisional Ramadan 30", provisional.startsWith("30 "))
-        scrollToDay(fitr).assertIsSelected()
-        compose.runOnIdle { publishDates(includeFitr = true) }
-        val confirmedLabel = hijriDateLabel(TunisianHijriCalendar(OfficialIslamicDates.updates.value).date(fitr))
+        scrollToDay(earlyEid).assertIsSelected()
+        compose.runOnIdle { publishDates(includeFitr = true, start = firstFast, eid = earlyEid) }
+        val confirmedLabel = hijriDateLabel(TunisianHijriCalendar(OfficialIslamicDates.updates.value).date(earlyEid))
         assertTrue("Same civil day becomes Shawwal 1", confirmedLabel.startsWith("1 "))
         // Ramadan lost its 30th day, so the viewed month stays Ramadan and the picked day now lives in the next month.
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(hijriMonthLabel(1447, 9)))
         compose.onNodeWithText(hijriMonthLabel(1447, 9)).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.calendar_next_month)).performClick()
-        scrollToDay(fitr).assertIsSelected()
+        scrollToDay(earlyEid).assertIsSelected()
         compose.onNodeWithText(text(R.string.calendar_confirm)).performClick()
-        assertEquals(calendarDateMillis(fitr), confirmed)
+        assertEquals(calendarDateMillis(earlyEid), confirmed)
     }
 
     @Test
@@ -440,10 +435,8 @@ class HijriCalendarUiTest {
         )
     }
 
-    private fun publishDates(includeFitr: Boolean) {
-        OfficialIslamicDates.importJson(
-            """{"hijriYear":1447,"ramadanStart":"2026-02-19","eidFitrDate":${if (includeFitr) "\"2026-03-20\"" else "null"},"lastUpdated":"2026-03-19T20:00:00Z"}""",
-        )
+    private fun publishDates(includeFitr: Boolean, start: LocalDate = ramadanStart, eid: LocalDate = fitr) {
+        officialDates.publish(RamadanOverride(1447, start, eid.takeIf { includeFitr }, null))
     }
 
     private fun scrollToDay(date: LocalDate): SemanticsNodeInteraction {

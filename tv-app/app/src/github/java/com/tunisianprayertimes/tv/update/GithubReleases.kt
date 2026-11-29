@@ -27,9 +27,9 @@ data class ReleaseAsset(
  */
 object GithubReleases {
 
-    const val REPOSITORY = "bsafwen/TunisianPrayerTimes"
+    const val REPOSITORY = "kitkat3rd/TunisianPrayerTimes"
     const val TAG_PREFIX = "tv-v"
-    val ASSET = Regex("""TunisianPrayerTimesTV-github-([0-9A-Za-z.\-]{1,20})-([0-9]{1,9})\.apk""")
+    private val ASSET = Regex("""TunisianPrayerTimesTV-github-([0-9A-Za-z.\-]{1,20})-([1-9][0-9]{0,8})\.apk""")
 
     /**
      * Published releases, newest first, a page at a time; unauthenticated (60 requests an hour per
@@ -42,6 +42,14 @@ object GithubReleases {
     const val MAX_PAGES = 3
     const val FIRST_PAGE_URL = "https://api.github.com/repos/$REPOSITORY/releases?per_page=$FIRST_PAGE_SIZE"
     fun pageUrl(page: Int) = "https://api.github.com/repos/$REPOSITORY/releases?per_page=$PAGE_SIZE&page=$page"
+
+    /** Rebuild a saved candidate's address after an app update or a repository rename. */
+    fun downloadUrl(versionName: String, versionCode: Int): String? {
+        if (versionCode <= 0) return null
+        val name = "TunisianPrayerTimesTV-github-$versionName-$versionCode.apk"
+        if (!ASSET.matches(name)) return null
+        return "https://github.com/$REPOSITORY/releases/download/$TAG_PREFIX$versionName/$name"
+    }
 
     /** One page of releases: the TV releases on it, and how many releases it held. */
     class Page(val tvReleases: List<ReleaseAsset>, val size: Int)
@@ -62,15 +70,19 @@ object GithubReleases {
         releases.mapNotNull { element ->
             val release = element as? JsonObject ?: return@mapNotNull null
             if (release.flag("draft") || release.flag("prerelease")) return@mapNotNull null
-            if (!release.text("tag_name").orEmpty().startsWith(TAG_PREFIX)) return@mapNotNull null
+            val tag = release.text("tag_name") ?: return@mapNotNull null
+            if (!tag.startsWith(TAG_PREFIX)) return@mapNotNull null
             (release["assets"] as? JsonArray).orEmpty().firstNotNullOfOrNull { assetElement ->
                 val asset = assetElement as? JsonObject ?: return@firstNotNullOfOrNull null
                 val match = ASSET.matchEntire(asset.text("name").orEmpty()) ?: return@firstNotNullOfOrNull null
-                val url = asset.text("browser_download_url")?.takeIf { it.startsWith("https://github.com/$REPOSITORY/releases/download/") }
-                    ?: return@firstNotNullOfOrNull null
+                val version = match.groupValues[1]
+                val code = match.groupValues[2].toInt()
+                if (tag != "$TAG_PREFIX$version") return@firstNotNullOfOrNull null
+                val url = downloadUrl(version, code) ?: return@firstNotNullOfOrNull null
+                if (asset.text("browser_download_url") != url) return@firstNotNullOfOrNull null
                 ReleaseAsset(
-                    versionName = match.groupValues[1],
-                    versionCode = match.groupValues[2].toInt(),
+                    versionName = version,
+                    versionCode = code,
                     url = url,
                     size = (asset["size"] as? JsonPrimitive)?.longOrNull ?: return@firstNotNullOfOrNull null,
                     sha256 = asset.text("digest")?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.lowercase(),

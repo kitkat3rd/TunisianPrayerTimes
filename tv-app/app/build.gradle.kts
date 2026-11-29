@@ -37,6 +37,7 @@ android {
         applicationId = "com.tunisianprayertimes.tv"
         minSdk = 26
         targetSdk = 36
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = tvVersionCode
         versionName = tvVersionName
 
@@ -82,7 +83,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".dev"
+            // The on-device date rehearsal has its own data and never replaces a mosque's installed build.
+            applicationIdSuffix = if (providers.gradleProperty("rehearseIslamicDates").orNull == "true") ".rehearsal" else ".dev"
         }
         release {
             signingConfig = if (unsignedRelease) null else signingConfigs.getByName("release")
@@ -175,4 +177,6 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
 }

@@ -2,7 +2,7 @@ package com.tunisianprayertimes
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import java.time.chrono.HijrahDate
+import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -65,8 +65,7 @@ class PrefsManagerTest {
         assertEquals(60, PrefsManager.getAfterMinutes(context, Prayer.DHUHR))
         assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ASR))
         assertEquals(20, PrefsManager.getAfterMinutes(context, Prayer.MAGHRIB))
-        // Isha depends on Ramadan — just check it's > 0
-        assertTrue(PrefsManager.getAfterMinutes(context, Prayer.ISHA) > 0)
+        assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
     }
 
     @Test
@@ -176,27 +175,52 @@ class PrefsManagerTest {
         assertEquals(20, PrefsManager.getConfig(context, Prayer.DHUHR).afterMinutes)
         assertEquals(30, PrefsManager.getConfig(context, Prayer.ASR).afterMinutes)
         assertEquals(40, PrefsManager.getConfig(context, Prayer.MAGHRIB).afterMinutes)
-        // ISHA may be overridden during Ramadan, so check it's either 50 or 90
-        val ishaMinutes = PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes
-        assertTrue("ISHA afterMinutes should be 50 or 90 (Ramadan)", ishaMinutes == 50 || ishaMinutes == 90)
+        assertEquals(50, PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes)
     }
 
     @Test
-    fun ishaDefaultDuringRamadan_returns90() {
-        // The Ramadan override, pinned to a day of Ramadan 1448 so the test does not depend on today: the first
-        // call in that Ramadan saves the user's Isha and writes 90. getAfterMinutes reads the stored value; there
-        // is no read-time bump.
-        PrefsManager.setAfterMinutes(context, Prayer.ISHA, 30)
-        assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        PrefsManager.applyRamadanIshaOverrideIfNeeded(context, HijrahDate.of(1448, 9, 10))
-        assertEquals("Ramadan: an Isha below 90 is bumped to 90", 90, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
+    fun migratedUneditedIshaUsesTheNightDefaultWithoutWritingItIntoSettings() {
+        val settings = context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+        settings.edit().putInt("after_ISHA", 90)
+            .putInt("ramadan_isha_override_hijri_year", 1447)
+            .putInt("ramadan_isha_saved_after_minutes", Int.MIN_VALUE)
+            .putInt("ramadan_isha_saved_end_offset", Int.MIN_VALUE)
+            .commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        val ramadan = LocalDate.of(2026, 3, 1)
+        assertEquals(90, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan).afterMinutes)
+        assertEquals(30, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan.plusMonths(1)).afterMinutes)
+        assertFalse(settings.contains("after_ISHA"))
+        assertFalse(settings.contains("ramadan_isha_override_hijri_year"))
+        assertFalse(settings.contains("ramadan_isha_saved_after_minutes"))
+        assertFalse(settings.contains("ramadan_isha_saved_end_offset"))
+
+        // Moving only the start in the editor cannot make the seasonal 90 minutes permanent.
+        val shown = PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan)
+        PrefsManager.setConfig(context, Prayer.ISHA, shown.copy(delayMinutes = 7), end = PrefsManager.EndpointSave.KEEP)
+        assertEquals(7, PrefsManager.getDelayMinutes(context, Prayer.ISHA))
+        assertFalse(settings.contains("after_ISHA"))
+
+        PrefsManager.setAfterMinutes(context, Prayer.ISHA, 20)
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(20, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan).afterMinutes)
     }
 
     @Test
-    fun ishaDefault_outsideRamadan_is30() {
-        // Outside Ramadan (pinned to 10 Sha'ban 1448) the override changes nothing: the default stays 30.
-        PrefsManager.applyRamadanIshaOverrideIfNeeded(context, HijrahDate.of(1448, 8, 10))
-        assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
+    fun migrationPreservesAnEndEditedAfterTheBackupOrWithoutABackup() {
+        val settings = context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+        settings.edit().putInt("ramadan_isha_override_hijri_year", 1447)
+            .putInt("ramadan_isha_saved_after_minutes", 50)
+            .putInt("after_ISHA", 25)
+            .commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(25, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
+        assertFalse(settings.contains("ramadan_isha_saved_after_minutes"))
+
+        // Older versions discarded the backup after some edits. An explicit 90 cannot be distinguished.
+        settings.edit().putInt("ramadan_isha_override_hijri_year", 1447).putInt("after_ISHA", 90).commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(90, PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes)
     }
 
     @Test

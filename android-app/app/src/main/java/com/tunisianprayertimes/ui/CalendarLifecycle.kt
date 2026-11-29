@@ -26,7 +26,6 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.chrono.HijrahChronology
 import java.time.temporal.ChronoField
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -45,14 +44,8 @@ internal fun LoadOfficialCalendarYear(year: Int) {
     LaunchedEffect(year, context, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val requests = Channel<Unit>(Channel.CONFLATED)
-            val forceNextRefresh = AtomicBoolean(false)
-            fun requestRefresh(force: Boolean) {
-                // A periodic tick must not replace a pending reconnect/resume request.
-                if (force) forceNextRefresh.set(true)
-                requests.trySend(Unit)
-            }
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) requestRefresh(force = true)
+                if (event == Lifecycle.Event.ON_RESUME) requests.trySend(Unit)
             }
             val connectivity = context.getSystemService(ConnectivityManager::class.java)
             val callback = object : ConnectivityManager.NetworkCallback() {
@@ -63,7 +56,7 @@ internal fun LoadOfficialCalendarYear(year: Int) {
                         capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     if (online && validatedNetwork != network) {
                         validatedNetwork = network
-                        requestRefresh(force = true)
+                        requests.trySend(Unit)
                     } else if (!online && validatedNetwork == network) {
                         validatedNetwork = null
                     }
@@ -84,24 +77,27 @@ internal fun LoadOfficialCalendarYear(year: Int) {
                         true
                     }
                 }.getOrDefault(false)
-                requestRefresh(force = true)
+                requests.trySend(Unit)
                 periodicRefresh = launch {
                     while (isActive) {
-                        delay(60_000L)
-                        requestRefresh(force = false)
+                        delay(Duration.ofMinutes(15).toMillis())
+                        requests.trySend(Unit)
                     }
                 }
                 refreshConsumer = launch {
                     for (request in requests) {
-                        val refresh = forceNextRefresh.getAndSet(false)
                         withContext(Dispatchers.IO) {
                             val supportedYears = HijrahChronology.INSTANCE.range(ChronoField.YEAR)
-                            // Shared provider throttles successful loads and deduplicates
-                            // row/dialog requests; estimates/cache remain visible.
+                            // An offline screen can read saved years without delaying a later reconnect.
+                            val online = connectivity?.let { manager ->
+                                manager.getNetworkCapabilities(manager.activeNetwork)
+                                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                            } == true
                             for (candidate in listOf(year, year - 1, year + 1)) {
                                 currentCoroutineContext().ensureActive()
                                 if (supportedYears.isValidValue(candidate.toLong())) {
-                                    OfficialIslamicDates.loadYear(candidate, refresh = refresh)
+                                    if (online) OfficialIslamicDates.loadYear(candidate)
+                                    else OfficialIslamicDates.loadCachedYear(candidate)
                                 }
                             }
                         }

@@ -72,13 +72,27 @@ class DayBannerTest {
     }
 
     @Test
+    fun bannersCarryTheEstimateForTheDayTheyDescribe() {
+        fun estimated(day: IslamicDay): IslamicDay = day.copy(hijri = day.hijri.copy(isEstimated = true))
+        val first = estimated(day(day2, 9, 1))
+        val eve = day(day1, 8, 29)
+        val times = times("05:30")
+        assertEquals(DayBanner.Ramadan(FastCountdown(Kind.SUHOOR_ENDS, at(day2, "05:30")), estimated = true),
+            DayBanners.at(at(day1, "19:00"), eve, first, times, times))
+        val arafah = estimated(day(day1, 12, 9))
+        val adha = estimated(day(day2, 12, 10))
+        assertEquals(DayBanner.Arafah(estimated = true), DayBanners.at(at(day1, "10:00"), arafah, adha, times, times))
+        assertNull(DayBanners.at(at(day2, "06:00"), adha, day(day2.plusDays(1), 12, 11), times, times, at(day2, "07:30")))
+    }
+
+    @Test
     fun eidShowsItsPrayerUntilItBeginsAndArafahIsNamed() {
         val eid = day(day1, 10, 1)
         val prayerAt = at(day1, "07:30")
         assertEquals(DayBanner.Eid(Prayer.AID_FITR, prayerAt), DayBanners.at(at(day1, "06:00"), eid, day(day2, 10, 2), null, null, prayerAt))
         assertEquals(DayBanner.Eid(Prayer.AID_FITR, null), DayBanners.at(at(day1, "08:00"), eid, day(day2, 10, 2), null, null, prayerAt))
         assertEquals(DayBanner.Eid(Prayer.AID_ADHA, null), DayBanners.at(at(day1, "08:00"), day(day1, 12, 10), day(day2, 12, 11), null, null))
-        assertEquals(DayBanner.Arafah, DayBanners.at(at(day1, "08:00"), day(day1, 12, 9), day(day2, 12, 10), null, null))
+        assertEquals(DayBanner.Arafah(), DayBanners.at(at(day1, "08:00"), day(day1, 12, 9), day(day2, 12, 10), null, null))
         assertNull(DayBanners.at(at(day1, "08:00"), day(day1, 11, 3), day(day2, 11, 4), times("05:30"), null))
     }
 }

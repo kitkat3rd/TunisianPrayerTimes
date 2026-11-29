@@ -150,16 +150,33 @@ actual object Preferences {
             .apply()
     }
 
-    actual fun getRamadanOverrideJson(): String? = prefs().getString("ramadan_override_json", null)
-    actual fun getOfficialIslamicDatesJson(hijriYear: Int): String? =
-        prefs().getString("official_islamic_dates_$hijriYear", null)
-    actual fun setOfficialIslamicDatesJson(hijriYear: Int, json: String) {
-        prefs().edit().putString("official_islamic_dates_$hijriYear", json).apply()
+    @Synchronized
+    actual fun getVerifiedIslamicDates(hijriYear: Int): String? =
+        prefs().getString("official_islamic_dates_v2_$hijriYear", null)
+
+    @Synchronized
+    actual fun setVerifiedIslamicDates(years: Map<Int, String>) {
+        val preferences = prefs()
+        val update = preferences.edit()
+        val rollback = preferences.edit()
+        for ((year, envelope) in years) {
+            val key = "official_islamic_dates_v2_$year"
+            rollback.putString(key, preferences.getString(key, null))
+            update.putString(key, envelope)
+        }
+        if (!update.commit()) {
+            // A failed disk commit can still update SharedPreferences' in-memory map.
+            rollback.commit()
+            error("Could not persist the signed Islamic dates")
+        }
     }
-    actual fun setRamadanOverrideJson(json: String?) {
-        if (json != null) prefs().edit().putString("ramadan_override_json", json).apply()
-        else prefs().edit().remove("ramadan_override_json").apply()
+
+    actual fun getOfficialDateRefreshAttempt(hijriYear: Int): String? =
+        prefs().getString("official_date_refresh_$hijriYear", null)
+    actual fun setOfficialDateRefreshAttempt(hijriYear: Int, value: String) {
+        prefs().edit().putString("official_date_refresh_$hijriYear", value).apply()
     }
+
     actual fun getManualIslamicDatesJson(): String? = prefs().getString("manual_islamic_dates_json", null)
     actual fun setManualIslamicDatesJson(json: String?) {
         if (json != null) prefs().edit().putString("manual_islamic_dates_json", json).apply()

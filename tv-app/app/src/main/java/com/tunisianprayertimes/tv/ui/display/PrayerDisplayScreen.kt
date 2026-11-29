@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.DayPrayerTimes
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.mosque.AdhkarSlide
 import com.tunisianprayertimes.mosque.DayBanner
 import com.tunisianprayertimes.mosque.DisplayTexts
@@ -94,8 +95,8 @@ fun PrayerDisplayScreen(
     tomorrowFajrIqamah: LocalTime?,
     /** Ramadan's fast countdown, Eid or Arafah; null on ordinary days. */
     banner: DayBanner?,
-    /** Whether tomorrow is a day of Ramadan: tarawih tonight, and an imsak to show under the iftar countdown. */
-    ramadanTomorrow: Boolean,
+    /** The status of tonight's Isha, including a possible 30th Ramadan night. */
+    ramadanNight: RamadanNight,
     /** The Eid prayer's time under the Hijri date, from the evening before until it begins; null otherwise. */
     eidNote: String? = null,
     /** The weather at the mosque when the TV is online, it is enabled and recent; null hides it entirely. */
@@ -109,8 +110,8 @@ fun PrayerDisplayScreen(
     onSettingsRequested: () -> Unit,
 ) {
     val minute = now.truncatedTo(ChronoUnit.MINUTES)
-    val state = remember(minute, todayTimes, tomorrowTimes, iqamahTimes, tomorrowFajrIqamah, banner, ramadanTomorrow) {
-        MainScreenModel.at(minute, todayTimes, tomorrowTimes, iqamahTimes, tomorrowFajrIqamah, banner, ramadanTomorrow)
+    val state = remember(minute, todayTimes, tomorrowTimes, iqamahTimes, tomorrowFajrIqamah, banner, ramadanNight) {
+        MainScreenModel.at(minute, todayTimes, tomorrowTimes, iqamahTimes, tomorrowFajrIqamah, banner, ramadanNight)
     }
     val date = minute.toLocalDate()
     val gregorian = remember(date) { TvStrings.gregorianDate(date) }

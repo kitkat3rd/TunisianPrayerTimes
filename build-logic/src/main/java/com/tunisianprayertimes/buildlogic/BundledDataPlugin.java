@@ -24,6 +24,13 @@ public class BundledDataPlugin implements Plugin<Project> {
         project.getPluginManager().withPlugin("com.android.application", applied -> {
             List<TaskProvider<BundleDataAssets>> tasks = FOLDERS.stream().map(folder -> register(project, folder)).toList();
             AndroidComponentsExtension<?, ?, ?> components = project.getExtensions().getByType(AndroidComponentsExtension.class);
+            if (!"true".equals(project.getProviders().gradleProperty("unsignedRelease").getOrNull())) {
+                // The shared build compiles the pin. Require its production key for every signed Android release.
+                components.onVariants(components.selector().withBuildType("release"), variant -> {
+                    variant.getLifecycleTasks().registerPreBuild(
+                        project.getGradle().includedBuild("multiplatform").task(":shared:verifyProductionIslamicDateKey"));
+                });
+            }
             components.onVariants(components.selector().all(), variant -> {
                 SourceDirectories.Layered assets = variant.getSources().getAssets();
                 if (assets == null) return;

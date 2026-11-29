@@ -169,7 +169,6 @@ class GithubUpdater(
                     if (found.versionCode != prefs.getInt(KEY_CODE, 0)) CANDIDATE_STATE.forEach(::remove)
                     putString(KEY_NAME, found.versionName)
                     putInt(KEY_CODE, found.versionCode)
-                    putString(KEY_URL, found.url)
                     putLong(KEY_SIZE, found.size)
                     putString(KEY_SHA, found.sha256)
                     if (found.publishedAt != null) putLong(KEY_PUBLISHED, found.publishedAt) else remove(KEY_PUBLISHED)
@@ -208,10 +207,11 @@ class GithubUpdater(
 
     private fun candidate(): ReleaseAsset? {
         val code = prefs.getInt(KEY_CODE, 0).takeIf { it > currentVersionCode } ?: return null
+        val name = prefs.getString(KEY_NAME, null) ?: return null
         return ReleaseAsset(
-            versionName = prefs.getString(KEY_NAME, null) ?: return null,
+            versionName = name,
             versionCode = code,
-            url = prefs.getString(KEY_URL, null) ?: return null,
+            url = GithubReleases.downloadUrl(name, code) ?: return null,
             size = prefs.getLong(KEY_SIZE, -1L),
             sha256 = prefs.getString(KEY_SHA, null),
             publishedAt = prefs.getLong(KEY_PUBLISHED, -1L).takeIf { prefs.contains(KEY_PUBLISHED) },

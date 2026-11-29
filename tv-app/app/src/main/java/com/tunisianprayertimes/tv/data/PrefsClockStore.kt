@@ -6,19 +6,16 @@ import androidx.core.content.edit
 import com.tunisianprayertimes.time.ClockGuard
 import com.tunisianprayertimes.time.ClockStore
 import com.tunisianprayertimes.time.DeviceMark
-import com.tunisianprayertimes.time.TunisTime
 import java.time.Instant
-import java.time.LocalDate
 
 /**
- * Today in Tunisia on the screen's clock, for other threads (the official dates' poller): the
- * [device] clock with the guard's stored correction, since the guard itself is read on the main
- * thread only. Null when that time cannot be right.
+ * The clock used for announcement windows and download freshness, including before the screen opens.
+ * Reading the saved correction is safe on background threads. The clock guard runs on the main thread.
  */
-fun correctedToday(store: ClockStore, device: Instant): LocalDate? {
+fun correctedInstant(store: ClockStore, device: Instant): Instant? {
     val instant = device.plusMillis(store.correctionMillis)
     if (instant.isBefore(ClockGuard.EARLIEST) || instant.isAfter(ClockGuard.LATEST)) return null
-    return instant.atZone(TunisTime.ZONE).toLocalDate()
+    return instant
 }
 
 /**

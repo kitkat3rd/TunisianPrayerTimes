@@ -1,94 +1,58 @@
 package com.tunisianprayertimes
 
 import java.time.LocalDate
-import java.time.chrono.HijrahDate
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
+import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Same JSON fixture asserted byte-for-value against the Python publisher's output. */
+/** Reads the very same signed files as the publisher's offline contract test. */
 class OfficialDateContractTest {
-    private lateinit var environment: OfficialDateTestEnvironment
+    private fun fixture(name: String): String =
+        checkNotNull(javaClass.getResourceAsStream("/islamic-calendar/$name")).bufferedReader(Charsets.UTF_8).use { it.readText() }
 
-    @BeforeTest fun setup() { environment = OfficialDateTestEnvironment() }
-    @AfterTest fun cleanup() { environment.close() }
+    private val testKey = Base64.getDecoder().decode(fixture("test-verification-key.pem")
+        .lineSequence().filterNot { it.startsWith("-----") }.joinToString(""))
 
-    private fun fixture(): String = checkNotNull(
-        javaClass.getResourceAsStream("/islamic-calendar/1447.json"),
-    ).bufferedReader().use { it.readText() }
-
-    @Test
-    fun publishedJsonKeepsCalendarAndRamadanAndBothEidsConsistentAfterRestart() {
-        OfficialIslamicDates.importJson(fixture())
-        assertPublishedDates()
-        environment.restart()
-        OfficialIslamicDates.loadCachedDates()
-        assertPublishedDates()
-    }
-
-    private fun assertPublishedDates() {
-        val record = assertNotNull(OfficialIslamicDates.cachedForYear(1447))
-        assertEquals("2026-02-18T20:00:00Z", record.ramadanStartUpdated)
-        assertEquals("2026-03-19T20:00:00Z", record.eidFitrUpdated)
-        assertEquals("2026-05-17T20:00:00Z", record.eidAdhaUpdated)
-        val calendar = OfficialIslamicDates.calendar()
-        val ramadan = LocalDate.of(2026, 2, 19)
-        val fitr = LocalDate.of(2026, 3, 20)
-        val adha = LocalDate.of(2026, 5, 27)
-        assertEquals(HijriCalendarDate(1447, 9, 1, false), calendar.date(ramadan))
-        assertEquals(HijriCalendarDate(1447, 9, 29, false), calendar.date(fitr.minusDays(1)))
-        assertEquals(HijriCalendarDate(1447, 10, 1, false), calendar.date(fitr))
-        assertEquals(HijriCalendarDate(1447, 12, 10, false), calendar.date(adha))
-        assertEquals(fitr, RamadanOverrideChecker.getEidFitrDate(1447))
-        assertEquals(adha, RamadanOverrideChecker.getEidAdhaDate(1447))
-        assertTrue(RamadanOverrideChecker.isEidFitr(fitr))
-        assertFalse(RamadanOverrideChecker.isEidFitr(fitr.minusDays(1)))
-        assertTrue(RamadanOverrideChecker.isEidAdha(adha))
-        assertFalse(RamadanOverrideChecker.isEidAdha(adha.plusDays(1)))
-        // Banner buffers do not assign extra days to the calendar's Ramadan month.
-        assertTrue(RamadanDetector.isRamadan(HijrahDate.from(ramadan.minusDays(1))))
-        assertFalse(RamadanDetector.isRamadan(HijrahDate.from(ramadan.minusDays(2))))
-        assertTrue(RamadanDetector.isRamadan(HijrahDate.from(fitr)))
-        assertFalse(RamadanDetector.isRamadan(HijrahDate.from(fitr.plusDays(1))))
-        assertTrue(RamadanOverrideChecker.shouldShowEidFitrPrayer(fitr, 11, 59, 12, 0, true))
-        assertFalse(RamadanOverrideChecker.shouldShowEidFitrPrayer(fitr, 12, 0, 12, 0, true))
-        assertTrue(RamadanOverrideChecker.shouldShowEidAdhaPrayer(adha, 11, 59, 12, 0, true))
-        assertFalse(RamadanOverrideChecker.shouldShowEidAdhaPrayer(adha, 12, 0, 12, 0, true))
-    }
+    private fun verify(envelope: String, year: Int) = SignedIslamicDateRecord.verify(envelope, year, testKey)
 
     @Test
-    fun rejectedFitrDoesNotStopPollingAndLaterValidAnnouncementCorrectsVisibleDate() {
-        val invalid = fixture().replace("2026-03-20", "2026-03-19")
-        OfficialIslamicDates.importJson(invalid)
-        RamadanOverrideChecker.testDateOverride = LocalDate.of(2026, 3, 19)
-        assertTrue(OfficialIslamicDates.calendar().month(1447, 10).isEstimated)
-        assertTrue(RamadanOverrideChecker.shouldStartPolling())
-        assertFalse(RamadanOverrideChecker.shouldStopPolling(
-            assertNotNull(OfficialIslamicDates.cachedForYear(1447)),
-        ))
-        OfficialIslamicDates.importJson(fixture().replace("2026-03-19T20:00:00Z", "2026-03-19T21:00:00Z"))
-        assertEquals(HijriCalendarDate(1447, 10, 1, false),
-            OfficialIslamicDates.calendar().date(LocalDate.of(2026, 3, 20)))
-        assertFalse(RamadanOverrideChecker.shouldStartPolling())
-        assertTrue(RamadanOverrideChecker.shouldStopPolling(
-            assertNotNull(OfficialIslamicDates.cachedForYear(1447)),
-        ))
-    }
-
-    @Test
-    fun missingFitrDoesNotBlockAdhaPollingAndPartialAdhaResponseSatisfiesIt() {
-        val partial = """{"hijriYear":1447,"ramadanStart":"2026-02-19","lastUpdated":"2026-02-18T20:00:00Z"}"""
-        OfficialIslamicDates.importJson(partial)
-        RamadanOverrideChecker.testDateOverride = LocalDate.of(2026, 5, 20)
-        assertTrue(RamadanOverrideChecker.shouldStartPolling())
-        OfficialIslamicDates.importJson("""{"hijriYear":1447,"eidAdhaDate":"2026-05-27","lastUpdated":"2026-05-17T20:00:00Z"}""")
-        assertFalse(RamadanOverrideChecker.shouldStartPolling())
-        assertEquals(LocalDate.of(2026, 2, 19), OfficialIslamicDates.cachedForYear(1447)?.ramadanStart)
-        assertEquals(HijriCalendarDate(1447, 12, 10, false),
-            OfficialIslamicDates.calendar().date(LocalDate.of(2026, 5, 27)))
+    fun publishedAnnouncementCorrectionAndWithdrawalReachCalendarConsumersAcrossRestarts() {
+        val environment = OfficialDateTestEnvironment(verifyEnvelope = ::verify)
+        try {
+            val announced = assertNotNull(verify(fixture("signed-1447.json"), 1447))
+            val corrected = assertNotNull(verify(fixture("signed-1447-correction.json"), 1447))
+            val withdrawn = assertNotNull(verify(fixture("signed-1447-withdrawal.json"), 1447))
+            val earlyEid = LocalDate.of(2026, 5, 27)
+            val lateEid = earlyEid.plusDays(1)
+            assertTrue(OfficialIslamicDates.calendar().month(1447, 12).isEstimated)
+            assertEquals(earlyEid, RamadanOverrideChecker.getEidAdhaDate(1447))
+            assertTrue(OfficialIslamicDates.store.record(announced))
+            // The same Gregorian day has gained confirmation.
+            assertEquals(HijriCalendarDate(1447, 12, 10, false), OfficialIslamicDates.calendar().date(earlyEid))
+            assertTrue(OfficialIslamicDates.store.record(corrected))
+            assertEquals(lateEid, RamadanOverrideChecker.getEidAdhaDate(1447))
+            assertTrue(IslamicDays.of(earlyEid).isArafah)
+            assertTrue(IslamicDays.of(lateEid).isEidAdha)
+            environment.restart()
+            OfficialIslamicDates.loadCachedDates()
+            assertEquals(lateEid, RamadanOverrideChecker.getEidAdhaDate(1447))
+            assertTrue(OfficialIslamicDates.store.record(withdrawn))
+            environment.restart()
+            OfficialIslamicDates.loadCachedDates()
+            assertFalse(OfficialIslamicDates.store.record(announced))
+            val record = assertNotNull(OfficialIslamicDates.cachedForYear(1447))
+            assertNull(record.eidAdhaDate)
+            assertTrue(OfficialIslamicDates.calendar().month(1447, 12).isEstimated)
+            assertEquals(LocalDate.of(2026, 2, 19), record.ramadanStart)
+            assertEquals(LocalDate.of(2026, 3, 20), record.eidFitrDate)
+            assertEquals(HijriCalendarDate(1447, 9, 29, false), OfficialIslamicDates.calendar().date(record.eidFitrDate!!.minusDays(1)))
+            assertTrue(RamadanOverrideChecker.isEidFitr(record.eidFitrDate!!))
+        } finally {
+            environment.close()
+        }
     }
 }

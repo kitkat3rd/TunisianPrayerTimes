@@ -36,7 +36,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
-import java.time.chrono.HijrahDate
 import java.util.Calendar
 
 /** Wake-alarm, preference and analytics bugs from BUG_REPORT.md: M1, M3, M6, M8, M9, L20 and L29. */
@@ -90,15 +89,17 @@ class WakeAndPrefsBugsTest {
         controller.destroy()
     }
 
-    /** M3: the Ramadan Isha override is not reverted after Ramadan and deletes the user's Isha end offset. */
     @Test
-    fun M3_ramadanIshaOverrideIsRevertedAfterRamadan() {
-        PrefsManager.setEndOffsetMinutes(context, Prayer.ISHA, 45) // the user's own Isha end
-        PrefsManager.applyRamadanIshaOverrideIfNeeded(context, HijrahDate.of(1448, 9, 10)) // during Ramadan
-        PrefsManager.applyRamadanIshaOverrideIfNeeded(context, HijrahDate.of(1448, 10, 5)) // after Ramadan
-
-        assertEquals("Isha duration after Ramadan", 30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        assertEquals("The user's Isha end offset after Ramadan", 45, PrefsManager.getEndOffsetMinutes(context, Prayer.ISHA))
+    fun M3_upgradingRestoresTheUsersSavedIshaEndOffset() {
+        val settings = context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+        settings.edit().putInt("after_ISHA", 90)
+            .putInt("ramadan_isha_override_hijri_year", 1447)
+            .putInt("ramadan_isha_saved_after_minutes", 40)
+            .putInt("ramadan_isha_saved_end_offset", 45)
+            .commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(40, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
+        assertEquals(45, PrefsManager.getEndOffsetMinutes(context, Prayer.ISHA))
     }
 
     /** M6: deleting an alarm leaves its pending "are you awake?" check scheduled. */

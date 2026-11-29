@@ -4,9 +4,13 @@ import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.tunisianprayertimes.FastingDays
+import com.tunisianprayertimes.FastingOccasion
 import com.tunisianprayertimes.FastingVerdict
 import com.tunisianprayertimes.FirstRunPlaceChoice
 import com.tunisianprayertimes.PrefsManager
+import com.tunisianprayertimes.RamadanOverrideChecker
+import com.tunisianprayertimes.TunisianHijriCalendar
 import com.tunisianprayertimes.place.PrayerPlace
 import java.time.Instant
 import java.time.LocalDate
@@ -52,5 +56,22 @@ class FastingPlaceGateTest {
         PrefsManager.setPlaceProvisional(context, false)
         FastingReminder.refresh(context, now)
         assertTrue(hasReminder())
+    }
+
+    @Test fun onlyHijriBasedFastNamesCarryAnEstimateInTheCardTitle() {
+        val estimate = TunisianHijriCalendar()
+        val eid = estimate.month(1448, 10).start
+        val day = eid.plusDays(2)
+        val confirmed = TunisianHijriCalendar(mapOf(1448 to RamadanOverrideChecker.RamadanOverride(1448, null, eid, null)))
+        fun title(calendar: TunisianHijriCalendar, abroad: Boolean, occasion: FastingOccasion?): String {
+            val verdict = FastingDays.verdict(day, abroad, calendar)
+            assertTrue(verdict.allowed)
+            val eve = FastingReminder.Eve(day, null, null, verdict, paused = false, occasion = occasion, hijriDay = 3)
+            return FastingReminder.title(context, eve, now)
+        }
+        assertTrue(title(estimate, false, FastingOccasion.SHAWWAL).contains("تقديري"))
+        assertFalse(title(confirmed, false, FastingOccasion.SHAWWAL).contains("تقديري"))
+        assertTrue(title(confirmed, true, FastingOccasion.SHAWWAL).contains("تقديري"))
+        assertFalse(title(estimate, false, null).contains("تقديري"))
     }
 }

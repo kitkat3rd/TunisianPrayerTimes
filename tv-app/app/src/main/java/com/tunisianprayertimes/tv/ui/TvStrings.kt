@@ -1,5 +1,7 @@
 package com.tunisianprayertimes.tv.ui
 
+import com.tunisianprayertimes.HijriCalendarDate
+import com.tunisianprayertimes.HijriLabels
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.time.ClockSource
 import com.tunisianprayertimes.tv.kiosk.AdminEntryDetector
@@ -57,7 +59,6 @@ object TvStrings {
 
     // Ramadan and Eid dates
     const val ISLAMIC_DATES_TITLE = "تواريخ رمضان والعيد لسنة"
-    const val ISLAMIC_DATES_HINT = "تُحدَّد تلقائيًا من الإعلان الرسمي أو التقدير، ويمكن تعديل كل تاريخ يومًا أو أكثر"
     const val RAMADAN_START = "بداية رمضان"
     const val EID_FITR = "عيد الفطر"
     const val EID_ADHA = "عيد الأضحى"
@@ -67,12 +68,15 @@ object TvStrings {
     const val ANNOUNCED_DATE = "التاريخ المعلن رسميًا"
     const val AUTOMATIC = "تلقائي"
 
-    /** On the wall, dim, a few days before a date that is still the estimate on an offline TV: where the admin confirms it. */
-    fun estimatedDateMark(event: String): String = "تاريخ $event تقديري: الإعدادات ← رمضان والعيد"
-    /** The kiosk page's row for it: «تاريخ عيد الفطر (الجمعة 20 مارس 2026) تقديري: …». */
-    fun estimatedDateRow(event: String, date: java.time.LocalDate): String =
-        "تاريخ $event (${gregorianDate(date)}) تقديري: الشاشة لم تتلقَّ الإعلان الرسمي"
-    const val ESTIMATED_DATE_FIX = "أكّده أو عدّله: الإعدادات ← رمضان والعيد"
+    const val SET_MOSQUE_DATE = "ضبط تاريخ المسجد"
+    const val USE_MOSQUE_DATE = "اعتماد للمسجد"
+    const val DISMISS_DATE_REMINDER = "إخفاء التذكير"
+    const val MOSQUE_DATE_PRIORITY = "يبقى تاريخ المسجد معتمدًا بعد الإعلان الرسمي."
+    fun estimatedDateMark(event: String): String = "تاريخ $event تقديري · الإعدادات ← رمضان والعيد"
+    fun estimatedDateRow(event: String, date: String): String = "$event · $date · تقديري"
+    fun conflictingDateMark(event: String): String = "تاريخ $event في المسجد يختلف عن الإعلان الرسمي"
+    fun mosqueDate(date: java.time.LocalDate): String = "تاريخ المسجد ${gregorianDate(date)}"
+    const val DATE_SETTINGS_PATH = "الإعدادات ← رمضان والعيد"
     const val AFTER_SALAH_TEXTS = "أذكار بعد الصلاة"
     const val TICKER_TEXTS = "شريط الأذكار"
     const val BUNDLED_TEXTS = "استعادة النصوص المضمّنة"
@@ -271,6 +275,7 @@ object TvStrings {
     const val RAMADAN_BANNER = "رمضان كريم"
     const val IFTAR_COUNTDOWN = "الإفطار بعد"
     const val IMSAK_COUNTDOWN = "الإمساك بعد"
+    const val ESTIMATED_IMSAK_COUNTDOWN = "الإمساك التقديري بعد"
     const val EID_MUBARAK = "عيد مبارك"
     const val EID_PRAYER_AT = "صلاة العيد"
     const val ARAFAH = "يوم عرفة"
@@ -427,6 +432,12 @@ object TvStrings {
 
     /** Under Isha on the nights of Ramadan. */
     const val THEN_TARAWIH = "ثم التراويح"
+    const val POSSIBLE_TARAWIH = "التراويح محتملة"
+
+    fun estimatedDayLabel(label: String, estimated: Boolean): String =
+        if (estimated) "$label ($SOURCE_ESTIMATE)" else label
+
+    fun hijriDate(day: HijriCalendarDate): String = estimatedDayLabel(HijriLabels.dateLabel(day), day.isEstimated)
 
     // ── «أفق»: prayer flow screens (adhan, iqamah, khutba, adhkar, night, Eid) ──
 

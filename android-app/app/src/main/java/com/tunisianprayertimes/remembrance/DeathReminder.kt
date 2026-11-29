@@ -293,6 +293,10 @@ object DeathReminder {
             cancelNotification(app)
             return
         }
+        val today = today(app, now)
+        if (prefs(app).getLong("posted_day", NONE) == today.toEpochDay() && eid(app, today)) {
+            cancelNotification(app)
+        }
         var next = next(app, now) ?: return
         if (next.at <= now) {
             val nowMs = now.toEpochMilli()

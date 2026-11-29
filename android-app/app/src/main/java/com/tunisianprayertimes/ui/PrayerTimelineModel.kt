@@ -296,9 +296,14 @@ internal fun prayerTimelineConfigForWindow(
     anchor: PrayerTimelineAnchor,
     config: PrayerSilenceConfig,
     window: PrayerTimelineWindow,
+    keepNightDuration: Boolean = false,
 ): PrayerSilenceConfig? {
     if (window.endMinutes < window.startMinutes) return null
     val started = config.withStartRule(anchor, config.startRuleMode(), anchor.offsetAt(window.startMinutes), window.startMinutes)
+    // Moving only Isha's start keeps its seasonal duration relative to the new start.
+    if (keepNightDuration && window.endMinutes == resolvePrayerTimelineWindow(anchor, config).endMinutes) {
+        return started.takeIf { configResolvesToValidWindow(anchor, it) }
+    }
     val ended = started.withEndRule(anchor, config.endRuleMode(), anchor.offsetAt(window.endMinutes), window.endMinutes)
     // Legacy readers still use the duration; keep it in sync for the displayed date.
     val candidate = if (ended.mode == SilenceMode.DURATION) ended.copy(afterMinutes = window.durationMinutes.coerceAtLeast(0)) else ended

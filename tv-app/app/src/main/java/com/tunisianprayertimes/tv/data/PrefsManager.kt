@@ -3,6 +3,7 @@ package com.tunisianprayertimes.tv.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import java.time.LocalDate
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerFormulaSettings
 import com.tunisianprayertimes.mosque.AdhkarContent
@@ -169,6 +170,14 @@ class PrefsManager(private val prefs: SharedPreferences) {
         profile.display.nightScreen?.let { nightScreenEnabled = it }
         profile.display.adhanScreenMinutes?.let { adhanScreenMinutes = it }
         formula = profile.formulaSettings
+    }
+
+    /** Remember the precise estimate the admin dismissed on this TV, independently for each event. */
+    fun dismissedDateReminder(year: Int, event: MosqueSettingsFile.DateEvent, date: LocalDate): Boolean =
+        prefs.getString("dismissed_date_${event.name}", null) == "$year/$date"
+
+    fun dismissDateReminder(year: Int, event: MosqueSettingsFile.DateEvent, date: LocalDate) {
+        prefs.edit { putString("dismissed_date_${event.name}", "$year/$date") }
     }
 
     /** Back to a new TV (one moved to another mosque): setup runs again. The clock's memory, in its own file, is kept. */

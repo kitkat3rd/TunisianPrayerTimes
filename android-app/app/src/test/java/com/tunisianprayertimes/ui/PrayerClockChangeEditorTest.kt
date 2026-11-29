@@ -1,6 +1,9 @@
 package com.tunisianprayertimes.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -12,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ApplicationProvider
@@ -19,14 +24,18 @@ import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -41,6 +50,45 @@ class PrayerClockChangeEditorTest {
         inm = false, displayZone = zone,
     )
     private val config = PrayerSilenceConfig(delayMinutes = 0, endOffsetMinutes = 20)
+
+    @Test
+    @Config(qualifiers = "ar-rTN-w320dp-h700dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun anExplicitIshaEndCanReturnToDefaultFromTheArabicEditorAtLargeText() {
+        RuntimeEnvironment.setFontScale(2f)
+        val date = LocalDate.of(2026, 3, 1)
+        val tunis = ZoneId.of("Africa/Tunis")
+        val isha = PrayerTimelineAnchor(Prayer.ISHA, date, date.atTime(20, 0).atZone(tunis).toInstant(), tunis, inm = true)
+        var resets = 0
+        compose.setContent {
+            TunisianPrayerTimesTheme {
+                PrayerSilenceEditorSheet(
+                    prayer = Prayer.ISHA, prayerName = context.getString(R.string.prayer_isha),
+                    anchor = isha, config = PrayerSilenceConfig(afterMinutes = 42), endpoint = SilenceEndpoint.END,
+                    onDismiss = {}, onSave = { false }, onUseDefaultEnd = { resets++ },
+                )
+            }
+        }
+        val label = context.getString(R.string.prayer_isha_default_end)
+        val button = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        val result = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(label, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(result) }
+        val layout = result.single()
+        assertEquals(label.length, layout.getLineEnd(layout.lineCount - 1))
+        assertFalse(layout.didOverflowHeight)
+        compose.runOnIdle {
+            val view = WindowInspector.getGlobalWindowViews().last { it.isAttachedToWindow && it.width > 0 && it.height > 0 }
+            val output = File("build/outputs/ramadan-date-preview/isha-end-reset-2x.png")
+            requireNotNull(output.parentFile).mkdirs()
+            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            output.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            image.recycle()
+        }
+        button.performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, resets)
+    }
 
     @Test fun repeatedHourKeepsBothOffsetLabelledEndpointsEditable() {
         val opened = mutableListOf<SilenceEndpoint>()

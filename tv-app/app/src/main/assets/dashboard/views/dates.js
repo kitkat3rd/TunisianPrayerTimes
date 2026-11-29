@@ -1,6 +1,6 @@
 /*
  * Mosque TV dashboard: the start of Ramadan and the two Eids of this Hijri year. Automatic by default
- * (the official announcement when the TV was online, else the estimate); a mosque that follows its
+ * (the official announcement when received, else the estimate); a mosque that follows its
  * own sighting sets them by hand.
  */
 (function () {
@@ -9,10 +9,6 @@
   var SOURCES = { MANUAL: "يدوي", OFFICIAL: "رسمي", ESTIMATE: "تقديري" };
   var ISO = /^\d{4}-\d{2}-\d{2}$/;
   var KEYS = ["ramadanStart", "eidFitr", "eidAdha"];
-
-  function isoSpan(el, iso) {
-    return el("span", { class: "ltr tabular", text: iso || "—" });
-  }
 
   /**
    * One event: its card, whether the admin changed it since it was drawn, and a reader giving null
@@ -29,26 +25,42 @@
       type: "date", id: id, class: "ltr tabular", value: event.date || event.automatic || "",
       disabled: !manual, attrs: { min: event.min || false, max: event.max || false }
     });
-    var badge = el("span", { class: "badge" + (manual ? " current" : ""), text: SOURCES[event.source] || event.source || "" });
+    var badge = el("span", { class: "badge" });
+    var national = event.announcedDate || (event.automaticSource === "OFFICIAL" || event.source === "OFFICIAL" ? event.automatic : null);
+    var automaticSource = event.automaticSource || (national ? "OFFICIAL" : (manual ? null : event.source));
+    var automaticDate = longDate(event.automatic || event.date);
+    if (automaticSource === "ESTIMATE" && event.candidateFirst && event.candidateLast && event.candidateFirst !== event.candidateLast) {
+      automaticDate = longDate(event.candidateFirst) + " أو " + longDate(event.candidateLast);
+    }
+    var automaticText = el("p", { text: automaticDate });
+    var consequence = el("p", { class: "caution" });
+    var manualFields = el("div", {},
+      el("label", { text: "تاريخ المسجد", attrs: { for: id } }), date, consequence);
 
-    auto.addEventListener("change", function (change) {
+    function showChoice() {
       date.disabled = auto.checked;
+      manualFields.hidden = auto.checked;
+      automaticText.hidden = !auto.checked;
+      badge.className = "badge" + (auto.checked ? "" : " current");
+      badge.textContent = auto.checked ? (SOURCES[automaticSource] || "تلقائي") : SOURCES.MANUAL;
+      consequence.textContent = national && national !== date.value
+        ? "المعلن رسميًا " + longDate(national)
+        : "يبقى تاريخ المسجد معتمدًا بعد الإعلان الرسمي.";
+    }
+    auto.addEventListener("change", function (change) {
       if (!auto.checked && !date.value) date.value = event.automatic || event.date || "";
-      // Only when the admin ticked it: the page restoring a kept edit must not open the keyboard.
+      showChoice();
+      // Restoring a kept edit must not open the keyboard.
       if (!auto.checked && change.isTrusted) date.focus();
     });
+    date.addEventListener("input", showChoice);
+    showChoice();
 
     var node = el("section", { class: "card " + (manual ? "level-WARNING" : "level-INFO") },
-      el("div", { class: "head" },
-        el("h2", { text: event.name || event.id }),
-        badge),
-      el("p", { class: "muted", text: "على الشاشة: " + longDate(event.date) }),
-      el("label", { class: "check", attrs: { for: auto.id } }, auto, "تلقائي: " + longDate(event.automatic)),
-      el("label", { text: "التاريخ يدويًا", attrs: { for: id } }),
-      date,
-      event.min && event.max
-        ? el("div", { class: "hint" }, "يُقبل من ", isoSpan(el, event.min), " إلى ", isoSpan(el, event.max))
-        : null);
+      el("div", { class: "head" }, el("h2", { text: event.name || event.id }), badge),
+      automaticText,
+      el("label", { class: "check", attrs: { for: auto.id } }, auto, "استخدام التاريخ التلقائي"),
+      manualFields);
 
     // As drawn from the TV: an event left alone is not sent, so a date set meanwhile (on the remote,
     // from a USB key or another phone) is not reverted.
@@ -83,12 +95,6 @@
     }
 
     root.appendChild(el("h2", { class: "page", text: "السنة " + data.hijriYear + " هـ" }));
-    root.appendChild(el("p", {
-      class: "muted",
-      text: "التواريخ تلقائية: الإعلان الرسمي إن كانت الشاشة متصلة بالإنترنت عند صدوره، وإلا فالتقدير الفلكي. " +
-        "المسجد الذي يتبع رؤيته الخاصة يُلغي «تلقائي» ويختار التاريخ بنفسه."
-    }));
-
     var cards = events.map(function (event) { return eventCard(ctx, event); });
     cards.forEach(function (card) { root.appendChild(card.node); });
 

@@ -49,20 +49,27 @@ class SilenceReceiver : BroadcastReceiver() {
                 // that no longer matches a window of the scan (the window moved, or a cancel came too late to
                 // retract an already dispatched broadcast) is obsolete: everything is armed again instead.
                 val prayerDay = SilenceScheduler.prayerDayOf(intent)
-                if (prayer != null && prayerDay != null) {
+                if (prayerDay == null && prayer in EidSilenceWindows.prayers) {
+                    // A pre-upgrade alarm has no date. Only the current planner may start an Eid silence.
+                    SilenceScheduler.scheduleAll(context)
+                    return
+                }
+                val started = if (prayer != null && prayerDay != null) {
                     if (SilenceScheduler.isDismissed(context, prayer, prayerDay)) {
                         Log.d(TAG, "User dismissed $prayerName of $prayerDay, skipping")
                         return
                     }
-                    if (SilenceScheduler.windowOf(context, prayer, prayerDay)?.contains(SilenceScheduler.now()) != true) {
+                    val window = SilenceScheduler.windowOf(context, prayer, prayerDay)
+                    if (window == null || SilenceScheduler.now() !in window) {
                         Log.d(TAG, "Obsolete start of $prayerName of $prayerDay, rescheduling")
                         SilenceScheduler.scheduleAll(context)
                         return
                     }
-                } else if (PrefsManager.getAutoSilenceDismissedPrayer(context) == prayerName) {
-                    // An alarm armed before 6.9 carries no prayer day: today's rule.
-                    Log.d(TAG, "User already dismissed silence for $prayerName, skipping")
-                    return
+                    window
+                } else {
+                    // An alarm armed before 6.9 carries no prayer day.
+                    if (PrefsManager.getAutoSilenceDismissedPrayer(context) == prayerName) return
+                    null
                 }
                 Log.d(TAG, "Handling the silence window for $prayerName")
                 PrefsManager.clearAutoSilenceDismissed(context)
@@ -74,6 +81,7 @@ class SilenceReceiver : BroadcastReceiver() {
                 } else {
                     SilenceModeController.enableAutoSilence(context, prayer)
                 }
+                started?.let { ActivePrayerDates.remember(context, PrayerTimesRepository.place(context), it) }
                 // Update delegation from cached location in the background,
                 // so the next reschedule uses the correct prayer times. Android gives
                 // no location here without the background-location permission (6.8).

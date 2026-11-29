@@ -3,6 +3,10 @@ package com.tunisianprayertimes.mosque
 import android.content.Context
 import android.os.SystemClock
 import com.google.android.gms.location.Geofence
+import com.tunisianprayertimes.ActivePrayerDates
+import com.tunisianprayertimes.EidSilenceWindows
+import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.mosque.presence.*
@@ -227,6 +231,13 @@ internal object AdaptiveMosqueMonitor {
         if (!SilenceCoordinator.set(c, SilenceOwner.MOSQUE, engine.desired) && engine.desired) {
             MosqueSilenceMonitor.stopLocked(c, needsRearm = true)
             return null
+        }
+        if (engine.desired && periods.silence != null) {
+            for (window in periods.targets) {
+                if (instant in window && (window.prayer == Prayer.ISHA || window.prayer in EidSilenceWindows.prayers)) {
+                    ActivePrayerDates.remember(c, PrayerTimesRepository.place(c), window)
+                }
+            }
         }
         DetectionRecording.settled(c, r.token, engine)
         val area = engine.detector.confirmedAreaId

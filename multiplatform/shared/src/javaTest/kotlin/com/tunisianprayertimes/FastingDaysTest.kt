@@ -103,6 +103,31 @@ class FastingDaysTest {
     }
 
     @Test
+    fun anAdhaAnnouncementMovesArafaAndControlsBothReminderMargins() {
+        val estimate = TunisianHijriCalendar()
+        val eid = estimate.month(1448, 12).start.plusDays(9)
+
+        fun check(calendar: TunisianHijriCalendar, day: LocalDate, estimated: Boolean) {
+            val arafa = day.minusDays(1)
+            assertEquals(FastingOccasion.ARAFA, FastingDays.occasion(arafa, abroad = false, calendar = calendar))
+            assertEquals(FastingBlock.EID_ADHA, FastingDays.verdict(day, abroad = false, calendar = calendar).block)
+            assertEquals(estimated, FastingDays.verdict(day, abroad = false, calendar = calendar).estimated)
+            assertEquals(estimated, FastingDays.verdict(arafa, abroad = false, calendar = calendar).margin)
+            assertEquals(estimated, FastingDays.mayBeEid(arafa, abroad = false, calendar = calendar))
+            assertEquals(estimated, FastingDays.mayBeEid(day.plusDays(1), abroad = false, calendar = calendar))
+            assertTrue(FastingDays.mayBeEid(day, abroad = false, calendar = calendar))
+            assertTrue(FastingDays.mayBeEid(arafa, abroad = true, calendar = calendar))
+            assertFalse(FastingDays.verdict(arafa, abroad = true, calendar = calendar).allowed)
+        }
+
+        check(estimate, eid, estimated = true)
+        for (confirmed in listOf(eid, eid.plusDays(1))) {
+            val record = RamadanOverrideChecker.RamadanOverride(1448, null, null, confirmed)
+            check(TunisianHijriCalendar(mapOf(1448 to record)), confirmed, estimated = false)
+        }
+    }
+
+    @Test
     fun anEstimatedMonthKeepsADayOfMarginOnEachSide() {
         val estimate = TunisianHijriCalendar()
         val ramadan = estimate.month(1448, 9).start

@@ -7,8 +7,6 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.chrono.HijrahDate
-import java.time.temporal.ChronoField
 import java.util.Calendar
 import java.util.TimeZone
 import org.junit.After
@@ -34,6 +32,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 @Config(sdk = [26])
 class SilenceArmingSnapshotTest {
     private lateinit var context: Context
+    private lateinit var officialDates: OfficialDateTestStore
     private lateinit var alarms: ShadowAlarmManager
     private val previousZone = TimeZone.getDefault()
 
@@ -43,31 +42,18 @@ class SilenceArmingSnapshotTest {
         context = ApplicationProvider.getApplicationContext()
         alarms = Shadows.shadowOf(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
         Shadows.shadowOf(context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).setNotificationPolicyAccessGranted(true)
-        context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE).edit().clear()
-            // The Ramadan bump is pinned off: these snapshots must not depend on the day they run.
-            .putInt("ramadan_isha_override_hijri_year", HijrahDate.now().get(ChronoField.YEAR))
-            .commit()
+        context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        // Keep the ordinary duration explicit for snapshots that also run during Ramadan.
+        PrefsManager.setAfterMinutes(context, Prayer.ISHA, 30)
         PrefsManager.setEnabled(context, true)
-        setOfficialDates(
-            RamadanOverrideChecker.RamadanOverride(
-                hijriYear = 1447,
-                ramadanStart = LocalDate.of(2026, 2, 19),
-                eidFitrDate = LocalDate.of(2026, 3, 20),
-                eidAdhaDate = LocalDate.of(2026, 5, 27),
-            ),
-        )
+        officialDates = OfficialDateTestStore()
+        officialDates.publish1447()
     }
 
     @After
     fun tearDown() {
-        setOfficialDates(null)
+        officialDates.close()
         TimeZone.setDefault(previousZone)
-    }
-
-    private fun setOfficialDates(value: RamadanOverrideChecker.RamadanOverride?) {
-        val field = RamadanOverrideChecker::class.java.getDeclaredField("cachedOverride")
-        field.isAccessible = true
-        field.set(RamadanOverrideChecker, value)
     }
 
     private fun at(date: String, hour: Int, minute: Int): Calendar = Calendar.getInstance().apply {

@@ -89,25 +89,15 @@ class IslamicDaysTest {
     /** Runs [block] on the app's own stores: Tunisia's announcements for 1447, and the admin's [manual] dates. */
     private fun withStores(manual: Map<Int, ManualIslamicDates>, block: () -> Unit) {
         val previousManual = ManualIslamicDateOverrides.store
-        val previousOfficial = OfficialIslamicDates.store
+        val environment = OfficialDateTestEnvironment(manual = { ManualIslamicDateOverrides.all() })
         var saved: String? = ManualIslamicDateStore.encode(manual)
         try {
             ManualIslamicDateOverrides.store = ManualIslamicDateStore(read = { saved }, write = { saved = it })
-            OfficialIslamicDates.store = OfficialIslamicDateStore(
-                readSavedYear = { null },
-                writeSavedYear = { _, _ -> },
-                readLegacy = { null },
-                fetchYear = { throw AssertionError("This test must not fetch from the network") },
-                nanoTime = { 0L },
-                currentHijriYear = { 1447 },
-                onRecord = {},
-                legacyOverride = { null },
-                manual = { ManualIslamicDateOverrides.all() },
-            ).apply { record(announced1447.getValue(1447)) }
+            environment.setBundle(announced1447.getValue(1447))
             block()
         } finally {
             ManualIslamicDateOverrides.store = previousManual
-            OfficialIslamicDates.store = previousOfficial
+            environment.close()
         }
     }
 

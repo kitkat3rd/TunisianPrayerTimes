@@ -2,6 +2,7 @@ package com.tunisianprayertimes.tv.ui.display
 
 import com.tunisianprayertimes.DayPrayerTimes
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.mosque.AdhkarSlide
 import com.tunisianprayertimes.mosque.DayBanner
 import com.tunisianprayertimes.mosque.DisplayTexts
@@ -85,8 +86,7 @@ object MainScreenModel {
      * The screen at [now]. [today] and [tomorrow] are the prayer times of the two civil days;
      * [iqamah] is today's per prayer (with [Prayer.JOMOAA] on Fridays, unless the mosque holds none
      * and it has Dhuhr), as the prayer flow resolved it; [tomorrowFajrIqamah] fills Fajr's niche after
-     * Isha. [ramadanTomorrow] is whether tomorrow is a day of Ramadan: tonight has tarawih, and tomorrow
-     * a fast whose imsak the iftar countdown shows.
+     * Isha. [ramadanNight] is the status of tonight's tarawih and tomorrow's fast.
      */
     fun at(
         now: LocalDateTime,
@@ -95,22 +95,22 @@ object MainScreenModel {
         iqamah: Map<Prayer, LocalTime>,
         tomorrowFajrIqamah: LocalTime?,
         banner: DayBanner?,
-        ramadanTomorrow: Boolean,
+        ramadanNight: RamadanNight,
     ): MainScreenState {
         val isFriday = now.dayOfWeek == DayOfWeek.FRIDAY
         val isRamadan = banner is DayBanner.Ramadan
-        val slots = today?.let { tiles(now, it, tomorrow, iqamah, tomorrowFajrIqamah, isFriday, ramadanTomorrow) }.orEmpty()
+        val slots = today?.let { tiles(now, it, tomorrow, iqamah, tomorrowFajrIqamah, isFriday, ramadanNight) }.orEmpty()
         val tiles = slots.filter { it.prayer != null }
         val sunrise = slots.firstOrNull { it.prayer == null }
         val next = tiles.firstOrNull { it.next }
         val fast = (banner as? DayBanner.Ramadan)?.countdown
         val hero = when {
-            fast != null -> fastHero(fast, now, today, tomorrow, iqamah, ramadanTomorrow)
+            fast != null -> fastHero(fast, now, today, tomorrow, iqamah, ramadanNight == RamadanNight.CONFIRMED)
             next?.prayer != null -> HeroCountdown(TvStrings.adhanIn(next.prayer), next.at, next.iqamah?.let { "${TvStrings.IQAMAH} ${TvStrings.hm(it)}" })
             else -> null
         }
         val dayNote = when (banner) {
-            DayBanner.Arafah -> TvStrings.ARAFAH
+            is DayBanner.Arafah -> TvStrings.ARAFAH
             is DayBanner.Eid -> TvStrings.EID_MUBARAK
             else -> null
         }
@@ -147,7 +147,7 @@ object MainScreenModel {
         iqamah: Map<Prayer, LocalTime>,
         tomorrowFajrIqamah: LocalTime?,
         isFriday: Boolean,
-        ramadanTomorrow: Boolean,
+        ramadanNight: RamadanNight,
     ): List<ArcadeTile> {
         val date = now.toLocalDate()
         // The flow's own choice: a mosque that holds no Jumu'a has Dhuhr on Fridays.
@@ -164,6 +164,11 @@ object MainScreenModel {
             Triple(Prayer.ISHA, isha, iqamah[Prayer.ISHA]),
         )
         val nextAt = slots.filter { (prayer, at, _) -> prayer != null && at.isAfter(now) }.minOfOrNull { it.second }
+        val tarawih = when (ramadanNight) {
+            RamadanNight.ORDINARY -> null
+            RamadanNight.ESTIMATED -> TvStrings.POSSIBLE_TARAWIH
+            RamadanNight.CONFIRMED -> TvStrings.THEN_TARAWIH
+        }
         return slots.map { (prayer, at, iqamahAt) ->
             ArcadeTile(
                 prayer = prayer,
@@ -173,7 +178,7 @@ object MainScreenModel {
                 passed = !at.isAfter(now),
                 next = prayer != null && at == nextAt,
                 // Tarawih follow Isha on the nights before a fast, the first one included; the eve of Eid has none.
-                note = TvStrings.THEN_TARAWIH.takeIf { prayer == Prayer.ISHA && ramadanTomorrow },
+                note = tarawih.takeIf { prayer == Prayer.ISHA },
             )
         }
     }
@@ -224,7 +229,7 @@ object MainScreenModel {
         tomorrow: DayPrayerTimes?,
         iqamah: Map<Prayer, LocalTime>,
         tomorrowFajrIqamah: LocalTime?,
-    ): String? = nextPrayerLine(at(now, today, tomorrow, iqamah, tomorrowFajrIqamah, banner = null, ramadanTomorrow = false))
+    ): String? = nextPrayerLine(at(now, today, tomorrow, iqamah, tomorrowFajrIqamah, banner = null, ramadanNight = RamadanNight.ORDINARY))
 
     /** «المرسى · تونس»: the delegation and its gouvernorat, once when they share a name. */
     fun placeLine(delegation: String, gouvernorat: String?): String =
@@ -278,7 +283,7 @@ object MainScreenModel {
 
 /** The banner's title and detail, for the dashboard. */
 internal fun dayBannerLines(banner: DayBanner, now: LocalDateTime): Pair<String, String?> = when (banner) {
-    is DayBanner.Ramadan -> TvStrings.RAMADAN_BANNER to banner.countdown?.let { countdown ->
+    is DayBanner.Ramadan -> TvStrings.estimatedDayLabel(TvStrings.RAMADAN_BANNER, banner.estimated) to banner.countdown?.let { countdown ->
         val label = when (countdown.kind) {
             FastCountdown.Kind.SUHOOR_ENDS -> TvStrings.IMSAK_COUNTDOWN
             FastCountdown.Kind.IFTAR -> TvStrings.IFTAR_COUNTDOWN
@@ -288,7 +293,7 @@ internal fun dayBannerLines(banner: DayBanner, now: LocalDateTime): Pair<String,
     is DayBanner.Eid -> "${TvStrings.EID_MUBARAK} · ${TvStrings.prayerName(banner.prayer)}" to banner.prayerAt?.let {
         "${TvStrings.EID_PRAYER_AT} ${String.format(Locale.ROOT, "%02d:%02d", it.hour, it.minute)}"
     }
-    DayBanner.Arafah -> TvStrings.ARAFAH to null
+    is DayBanner.Arafah -> TvStrings.estimatedDayLabel(TvStrings.ARAFAH, banner.estimated) to null
 }
 
 /** Whole minutes left, rounded up, as "2س 5د". */

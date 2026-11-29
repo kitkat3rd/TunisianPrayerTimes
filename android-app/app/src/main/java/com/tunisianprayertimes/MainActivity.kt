@@ -3,6 +3,9 @@ package com.tunisianprayertimes
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.SystemBarStyle
@@ -144,6 +147,22 @@ internal fun isLauncherTapOverLeftTask(intent: Intent?, isTaskRoot: Boolean, sav
         !intent.hasExtra(MainTabNavigation.EXTRA_DESTINATION)
 
 class MainActivity : AppCompatActivity() {
+    private var dateNetworkRegistered = false
+    private val dateNetwork = object : ConnectivityManager.NetworkCallback() {
+        private var validated: Network? = null
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                if (validated != network) OfficialDateRefreshWorker.request(this@MainActivity)
+                validated = network
+            } else if (validated == network) validated = null
+        }
+
+        override fun onLost(network: Network) {
+            if (validated == network) validated = null
+        }
+    }
 
     @VisibleForTesting
     internal val tabRequests = MainTabRequests()
@@ -229,8 +248,25 @@ class MainActivity : AppCompatActivity() {
         firstRunAnalytics?.save(outState)
     }
 
+    override fun onStart() {
+        super.onStart()
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        dateNetworkRegistered = runCatching { connectivity.registerDefaultNetworkCallback(dateNetwork) }
+            .onFailure { Log.w("OfficialDateRefresh", "Could not observe network changes", it) }
+            .isSuccess
+    }
+
+    override fun onStop() {
+        if (dateNetworkRegistered) {
+            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(dateNetwork) }
+            dateNetworkRegistered = false
+        }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
+        OfficialDateRefreshWorker.request(this)
         LauncherShortcuts.refresh(this)
         if (WakeAlarmQueueHolder.queue.current != null) {
             startActivity(

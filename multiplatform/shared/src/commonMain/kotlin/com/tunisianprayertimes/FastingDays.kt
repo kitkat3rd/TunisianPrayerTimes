@@ -37,7 +37,13 @@ enum class FastingOccasion {
  * forbidden day next to it that may still move onto it: its month is not announced yet, or the place is
  * abroad ([abroad]), where Eid may fall a day apart from Tunisia's.
  */
-data class FastingVerdict(val block: FastingBlock?, val margin: Boolean = false, val abroad: Boolean = false) {
+data class FastingVerdict(
+    val block: FastingBlock?,
+    val margin: Boolean = false,
+    val abroad: Boolean = false,
+    /** The day's own Hijri date is estimated. A margin already identifies an uncertain day. */
+    val estimated: Boolean = false,
+) {
     val allowed: Boolean get() = block == null
 }
 
@@ -51,15 +57,17 @@ object FastingDays {
     fun verdict(day: LocalDate, abroad: Boolean): FastingVerdict = verdict(day, abroad, OfficialIslamicDates.calendar())
 
     fun verdict(day: LocalDate, abroad: Boolean, calendar: TunisianHijriCalendar): FastingVerdict {
-        forbidden(day, calendar)?.let { return FastingVerdict(it) }
+        val hijri = calendar.date(day)
+        forbidden(hijri)?.let { return FastingVerdict(it, abroad = abroad, estimated = hijri.isEstimated) }
         for (near in listOf(day.minusDays(1), day.plusDays(1))) {
-            val block = forbidden(near, calendar) ?: continue
+            val nearbyDate = calendar.date(near)
+            val block = forbidden(nearbyDate) ?: continue
             // Abroad, the local Eid may differ from Tunisia's whatever Tunisia announces; at home, a month not
             // announced yet may start a day off.
             if (abroad) return FastingVerdict(block, margin = true, abroad = true)
-            if (calendar.date(near).isEstimated) return FastingVerdict(block, margin = true)
+            if (nearbyDate.isEstimated) return FastingVerdict(block, margin = true)
         }
-        return FastingVerdict(null)
+        return FastingVerdict(null, abroad = abroad, estimated = hijri.isEstimated)
     }
 
     fun occasion(day: LocalDate, abroad: Boolean): FastingOccasion? = occasion(day, abroad, OfficialIslamicDates.calendar())
@@ -94,7 +102,7 @@ object FastingDays {
 
     /** [day] is one of the two Eids, or may be: abroad, or before the announcement, the day next to one may be it. */
     fun mayBeEid(day: LocalDate, abroad: Boolean, calendar: TunisianHijriCalendar): Boolean {
-        fun eid(d: LocalDate) = forbidden(d, calendar).let { it == FastingBlock.EID_FITR || it == FastingBlock.EID_ADHA }
+        fun eid(d: LocalDate) = forbidden(calendar.date(d)).let { it == FastingBlock.EID_FITR || it == FastingBlock.EID_ADHA }
         if (eid(day)) return true
         return listOf(day.minusDays(1), day.plusDays(1)).any { near -> eid(near) && (abroad || calendar.date(near).isEstimated) }
     }
@@ -102,8 +110,7 @@ object FastingDays {
     /** The day of the Hijri month, which names a white day or a day of Shawwal. */
     fun hijriDay(day: LocalDate): Int = OfficialIslamicDates.calendar().date(day).day
 
-    private fun forbidden(day: LocalDate, calendar: TunisianHijriCalendar): FastingBlock? {
-        val hijri = calendar.date(day)
+    private fun forbidden(hijri: HijriCalendarDate): FastingBlock? {
         return when {
             hijri.month == 9 -> FastingBlock.RAMADAN
             hijri.month == 10 && hijri.day == 1 -> FastingBlock.EID_FITR

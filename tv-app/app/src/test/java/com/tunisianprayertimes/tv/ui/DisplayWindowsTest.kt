@@ -1,6 +1,15 @@
 package com.tunisianprayertimes.tv.ui
 
+import com.tunisianprayertimes.DayPrayerTimes
+import com.tunisianprayertimes.IslamicDays
+import com.tunisianprayertimes.ManualIslamicDates
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.PrayerTime
+import com.tunisianprayertimes.RamadanOverrideChecker.RamadanOverride
+import com.tunisianprayertimes.TunisianHijriCalendar
+import com.tunisianprayertimes.mosque.DayBanners
+import com.tunisianprayertimes.mosque.MosqueSchedule
+import com.tunisianprayertimes.mosque.PrayerFlow
 import com.tunisianprayertimes.mosque.DayBanner
 import com.tunisianprayertimes.mosque.PrayerEvent
 import com.tunisianprayertimes.tv.ui.display.AnnouncementsWindow
@@ -77,10 +86,10 @@ class DisplayWindowsTest {
             event(Prayer.FAJR, at("04:47", day.plusDays(1))), event(Prayer.ISHA, at("19:31", day.plusDays(1))),
         )
         val now = at("23:00")
-        assertEquals(at("19:42"), NightWindow.lastIshaIqamah(now, events))
+        assertEquals(at("19:42"), NightWindow.lastIsha(now, events)?.iqamahAt)
         assertEquals(at("04:47", day.plusDays(1)), NightWindow.nextFajr(now, events)?.adhanAt)
         // Before the iqamah, the last Isha is yesterday's (absent here).
-        assertNull(NightWindow.lastIshaIqamah(at("19:40"), events))
+        assertNull(NightWindow.lastIsha(at("19:40"), events))
         assertNotNull(NightWindow.nextFajr(at("04:00"), events))
     }
 
@@ -107,7 +116,7 @@ class DisplayWindowsTest {
         assertTrue(EidMorning.isShown(at("05:35"), eid, fajrDone, dhuhr))
         assertTrue(EidMorning.isShown(at("12:16"), DayBanner.Eid(Prayer.AID_FITR, null), fajrDone, dhuhr))
         assertFalse(EidMorning.isShown(at("12:17"), eid, fajrDone, dhuhr))
-        assertFalse(EidMorning.isShown(at("08:00"), DayBanner.Arafah, fajrDone, dhuhr))
+        assertFalse(EidMorning.isShown(at("08:00"), DayBanner.Arafah(), fajrDone, dhuhr))
         assertFalse(EidMorning.isShown(at("08:00"), null, fajrDone, dhuhr))
         // Without today's times, from midnight until noon.
         assertTrue(EidMorning.isShown(at("00:00"), eid, null, null))
@@ -131,6 +140,48 @@ class DisplayWindowsTest {
         assertNull(EidPrayerNotice.at(at("06:45", morning), events, at("18:07", morning)))
         // No Eid prayer in the flow (a mosque that holds none), nothing to tell.
         assertNull(EidPrayerNotice.at(at("20:00"), events - eid, maghrib))
+    }
+
+    @Test
+    fun eidNoticeAndMorningScreenFollowConfirmationCorrectionWithdrawalAndLocalDate() {
+        val fitr = LocalDate.of(2026, 3, 20)
+        val adha = LocalDate.of(2026, 5, 27)
+        val following = fitr.plusDays(1)
+        val empty = RamadanOverride(1447, LocalDate.of(2026, 2, 19), null, null)
+        val official = empty.copy(eidFitrDate = fitr, eidAdhaDate = adha)
+        fun calendar(record: RamadanOverride, manual: ManualIslamicDates = ManualIslamicDates()) =
+            TunisianHijriCalendar(mapOf(1447 to record), mapOf(1447 to manual))
+
+        fun check(cal: TunisianHijriCalendar, date: LocalDate, prayer: Prayer, confirmed: Boolean) {
+            val day = IslamicDays.of(date, cal)
+            val nextDay = IslamicDays.of(date.plusDays(1), cal)
+            val times = DayPrayerTimes(
+                day = date.dayOfMonth, fajr = PrayerTime(Prayer.FAJR, 5, 0), shurukHour = 6, shurukMinute = 15,
+                dhuhr = PrayerTime(Prayer.DHUHR, 12, 17), asr = PrayerTime(Prayer.ASR, 15, 30),
+                maghrib = PrayerTime(Prayer.MAGHRIB, 18, 8), isha = PrayerTime(Prayer.ISHA, 19, 32),
+            )
+            val events = PrayerFlow.eventsFor(date, times, MosqueSchedule.DEFAULT, day, nextDay = nextDay)
+            val eid = events.singleOrNull { it.prayer == prayer }
+            val maghrib = date.minusDays(1).atTime(18, 8)
+            val notice = EidPrayerNotice.at(maghrib, events, maghrib)
+            val morning = date.atTime(6, 0)
+            val banner = DayBanners.at(morning, day, nextDay, times, times, eidPrayerAt = eid?.iqamahAt)
+            assertEquals(confirmed, eid != null)
+            assertEquals(if (confirmed) prayer else null, notice?.prayer)
+            assertEquals(confirmed, EidMorning.isShown(morning, banner, date.atTime(5, 45), date.atTime(12, 17)))
+        }
+
+        check(calendar(empty), fitr, Prayer.AID_FITR, false)
+        check(calendar(empty), adha, Prayer.AID_ADHA, false)
+        check(calendar(official), fitr, Prayer.AID_FITR, true)
+        check(calendar(official), adha, Prayer.AID_ADHA, true)
+        val corrected = calendar(official.copy(eidFitrDate = following))
+        check(corrected, fitr, Prayer.AID_FITR, false)
+        check(corrected, following, Prayer.AID_FITR, true)
+        check(calendar(official.copy(eidFitrDate = null)), fitr, Prayer.AID_FITR, false)
+        val mosque = calendar(official, ManualIslamicDates(eidFitr = following))
+        check(mosque, fitr, Prayer.AID_FITR, false)
+        check(mosque, following, Prayer.AID_FITR, true)
     }
 
     @Test

@@ -3,7 +3,10 @@ package com.tunisianprayertimes.silence
 import com.tunisianprayertimes.DelayMode
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerSilenceConfig
+import com.tunisianprayertimes.RamadanNight
+import com.tunisianprayertimes.RamadanOverrideChecker.RamadanOverride
 import com.tunisianprayertimes.SilenceMode
+import com.tunisianprayertimes.TunisianHijriCalendar
 import com.tunisianprayertimes.engine.EngineTestSupport
 import com.tunisianprayertimes.engine.EventStatus
 import com.tunisianprayertimes.engine.EventTime
@@ -63,6 +66,72 @@ class SilenceWindowPlannerTest {
         val unsetClock = SilenceRule.of(PrayerSilenceConfig(mode = SilenceMode.FIXED_TIME, delayMode = DelayMode.FIXED_TIME, delayMinutes = 2))
         assertEquals(SilenceRule(SilenceStart.FromAdhan(2), SilenceEnd.FromStart(30)), unsetClock)
         assertEquals(SilenceRule(SilenceStart.Unset, SilenceEnd.Unset), SilenceRule.of(PrayerSilenceConfig(), startUnset = true, endUnset = true))
+    }
+
+    @Test
+    fun eachIshaUsesItsOwnNightWhenTheScanCrossesEid() {
+        val start = LocalDate.of(2026, 2, 19)
+        val fitr = LocalDate.of(2026, 3, 20)
+        val calendar = TunisianHijriCalendar(mapOf(1447 to RamadanOverride(1447, start, fitr, null)))
+        val rule = SilenceRule(SilenceStart.FromAdhan(5), SilenceEnd.Unset)
+        val planner = SilenceWindowPlanner(tunis, true, mapOf(Prayer.ISHA to rule, Prayer.MAGHRIB to rule)) { date ->
+            val times = day(date, tunis, "05:00", "06:30", "12:30", "15:45", "18:15", "19:45")
+            SilenceDay(date, times, ramadanNight = RamadanNight.of(date, calendar))
+        }
+        val windows = planner.windows(at("2026-03-19", "12:00", tunis))
+        val isha = windows.filter { it.prayer == Prayer.ISHA }.associateBy { it.prayerDay }
+        for (date in listOf(fitr.minusDays(3), fitr.minusDays(2))) {
+            val window = isha.getValue(date)
+            assertEquals(90, minutes(window.start, window.end))
+            assertEquals(RamadanNight.CONFIRMED, window.ramadanNight)
+        }
+        for (date in listOf(fitr.minusDays(1), fitr)) {
+            val window = isha.getValue(date)
+            assertEquals(30, minutes(window.start, window.end))
+            assertEquals(RamadanNight.ORDINARY, window.ramadanNight)
+        }
+        for (maghrib in windows.filter { it.prayer == Prayer.MAGHRIB }) {
+            assertEquals(30, minutes(maghrib.start, maghrib.end))
+            assertEquals(RamadanNight.ORDINARY, maghrib.ramadanNight)
+        }
+    }
+
+    @Test
+    fun thePossibleThirtiethNightExtendsOnlyAnEnabledTunisianIsha() {
+        val date = LocalDate.of(2027, 3, 9)
+        fun windows(zone: ZoneId, inm: Boolean, rules: Map<Prayer, SilenceRule>) =
+            SilenceWindowPlanner(zone, inm, rules) {
+                val times = day(it, zone, "05:00", "06:30", "12:30", "15:45", "18:15", "19:45")
+                SilenceDay(it, times, ramadanNight = RamadanNight.ESTIMATED)
+            }.windowsOf(date)
+        val rules = mapOf(Prayer.ISHA to SilenceRule(SilenceStart.Unset, SilenceEnd.Unset))
+        val tunisIsha = windows(tunis, true, rules).single()
+        assertEquals(90, minutes(tunisIsha.start, tunisIsha.end))
+        assertEquals(RamadanNight.ESTIMATED, tunisIsha.ramadanNight)
+        assertTrue(windows(tunis, true, emptyMap()).isEmpty())
+        val parisIsha = windows(paris, false, rules).single()
+        assertEquals(30, minutes(parisIsha.start, parisIsha.end))
+        assertEquals(RamadanNight.ORDINARY, parisIsha.ramadanNight)
+    }
+
+    @Test
+    fun explicitIshaEndWinsOnRamadanNights() {
+        val date = LocalDate.of(2026, 2, 18)
+        val times = day(date, tunis, "05:00", "06:30", "12:30", "15:45", "18:15", "19:45")
+        for ((end, expected) in listOf(
+            SilenceEnd.FromStart(15) to "20:05",
+            SilenceEnd.FromStart(120) to "21:50",
+            SilenceEnd.FromStart(90) to "21:20",
+            SilenceEnd.FromAdhan(30) to "20:15",
+            SilenceEnd.Clock(LocalTime.of(20, 25)) to "20:25",
+        )) {
+            val rules = mapOf(Prayer.ISHA to SilenceRule(SilenceStart.FromAdhan(5), end))
+            val window = SilenceWindowPlanner(tunis, true, rules) {
+                SilenceDay(it, times, ramadanNight = RamadanNight.CONFIRMED)
+            }.windowsOf(date).single()
+            assertEquals(at(date.toString(), expected, tunis), window.end, end.toString())
+            assertEquals(RamadanNight.ORDINARY, window.ramadanNight, end.toString())
+        }
     }
 
     @Test

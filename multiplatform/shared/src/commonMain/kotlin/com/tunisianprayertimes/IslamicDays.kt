@@ -11,6 +11,12 @@ data class IslamicDay(
     val isArafah: Boolean,
     val isEidFitr: Boolean,
     val isEidAdha: Boolean,
+    /** The Isha night immediately before this civil day. It may still be Ramadan while Eid is pending. */
+    val precedingRamadanNight: RamadanNight = when {
+        ramadanDay == null -> RamadanNight.ORDINARY
+        hijri.isEstimated -> RamadanNight.ESTIMATED
+        else -> RamadanNight.CONFIRMED
+    },
 ) {
     val isRamadan: Boolean get() = ramadanDay != null
 
@@ -18,6 +24,15 @@ data class IslamicDay(
     val isLastTenDays: Boolean get() = (ramadanDay ?: 0) >= 21
 
     val isEid: Boolean get() = isEidFitr || isEidAdha
+
+    /** A mosque can announce the prayer once the national or deliberately chosen local date is known. */
+    val confirmedEidPrayer: Prayer?
+        get() = when {
+            hijri.isEstimated -> null
+            isEidFitr -> Prayer.AID_FITR
+            isEidAdha -> Prayer.AID_ADHA
+            else -> null
+        }
 }
 
 /** Where a Ramadan or Eid date comes from. */
@@ -28,7 +43,16 @@ enum class DateSource { MANUAL, OFFICIAL, ESTIMATE }
  * estimated date the admin's date replaces ([announced] when it is an announcement), so the admin
  * can see a disagreement.
  */
-data class EventDate(val date: LocalDate, val source: DateSource, val withoutManual: LocalDate, val announced: Boolean) {
+data class EventDate(
+    val date: LocalDate,
+    val source: DateSource,
+    val withoutManual: LocalDate,
+    val announced: Boolean,
+    /** Planning dates in the mosque's own calendar, inclusive. */
+    val candidateDates: ClosedRange<LocalDate> = date..(if (source == DateSource.ESTIMATE) date.plusDays(1) else date),
+    /** When the apps check the national announcement, including late corrections. */
+    val watchWindow: ClosedRange<LocalDate> = candidateDates.start.minusDays(3)..candidateDates.endInclusive.plusDays(1),
+) {
     /** An admin date that differs from an actual announcement (not from a mere estimate). */
     val conflictsWithAnnouncement: Boolean get() = source == DateSource.MANUAL && announced && date != withoutManual
 }
@@ -49,6 +73,7 @@ object IslamicDays {
             isArafah = hijri.month == 12 && hijri.day == 9,
             isEidFitr = hijri.month == 10 && hijri.day == 1,
             isEidAdha = hijri.month == 12 && hijri.day == 10,
+            precedingRamadanNight = RamadanNight.beforeDay(date, hijri, calendar),
         )
     }
 
@@ -111,6 +136,8 @@ object IslamicDays {
                 source = source,
                 withoutManual = officialMonth.start.plusDays(offsetDays),
                 announced = !officialMonth.isEstimated,
+                candidateDates = merged.eventDates(hijriYear, month),
+                watchWindow = official.announcementWindow(hijriYear, month),
             )
         }
         return YearDates(

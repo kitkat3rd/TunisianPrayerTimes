@@ -165,7 +165,7 @@ object PrayerTimesRepository {
             val day = prayerDay(context, date, place) ?: continue
             val dhuhr = day[TimeEvent.DHUHR].at ?: continue
             if (now >= dhuhr) continue
-            for ((prayer, at) in EidSilenceWindows.eidPrayers(context, place, date, day)) {
+            for ((prayer, at) in EidSilenceWindows.nextPrayers(context, place, date, day)) {
                 if (at > now && (next == null || at < next.at)) next = PrayerOccurrence(prayer, date, at)
             }
         }

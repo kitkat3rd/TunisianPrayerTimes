@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.silence
 
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.engine.PrayerDay
 import com.tunisianprayertimes.engine.TimeEvent
 import java.time.DayOfWeek
@@ -22,6 +23,8 @@ data class SilenceWindow(
     val endResolution: EndResolution,
     /** True when the endpoint domain moved the start or the end (6.9). */
     val clamped: Boolean,
+    /** The Ramadan default used by this particular Isha occurrence. */
+    val ramadanNight: RamadanNight = RamadanNight.ORDINARY,
 ) {
     operator fun contains(at: Instant): Boolean = at >= start && at < end
 }
@@ -35,6 +38,7 @@ data class SilenceDay(
     val jumua: Instant? = null,
     /** The Eid prayers of the day and their times: Tunisian places only (A10). */
     val eid: List<Pair<Prayer, Instant>> = emptyList(),
+    val ramadanNight: RamadanNight = RamadanNight.ORDINARY,
 )
 
 /**
@@ -82,7 +86,7 @@ class SilenceWindowPlanner(
     fun windowsOf(date: LocalDate): List<SilenceWindow> = windowsByDay.getOrPut(date) {
         val day = days.getOrPut(date) { dayOf(date) } ?: return@getOrPut emptyList()
         slots(day).mapNotNull { (prayer, adhan) ->
-            rules[prayer]?.let { window(prayer, date, adhan, it, zone, inm) }
+            rules[prayer]?.let { window(prayer, date, adhan, it, zone, inm, day.ramadanNight) }
         }.sortedBy { it.start }
     }
 
@@ -97,7 +101,7 @@ class SilenceWindowPlanner(
             val date = from.plusDays(i.toLong())
             val day = this.days.getOrPut(date) { dayOf(date) } ?: continue
             val adhan = slots(day).firstOrNull { it.first == prayer }?.second ?: continue
-            checked += date to check(prayer, date, adhan, resolved)
+            checked += date to check(prayer, date, adhan, SilenceEndpoints.withDefaults(rule, prayer, inm, day.ramadanNight))
         }
         val failing = checked.filter { (_, c) -> !c.fits }
         val notFitting = failing.map { it.first }
@@ -186,8 +190,11 @@ class SilenceWindowPlanner(
          * A window's ends before the check that the end comes after the start: D12's defaults, the start resolved
          * and clamped, the end resolved from it and clamped (6.9). The silence editors draw these, valid or not.
          */
-        fun ends(prayer: Prayer, adhan: Instant, rule: SilenceRule, zone: ZoneId, inm: Boolean): SilenceEnds {
-            val resolved = SilenceEndpoints.withDefaults(rule, prayer, inm)
+        fun ends(
+            prayer: Prayer, adhan: Instant, rule: SilenceRule, zone: ZoneId, inm: Boolean,
+            ramadanNight: RamadanNight = RamadanNight.ORDINARY,
+        ): SilenceEnds {
+            val resolved = SilenceEndpoints.withDefaults(rule, prayer, inm, ramadanNight)
             val rawStart = SilenceEndpoints.start(resolved.start, adhan, zone)
             val start = clampedStart(resolved.start, adhan, zone)
             val end = SilenceEndpoints.end(resolved.end, start, adhan, zone, prayer)
@@ -196,10 +203,14 @@ class SilenceWindowPlanner(
         }
 
         /** One window, or null when its end does not come after its start (6.9). */
-        fun window(prayer: Prayer, prayerDay: LocalDate, adhan: Instant, rule: SilenceRule, zone: ZoneId, inm: Boolean): SilenceWindow? {
-            val ends = ends(prayer, adhan, rule, zone, inm)
+        fun window(
+            prayer: Prayer, prayerDay: LocalDate, adhan: Instant, rule: SilenceRule, zone: ZoneId, inm: Boolean,
+            ramadanNight: RamadanNight = RamadanNight.ORDINARY,
+        ): SilenceWindow? {
+            val appliedNight = if (prayer == Prayer.ISHA && inm && rule.end == SilenceEnd.Unset) ramadanNight else RamadanNight.ORDINARY
+            val ends = ends(prayer, adhan, rule, zone, inm, appliedNight)
             if (ends.end <= ends.start) return null
-            return SilenceWindow(prayer, prayerDay, adhan, ends.start, ends.end, ends.resolution, ends.clamped)
+            return SilenceWindow(prayer, prayerDay, adhan, ends.start, ends.end, ends.resolution, ends.clamped, appliedNight)
         }
     }
 }

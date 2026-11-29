@@ -18,9 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.DayPrayerTimes
-import com.tunisianprayertimes.HijriLabels
 import com.tunisianprayertimes.IslamicDays
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.PrayerTime
 import com.tunisianprayertimes.mosque.DayBanner
 import com.tunisianprayertimes.mosque.FastCountdown
@@ -100,7 +100,7 @@ class ScreenGalleryActivity : ComponentActivity() {
             Prayer.MAGHRIB to LocalTime.of(18, 15), Prayer.ISHA to LocalTime.of(19, 40),
         ) + if (friday) mapOf(Prayer.JOMOAA to LocalTime.of(13, 0)) else mapOf(Prayer.DHUHR to LocalTime.of(12, 27))
         val sky = if (withSky) Sky.at(now, today) else null
-        val hijri = HijriLabels.dateLabel(IslamicDays.of(now.toLocalDate()).hijri)
+        val hijri = TvStrings.hijriDate(IslamicDays.of(now.toLocalDate()).hijri)
         val date = now.toLocalDate()
         val banner = when {
             day == "ramadan" && now.toLocalTime() < LocalTime.of(18, 8) ->
@@ -173,7 +173,7 @@ class ScreenGalleryActivity : ComponentActivity() {
                 iqamahTimes = iqamah,
                 tomorrowFajrIqamah = LocalTime.of(5, 2),
                 banner = banner,
-                ramadanTomorrow = day == "ramadan",
+                ramadanNight = if (day == "ramadan") RamadanNight.CONFIRMED else RamadanNight.ORDINARY,
                 weather = WeatherNow(28.6, 0, isDay = now.hour in 7..18, todayMin = 21.0, todayMax = 31.0),
                 ticker = MosqueAdhkar.ticker().let { if (index > 0) it.drop(index % it.size) + it.take(index % it.size) else it },
                 sky = sky,

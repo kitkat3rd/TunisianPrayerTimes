@@ -63,14 +63,20 @@ if (( ${#TOO_BIG[@]} > 0 )); then
   exit 1
 fi
 
-# ── Does this release build the AAB? (only android-app changes count, not the version bump) ──
-LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+# Compare the files this release will stage with the last phone release, even when a TV tag is newer.
+LAST_TAG=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || echo "")
+BUNDLE_INPUTS=(
+    android-app/ multiplatform/shared/ multiplatform/gradle/
+    ':(glob)multiplatform/*.gradle.kts' multiplatform/gradle.properties
+    build-logic/ data/ config/islamic-dates-public.pem scripts/quran_assets.py scripts/quran_tafsir/packaging.py
+    scripts/quran-data/tafsir-stage.json scripts/quran-data/tafsir-catalog.json
+    ':!android-app/app/build.gradle.kts'
+)
 ANDROID_CHANGED=false
-if [[ -z "$LAST_TAG" ]]; then
-    ANDROID_CHANGED=true
-elif git diff --name-only "$LAST_TAG" HEAD -- android-app/ ':!android-app/app/build.gradle.kts' | grep -q .; then
-    ANDROID_CHANGED=true
-elif git diff --name-only HEAD -- android-app/ ':!android-app/app/build.gradle.kts' | grep -q .; then
+if [[ -z "$LAST_TAG" ]] ||
+   ! git diff --quiet "$LAST_TAG" -- "${BUNDLE_INPUTS[@]}" ||
+   ! git diff --quiet -I '^[[:space:]]*version(Code|Name)[[:space:]]*=' "$LAST_TAG" -- android-app/app/build.gradle.kts ||
+   [[ -n "$(git ls-files --others --exclude-standard -- "${BUNDLE_INPUTS[@]}")" ]]; then
     ANDROID_CHANGED=true
 fi
 
@@ -108,7 +114,7 @@ sed -e "s/versionCode = ${CURRENT_CODE}/versionCode = ${NEXT_CODE}/" \
 mv "$GRADLE_FILE.tmp" "$GRADLE_FILE"
 echo "✓ Bumped version in build.gradle.kts"
 
-# ── Build signed AAB locally (only if android-app source changed, not just version bump) ──
+# ── Build the signed AAB locally when a phone bundle input changed ──
 
 if [[ "$SKIP_LOCAL_BUILD" == "true" ]]; then
     echo ""
@@ -116,7 +122,7 @@ if [[ "$SKIP_LOCAL_BUILD" == "true" ]]; then
     echo "GitHub Actions still builds and publishes the APK and desktop apps."
 elif [[ "$ANDROID_CHANGED" == "false" ]]; then
     echo ""
-    echo "⏭ No android-app changes since $LAST_TAG — skipping AAB build."
+    echo "⏭ No phone bundle inputs changed since $LAST_TAG — skipping AAB build."
 else
     echo ""
     echo "Building signed release AAB..."

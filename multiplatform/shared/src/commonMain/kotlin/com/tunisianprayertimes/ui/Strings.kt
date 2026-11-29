@@ -41,7 +41,6 @@ object Strings {
     const val PICK_DELAY_TIME = "اختر وقت بدء الإسكات"
     const val PICK_END_TIME = "اختر وقت الانتهاء"
     const val PICK_JOMOAA_TIME = "اختر وقت صلاة الجمعة"
-    const val RAMADAN_ACTIVE = "رمضان — إسكات العشاء ممتد إلى ساعة ونصف 🌙"
     const val LOCATION_TITLE = "الموقع"
     const val HINT_SEARCH_DELEGATION = "ابحث عن معتمدية…"
     const val GPS_AUTO_DETECT = "تحديد الموقع تلقائيًا 📍"

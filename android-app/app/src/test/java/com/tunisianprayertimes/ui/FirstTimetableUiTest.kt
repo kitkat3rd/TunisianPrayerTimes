@@ -1,15 +1,36 @@
 package com.tunisianprayertimes.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.inspector.WindowInspector
+import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.FirstRunPlaceChoice
@@ -18,6 +39,7 @@ import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.RamadanOverrideChecker
 import com.tunisianprayertimes.engine.EventStatus
 import com.tunisianprayertimes.engine.EventTime
@@ -25,6 +47,7 @@ import com.tunisianprayertimes.engine.TimeEvent
 import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.platform.SharedAndroid
 import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -35,6 +58,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -114,6 +139,57 @@ class FirstTimetableUiTest {
         assertEquals(daily, PrayerTimesRepository.nextTimetablePrayer(context, afterDhuhr, tunis))
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ramadanIshaStatusFitsTheArabicRowAndFollowsTheScheduledWindow() {
+        val date = LocalDate.of(2026, 3, 18)
+        val anchor = anchors(date).getValue(Prayer.ISHA).copy(displayZone = ZoneId.of("Africa/Tunis"))
+        val night = mutableStateOf(RamadanNight.ESTIMATED)
+        val ready = mutableStateOf(true)
+        val enabled = mutableStateOf(true)
+        val scale = mutableStateOf(1f)
+        compose.setContent {
+            TunisianPrayerTimesTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale = scale.value),
+                ) {
+                    Box(Modifier.width(320.dp)) {
+                        val config = PrayerSilenceConfig(afterMinutes = if (night.value == RamadanNight.ORDINARY) 30 else 90)
+                        CompactPrayerTimeRow(Prayer.ISHA, "العشاء", anchor, false, {},
+                            silenceSummary = timetableSilenceSummary(anchor, config, enabled.value, ready.value, false, night.value))
+                    }
+                }
+            }
+        }
+        val range = context.getString(R.string.timetable_silence_window, prayerClockText(19 * 60), prayerClockText(20 * 60 + 30))
+        val estimate = context.getString(R.string.timetable_ramadan_estimated, range)
+        for (size in listOf(1f, 2f)) {
+            compose.runOnIdle { scale.value = size }
+            val summary = compose.onNodeWithText(estimate, useUnmergedTree = true).assertIsDisplayed()
+            val layout = mutableListOf<TextLayoutResult>()
+            summary.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val measured = layout.single()
+            assertFalse(measured.hasVisualOverflow)
+            assertTrue(summary.fetchSemanticsNode().boundsInRoot.height >= measured.size.height - 1f)
+            val image = compose.runOnIdle {
+                val view = WindowInspector.getGlobalWindowViews().last { it.isAttachedToWindow && it.width > 0 && it.height > 0 }
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            }
+            val output = File("build/outputs/ramadan-date-preview/isha-${size.toInt()}x.png")
+            output.parentFile?.mkdirs()
+            output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+        compose.runOnIdle { night.value = RamadanNight.CONFIRMED }
+        compose.onNodeWithText(context.getString(R.string.timetable_ramadan, range), useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { ready.value = false }
+        compose.onAllNodes(hasText("رمضان", substring = true)).assertCountEquals(0)
+        compose.runOnIdle { ready.value = true; enabled.value = false }
+        compose.onAllNodes(hasText("رمضان", substring = true)).assertCountEquals(0)
+        compose.runOnIdle { enabled.value = true; night.value = RamadanNight.ORDINARY }
+        compose.onAllNodes(hasText("رمضان", substring = true)).assertCountEquals(0)
+    }
+
     @Test fun savedWindowAcrossTheRepeatedHourShowsBothOffsets() {
         val zone = ZoneId.of("America/New_York")
         val anchor = PrayerTimelineAnchor(
@@ -140,6 +216,92 @@ class FirstTimetableUiTest {
             listOf(Prayer.FAJR, null, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA),
             prayerTimetableOrder(date, timetable, sunrise = null, showFitr = true, showAdha = false),
         )
+    }
+
+    @Test fun eitherPossibleEidCanBePlannedOnItsOwnDateUntilDhuhr() {
+        val first = LocalDate.of(2027, 3, 10)
+        val second = first.plusDays(1)
+        val days = first..second
+        assertEquals(null, eidTimetableDate(days, first.minusDays(3), pastDhuhr = false))
+        assertEquals(first, eidTimetableDate(days, first.minusDays(2), pastDhuhr = false))
+        assertEquals(first, eidTimetableDate(days, first, pastDhuhr = false))
+        assertEquals(second, eidTimetableDate(days, first, pastDhuhr = true))
+        assertEquals(second, eidTimetableDate(days, second, pastDhuhr = false))
+        assertEquals(null, eidTimetableDate(days, second, pastDhuhr = true))
+        assertEquals(null, eidTimetableDate(first..first, second, pastDhuhr = false))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun estimatedEidTimeAndItsDatedChoiceFitAtPhoneWidth() = checkEstimatedEid(1f)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun estimatedEidTimeAndItsDatedChoiceFitAtDoubleTextSize() = checkEstimatedEid(2f)
+
+    private fun checkEstimatedEid(scale: Float) {
+        // Set the device scale before creating the composition. The sheet has its own Android window.
+        RuntimeEnvironment.setFontScale(scale)
+        val day = LocalDate.of(2027, 3, 11)
+        val anchor = anchors(day).getValue(Prayer.AID_FITR).copy(displayZone = ZoneId.of("Africa/Tunis"))
+        val estimated = prayerName(context, anchor.prayer, estimatedEid = true)
+        val name = prayerName(context, anchor.prayer)
+        val switchText = context.getString(R.string.timetable_eid_silence_on_date, name)
+        val datedLabel = context.getString(R.string.timetable_eid_estimated, gregorianDateLabel(day))
+        val open = mutableStateOf(false)
+        val chosen = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale),
+                LocalLayoutDirection provides LayoutDirection.Rtl) {
+                TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+                    Column(Modifier.background(PrayerSilencePalette.Surface)) {
+                        CompactPrayerTimeRow(anchor.prayer, estimated, anchor, false, { open.value = true })
+                        if (open.value) TimetablePrayerEditorSheet(onDismiss = { open.value = false }, otherDate = null) {
+                            EidDateSilenceSwitch(name, day, chosen.value) { chosen.value = it }
+                        }
+                    }
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("today_time_AID_FITR").assertIsDisplayed()
+            .assert(hasText(estimated) and hasText("07:00", substring = true))
+        saveEidPreview("timetable-${(scale * 100).toInt()}", row.fetchSemanticsNode().boundsInWindow)
+        row.performClick()
+        val control = compose.onNodeWithTag("eid_date_silence").assertIsDisplayed()
+            .assert(hasText(switchText) and hasText(datedLabel)).assertIsOff()
+        control.performClick().assertIsOn()
+        saveEidPreview("arabic-${(scale * 100).toInt()}")
+        for (text in listOf(switchText, datedLabel)) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals("Editor font scale", scale, layout.layoutInput.density.fontScale, 0.01f)
+            assertFalse("$text clipped vertically at $scale", layout.didOverflowHeight)
+            for (line in 0 until layout.lineCount) {
+                assertFalse("$text ellipsized at $scale", layout.isLineEllipsized(line))
+                // RTL semantics may measure the paragraph wider than the text node. The ink still has to fit.
+                val lineWidth = layout.getLineRight(line) - layout.getLineLeft(line)
+                assertTrue("$text line width $lineWidth exceeds ${layout.size.width}", lineWidth <= layout.size.width + 1f)
+            }
+            assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
+        }
+        control.performClick().assertIsOff()
+    }
+
+    private fun saveEidPreview(name: String, bounds: Rect? = null) {
+        val output = File("build/outputs/eid-date-preview/$name.png")
+        requireNotNull(output.parentFile).mkdirs()
+        compose.runOnIdle {
+            val view = WindowInspector.getGlobalWindowViews().last { it.isAttachedToWindow && it.width > 0 && it.height > 0 }
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            val preview = if (bounds == null) bitmap else Bitmap.createBitmap(bitmap, bounds.left.toInt(), bounds.top.toInt(),
+                bounds.width.toInt(), bounds.height.toInt())
+            output.outputStream().use { assertTrue(preview.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            if (preview !== bitmap) preview.recycle()
+            bitmap.recycle()
+        }
     }
 
     @Test fun actionablePrayerRowAnnouncesTimeNextAndSilenceWithOneEditorAction() {

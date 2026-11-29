@@ -9,7 +9,6 @@ import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.place.ZoneSource
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.chrono.HijrahDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -20,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The place model, the per-country choice and Jumu'a time, and 6.10's Ramadan order. */
+/** The place model, the per-country choice and Jumu'a time, and place-specific Ramadan Isha defaults. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class PlacePrefsTest {
@@ -68,20 +67,28 @@ class PlacePrefsTest {
 
 
     @Test
-    fun theRamadanBumpIsTunisianAndItsRestoreIsEverywhere() {
-        PrefsManager.setAfterMinutes(context, Prayer.ISHA, 40)
-        // A place abroad neither writes the bump nor records the year (6.10, step 2).
-        PrefsManager.applyRamadanIshaOverrideIfNeeded(context, HijrahDate.of(1448, 9, 10), paris)
-        assertEquals(40, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        // Back in Tunisia the same Ramadan, it applies.
-        PrefsManager.applyRamadanIshaOverrideIfNeeded(context, HijrahDate.of(1448, 9, 12), PrayerPlace.Inm(615))
-        assertEquals(90, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        // Abroad while it is in force, Isha reads the user's own 40 (step 3); the stored 90 stays.
-        assertEquals(40, PrefsManager.getConfig(context, Prayer.ISHA, paris).afterMinutes)
-        assertEquals(90, PrefsManager.getConfig(context, Prayer.ISHA, PrayerPlace.Inm(615)).afterMinutes)
-        // After that Ramadan the restore runs at every place, abroad included (step 1).
-        PrefsManager.applyRamadanIshaOverrideIfNeeded(context, HijrahDate.of(1448, 10, 5), paris)
-        assertEquals(40, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
+    fun theRamadanDefaultFollowsThePrayerPlaceAndPreservesAnExplicitEnd() {
+        val ramadan = LocalDate.of(2026, 3, 1)
+        val tunis = PrayerPlace.Inm(615)
+        fun effective(place: PrayerPlace) = PrefsManager.getEffectiveConfig(context, Prayer.ISHA, place, ramadan)
+        assertEquals(30, effective(paris).afterMinutes)
+        assertEquals(90, effective(tunis).afterMinutes)
+        assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
+
+        // Even an explicit choice equal to the ordinary default belongs to the user.
+        for (duration in listOf(30, 120)) {
+            PrefsManager.setAfterMinutes(context, Prayer.ISHA, duration)
+            assertEquals(duration, effective(tunis).afterMinutes)
+            assertEquals(duration, effective(paris).afterMinutes)
+        }
+        PrefsManager.setEndOffsetMinutes(context, Prayer.ISHA, 15)
+        assertEquals(15, effective(tunis).endOffsetMinutes)
+        PrefsManager.setConfig(context, Prayer.ISHA, effective(tunis).copy(
+            mode = SilenceMode.FIXED_TIME, fixedHour = 21, fixedMinute = 10,
+        ))
+        assertEquals(SilenceMode.FIXED_TIME, effective(tunis).mode)
+        assertEquals(21, effective(tunis).fixedHour)
+        assertEquals(10, effective(tunis).fixedMinute)
     }
 
     @Test

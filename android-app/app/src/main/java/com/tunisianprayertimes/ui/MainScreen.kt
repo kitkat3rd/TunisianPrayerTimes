@@ -101,7 +101,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
@@ -179,6 +178,8 @@ import com.tunisianprayertimes.PlaceResolution
 import com.tunisianprayertimes.PlaceCatalogue
 import com.tunisianprayertimes.CitySearch
 import com.tunisianprayertimes.place.PrayerPlace
+import com.tunisianprayertimes.DateSource
+import com.tunisianprayertimes.EidSilenceWindows
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
 import com.tunisianprayertimes.silence.SilenceEnd
 import com.tunisianprayertimes.silence.SilenceEndpoints
@@ -187,7 +188,7 @@ import com.tunisianprayertimes.silence.SilenceRule
 import com.tunisianprayertimes.silence.SilenceStart
 import com.tunisianprayertimes.place.CountryResolver as PlaceCountry
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.RamadanDetector
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.RamadanOverrideChecker
 import com.tunisianprayertimes.OfficialIslamicDates
 import com.tunisianprayertimes.RingtonePreset
@@ -224,6 +225,7 @@ import com.tunisianprayertimes.formatArabicByDuration
 import com.tunisianprayertimes.formatArabicMinutes
 import com.tunisianprayertimes.wake.PrayerWakeRepository
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
+import com.tunisianprayertimes.wake.displayName
 import com.tunisianprayertimes.wake.hasFutureWakeTriggers
 import com.tunisianprayertimes.wake.prayerWakeJson
 import com.tunisianprayertimes.wake.AwakeCheckService
@@ -237,7 +239,6 @@ import com.tunisianprayertimes.ui.theme.BannerStroke
 import com.tunisianprayertimes.ui.theme.BannerText
 import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.GoldLight
-import com.tunisianprayertimes.ui.theme.RamadanBg
 import com.tunisianprayertimes.ui.theme.SilenceRed
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
@@ -296,6 +297,7 @@ private data class WakeSilenceConflictEditorState(
     val draftConfig: PrayerWakeConfig,
     val originalConflict: WakeSilenceConflictSummary,
     val draftSilenceConfig: PrayerSilenceConfig,
+    val followsIshaDefault: Boolean,
     val currentConflict: WakeSilenceConflictSummary? = originalConflict,
     val hasEditedSilenceWindow: Boolean = false,
     val editRevision: Int = 0,
@@ -404,6 +406,7 @@ internal data class NextPrayerCountdownInfo(
     val at: java.time.Instant,
     val prayerDay: LocalDate,
     val placeZone: java.time.ZoneId,
+    val estimatedEid: Boolean = false,
 ) {
     val triggerAtMillis: Long get() = at.toEpochMilli()
     fun prayerOn(date: LocalDate): Prayer? = prayer.takeIf { prayerDay == date }
@@ -838,12 +841,6 @@ fun MainScreen(
         refreshSilenceState()
     }
 
-    // Start Ramadan override polling on first composition
-    LaunchedEffect(Unit) {
-        AnalyticsTracker.installRamadanOverrideReporter(context)
-        RamadanOverrideChecker.startPollingIfNeeded()
-    }
-
     // The Adhkar tab's two scenes, decoded once the launch has settled, so its first visit shows them at once.
     LaunchedEffect(Unit) {
         delay(ADHKAR_SCENES_WARM_DELAY_MS)
@@ -910,6 +907,11 @@ fun MainScreen(
     }
     var quickAddVisible by rememberSaveable { mutableStateOf(false) }
     var wakeSilenceConflictEditor by remember { mutableStateOf<WakeSilenceConflictEditorState?>(null) }
+    LaunchedEffect(officialDateRecords) {
+        wakeSilenceConflictEditor?.takeIf { it.hasEditedSilenceWindow }?.let {
+            wakeSilenceConflictEditor = refreshWakeSilenceConflictEditor(context, delegationId, it)
+        }
+    }
     var pendingReturnToPrayersAfterEdit by rememberSaveable(requestedDestinationSequence) { mutableStateOf(false) }
 
     fun createWakeAlarm(preset: WakeQuickPreset) {
@@ -1260,6 +1262,7 @@ fun MainScreen(
                             onConfigChanged = {
                                 rescheduleIfEnabled()
                             },
+                            onEidChoiceApplied = { refreshSilenceState(); refreshTick++ },
                             silenceSetupIssues = if (autoSilenceRequested && !autoSilenceEnabled)
                                 listOf(R.string.mosque_waiting_for_place) else silenceIssues,
                             onOpenSilenceSetup = {
@@ -1345,10 +1348,6 @@ fun MainScreen(
                                     }
                             },
                         )
-
-                        if (RamadanDetector.isRamadan()) {
-                            RamadanBadge()
-                        }
 
                         prayerTabSettingsPage?.let { page ->
                             PrayerTabSettingsSheet(
@@ -1637,7 +1636,15 @@ fun MainScreen(
                                     refreshWakeSilenceConflictEditor(
                                         context = context,
                                         delegationId = delegationId,
-                                        editorState = state.copy(draftSilenceConfig = updatedSilenceConfig),
+                                        editorState = state.copy(
+                                            draftSilenceConfig = updatedSilenceConfig,
+                                            followsIshaDefault = state.originalConflict.silencePrayer == Prayer.ISHA &&
+                                                PrefsManager.getSilenceRule(context, Prayer.ISHA).end == SilenceEnd.Unset &&
+                                                sameSilenceEnd(
+                                                    SilenceRule.of(state.originalConflict.effectiveSilence(context)).end,
+                                                    SilenceRule.of(updatedSilenceConfig).end,
+                                                ),
+                                        ),
                                     )
                                 }
                             },
@@ -1659,8 +1666,9 @@ fun MainScreen(
                         persistPrayerSilenceConfig(
                             context = context,
                             prayer = conflict.silencePrayer,
-                            config = stagedSilenceEditor.draftSilenceConfig,
-                            anchor = conflict.silencePrayerDay?.let { timelineAnchorFor(context, conflict.silencePrayer, it) },
+                            config = stagedSilenceEditor.effectiveSilenceDraft(context),
+                            anchor = timelineAnchorFor(context, conflict.silencePrayer, conflict.prayerDayAt(context)),
+                            prayerDay = conflict.prayerDayAt(context),
                         )
                     }
                     mainScope.launch {
@@ -1677,7 +1685,9 @@ fun MainScreen(
                     wakeSilenceConflictEditor = WakeSilenceConflictEditorState(
                         draftConfig = draftConfig,
                         originalConflict = conflict,
-                        draftSilenceConfig = PrefsManager.getEffectiveConfig(context, conflict.silencePrayer),
+                        draftSilenceConfig = conflict.effectiveSilence(context),
+                        followsIshaDefault = conflict.silencePrayer == Prayer.ISHA &&
+                            PrefsManager.getSilenceRule(context, Prayer.ISHA).end == SilenceEnd.Unset,
                     )
                 },
                 onCancelSilenceWindowEdit = {
@@ -2270,7 +2280,7 @@ private fun TodayNextPrayerCard(
     NextPrayerHeroCard(
         countdown = countdown,
         browsingAnotherDate = browsingAnotherDate,
-        prayerName = countdown?.let { prayerName(context, it.prayer) } ?: stringResource(R.string.prayer_data_unavailable_title),
+        prayerName = countdown?.let { prayerName(context, it.prayer, it.estimatedEid) } ?: stringResource(R.string.prayer_data_unavailable_title),
         currentTimeMillis = currentTimeMillis,
         isPhoneSilenced = isPhoneSilenced,
         hasDnd = hasDnd,
@@ -2300,18 +2310,20 @@ private fun PrayerSettingsCard(
     selectedDate: Long,
     onSelectedDateChange: (Long) -> Unit,
     onConfigChanged: () -> Unit,
+    onEidChoiceApplied: () -> Unit,
     silenceSetupIssues: List<Int>?,
     onOpenSilenceSetup: () -> Unit,
 ) {
     val context = LocalContext.current
     var refreshTick by remember { mutableIntStateOf(0) }
     var sharedSheetOpen by rememberSaveable { mutableStateOf(false) }
-    var sharedUndoBefore by remember { mutableStateOf<List<Pair<Prayer, PrayerSilenceConfig>>?>(null) }
-    var sharedUndoAfter by remember { mutableStateOf<List<Pair<Prayer, PrayerSilenceConfig>>?>(null) }
+    var sharedUndoBefore by remember { mutableStateOf<Map<Prayer, SavedPrayerSilence>?>(null) }
+    var sharedUndoAfter by remember { mutableStateOf<Map<Prayer, SavedPrayerSilence>?>(null) }
     val correctedCalendar = rememberTunisianHijriCalendar()
     val selectedHijriYear = correctedCalendar.date(calendarLocalDate(selectedDate)).year
     val lifecycleOwner = LocalLifecycleOwner.current
     val displayedPlace = remember(delegationId) { PrayerTimesRepository.place(context) }
+    val choiceScope = rememberCoroutineScope()
     var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val placeTime = java.time.Instant.ofEpochMilli(currentTimeMillis).atZone(displayedPlace.zone)
     val currentDayMillis = calendarDateMillis(placeTime.toLocalDate())
@@ -2377,52 +2389,20 @@ private fun PrayerSettingsCard(
             PrayerTimesRepository.getDateRange(PrayerTimesRepository.place(context))
     }
 
-    val prayerNames = mapOf(
-        Prayer.FAJR to stringResource(R.string.prayer_fajr),
-        Prayer.DHUHR to stringResource(R.string.prayer_dhuhr),
-        Prayer.ASR to stringResource(R.string.prayer_asr),
-        Prayer.MAGHRIB to stringResource(R.string.prayer_maghrib),
-        Prayer.ISHA to stringResource(R.string.prayer_isha),
-        Prayer.JOMOAA to stringResource(R.string.prayer_jomoaa),
-        Prayer.AID_FITR to stringResource(R.string.prayer_aid_fitr),
-        Prayer.AID_ADHA to stringResource(R.string.prayer_aid_adha)
-    )
-
-    val isAidFitr = remember(selectedDate, dailyAnchors, currentTimeMillis, correctedCalendar) {
-        // Eid stays Tunisian (A10): a place abroad shows no Eid row.
-        if (PrayerTimesRepository.place(context) !is com.tunisianprayertimes.place.PrayerPlace.Inm) return@remember false
-        val cal = Calendar.getInstance().apply { timeInMillis = selectedDate }
-        val gregDate = LocalDate.of(
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH) + 1,
-            cal.get(Calendar.DAY_OF_MONTH)
-        )
-        RamadanOverrideChecker.shouldShowEidFitrPrayer(
-            date = gregDate,
-            nowHour = placeTime.hour,
-            nowMinute = placeTime.minute,
-            dhuhrHour = placeDhuhr?.hour ?: 13,
-            dhuhrMinute = placeDhuhr?.minute ?: 0,
-            isToday = isToday,
-        )
+    val pastDhuhr = isToday && placeTime.toLocalTime() >= (placeDhuhr?.toLocalTime() ?: java.time.LocalTime.of(13, 0))
+    val eidDates = remember(displayedPlace, selectedLocalDate, correctedCalendar, pastDhuhr) {
+        buildMap<Prayer, LocalDate> {
+            if (displayedPlace is PrayerPlace.Inm) {
+                eidTimetableDate(correctedCalendar.eventDates(selectedHijriYear, 10), selectedLocalDate, pastDhuhr)
+                    ?.let { put(Prayer.AID_FITR, it) }
+                eidTimetableDate(correctedCalendar.eventDates(selectedHijriYear, 12), selectedLocalDate, pastDhuhr)
+                    ?.let { put(Prayer.AID_ADHA, it) }
+            }
+        }
     }
-    val isAidAdha = remember(selectedDate, dailyAnchors, currentTimeMillis, correctedCalendar) {
-        // Eid stays Tunisian (A10): a place abroad shows no Eid row.
-        if (PrayerTimesRepository.place(context) !is com.tunisianprayertimes.place.PrayerPlace.Inm) return@remember false
-        val cal = Calendar.getInstance().apply { timeInMillis = selectedDate }
-        val gregDate = LocalDate.of(
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH) + 1,
-            cal.get(Calendar.DAY_OF_MONTH)
-        )
-        RamadanOverrideChecker.shouldShowEidAdhaPrayer(
-            date = gregDate,
-            nowHour = placeTime.hour,
-            nowMinute = placeTime.minute,
-            dhuhrHour = placeDhuhr?.hour ?: 13,
-            dhuhrMinute = placeDhuhr?.minute ?: 0,
-            isToday = isToday,
-        )
+    val estimatedEids = eidDates.filter { (prayer, day) -> EidSilenceWindows.dateSource(prayer, day) == DateSource.ESTIMATE }
+    val chosenEids = remember(context, refreshTick, estimatedEids) {
+        estimatedEids.filter { (prayer, day) -> EidSilenceWindows.isChosen(context, prayer, day) }
     }
 
     // Jumu'a and Eid times are edited from their rows: shown in the phone's clock, stored in the place's (6.6).
@@ -2440,18 +2420,15 @@ private fun PrayerSettingsCard(
     val dailyPrayers = remember { listOf(Prayer.FAJR, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA) }
     // The editors' anchors (6.9, D8): each adhan as an instant; Jumu'a on the Friday on or after the date shown.
     val sectionAnchors: Map<Prayer, PrayerTimelineAnchor> = remember(
-        delegationId, selectedLocalDate, refreshTick, silenceTimesRevision, isAidFitr, isAidAdha, selectedHijriYear, correctedCalendar, phoneZone,
+        delegationId, selectedLocalDate, refreshTick, silenceTimesRevision, eidDates, phoneZone,
     ) {
         if (dailyAnchors.isEmpty()) return@remember emptyMap()
         val place = PrayerTimesRepository.place(context)
         buildMap {
             putAll(dailyAnchors)
             jumuaTimelineAnchor(context, selectedLocalDate, place)?.let { put(Prayer.JOMOAA, it) }
-            if (isAidFitr) {
-                eidTimelineAnchor(context, Prayer.AID_FITR, RamadanOverrideChecker.getEidFitrDate(selectedHijriYear), place)?.let { put(Prayer.AID_FITR, it) }
-            }
-            if (isAidAdha) {
-                eidTimelineAnchor(context, Prayer.AID_ADHA, RamadanOverrideChecker.getEidAdhaDate(selectedHijriYear), place)?.let { put(Prayer.AID_ADHA, it) }
+            for ((prayer, day) in eidDates) {
+                eidTimelineAnchor(context, prayer, day, place)?.let { put(prayer, it) }
             }
         }
     }
@@ -2459,8 +2436,8 @@ private fun PrayerSettingsCard(
         if (dailyAnchors.isEmpty()) null else PrayerTimesRepository.prayerDay(context, selectedLocalDate, displayedPlace)
             ?.get(com.tunisianprayertimes.engine.TimeEvent.SUNRISE)
     }
-    val timetable = remember(selectedLocalDate, sectionAnchors, sunrise, isAidFitr, isAidAdha) {
-        prayerTimetableOrder(selectedLocalDate, sectionAnchors, sunrise?.at, isAidFitr, isAidAdha)
+    val timetable = remember(selectedLocalDate, sectionAnchors, sunrise, eidDates) {
+        prayerTimetableOrder(selectedLocalDate, sectionAnchors, sunrise?.at, Prayer.AID_FITR in eidDates, Prayer.AID_ADHA in eidDates)
     }
     LaunchedEffect(sharedUndoAfter) {
         if (sharedUndoAfter != null) {
@@ -2538,14 +2515,22 @@ private fun PrayerSettingsCard(
                         CompactSunriseRow(sunrise, selectedLocalDate, phoneZone)
                     } else key(prayer) {
                         val anchor = sectionAnchors[prayer]
-                        val summary = if (autoSilenceEnabled && anchor != null) {
-                            val config = remember(anchor, refreshTick) { PrefsManager.getEffectiveConfig(context, prayer) }
+                        val canSilence = prayer !in estimatedEids || prayer in chosenEids
+                        val summary = if (autoSilenceEnabled && canSilence && anchor != null) {
+                            val config = remember(anchor, refreshTick, correctedCalendar) {
+                                PrefsManager.getEffectiveConfig(context, prayer, displayedPlace, anchor.prayerDay)
+                            }
+                            val night = remember(anchor, refreshTick, correctedCalendar) {
+                                if (prayer == Prayer.ISHA) PrefsManager.defaultIshaNight(
+                                    context, displayedPlace, anchor.prayerDay, PrefsManager.getSilenceRule(context, prayer),
+                                ) else RamadanNight.ORDINARY
+                            }
                             val enabled = remember(prayer, refreshTick) { PrefsManager.isPrayerSilenceEnabled(context, prayer) }
-                            timetableSilenceSummary(anchor, config, enabled, silenceSetupIssues?.isEmpty() == true, mosqueMode)
+                            timetableSilenceSummary(anchor, config, enabled, silenceSetupIssues?.isEmpty() == true, mosqueMode, night)
                         } else null
                         CompactPrayerTimeRow(
                             prayer = prayer,
-                            name = prayerNames.getValue(prayer),
+                            name = prayerName(context, prayer, prayer in estimatedEids),
                             anchor = anchor,
                             isNext = nextPrayer == prayer,
                             onOpenEditor = anchor?.let { { editorPrayer = prayer } },
@@ -2577,7 +2562,7 @@ private fun PrayerSettingsCard(
                         val otherPrayers = listOf(Prayer.JOMOAA, Prayer.DHUHR, Prayer.AID_FITR, Prayer.AID_ADHA)
                         otherPrayers.filter { it !in timetable && sectionAnchors[it] != null }.forEach { prayer ->
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.timetable_edit_prayer, prayerNames.getValue(prayer))) },
+                                text = { Text(stringResource(R.string.timetable_edit_prayer, prayerName(context, prayer, prayer in estimatedEids))) },
                                 onClick = { moreTimetableSettings = false; editorPrayer = prayer },
                             )
                         }
@@ -2605,10 +2590,8 @@ private fun PrayerSettingsCard(
                         )
                         TextButton(
                             onClick = {
-                                if (sharedUndoAfter?.all { (prayer, applied) -> PrefsManager.getEffectiveConfig(context, prayer) == applied } == true) {
-                                    sharedUndoBefore?.forEach { (prayer, config) ->
-                                        persistPrayerSilenceConfig(context, prayer, config, sectionAnchors[prayer])
-                                    }
+                                if (sharedUndoAfter?.all { (prayer, saved) -> SavedPrayerSilence.capture(context, prayer) == saved } == true) {
+                                    sharedUndoBefore?.forEach { (prayer, saved) -> saved.restore(context, prayer) }
                                 }
                                 sharedUndoBefore = null
                                 sharedUndoAfter = null
@@ -2641,15 +2624,17 @@ private fun PrayerSettingsCard(
         val anchor = sectionAnchors[prayer]
         if (anchor != null) {
             val nextAnchor = remember(anchor) { nextTimelineAnchor(context, anchor) }
-            val scale = remember(sectionAnchors, refreshTick) {
+            val scale = remember(sectionAnchors, refreshTick, correctedCalendar) {
                 val windows = sectionAnchors.values.map { entry ->
-                    entry to resolvePrayerTimelineWindow(entry, PrefsManager.getEffectiveConfig(context, entry.prayer))
+                    entry to resolvePrayerTimelineWindow(entry, PrefsManager.getEffectiveConfig(context, entry.prayer, displayedPlace, entry.prayerDay))
                 }.filter { (_, window) -> window.endMinutes >= window.startMinutes }
                 sharedPrayerTimelineScale(windows)
             }
+            val offerDatedChoice = prayer in estimatedEids && anchor.prayerDay >= placeTime.toLocalDate() &&
+                (prayer in chosenEids || autoSilenceEnabled && PrefsManager.isPrayerSilenceEnabled(context, prayer))
             TimetablePrayerEditorSheet(
                 onDismiss = { editorPrayer = null },
-                otherDate = anchor.prayerDay.takeIf { it != selectedLocalDate },
+                otherDate = anchor.prayerDay.takeIf { it != selectedLocalDate && !offerDatedChoice },
             ) {
                 val setupIssue = firstPrayerSilenceIssue(silenceSetupIssues)
                 if (setupIssue != null || !autoSilenceEnabled) {
@@ -2659,9 +2644,20 @@ private fun PrayerSettingsCard(
                         onClick = onOpenSilenceSetup,
                     )
                 }
+                if (offerDatedChoice) {
+                    var choice by remember(prayer, anchor.prayerDay, refreshTick) { mutableStateOf(prayer in chosenEids) }
+                    EidDateSilenceSwitch(prayerName(context, prayer), anchor.prayerDay, choice) { chosen ->
+                        choice = chosen
+                        choiceScope.launch {
+                            EidSilenceWindows.setChosen(context, prayer, anchor.prayerDay, chosen)
+                            refreshTick++
+                            onEidChoiceApplied()
+                        }
+                    }
+                }
                 PrayerRow(
                     prayer = prayer,
-                    prayerName = prayerNames.getValue(prayer),
+                    prayerName = prayerName(context, prayer, prayer in estimatedEids && !offerDatedChoice),
                     anchor = anchor,
                     nextAnchor = nextAnchor,
                     timelineScale = scale,
@@ -2747,9 +2743,9 @@ private fun PrayerSettingsCard(
     }
     if (sharedSheetOpen) {
         val sharedAnchors = dailyPrayers.mapNotNull { prayer -> sectionAnchors[prayer]?.let { prayer to it } }.toMap()
-        val sharedInitial = remember(sharedSheetOpen, refreshTick, selectedDate, delegationId) {
+        val sharedInitial = remember(sharedAnchors, refreshTick, displayedPlace, correctedCalendar) {
             val entries = sharedAnchors.map { (prayer, anchor) ->
-                anchor to PrefsManager.getEffectiveConfig(context, prayer)
+                anchor to PrefsManager.getEffectiveConfig(context, prayer, displayedPlace, anchor.prayerDay)
             }
             fun uniformStart(): Pair<EndpointRuleMode, Int>? {
                 if (entries.isEmpty()) return null
@@ -2798,27 +2794,25 @@ private fun PrayerSettingsCard(
             )
         }
         SharedSilenceSettingsSheet(
-            prayerNames = dailyPrayers.map { it to (prayerNames[it] ?: it.name) },
+            prayerNames = dailyPrayers.map { it to prayerName(context, it) },
             anchors = sharedAnchors,
             initialDraft = sharedInitial,
             onDismiss = { sharedSheetOpen = false },
             onApply = { prayers, draft ->
-                val previous = prayers.map { it to PrefsManager.getEffectiveConfig(context, it) }
+                val previous = prayers.associateWith { SavedPrayerSilence.capture(context, it) }
                 val intended = prayers.mapNotNull { prayer ->
                     val anchor = sharedAnchors[prayer] ?: return@mapNotNull null
-                    prayer to draft.applyTo(PrefsManager.getEffectiveConfig(context, prayer), anchor)
+                    prayer to draft.applyTo(PrefsManager.getEffectiveConfig(context, prayer, displayedPlace, anchor.prayerDay), anchor)
                 }.toMap()
                 intended.forEach { (prayer, config) ->
                     persistPrayerSilenceConfig(context, prayer, config, sharedAnchors[prayer])
                 }
                 val persisted = intended.size == prayers.size && intended.all { (prayer, config) ->
                     val anchor = sharedAnchors.getValue(prayer)
-                    resolvePrayerTimelineWindow(anchor, PrefsManager.getEffectiveConfig(context, prayer)) == resolvePrayerTimelineWindow(anchor, config)
+                    resolvePrayerTimelineWindow(anchor, PrefsManager.getEffectiveConfig(context, prayer, displayedPlace, anchor.prayerDay)) == resolvePrayerTimelineWindow(anchor, config)
                 }
                 if (!persisted) {
-                    previous.forEach { (prayer, config) ->
-                        persistPrayerSilenceConfig(context, prayer, config, sharedAnchors[prayer])
-                    }
+                    previous.forEach { (prayer, saved) -> saved.restore(context, prayer) }
                     sharedUndoBefore = null
                     sharedUndoAfter = null
                     Toast.makeText(
@@ -2828,7 +2822,7 @@ private fun PrayerSettingsCard(
                     ).show()
                 } else {
                     sharedUndoBefore = previous
-                    sharedUndoAfter = intended.keys.map { prayer -> prayer to PrefsManager.getEffectiveConfig(context, prayer) }
+                    sharedUndoAfter = intended.keys.associateWith { SavedPrayerSilence.capture(context, it) }
                 }
                 sharedSheetOpen = false
                 refreshTick++
@@ -3887,6 +3881,13 @@ private fun WakeAlarmFeatureChip(text: String) {
     }
 }
 
+private data class PrayerSilenceUndo(
+    val previous: PrayerSilenceConfig,
+    val applied: PrayerSilenceConfig,
+    val savedBefore: SavedPrayerSilence?,
+    val savedAfter: SavedPrayerSilence?,
+)
+
 @Composable
 private fun PrayerRow(
     prayer: Prayer,
@@ -3905,8 +3906,11 @@ private fun PrayerRow(
 ) {
     val context = LocalContext.current
     val usesDraft = draftSilenceConfig != null && onDraftSilenceConfigChange != null
-    // The effective config takes the place's kind (D12's Tunisian defaults): a move between Tunisia and abroad reloads it.
-    var savedConfig by remember(context, prayer, anchor?.inm) { mutableStateOf(PrefsManager.getEffectiveConfig(context, prayer)) }
+    val place = PrayerTimesRepository.place(context)
+    val prayerDay = anchor?.prayerDay ?: LocalDate.now(place.zone)
+    val announcements by OfficialIslamicDates.updates.collectAsStateWithLifecycle()
+    fun effective() = PrefsManager.getEffectiveConfig(context, prayer, place, prayerDay)
+    var savedConfig by remember(context, prayer, place, prayerDay, announcements) { mutableStateOf(effective()) }
     val config = if (usesDraft) requireNotNull(draftSilenceConfig) else savedConfig
     var prayerEnabled by remember(context, prayer) {
         mutableStateOf(PrefsManager.isPrayerSilenceEnabled(context, prayer))
@@ -3915,21 +3919,18 @@ private fun PrayerRow(
     var placeRequired by rememberSaveable(prayer) { mutableStateOf(false) }
     if (placeRequired) PrayerPlaceRequiredDialog { placeRequired = false }
     var previewWindow by remember(prayer) { mutableStateOf<PrayerTimelineWindow?>(null) }
-    var undoBefore by remember(prayer) { mutableStateOf<PrayerSilenceConfig?>(null) }
-    var undoAfter by remember(prayer) { mutableStateOf<PrayerSilenceConfig?>(null) }
-    val currentConfig by rememberUpdatedState(config)
+    var undo by remember(prayer, prayerDay, place, usesDraft) { mutableStateOf<PrayerSilenceUndo?>(null) }
     // The overlap warning below uses the next prayer's saved window, which can change from that prayer's row.
     val nextPrayer = nextAnchor?.prayer
-    var nextPrayerConfig by remember(context, nextPrayer, nextAnchor?.inm) {
-        mutableStateOf(nextPrayer?.let { PrefsManager.getEffectiveConfig(context, it) })
-    }
+    fun effectiveNext() = nextAnchor?.let { PrefsManager.getEffectiveConfig(context, it.prayer, place, it.prayerDay) }
+    var nextPrayerConfig by remember(context, nextAnchor, place, announcements) { mutableStateOf(effectiveNext()) }
 
-    DisposableEffect(context, prayer, usesDraft) {
+    DisposableEffect(context, prayer, usesDraft, place, prayerDay, announcements) {
         val stopObservingConfig = if (usesDraft) {
             ({})
         } else {
             PrefsManager.observeConfigChanges(context, prayer) {
-                savedConfig = PrefsManager.getEffectiveConfig(context, prayer)
+                savedConfig = effective()
             }
         }
         val stopObservingEnabled = if (usesDraft) {
@@ -3944,30 +3945,24 @@ private fun PrayerRow(
             stopObservingEnabled()
         }
     }
-    DisposableEffect(context, nextPrayer) {
+    DisposableEffect(context, nextAnchor, place, announcements) {
         val stopObservingNextConfig = if (nextPrayer == null) {
             ({})
         } else {
             PrefsManager.observeConfigChanges(context, nextPrayer) {
-                nextPrayerConfig = PrefsManager.getEffectiveConfig(context, nextPrayer)
+                nextPrayerConfig = effectiveNext()
             }
         }
         onDispose { stopObservingNextConfig() }
     }
     LaunchedEffect(config) {
         previewWindow = null
-        if (undoAfter != null && config != undoAfter) {
-            undoBefore = null
-            undoAfter = null
-        }
+        if (undo?.applied != config) undo = null
     }
-    LaunchedEffect(undoAfter) {
-        if (undoAfter != null) {
+    LaunchedEffect(undo) {
+        if (undo != null) {
             delay(6_000L)
-            if (undoAfter == currentConfig) {
-                undoBefore = null
-                undoAfter = null
-            }
+            undo = null
         }
     }
 
@@ -3975,16 +3970,14 @@ private fun PrayerRow(
         if (usesDraft) {
             onDraftSilenceConfigChange?.invoke(updated)
         } else {
-            savedConfig = updated
             persistPrayerSilenceConfig(context, prayer, updated, anchor)
-            val persisted = PrefsManager.getEffectiveConfig(context, prayer)
+            val persisted = effective()
+            savedConfig = persisted
             // Compared by the window armed: an endpoint left at its default is stored as unset (6.9).
             val matches = anchor?.let { resolvePrayerTimelineWindow(it, persisted) == resolvePrayerTimelineWindow(it, updated) }
                 ?: (persisted == updated)
             if (!matches) {
-                savedConfig = persisted
-                undoBefore = null
-                undoAfter = null
+                undo = null
                 Toast.makeText(
                     context,
                     context.getString(R.string.prayer_silence_save_failed),
@@ -3999,16 +3992,15 @@ private fun PrayerRow(
     }
 
     fun commitConfig(updated: PrayerSilenceConfig): Boolean {
-        val previous = if (usesDraft) config else PrefsManager.getEffectiveConfig(context, prayer)
+        val previous = if (usesDraft) config else effective()
         if (updated == previous) return true
-        undoBefore = previous
-        undoAfter = updated
-        val applied = applyConfig(updated)
-        if (!applied) {
-            undoBefore = null
-            undoAfter = null
-        }
-        return applied
+        val before = if (usesDraft) null else SavedPrayerSilence.capture(context, prayer)
+        if (!applyConfig(updated)) return false
+        undo = PrayerSilenceUndo(
+            previous, if (usesDraft) updated else effective(), before,
+            if (usesDraft) null else SavedPrayerSilence.capture(context, prayer),
+        )
+        return true
     }
 
     // D16's year run (6.9): a window with a clock endpoint is checked over the coming year before it is saved.
@@ -4078,9 +4070,9 @@ private fun PrayerRow(
                 onPreviewWindow = { previewWindow = it },
                 onCommitWindow = { candidate ->
                     previewWindow = null
-                    prayerTimelineConfigForWindow(anchor, config, candidate)?.let { updated ->
-                        commitChecked(updated)
-                    }
+                    val keepNightDuration = prayer == Prayer.ISHA && config.endOffsetMinutes == null &&
+                        config.mode == SilenceMode.DURATION && PrefsManager.getSilenceRule(context, prayer).end == SilenceEnd.Unset
+                    prayerTimelineConfigForWindow(anchor, config, candidate, keepNightDuration)?.let { commitChecked(it) }
                 },
                 onEditEndpoint = { endpoint -> editorEndpoint = endpoint },
                 onPrayerTimeClick = onPrayerTimeClick,
@@ -4107,7 +4099,7 @@ private fun PrayerRow(
                 lineHeight = 18.sp,
             )
         }
-        if (undoBefore != null && undoAfter == config) {
+        undo?.takeIf { it.applied == config }?.let { edit ->
             FlowRow(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                     .background(AppAccent.copy(alpha = 0.06f)).padding(horizontal = 10.dp),
@@ -4122,11 +4114,14 @@ private fun PrayerRow(
                 )
                 TextButton(
                     onClick = {
-                        val previous = undoBefore
-                        val current = if (usesDraft) config else PrefsManager.getEffectiveConfig(context, prayer)
-                        if (previous != null && current == undoAfter) applyConfig(previous)
-                        undoBefore = null
-                        undoAfter = null
+                        if (usesDraft) {
+                            applyConfig(edit.previous)
+                        } else if (SavedPrayerSilence.capture(context, prayer) == edit.savedAfter) {
+                            edit.savedBefore?.restore(context, prayer)
+                            savedConfig = effective()
+                            onConfigChanged()
+                        }
+                        undo = null
                     },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("prayer_timeline_undo_${prayer.name}"),
                 ) {
@@ -4137,12 +4132,24 @@ private fun PrayerRow(
     }
     val currentEditorEndpoint = editorEndpoint
     if (currentEditorEndpoint != null && anchor != null) {
+        val canUseDefaultEnd = currentEditorEndpoint == SilenceEndpoint.END && !usesDraft && prayer == Prayer.ISHA &&
+            place is PrayerPlace.Inm && PrefsManager.getSilenceRule(context, prayer).end != SilenceEnd.Unset
+        fun useDefaultEnd() {
+            val previous = effective()
+            val before = SavedPrayerSilence.capture(context, prayer)
+            PrefsManager.useDefaultIshaEnd(context)
+            savedConfig = effective()
+            undo = PrayerSilenceUndo(previous, savedConfig, before, SavedPrayerSilence.capture(context, prayer))
+            editorEndpoint = null
+            onConfigChanged()
+        }
         PrayerSilenceEditorSheet(
             prayer = prayer,
             prayerName = prayerName,
             anchor = anchor,
             config = config,
             endpoint = currentEditorEndpoint,
+            onUseDefaultEnd = if (canUseDefaultEnd) ::useDefaultEnd else null,
             onDismiss = { editorEndpoint = null },
             onSave = { updated ->
                 editorEndpoint = null
@@ -4186,10 +4193,7 @@ private fun WakeSilenceConflictPrayerEditor(
 ) {
     val context = LocalContext.current
     val targetPrayer = editorState.originalConflict.silencePrayer
-    val conflict = editorState.currentConflict ?: editorState.originalConflict
-    // The conflicting window's own prayer day (6.9), else the day its silence starts on at the place.
-    val prayerDay = conflict.silencePrayerDay ?: java.time.Instant.ofEpochMilli(conflict.silenceStartAtMillis)
-        .atZone(PrayerTimesRepository.place(context).zone).toLocalDate()
+    val prayerDay = editorState.originalConflict.prayerDayAt(context)
     val anchors = remember(delegationId, prayerDay, targetPrayer) {
         val anchor = timelineAnchorFor(context, targetPrayer, prayerDay)
         anchor to anchor?.let { nextTimelineAnchor(context, it) }
@@ -4213,7 +4217,7 @@ private fun WakeSilenceConflictPrayerEditor(
             nextAnchor = nextAnchor,
             isNextPrayer = false,
             highlighted = false,
-            draftSilenceConfig = editorState.draftSilenceConfig,
+            draftSilenceConfig = editorState.effectiveSilenceDraft(context),
             onDraftSilenceConfigChange = onConfigChanged,
             onConfigChanged = {},
             showEnableSwitch = false,
@@ -4619,22 +4623,6 @@ private fun NumberInput(
     }
 }
 
-@Composable
-private fun RamadanBadge() {
-    Text(
-        text = stringResource(R.string.ramadan_active),
-        fontSize = 14.sp,
-        color = Gold,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp)
-            .background(RamadanBg, RoundedCornerShape(8.dp))
-            .padding(12.dp)
-    )
-}
-
 /** Durations offered as one-tap choices before the custom hours/minutes fields. */
 private val ManualSilenceDurationPresets = listOf(15, 30, 60, 120)
 
@@ -4945,15 +4933,9 @@ private fun manualSilencePrayerName(prayer: Prayer): String = when (prayer) {
     Prayer.AID_ADHA -> stringResource(R.string.prayer_aid_adha)
 }
 
-private fun prayerName(context: Context, prayer: Prayer): String = when (prayer) {
-    Prayer.FAJR -> context.getString(R.string.prayer_fajr)
-    Prayer.DHUHR -> context.getString(R.string.prayer_dhuhr)
-    Prayer.ASR -> context.getString(R.string.prayer_asr)
-    Prayer.MAGHRIB -> context.getString(R.string.prayer_maghrib)
-    Prayer.ISHA -> context.getString(R.string.prayer_isha)
-    Prayer.JOMOAA -> context.getString(R.string.prayer_jomoaa)
-    Prayer.AID_FITR -> context.getString(R.string.prayer_aid_fitr)
-    Prayer.AID_ADHA -> context.getString(R.string.prayer_aid_adha)
+internal fun prayerName(context: Context, prayer: Prayer, estimatedEid: Boolean = false): String {
+    val name = prayer.displayName(context)
+    return if (estimatedEid) context.getString(R.string.timetable_eid_estimated, name) else name
 }
 
 /**
@@ -4972,6 +4954,8 @@ private fun resolveNextPrayerCountdown(
         at = next.at,
         prayerDay = next.prayerDay,
         placeZone = place.zone,
+        estimatedEid = next.prayer in EidSilenceWindows.prayers &&
+            EidSilenceWindows.dateSource(next.prayer, next.prayerDay) == DateSource.ESTIMATE,
     )
 }
 
@@ -5198,6 +5182,22 @@ private fun sameSilenceEnd(a: SilenceEnd, b: SilenceEnd): Boolean =
 private fun pickedPlaceClock(anchor: PrayerTimelineAnchor?, hour: Int, minute: Int): LocalTime =
     anchor?.placeClockAt(Math.floorDiv(anchor.minutes, 1440) * 1440 + hour * 60 + minute) ?: LocalTime.of(hour, minute)
 
+private fun WakeSilenceConflictSummary.prayerDayAt(context: Context): LocalDate =
+    silencePrayerDay ?: java.time.Instant.ofEpochMilli(silenceStartAtMillis)
+        .atZone(PrayerTimesRepository.place(context).zone).toLocalDate()
+
+private fun WakeSilenceConflictSummary.effectiveSilence(context: Context) =
+    PrefsManager.getEffectiveConfig(context, silencePrayer, prayerDay = prayerDayAt(context))
+
+private fun WakeSilenceConflictEditorState.effectiveSilenceDraft(context: Context): PrayerSilenceConfig {
+    if (!followsIshaDefault) return draftSilenceConfig
+    val effectiveEnd = originalConflict.effectiveSilence(context)
+    return draftSilenceConfig.copy(
+        mode = effectiveEnd.mode, afterMinutes = effectiveEnd.afterMinutes, endOffsetMinutes = effectiveEnd.endOffsetMinutes,
+        fixedHour = effectiveEnd.fixedHour, fixedMinute = effectiveEnd.fixedMinute,
+    )
+}
+
 private fun refreshWakeSilenceConflictEditor(
     context: Context,
     delegationId: Int,
@@ -5208,7 +5208,8 @@ private fun refreshWakeSilenceConflictEditor(
         delegationId = delegationId,
         config = editorState.draftConfig,
         targetPrayer = editorState.originalConflict.silencePrayer,
-        stagedSilenceConfig = editorState.draftSilenceConfig,
+        stagedSilenceConfig = editorState.effectiveSilenceDraft(context),
+        prayerDay = editorState.originalConflict.prayerDayAt(context),
     ),
     hasEditedSilenceWindow = true,
     editRevision = editorState.editRevision + 1,
@@ -5219,15 +5220,17 @@ private fun refreshWakeSilenceConflictEditor(
  * its default (D12, A18); a Dhuhr or Jumu'a endpoint moved back to its default follows it again; and a fixed end's
  * offset from the adhan on the day shown ([anchor], else today), which D16 falls back on.
  */
-private fun persistPrayerSilenceConfig(
+internal fun persistPrayerSilenceConfig(
     context: Context,
     prayer: Prayer,
     config: PrayerSilenceConfig,
     anchor: PrayerTimelineAnchor? = null,
+    prayerDay: LocalDate? = anchor?.prayerDay,
 ) {
     val place = PrayerTimesRepository.place(context)
     val inm = place is PrayerPlace.Inm
-    val previous = SilenceEndpoints.withDefaults(PrefsManager.getSilenceRule(context, prayer), prayer, inm)
+    val day = prayerDay ?: LocalDate.now(place.zone)
+    val previous = SilenceRule.of(PrefsManager.getEffectiveConfig(context, prayer, place, day))
     val defaults = SilenceEndpoints.withDefaults(SilenceRule(SilenceStart.Unset, SilenceEnd.Unset), prayer, inm)
     val next = SilenceRule.of(config)
     val followsDefaults = prayer == Prayer.DHUHR || prayer == Prayer.JOMOAA
@@ -5236,7 +5239,7 @@ private fun persistPrayerSilenceConfig(
         followsDefaults && isDefault -> PrefsManager.EndpointSave.CLEAR
         else -> PrefsManager.EndpointSave.WRITE
     }
-    val shownOn = anchor ?: timelineAnchorFor(context, prayer, LocalDate.now(place.zone), place)
+    val shownOn = anchor ?: timelineAnchorFor(context, prayer, day, place)
     val savedOffset = if (config.endRuleMode() == EndpointRuleMode.FIXED_TIME) {
         shownOn?.let { it.offsetAt(resolvePrayerTimelineWindow(it, config).endMinutes) }
     } else null
@@ -5260,14 +5263,15 @@ private fun findWakeSilenceConflictForGuide(
     delegationId: Int,
     config: PrayerWakeConfig,
     targetPrayer: Prayer,
-    stagedSilenceConfig: PrayerSilenceConfig? = null,
+    stagedSilenceConfig: PrayerSilenceConfig?,
+    prayerDay: LocalDate,
 ): WakeSilenceConflictSummary? {
     if (!config.enabled || !PrefsManager.isEnabled(context)) return null
 
     val now = Calendar.getInstance()
     val prayerDays = WakeAlarmScheduler.loadPrayerDayContexts(context, now)
     // The windows the scheduler arms (6.9), with the editor's draft in place of the target prayer's.
-    val planner = SilenceScheduler.plannerWithDraft(context, targetPrayer, stagedSilenceConfig)
+    val planner = SilenceScheduler.plannerWithDraft(context, targetPrayer, stagedSilenceConfig, prayerDay)
 
     return WakeAlarmComputer.compute(now, config, prayerDays)
         .allTriggers
@@ -5289,6 +5293,7 @@ private fun findWakeSilenceConflictForGuide(
                         silenceStartAtMillis = window.start.toEpochMilli(),
                         silenceEndAtMillis = window.end.toEpochMilli(),
                         triggerAtMillis = trigger.triggerAtMillis,
+                        silencePrayerDay = window.prayerDay,
                     )
                 }
         }

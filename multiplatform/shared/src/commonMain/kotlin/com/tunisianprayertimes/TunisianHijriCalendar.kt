@@ -29,9 +29,8 @@ data class HijriCalendarMonth(
  * Immutable calendar snapshot shared by the date picker and Ramadan/Eid behavior.
  *
  * Official dates anchor 1 Ramadan, 1 Shawwal and (Eid al-Adha minus nine days)
- * 1 Dhul Hijja in their own Hijri year. Unannounced starts use Umm al-Qura with
- * the most recent announced offset in that year. Between differing anchors we
- * reconcile those estimates while requiring every month to contain 29 or 30 days.
+ * 1 Dhul Hijja in their own Hijri year. Unannounced starts stay as close to
+ * Umm al-Qura as the anchors and 29- or 30-day months permit.
  * Moving each event independently, or shifting a HijrahDate by one annual offset,
  * would otherwise create missing dates, repeated dates or 31-day months when two
  * announcements have different offsets.
@@ -77,6 +76,46 @@ class TunisianHijriCalendar(
     }
 
     fun month(year: Int, month: Int): HijriCalendarMonth = monthAtIndex(monthIndex(year, month))
+
+    /**
+     * Inclusive planning dates for the first fast (month 9), Eid al-Fitr (10), or Eid al-Adha (12).
+     * A known first fast gives both possible ends of a 29- or 30-day Ramadan. Without this evidence
+     * we offer the estimated day and the following day, limited by any confirmed dates.
+     */
+    fun eventDates(year: Int, month: Int): ClosedRange<LocalDate> {
+        require(month in EVENT_MONTHS)
+        val target = month(year, month)
+        val eventOffset = if (month == 12) 9L else 0L
+        val estimate = target.start.plusDays(eventOffset)
+        if (!target.isEstimated) return estimate..estimate
+
+        var first = estimate
+        var last = estimate.plusDays(1)
+        val ramadan = month(year, 9)
+        if (month == 10 && !ramadan.isEstimated) {
+            first = ramadan.start.plusDays(29)
+            last = ramadan.start.plusDays(30)
+        }
+        for (anchorMonth in EVENT_MONTHS) {
+            val anchor = month(year, anchorMonth)
+            if (anchor.isEstimated) continue
+            val distance = (month - anchorMonth).toLong()
+            val short = distance * 29
+            val long = distance * 30
+            first = maxOf(first, anchor.start.plusDays(minOf(short, long) + eventOffset))
+            last = minOf(last, anchor.start.plusDays(maxOf(short, long) + eventOffset))
+        }
+        // An incompatible mosque date and national announcement can already require a 28/31-day
+        // month. In that case the calendar supplies the single best planning date.
+        return if (first <= last) first..last else estimate..estimate
+    }
+
+    /** The Adha watch begins before 1 Dhul Hijja, nine days before the Eid itself. */
+    fun announcementWindow(year: Int, month: Int): ClosedRange<LocalDate> {
+        val dates = eventDates(year, month)
+        val daysBefore = if (month == 12) 12L else 3L
+        return dates.start.minusDays(daysBefore)..dates.endInclusive.plusDays(1)
+    }
 
     fun monthFor(date: LocalDate): HijriCalendarMonth = monthAtIndex(monthIndexFor(date))
 
@@ -187,24 +226,6 @@ class TunisianHijriCalendar(
     private fun reconcile(anchors: Anchors): LongArray {
         val stateCount = MAX_OFFSET * 2 + 1
         val unreachable = Long.MAX_VALUE / 4
-        val preferredOffsets = IntArray(Baseline.monthCount + 1)
-        var latestOffset = 0
-        for (index in preferredOffsets.indices) {
-            // A year's observed offset must not silently become a correction
-            // for every future year. Return toward the baseline after New Year
-            // using legal month lengths, rather than pulling an estimated Adha
-            // back early just to force Muharram to have zero offset.
-            if (index % 12 == 0) latestOffset = 0
-            val anchor = anchors.days[index]
-            anchor?.let { latestOffset = (it - Baseline.starts[index]).toInt() }
-            preferredOffsets[index] = if (index == 0 || anchor != null) {
-                latestOffset
-            } else {
-                val baselineLength = (Baseline.starts[index] - Baseline.starts[index - 1]).toInt()
-                val precedingOffset = preferredOffsets[index - 1]
-                latestOffset.coerceIn(precedingOffset + 29 - baselineLength, precedingOffset + 30 - baselineLength)
-            }
-        }
         val predecessors = Array(Baseline.monthCount + 1) { IntArray(stateCount) { -1 } }
         var costs = LongArray(stateCount) { state -> abs(state - MAX_OFFSET).toLong() * OFFSET_COST }
 
@@ -220,7 +241,7 @@ class TunisianHijriCalendar(
                     val previousState = state + baselineLength - length
                     if (previousState !in 0 until stateCount || costs[previousState] == unreachable) continue
                     // As few 28- or 31-day months as the admin's dates need, whatever the offsets cost.
-                    val cost = costs[previousState] + abs(offset - preferredOffsets[index]) * OFFSET_COST +
+                    val cost = costs[previousState] + abs(offset) * OFFSET_COST +
                         (if (length == baselineLength) 0 else 1) + if (length in LENGTHS) 0 else ODD_LENGTH_COST
                     if (cost < next[state]) {
                         next[state] = cost
@@ -258,6 +279,7 @@ class TunisianHijriCalendar(
     }
 
     private companion object {
+        val EVENT_MONTHS = listOf(9, 10, 12)
         // Much wider than the usual one-day difference, while rejecting dates
         // accidentally attached to another month/year in downloaded data.
         const val MAX_OFFSET = 7

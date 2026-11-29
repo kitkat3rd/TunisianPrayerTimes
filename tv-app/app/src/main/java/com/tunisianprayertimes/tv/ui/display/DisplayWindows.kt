@@ -51,8 +51,8 @@ object NightWindow {
     }
 
     /** The latest Isha iqamah at or before [now] among [events] (yesterday's and today's). */
-    fun lastIshaIqamah(now: LocalDateTime, events: List<PrayerEvent>): LocalDateTime? =
-        events.filter { it.prayer == Prayer.ISHA && !it.iqamahAt.isAfter(now) }.maxOfOrNull { it.iqamahAt }
+    fun lastIsha(now: LocalDateTime, events: List<PrayerEvent>): PrayerEvent? =
+        events.filter { it.prayer == Prayer.ISHA && !it.iqamahAt.isAfter(now) }.maxByOrNull { it.iqamahAt }
 
     /** The first Fajr after [now] among [events]; before midnight that is tomorrow's, so pass tomorrow's events too. */
     fun nextFajr(now: LocalDateTime, events: List<PrayerEvent>): PrayerEvent? =

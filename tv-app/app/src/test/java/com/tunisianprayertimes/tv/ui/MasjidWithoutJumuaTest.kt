@@ -2,6 +2,7 @@ package com.tunisianprayertimes.tv.ui
 
 import com.tunisianprayertimes.DayPrayerTimes
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.PrayerTime
 import com.tunisianprayertimes.tv.ui.display.MainScreenModel
 import java.time.LocalDate
@@ -24,11 +25,11 @@ class MasjidWithoutJumuaTest {
     fun aMasjidWithoutJumuaKeepsDhuhrsNicheOnFridays() {
         // The flow resolved Dhuhr, not Jumu'a: the niche follows it.
         val dhuhr = mapOf(Prayer.DHUHR to LocalTime.of(12, 26))
-        val state = MainScreenModel.at(friday.atTime(11, 0), times, null, dhuhr, null, banner = null, ramadanTomorrow = false)
+        val state = MainScreenModel.at(friday.atTime(11, 0), times, null, dhuhr, null, banner = null, ramadanNight = RamadanNight.ORDINARY)
         val noon = state.tiles[1]
         assertEquals(Prayer.DHUHR, noon.prayer)
         assertEquals(LocalTime.of(12, 26), noon.iqamah)
         val jumua = mapOf(Prayer.JOMOAA to LocalTime.of(13, 0))
-        assertEquals(Prayer.JOMOAA, MainScreenModel.at(friday.atTime(11, 0), times, null, jumua, null, null, false).tiles[1].prayer)
+        assertEquals(Prayer.JOMOAA, MainScreenModel.at(friday.atTime(11, 0), times, null, jumua, null, null, RamadanNight.ORDINARY).tiles[1].prayer)
     }
 }

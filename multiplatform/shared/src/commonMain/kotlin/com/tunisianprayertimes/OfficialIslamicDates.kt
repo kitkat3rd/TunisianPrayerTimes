@@ -2,211 +2,268 @@ package com.tunisianprayertimes
 
 import com.tunisianprayertimes.RamadanOverrideChecker.RamadanOverride
 import com.tunisianprayertimes.platform.Preferences
-import java.time.Instant
-import java.time.LocalDate
 import java.time.chrono.HijrahChronology
-import java.time.chrono.HijrahDate
 import java.time.temporal.ChronoField
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Shared official announcements. Reading/formatting a date never performs network IO. */
+/** The phone and TV use the same approved dates. Reading the calendar never starts a download. */
 object OfficialIslamicDates {
     internal var store = OfficialIslamicDateStore(
-        readSavedYear = Preferences::getOfficialIslamicDatesJson,
-        writeSavedYear = Preferences::setOfficialIslamicDatesJson,
-        readLegacy = Preferences::getRamadanOverrideJson,
-        fetchYear = RamadanOverrideChecker::fetchOverrideForYear,
-        nanoTime = System::nanoTime,
-        // The year in Tunisia, whatever the device's zone, on the app's own clock.
-        currentHijriYear = { HijrahDate.from(RamadanOverrideChecker.today()).get(ChronoField.YEAR) },
-        onRecord = RamadanOverrideChecker::useOfficialOverride,
-        legacyOverride = { RamadanOverrideChecker.cachedOverride },
+        readSavedYear = Preferences::getVerifiedIslamicDates,
+        writeSavedYears = Preferences::setVerifiedIslamicDates,
+        verifyEnvelope = { envelope, year ->
+            IslamicDateSigningKey.publicKeyDer?.let { SignedIslamicDateRecord.verify(envelope, year, it) }
+        },
+        fetchYear = { RamadanOverrideChecker.fetchVerifiedYear(it) },
+        currentHijriYear = {
+            val day = RamadanOverrideChecker.today()
+            val calendar = officialCalendar()
+            if (day in calendar.supportedFirst..calendar.supportedLast) calendar.date(day).year else 0
+        },
         manual = { ManualIslamicDateOverrides.all() },
+        refreshPolicy = OfficialDateRefreshPolicy.persistent(),
     )
 
     val updates: StateFlow<Map<Int, RamadanOverride>> get() = store.updates
     fun cachedForYear(hijriYear: Int): RamadanOverride? = store.cachedForYear(hijriYear)
+    fun verifiedRevision(hijriYear: Int): Long? = store.verifiedRevision(hijriYear)
+    /** This input must come from the signed app package. Network data always goes through loadYear. */
     fun importJson(json: String) = store.importJson(json)
+    internal fun initializeFromBundle(json: List<String>) = store.initializeFromBundle(json)
     fun loadCachedDates() = store.loadCachedDates()
     fun loadCachedYear(hijriYear: Int) = store.loadCachedYear(hijriYear)
-    fun loadYear(hijriYear: Int, refresh: Boolean = false) = store.loadYear(hijriYear, refresh)
-    internal fun record(incoming: RamadanOverride): RamadanOverride = store.record(incoming)
-    /** The calendar every Ramadan/Eid behavior follows: the admin's dates, then announcements, then estimates. */
+    fun loadYear(hijriYear: Int): Boolean = store.loadYear(hijriYear)
     internal fun calendar(): TunisianHijriCalendar = store.calendar()
-
-    /** [calendar] with [dates] as the admin's dates for [hijriYear]: what a change on the dates page would give. */
-    internal fun calendarWith(hijriYear: Int, dates: ManualIslamicDates): TunisianHijriCalendar = store.calendarWith(hijriYear, dates)
-
-    /** Announcements and estimates without the admin's dates: what to poll for, and what a manual date overrides. */
+    internal fun calendarWith(hijriYear: Int, dates: ManualIslamicDates): TunisianHijriCalendar =
+        store.calendarWith(hijriYear, dates)
     internal fun officialCalendar(): TunisianHijriCalendar = store.officialCalendar()
 }
 
-/** A separately owned cache lets the same production behavior run with isolated storage and IO. */
 internal class OfficialIslamicDateStore(
     private val readSavedYear: (Int) -> String?,
-    private val writeSavedYear: (Int, String) -> Unit,
-    private val readLegacy: () -> String?,
-    private val fetchYear: (Int) -> RamadanOverride?,
-    private val nanoTime: () -> Long,
+    private val writeSavedYears: (Map<Int, String>) -> Unit,
+    private val verifyEnvelope: (String, Int) -> VerifiedYearRecord?,
+    private val fetchYear: (Int) -> VerifiedYearRecord?,
     private val currentHijriYear: () -> Int,
-    private val onRecord: (RamadanOverride) -> Unit,
-    private val legacyOverride: () -> RamadanOverride?,
-    private val manual: () -> Map<Int, ManualIslamicDates>,
+    private val manual: () -> Map<Int, ManualIslamicDates> = { emptyMap() },
+    private val refreshPolicy: OfficialDateRefreshPolicy = OfficialDateRefreshPolicy(),
 ) {
-    /** Without admin dates, as before they existed (tests inject the store through this signature). */
-    constructor(
-        readSavedYear: (Int) -> String?,
-        writeSavedYear: (Int, String) -> Unit,
-        readLegacy: () -> String?,
-        fetchYear: (Int) -> RamadanOverride?,
-        nanoTime: () -> Long,
-        currentHijriYear: () -> Int,
-        onRecord: (RamadanOverride) -> Unit,
-        legacyOverride: () -> RamadanOverride?,
-    ) : this(readSavedYear, writeSavedYear, readLegacy, fetchYear, nanoTime, currentHijriYear, onRecord, legacyOverride, { emptyMap() })
+    private data class Year(val revision: Long, val dates: RamadanOverride, val signedPayload: String?)
 
     private val lock = Any()
+    private val years = mutableMapOf<Int, Year>()
+    private val pendingBundles = mutableMapOf<Int, Year>()
     private val records = MutableStateFlow<Map<Int, RamadanOverride>>(emptyMap())
     val updates: StateFlow<Map<Int, RamadanOverride>> = records.asStateFlow()
     private val loadedYears = mutableSetOf<Int>()
     private val inFlight = mutableSetOf<Int>()
-    private val lastAttempt = mutableMapOf<Int, Long>()
-    private val successfulAttempts = mutableSetOf<Int>()
     private var calendarRecords: Map<Int, RamadanOverride>? = null
     private var calendarManual: Map<Int, ManualIslamicDates>? = null
     private var resolvedCalendar: TunisianHijriCalendar? = null
     private var officialRecords: Map<Int, RamadanOverride>? = null
     private var resolvedOfficialCalendar: TunisianHijriCalendar? = null
-    private val refreshInterval = TimeUnit.HOURS.toNanos(1)
-    private val failedRetryInterval = TimeUnit.MINUTES.toNanos(1)
-    private val minimumRequestInterval = TimeUnit.SECONDS.toNanos(5)
 
     fun cachedForYear(hijriYear: Int): RamadanOverride? = records.value[hijriYear]
 
-    /** Import a packaged record without fetching. Newer dated records win over older caches. */
-    fun importJson(json: String) {
-        val parsed = RamadanOverrideChecker.parseOverride(json) ?: return
-        // Capture the released app's record before publishing a bundle can replace it.
-        loadCachedDates()
-        loadCachedYear(parsed.hijriYear)
-        record(parsed)
+    fun verifiedRevision(hijriYear: Int): Long? = synchronized(lock) {
+        years[hijriYear]?.takeIf { it.signedPayload != null }?.revision
     }
 
-    /** Migrate the released app's single-year preference and load today's year without a fetch. */
-    fun loadCachedDates() {
-        runCatching { readLegacy() }
-            .getOrNull()?.let { json ->
-                RamadanOverrideChecker.parseOverride(json)?.let { legacy ->
-                    loadCachedYear(legacy.hijriYear)
-                    record(legacy)
-                }
-            }
-        loadCachedYear(currentHijriYear())
+    /** Packaged years are trusted offline. A newer downloaded withdrawal also wins over a populated bundle. */
+    fun importJson(json: String) {
+        val record = SignedIslamicDateRecord.parseBundled(json) ?: return
+        synchronized(lock) {
+            queueBundle(record)
+            restore(record.second.hijriYear)
+        }
     }
+
+    /** Publish the initial snapshot only after comparing all packaged years with their cached revisions. */
+    fun initializeFromBundle(json: List<String>) {
+        val packaged = json.mapNotNull(SignedIslamicDateRecord::parseBundled)
+        synchronized(lock) {
+            packaged.forEach(::queueBundle)
+            restore(currentHijriYear())
+        }
+    }
+
+    private fun queueBundle(record: Pair<Long, RamadanOverride>) {
+        val (revision, dates) = record
+        if ((pendingBundles[dates.hijriYear]?.revision ?: -1L) < revision) {
+            pendingBundles[dates.hijriYear] = Year(revision, dates, null)
+        }
+    }
+
+    fun loadCachedDates() = loadCachedYear(currentHijriYear())
 
     fun loadCachedYear(hijriYear: Int) {
         if (!isSupportedYear(hijriYear)) return
+        synchronized(lock) { restore(hijriYear) }
+    }
+
+    /** A temporarily unreadable cache could contain a later withdrawal. Keep its bundle pending. */
+    private fun restore(year: Int): Boolean {
+        var readable = loadSavedNeighbors(year)
+        val ready = mutableMapOf<Int, Year>()
+        val pending = pendingBundles.iterator()
+        while (pending.hasNext()) {
+            val (bundleYear, bundle) = pending.next()
+            val available = if (bundleYear == year) readable else loadSavedNeighbors(bundleYear)
+            if (!available) {
+                if (bundleYear in year - 1..year + 1) readable = false
+                continue
+            }
+            if (bundle.revision > (years[bundleYear]?.revision ?: -1L)) ready[bundleYear] = bundle
+            pending.remove()
+        }
+        installCompatible(ready)
+        publish()
+        return readable
+    }
+
+    /** A read error must never allow a lower revision to overwrite an unread, higher revision. */
+    private fun loadSavedNeighbors(year: Int): Boolean {
+        val unread = (year - 1..year + 1).filter { isSupportedYear(it) && it !in loadedYears }
+        if (unread.isEmpty()) return true
+        val restored = mutableMapOf<Int, Year>()
+        for (neighbor in unread) {
+            val saved = try {
+                readSavedYear(neighbor)
+            } catch (_: Exception) {
+                return false
+            }
+            val checked = saved?.let { verifyEnvelope(it, neighbor) }
+            if (checked != null && versionAllows(checked)) restored[neighbor] = signedYear(checked)
+        }
+        installCompatible(restored)
+        loadedYears.addAll(unread)
+        return true
+    }
+
+    /** Two corrected adjacent years can fit together even when neither fits the other's old date. */
+    private fun installCompatible(updates: Map<Int, Year>) {
+        if (updates.isEmpty()) return
+        if (fits(updates)) {
+            years.putAll(updates)
+        } else {
+            // Preserve unrelated, valid local records if one asset or saved year is inconsistent.
+            for ((year, value) in updates) {
+                if (fits(mapOf(year to value))) years[year] = value
+            }
+        }
+    }
+
+    private fun fits(updates: Map<Int, Year>): Boolean =
+        SignedIslamicDateRecord.compatible((years + updates).values.map { it.dates })
+
+    private fun signedYear(record: VerifiedYearRecord) = Year(record.revision, record.dates, record.payload)
+
+    /** Perform a due refresh synchronously so background workers can schedule from its accepted result. */
+    fun loadYear(hijriYear: Int): Boolean {
+        if (!isSupportedYear(hijriYear)) return false
+        loadCachedYear(hijriYear)
+        if (hijriYear > currentHijriYear()) return true
+        val inWindow = RamadanOverrideChecker.isInAnnouncementWindow(officialCalendar(), hijriYear, RamadanOverrideChecker.today())
         synchronized(lock) {
-            if (hijriYear in loadedYears) return
-            // Keep loading and publication atomic: a bundled record must not race a saved one.
-            val saved = runCatching { readSavedYear(hijriYear) }.getOrNull()
-            saved?.let(RamadanOverrideChecker::parseOverride)
-                ?.takeIf { it.hijriYear == hijriYear }?.let { record(it) }
-            loadedYears += hijriYear
+            val status = refreshPolicy.status(hijriYear, inWindow)
+            if (status == OfficialDateRefreshPolicy.Status.FRESH && years[hijriYear]?.signedPayload != null) return true
+            if (status == OfficialDateRefreshPolicy.Status.BACKOFF || !inFlight.add(hijriYear)) return false
+        }
+        var success = false
+        try {
+            val incoming = fetchYear(hijriYear)
+            if (incoming != null && incoming.year == hijriYear) {
+                success = record(incoming) || refreshConflictingNeighbors(incoming)
+                val accepted = cachedForYear(hijriYear)
+                RamadanOverrideChecker.reportFetch(
+                    hijriYear, if (success) "success" else "rejected_record", accepted, !success && accepted != null,
+                )
+            }
+            return success
+        } catch (_: Exception) {
+            return false
+        } finally {
+            synchronized(lock) {
+                inFlight.remove(hijriYear)
+                refreshPolicy.finished(hijriYear, success)
+            }
         }
     }
 
     /**
-     * Call on an IO dispatcher. Failed years retry after a minute; successful years after an hour.
-     * Resume/reconnect refreshes bypass those delays, retaining a short gap and in-flight deduplication.
+     * Only a spacing conflict with a known adjacent year warrants another download. Recheck each
+     * such neighbor once and validate the complete set before changing any stored dates.
      */
-    fun loadYear(hijriYear: Int, refresh: Boolean = false) {
-        if (!isSupportedYear(hijriYear)) return
-        loadCachedYear(hijriYear)
-        val now = nanoTime()
-        synchronized(lock) {
-            if (hijriYear in inFlight) return
-            val interval = when {
-                refresh -> minimumRequestInterval
-                hijriYear in successfulAttempts -> refreshInterval
-                else -> failedRetryInterval
+    private fun refreshConflictingNeighbors(incoming: VerifiedYearRecord): Boolean {
+        val neighbors = synchronized(lock) {
+            if (!loadSavedNeighbors(incoming.year) || !versionAllows(incoming)) return false
+            val conflicts = listOf(incoming.year - 1, incoming.year + 1).filter { year ->
+                val neighbor = years[year]
+                neighbor != null && !SignedIslamicDateRecord.compatible(listOf(neighbor.dates, incoming.dates))
             }
-            if (lastAttempt[hijriYear]?.let { now - it < interval } == true) return
-            inFlight += hijriYear
-            lastAttempt[hijriYear] = now
+            if (conflicts.isEmpty() || conflicts.any { it in inFlight ||
+                    refreshPolicy.status(it, false) == OfficialDateRefreshPolicy.Status.BACKOFF }) return false
+            inFlight.addAll(conflicts)
+            conflicts
         }
-        var succeeded = false
+        var accepted = false
         try {
-            fetchYear(hijriYear)?.let { fetched ->
-                record(fetched)
-                succeeded = true
+            val batch = mutableListOf(incoming)
+            for (year in neighbors) {
+                val fresh = fetchYear(year)?.takeIf { it.year == year } ?: return false
+                batch += fresh
             }
-        } catch (_: Exception) {
-            // The already-visible estimate or offline announcement remains usable.
+            accepted = recordAll(batch)
+            return accepted
         } finally {
             synchronized(lock) {
-                if (succeeded) successfulAttempts += hijriYear else successfulAttempts -= hijriYear
-                inFlight -= hijriYear
+                for (year in neighbors) {
+                    inFlight.remove(year)
+                    refreshPolicy.finished(year, accepted)
+                }
             }
         }
     }
 
-    /** Missing fields in an update must never erase an already announced event. */
-    internal fun record(incoming: RamadanOverride): RamadanOverride = synchronized(lock) {
-        if (!isSupportedYear(incoming.hijriYear)) return incoming
-        val old = records.value[incoming.hijriYear]
-        val ramadan = mergeDate(old?.ramadanStart, old?.ramadanStartUpdated,
-            incoming.ramadanStart, incoming.ramadanStartUpdated)
-        val fitr = mergeDate(old?.eidFitrDate, old?.eidFitrUpdated,
-            incoming.eidFitrDate, incoming.eidFitrUpdated)
-        val adha = mergeDate(old?.eidAdhaDate, old?.eidAdhaUpdated,
-            incoming.eidAdhaDate, incoming.eidAdhaUpdated)
-        val merged = RamadanOverride(
-            hijriYear = incoming.hijriYear,
-            ramadanStart = ramadan.first,
-            eidFitrDate = fitr.first,
-            eidAdhaDate = adha.first,
-            lastUpdated = if (preferIncoming(old?.lastUpdated, incoming.lastUpdated))
-                incoming.lastUpdated ?: old?.lastUpdated else old?.lastUpdated,
-            ramadanStartUpdated = ramadan.second,
-            eidFitrUpdated = fitr.second,
-            eidAdhaUpdated = adha.second,
-        )
-        if (old != merged) {
-            records.value = records.value + (merged.hijriYear to merged)
-            runCatching {
-                writeSavedYear(merged.hijriYear, RamadanOverrideChecker.toJson(merged))
-            }
+    fun record(incoming: VerifiedYearRecord): Boolean = recordAll(listOf(incoming))
+
+    /** A correction and any required adjacent-year corrections commit in one durable transaction. */
+    private fun recordAll(incoming: List<VerifiedYearRecord>): Boolean = synchronized(lock) {
+        for (record in incoming) {
+            if (!isSupportedYear(record.year) || !restore(record.year) || !versionAllows(record)) return false
         }
-        // Synchronize legacy readers while still holding the publication lock.
-        onRecord(merged)
-        merged
+        val changes = incoming.filter { years[it.year]?.signedPayload != it.payload }
+        if (changes.isEmpty()) return true
+        val updates = changes.associate { it.year to signedYear(it) }
+        if (!fits(updates)) return false
+        try {
+            writeSavedYears(changes.associate { it.year to it.envelope })
+        } catch (_: Exception) {
+            return false
+        }
+        years.putAll(updates)
+        publish()
+        true
     }
 
-    /** Retaining a missing event also retains its own freshness, including unknown provenance. */
-    private fun mergeDate(
-        oldDate: LocalDate?,
-        oldUpdated: String?,
-        newDate: LocalDate?,
-        newUpdated: String?,
-    ): Pair<LocalDate?, String?> = when {
-        newDate == null -> oldDate to oldUpdated.takeIf { oldDate != null }
-        oldDate == null || preferIncoming(oldUpdated, newUpdated) -> newDate to newUpdated
-        else -> oldDate to oldUpdated
+    private fun versionAllows(incoming: VerifiedYearRecord): Boolean {
+        val old = years[incoming.year] ?: return true
+        if (incoming.revision != old.revision) return incoming.revision > old.revision
+        if (old.signedPayload != null) return incoming.payload == old.signedPayload
+        // Older app bundles carry timestamps that are not part of signed date identity.
+        return old.dates.ramadanStart == incoming.dates.ramadanStart &&
+            old.dates.eidFitrDate == incoming.dates.eidFitrDate &&
+            old.dates.eidAdhaDate == incoming.dates.eidAdhaDate
     }
 
-    private fun preferIncoming(oldUpdated: String?, newUpdated: String?): Boolean {
-        val oldInstant = oldUpdated?.let { runCatching { Instant.parse(it) }.getOrNull() }
-        val newInstant = newUpdated?.let { runCatching { Instant.parse(it) }.getOrNull() }
-        return oldInstant == null || (newInstant != null && !newInstant.isBefore(oldInstant))
+    private fun publish() {
+        records.value = years.mapValues { it.value.dates }
     }
 
-    /** Same resolver used by event behavior and Android presentation; cache immutable snapshots. */
-    internal fun calendar(): TunisianHijriCalendar = synchronized(lock) {
-        val snapshot = officialSnapshot()
+    fun calendar(): TunisianHijriCalendar = synchronized(lock) {
+        val snapshot = records.value
         val manualSnapshot = runCatching { manual() }.getOrDefault(emptyMap())
         if (calendarRecords != snapshot || calendarManual != manualSnapshot || resolvedCalendar == null) {
             resolvedCalendar = TunisianHijriCalendar(snapshot, manualSnapshot)
@@ -216,25 +273,18 @@ internal class OfficialIslamicDateStore(
         resolvedCalendar!!
     }
 
-    /** Not cached: built once per question, when the admin presses a key on the dates page. */
-    internal fun calendarWith(hijriYear: Int, dates: ManualIslamicDates): TunisianHijriCalendar {
+    fun calendarWith(hijriYear: Int, dates: ManualIslamicDates): TunisianHijriCalendar {
         val manualSnapshot = runCatching { manual() }.getOrDefault(emptyMap())
-        return TunisianHijriCalendar(officialSnapshot(), manualSnapshot + (hijriYear to dates))
+        return TunisianHijriCalendar(records.value, manualSnapshot + (hijriYear to dates))
     }
 
-    internal fun officialCalendar(): TunisianHijriCalendar = synchronized(lock) {
-        val snapshot = officialSnapshot()
+    fun officialCalendar(): TunisianHijriCalendar = synchronized(lock) {
+        val snapshot = records.value
         if (officialRecords != snapshot || resolvedOfficialCalendar == null) {
             resolvedOfficialCalendar = TunisianHijriCalendar(snapshot)
             officialRecords = snapshot
         }
         resolvedOfficialCalendar!!
-    }
-
-    private fun officialSnapshot(): Map<Int, RamadanOverride> {
-        val legacyOverride = legacyOverride()
-        return if (legacyOverride == null || records.value[legacyOverride.hijriYear] == legacyOverride) records.value
-            else records.value + (legacyOverride.hijriYear to legacyOverride)
     }
 
     private fun isSupportedYear(year: Int): Boolean =

@@ -29,7 +29,6 @@ import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.PrayerWakeConfig
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.RamadanOverrideChecker
 import com.tunisianprayertimes.ScheduleRefreshCoordinator
 import com.tunisianprayertimes.WakeAlarmComputer
 import com.tunisianprayertimes.WakeRepeatMode
@@ -282,6 +281,9 @@ object FastingReminder {
 
     private val SHAWWAL_ORDINALS = listOf("الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن")
 
+    private val Eve.dateNote: String
+        get() = if (occasion != null && (verdict.estimated || verdict.abroad)) " (موعد تقديري)" else ""
+
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
     /** A time as the phone's clock shows it, like every other time in the app (D8), even when the place keeps another zone. */
     @Suppress("UNUSED_PARAMETER")
@@ -300,11 +302,12 @@ object FastingReminder {
     /** The card's «غدًا الاثنين، ويُستحبّ صيامه», or «اليوم …» once past midnight; Arafa is for whoever is not on Hajj. */
     fun title(context: Context, eve: Eve, now: Instant): String {
         val word = if (now.atZone(zone(context)).toLocalDate() == eve.fastDay) "اليوم" else "غدًا"
+        val name = fastName(eve) + eve.dateNote
         return when (eve.occasion) {
-            FastingOccasion.ARAFA -> "$word ${fastName(eve)}، ويُستحبّ صيامه لغير الحاج"
+            FastingOccasion.ARAFA -> "$word $name، ويُستحبّ صيامه لغير الحاج"
             // «اليوم الثالث» alone reads as "the third day".
-            FastingOccasion.SHAWWAL -> "${if (word == "اليوم") "اليوم هو" else word} ${fastName(eve)}، ويُستحبّ صيام ستّ منه"
-            else -> "$word ${fastName(eve)}، ويُستحبّ صيامه"
+            FastingOccasion.SHAWWAL -> "${if (word == "اليوم") "اليوم هو" else word} $name، ويُستحبّ صيام ستّ منه"
+            else -> "$word $name، ويُستحبّ صيامه"
         }
     }
 
@@ -313,7 +316,7 @@ object FastingReminder {
         FastingOccasion.ARAFA -> "يُستحبّ لغير الحاج صيام يوم عرفة"
         FastingOccasion.SHAWWAL -> "يُستحبّ صيام ستّ من شوال"
         else -> "يُستحبّ صيام ${fastName(eve)}"
-    }
+    } + eve.dateNote
 
     /** Why [eve] gets no reminder. */
     fun blockLine(context: Context, eve: Eve, now: Instant): String? {
@@ -323,21 +326,22 @@ object FastingReminder {
         val about = if (eve.occasion != null) " بصيام ${fastName(eve)}" else ""
         val fast = dayName(eve.fastDay.dayOfWeek)
         val why = when {
-            !verdict.margin -> when (block) {
+            !verdict.margin && !verdict.estimated && !verdict.abroad -> when (block) {
                 FastingBlock.RAMADAN -> return "لا نذكّرك في رمضان، فصيامه فرض."
                 FastingBlock.EID_FITR -> "ف$fast عيد الفطر ولا يُصام."
                 FastingBlock.EID_ADHA -> "ف$fast عيد الأضحى ولا يُصام."
                 FastingBlock.TASHRIQ -> "ف$fast من أيام التشريق ولا يُصام."
             }
             verdict.abroad -> when (block) {
-                FastingBlock.RAMADAN -> "فقد يكون $fast أول رمضان في البلد الذي أنت فيه."
-                FastingBlock.TASHRIQ -> "فقد يكون $fast من أيام التشريق في البلد الذي أنت فيه."
-                else -> "فقد يكون $fast يوم عيد في البلد الذي أنت فيه."
+                FastingBlock.RAMADAN -> "فقد يوافق $fast يومًا من رمضان في بلدك."
+                FastingBlock.TASHRIQ -> "فقد يكون $fast من أيام التشريق في بلدك."
+                else -> "فقد يكون $fast يوم عيد في بلدك."
             }
             else -> when (block) {
-                FastingBlock.RAMADAN -> "فقد يكون $fast أول رمضان، ولم يُعلَن موعده بعد."
-                FastingBlock.TASHRIQ -> "فقد يكون $fast من أيام التشريق، ولم يُعلَن موعد العيد بعد."
-                else -> "فقد يكون $fast يوم العيد، ولم يُعلَن موعده بعد."
+                FastingBlock.RAMADAN -> "فقد يوافق $fast يومًا من رمضان."
+                FastingBlock.TASHRIQ -> "فقد يكون $fast من أيام التشريق."
+                FastingBlock.EID_FITR -> "فقد يكون $fast عيد الفطر."
+                FastingBlock.EID_ADHA -> "فقد يكون $fast عيد الأضحى."
             }
         }
         return "لن نذكّرك ${eveWords(context, eve, now)}$about، $why"
@@ -366,13 +370,13 @@ object FastingReminder {
                 FastingBlock.EID_FITR -> "عيد الفطر"
                 else -> "أول ذي الحجة"
             }
-            lines += "سنذكّرك بصيام ${fastName(held)} بعد أن يُعلَن $announcement."
+            lines += "ننتظر وصول إعلان $announcement لتحديد موعد تذكير صيام ${fastName(held)}."
         }
         if (next != null) lines += when {
             next.remindAt != null && now >= next.remindAt -> title(context, next, now) + "."
             eves.first().paused ->
-                "أوقفنا التذكير أسبوعًا، وسنذكّرك من جديد ${eveWords(context, next, now)} بعد صلاة المغرب بصيام ${fastName(next)}."
-            else -> "نذكّرك ${eveWords(context, next, now)} بعد صلاة المغرب بصيام ${fastName(next)}."
+                "أوقفنا التذكير أسبوعًا، وسنذكّرك من جديد ${eveWords(context, next, now)} بعد صلاة المغرب بصيام ${fastName(next)}${next.dateNote}."
+            else -> "نذكّرك ${eveWords(context, next, now)} بعد صلاة المغرب بصيام ${fastName(next)}${next.dateNote}."
         }
         // Past midnight the blocked day has begun: its evening is over, so there is nothing to explain.
         before.firstOrNull { !it.verdict.allowed && it.fastDay != today && !pending(it) }?.let { blocked ->
@@ -728,10 +732,6 @@ object FastingReminder {
         }
     }
 
-    internal fun refreshRepair(context: Context) {
-        RamadanOverrideChecker.startPollingIfNeeded()
-        refresh(context)
-    }
 }
 
 class FastingReminderReceiver : BroadcastReceiver() {
@@ -753,7 +753,7 @@ class FastingReminderReceiver : BroadcastReceiver() {
 /** Twice a day: a reminder an OEM held back is still shown before Fajr, and the next one is armed again. */
 class FastingRepairWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        FastingReminder.refreshRepair(applicationContext)
+        FastingReminder.refresh(applicationContext)
         Result.success()
     } catch (_: Exception) {
         Result.retry()

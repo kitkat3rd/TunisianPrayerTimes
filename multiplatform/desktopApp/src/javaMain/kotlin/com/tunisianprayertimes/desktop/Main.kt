@@ -39,6 +39,10 @@ import com.tunisianprayertimes.adhkar.MushafPassages
 import com.tunisianprayertimes.platform.*
 import com.tunisianprayertimes.ui.Strings
 import com.tunisianprayertimes.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import java.awt.MenuItem
 import java.awt.PopupMenu
 import java.awt.SystemTray
@@ -74,13 +78,16 @@ fun main() {
     PrayerDataLoader.init(dataDir)
     GouvernoratLoader.init(dataDir)
 
-    // Start Ramadan override polling if near a moon-sighting event
-    RamadanOverrideChecker.startPollingIfNeeded()
-
     // Start background silence scheduler
     val silenceSchedulerHandle = startBackgroundSilenceScheduler()
 
     application {
+        LaunchedEffect(Unit) {
+            while (isActive) {
+                withContext(Dispatchers.IO) { RamadanOverrideChecker.refreshIfDue() }
+                delay(TimeUnit.MINUTES.toMillis(15))
+            }
+        }
         var isVisible by remember { mutableStateOf(true) }
         val windowState = rememberWindowState(width = 500.dp, height = 900.dp)
 
@@ -391,11 +398,6 @@ fun DesktopMainScreen() {
                     Preferences.setEnabled(enabled)
                 }
             )
-
-            // Ramadan badge
-            if (RamadanDetector.isRamadan()) {
-                RamadanBadge()
-            }
 
             // Manual silence
             ManualSilenceCard(
@@ -1615,22 +1617,6 @@ private fun AutoSilenceCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
             )
         }
     }
-}
-
-@Composable
-private fun RamadanBadge() {
-    Text(
-        text = Strings.RAMADAN_ACTIVE,
-        fontSize = 14.sp,
-        color = Gold,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp)
-            .background(RamadanBg, RoundedCornerShape(8.dp))
-            .padding(12.dp)
-    )
 }
 
 @Composable

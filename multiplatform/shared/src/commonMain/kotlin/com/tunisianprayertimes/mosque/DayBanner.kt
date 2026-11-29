@@ -9,12 +9,12 @@ import java.time.LocalDateTime
 /** What a mosque screen says about the day, beyond its prayers. */
 sealed interface DayBanner {
     /** A day or night of Ramadan; [countdown] is null when no fast is running or ahead (the last evening). */
-    data class Ramadan(val countdown: FastCountdown?) : DayBanner
+    data class Ramadan(val countdown: FastCountdown?, val estimated: Boolean = false) : DayBanner
 
     /** An Eid day; [prayerAt] until the Eid prayer has begun. */
     data class Eid(val prayer: Prayer, val prayerAt: LocalDateTime?) : DayBanner
 
-    data object Arafah : DayBanner
+    data class Arafah(val estimated: Boolean = false) : DayBanner
 }
 
 /** Time left until suhoor ends (Fajr) or until iftar (Maghrib). */
@@ -37,13 +37,12 @@ object DayBanners {
         eidPrayerAt: LocalDateTime? = null,
     ): DayBanner? {
         val date = now.toLocalDate()
-        if (today.isEid) {
-            val prayer = if (today.isEidFitr) Prayer.AID_FITR else Prayer.AID_ADHA
+        today.confirmedEidPrayer?.let { prayer ->
             return DayBanner.Eid(prayer, eidPrayerAt?.takeIf { now.isBefore(it) })
         }
-        if (today.isArafah) return DayBanner.Arafah
+        if (today.isArafah) return DayBanner.Arafah(today.hijri.isEstimated)
         if (!today.isRamadan && !tomorrow.isRamadan) return null
-        if (times == null) return if (today.isRamadan) DayBanner.Ramadan(null) else null
+        if (times == null) return if (today.isRamadan) DayBanner.Ramadan(null, today.hijri.isEstimated) else null
         val fajr = date.atTime(times.fajr.hour, times.fajr.minute)
         val maghrib = date.atTime(times.maghrib.hour, times.maghrib.minute)
         val countdown = when {
@@ -53,7 +52,8 @@ object DayBanners {
             tomorrow.isRamadan -> tomorrowFajr(date.plusDays(1), tomorrowTimes)?.let { FastCountdown(FastCountdown.Kind.SUHOOR_ENDS, it) }
             else -> null
         }
-        return DayBanner.Ramadan(countdown)
+        val fastDay = if (!now.isBefore(maghrib) && tomorrow.isRamadan) tomorrow else today
+        return DayBanner.Ramadan(countdown, fastDay.hijri.isEstimated)
     }
 
     private fun tomorrowFajr(date: LocalDate, times: DayPrayerTimes?): LocalDateTime? =

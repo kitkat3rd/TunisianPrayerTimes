@@ -1,7 +1,7 @@
 package com.tunisianprayertimes.platform
 
 import com.tunisianprayertimes.*
-import java.io.File
+import java.nio.file.Paths
 import java.util.prefs.Preferences as JavaPreferences
 
 /**
@@ -9,6 +9,9 @@ import java.util.prefs.Preferences as JavaPreferences
  */
 actual object Preferences {
     private val prefs = JavaPreferences.userNodeForPackage(Preferences::class.java)
+    private val dateCache = VerifiedDateFile(Paths.get(System.getProperty("user.home"), ".tunisianprayertimes")) {
+        IslamicDateSigningKey.publicKeyDer
+    }
 
     private const val DEFAULT_DELEGATION_ID = 615
     private const val DEFAULT_MANUAL_SILENCE_DURATION_MINUTES = 30
@@ -138,18 +141,17 @@ actual object Preferences {
         prefs.flush()
     }
 
-    actual fun getRamadanOverrideJson(): String? = prefs.get("ramadan_override_json", null)
-    actual fun getOfficialIslamicDatesJson(hijriYear: Int): String? =
-        prefs.get("official_islamic_dates_$hijriYear", null)
-    actual fun setOfficialIslamicDatesJson(hijriYear: Int, json: String) {
-        prefs.put("official_islamic_dates_$hijriYear", json)
+    actual fun getVerifiedIslamicDates(hijriYear: Int): String? = dateCache.read(hijriYear)
+
+    actual fun setVerifiedIslamicDates(years: Map<Int, String>) = dateCache.commit(years)
+
+    actual fun getOfficialDateRefreshAttempt(hijriYear: Int): String? =
+        prefs.get("official_date_refresh_$hijriYear", null)
+    actual fun setOfficialDateRefreshAttempt(hijriYear: Int, value: String) {
+        prefs.put("official_date_refresh_$hijriYear", value)
         prefs.flush()
     }
-    actual fun setRamadanOverrideJson(json: String?) {
-        if (json != null) prefs.put("ramadan_override_json", json)
-        else prefs.remove("ramadan_override_json")
-        prefs.flush()
-    }
+
     actual fun getManualIslamicDatesJson(): String? = prefs.get("manual_islamic_dates_json", null)
     actual fun setManualIslamicDatesJson(json: String?) {
         if (json != null) prefs.put("manual_islamic_dates_json", json)

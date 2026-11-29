@@ -15,94 +15,96 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Real URL selection, response parsing, fallback and cleanup with an offline HTTP transport. */
+/** Exercises the real v2 request and signature parser using an offline HTTP transport. */
 class OfficialDateFetchTest {
+    private val signer = TestDateSigner()
     private val previousTransport = RamadanOverrideChecker.openConnection
-    private val previousReporter = RamadanOverrideChecker.analyticsReporter
-    private lateinit var environment: OfficialDateTestEnvironment
     private val requests = mutableListOf<FakeConnection>()
-    private val reports = mutableListOf<RamadanOverrideChecker.FetchReport>()
-    private var response: (URL) -> FakeConnection = { throw AssertionError("Unexpected request: $it") }
+    private var response: (URL) -> FakeConnection = { error("Unexpected request: $it") }
 
     @BeforeTest fun setup() {
-        environment = OfficialDateTestEnvironment()
         RamadanOverrideChecker.openConnection = { url -> response(url).also { requests += it } }
-        RamadanOverrideChecker.analyticsReporter = { reports += it }
     }
 
     @AfterTest fun cleanup() {
         RamadanOverrideChecker.openConnection = previousTransport
-        RamadanOverrideChecker.analyticsReporter = previousReporter
-        environment.close()
     }
 
-    @Test
-    fun fetchUsesRequestedYearAndPublishesTheActualResponseThroughAppConsumers() {
-        val payload = checkNotNull(javaClass.getResourceAsStream("/islamic-calendar/1447.json"))
-            .bufferedReader().use { it.readText() }
-        response = { FakeConnection(it, payload = payload) }
-        val record = assertNotNull(RamadanOverrideChecker.fetchOverride())
-        assertEquals(1, requests.size)
-        assertTrue(requests.single().url.path.endsWith("/data/official-islamic-dates/1447.json"))
-        assertEquals(10_000, requests.single().connectTimeout)
-        assertEquals(15_000, requests.single().readTimeout)
-        assertEquals("GET", requests.single().requestMethod)
-        assertTrue(requests.single().disconnected)
-        OfficialIslamicDates.record(record)
-        assertEquals(LocalDate.of(2026, 3, 20), RamadanOverrideChecker.getEidFitrDate())
-        assertEquals(HijriCalendarDate(1447, 12, 10, false),
-            OfficialIslamicDates.calendar().date(LocalDate.of(2026, 5, 27)))
-        assertEquals("2026-02-18T20:00:00Z", record.ramadanStartUpdated)
-        assertEquals("success", reports.single().result)
-    }
+    private fun fetch(year: Int = 1447) = RamadanOverrideChecker.fetchVerifiedYear(year, signer.publicKeyDer)
 
     @Test
-    fun newYearRequestDoesNotReuseThePreviousYearsEndpoint() {
-        RamadanOverrideChecker.testDateOverride = LocalDate.of(2027, 2, 10)
-        response = { FakeConnection(it, payload = """{"hijriYear":1448,"ramadanStart":"2027-02-08"}""") }
-        assertEquals(1448, RamadanOverrideChecker.fetchOverride()?.hijriYear)
-        assertTrue(requests.single().url.path.endsWith("/data/official-islamic-dates/1448.json"))
-    }
-
-    @Test
-    fun missingPrimaryFallsBackToLegacyAndDisconnectsBothConnections() {
-        response = { url ->
-            if (url.path.contains("/data/")) FakeConnection(url, status = 404)
-            else FakeConnection(url, payload = """{"hijriYear":1447,"ramadanStart":"2026-02-19"}""")
+    fun onlyTheVersionedEndpointIsRequestedAndItsSignedRecordDrivesTheCalendar() {
+        val envelope = signer.envelope(ramadan = "2026-02-19", fitr = "2026-03-20", adha = "2026-05-27")
+        response = { FakeConnection(it, payload = envelope) }
+        val environment = OfficialDateTestEnvironment(
+            verifyEnvelope = { raw, year -> SignedIslamicDateRecord.verify(raw, year, signer.publicKeyDer) },
+            fetchYear = ::fetch,
+        )
+        try {
+            OfficialIslamicDates.loadYear(1447)
+            val connection = requests.single()
+            assertEquals("https://kitkat3rd.github.io/TunisianPrayerTimes/data/official-islamic-dates/v2/1447.json",
+                connection.url.toExternalForm())
+            assertEquals("GET", connection.requestMethod)
+            assertTrue(connection.connectTimeout > 0 && connection.readTimeout > 0)
+            assertTrue(connection.disconnected)
+            assertEquals(envelope, environment.savedYears[1447])
+            assertEquals(LocalDate.of(2026, 3, 20), RamadanOverrideChecker.getEidFitrDate())
+            assertEquals(HijriCalendarDate(1447, 12, 10, false),
+                OfficialIslamicDates.calendar().date(LocalDate.of(2026, 5, 27)))
+            environment.restart()
+            OfficialIslamicDates.loadCachedDates()
+            assertFalse(OfficialIslamicDates.calendar().month(1447, 12).isEstimated)
+            assertEquals(1, requests.size)
+            response = { FakeConnection(it, timeout = true) }
+            assertFalse(OfficialIslamicDates.loadYear(1447))
+            assertEquals(2, requests.size)
+            assertTrue(requests.last().disconnected)
+            assertEquals(envelope, environment.savedYears[1447])
+            assertFalse(OfficialIslamicDates.calendar().month(1447, 12).isEstimated)
+        } finally {
+            environment.close()
         }
-        assertEquals(LocalDate.of(2026, 2, 19), RamadanOverrideChecker.fetchOverride()?.ramadanStart)
-        assertEquals(2, requests.size)
-        assertTrue(requests.last().url.path.endsWith("/ramadan-override-1447.json"))
-        assertTrue(requests.all { it.disconnected })
-        assertEquals("success", reports.single().result)
     }
 
     @Test
-    fun wrongYearAndMalformedResponsesCannotReplaceAnOfflineCorrection() {
-        OfficialIslamicDates.importJson("""{"hijriYear":1447,"ramadanStart":"2026-02-19"}""")
-        response = { url ->
-            FakeConnection(url, payload = if (url.path.contains("/data/"))
-                """{"hijriYear":1448,"ramadanStart":"2027-02-08"}""" else "not json")
-        }
-        assertNull(RamadanOverrideChecker.fetchOverride())
-        assertTrue(requests.all { it.disconnected })
-        assertEquals(LocalDate.of(2026, 2, 19), OfficialIslamicDates.cachedForYear(1447)?.ramadanStart)
-        assertEquals("parse_error", reports.single().result)
+    fun theRequestedYearIsCheckedAgainstTheSignedPayload() {
+        val year = 1448
+        response = { FakeConnection(it, payload = signer.envelope(year = year, ramadan = "2027-02-08")) }
+        assertEquals(year, assertNotNull(fetch(year)).year)
+        assertTrue(requests.single().url.path.endsWith("/v2/1448.json"))
+        assertNull(fetch(1447))
     }
 
     @Test
-    fun timedOutBodiesReleaseConnectionsAndASecondAttemptCanSucceed() {
-        response = { FakeConnection(it, timeout = true) }
-        assertNull(RamadanOverrideChecker.fetchOverride())
-        assertEquals(2, requests.size)
-        assertTrue(requests.all { it.disconnected })
-        assertEquals("network_error", reports.single().result)
+    fun aBuildWithoutAConfiguredSigningKeyDoesNotFetchAnUnsignedDate() {
+        assertNull(RamadanOverrideChecker.fetchVerifiedYear(1447, publicKeyDer = null))
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun aMissingOrInvalidSignedFileCannotTriggerAnUnsignedFallback() {
+        response = { FakeConnection(it, status = 404) }
+        assertNull(fetch())
         response = { FakeConnection(it, payload = """{"hijriYear":1447,"eidFitrDate":"2026-03-20"}""") }
-        assertNotNull(RamadanOverrideChecker.fetchOverride())
+        assertNull(fetch())
+        response = { FakeConnection(it, payload = TestDateSigner().envelope(fitr = "2026-03-20")) }
+        assertNull(fetch())
         assertEquals(3, requests.size)
-        assertTrue(requests.last().disconnected)
-        assertFalse(reports.last().cacheUsed)
-        assertEquals("success", reports.last().result)
+        assertTrue(requests.all { it.url.path.endsWith("/v2/1447.json") && it.disconnected })
+    }
+
+    @Test
+    fun oversizeAndTimedOutBodiesReleaseConnectionsAndASubsequentAttemptCanSucceed() {
+        response = { FakeConnection(it, timeout = true) }
+        assertNull(fetch())
+        // JSON whitespace before a valid envelope must still count toward the download bound.
+        response = { FakeConnection(it, payload = " ".repeat(1024 * 1024) + signer.envelope()) }
+        assertNull(fetch())
+        response = { FakeConnection(it, payload = signer.envelope(fitr = "2026-03-20")) }
+        assertNotNull(fetch())
+        assertEquals(3, requests.size)
+        assertTrue(requests.all { it.disconnected })
     }
 
     private class FakeConnection(
@@ -117,7 +119,7 @@ class OfficialDateFetchTest {
         override fun disconnect() { disconnected = true }
         override fun getResponseCode() = status
         override fun getInputStream(): InputStream {
-            if (timeout) throw SocketTimeoutException("Offline timeout fixture")
+            if (timeout) throw SocketTimeoutException("Test timeout")
             return ByteArrayInputStream(payload.toByteArray(Charsets.UTF_8))
         }
     }

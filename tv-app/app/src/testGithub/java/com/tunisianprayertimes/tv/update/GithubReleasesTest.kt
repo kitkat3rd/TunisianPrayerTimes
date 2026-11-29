@@ -6,7 +6,7 @@ import org.junit.Test
 
 class GithubReleasesTest {
 
-    private val base = "https://github.com/bsafwen/TunisianPrayerTimes/releases/download"
+    private val base = "https://github.com/kitkat3rd/TunisianPrayerTimes/releases/download"
 
     private fun release(tag: String, asset: String, draft: Boolean = false, prerelease: Boolean = false, digest: String? = null, url: String? = null) = """
         {"tag_name":"$tag","draft":$draft,"prerelease":$prerelease,
@@ -41,6 +41,24 @@ class GithubReleasesTest {
     }
 
     @Test
+    fun theListingAndSavedCandidateUseTheSameRepositoryTagAndFile() {
+        val name = "TunisianPrayerTimesTV-github-2.0-20.apk"
+        val url = "$base/tv-v2.0/$name"
+        assertEquals(url, GithubReleases.downloadUrl("2.0", 20))
+        for (wrong in listOf(
+            url.replace("kitkat3rd", "bsafwen"),
+            url.replace("TunisianPrayerTimes/releases", "Other/releases"),
+            url.replace("tv-v2.0/", "tv-v1.0/"),
+            "$url/../other.apk",
+        )) {
+            assertNull(GithubReleases.newest("[" + release("tv-v2.0", name, url = wrong) + "]", 1))
+        }
+        assertNull(GithubReleases.newest("[" + release("tv-v1.0", name, url = url) + "]", 1))
+        assertNull(GithubReleases.downloadUrl("../other", 20))
+        assertNull(GithubReleases.downloadUrl("2.0", -1))
+    }
+
+    @Test
     fun aPageTellsHowManyReleasesItHeldSoTheCheckKnowsWhetherToReadOnFrom() {
         val phoneOnly = GithubReleases.page("[" + (1..100).joinToString(",") { release("v2.$it", "TunisianPrayerTimes-v2.$it.apk") } + "]")!!
         assertEquals(100, phoneOnly.size)
@@ -48,15 +66,15 @@ class GithubReleasesTest {
         val mixed = GithubReleases.page("[" + release("tv-v1.4", "TunisianPrayerTimesTV-github-1.4-14.apk") + "]")!!
         assertEquals(14, GithubReleases.newest(phoneOnly.tvReleases + mixed.tvReleases, 10)!!.versionCode)
         assertNull(GithubReleases.page("""{"message":"API rate limit exceeded"}"""))
-        assertEquals("https://api.github.com/repos/bsafwen/TunisianPrayerTimes/releases?per_page=100&page=2", GithubReleases.pageUrl(2))
+        assertEquals("https://api.github.com/repos/kitkat3rd/TunisianPrayerTimes/releases?per_page=100&page=2", GithubReleases.pageUrl(2))
     }
 
     @Test
     fun theReleaseDateIsKeptForTheWaitBeforeANightInstall() {
         val json = """[{"tag_name":"tv-v1.5","published_at":"2026-09-20T10:00:00Z",
-            "assets":[{"name":"TunisianPrayerTimesTV-github-1.5-15.apk","size":1,"browser_download_url":"$base/tv-v1.5/x.apk"}]}]"""
+            "assets":[{"name":"TunisianPrayerTimesTV-github-1.5-15.apk","size":1,"browser_download_url":"$base/tv-v1.5/TunisianPrayerTimesTV-github-1.5-15.apk"}]}]"""
         assertEquals(1_789_898_400_000L, GithubReleases.newest(json, 1)!!.publishedAt)
         assertNull(GithubReleases.newest("[" + release("tv-v1.5", "TunisianPrayerTimesTV-github-1.5-15.apk") + "]", 1)!!.publishedAt)
-        assertEquals("https://api.github.com/repos/bsafwen/TunisianPrayerTimes/releases?per_page=20", GithubReleases.FIRST_PAGE_URL)
+        assertEquals("https://api.github.com/repos/kitkat3rd/TunisianPrayerTimes/releases?per_page=20", GithubReleases.FIRST_PAGE_URL)
     }
 }

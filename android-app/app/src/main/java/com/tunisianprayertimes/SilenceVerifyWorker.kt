@@ -83,7 +83,6 @@ class SilenceVerifyWorker(
             SilenceCoordinator.recover(app)
             MosqueSilenceMonitor.reconcile(app)
         }
-        RamadanOverrideChecker.startPollingIfNeeded()
         SilenceScheduler.scheduleAll(app)
         AnalyticsTracker.scheduleRefreshResult(
             context = app,

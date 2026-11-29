@@ -2,6 +2,7 @@ package com.tunisianprayertimes.silence
 
 import com.tunisianprayertimes.DelayMode
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.SilenceMode
 import java.time.Duration
@@ -104,8 +105,9 @@ object SilenceEndpoints {
     val TUNISIA_DHUHR_START: LocalTime = LocalTime.of(12, 40)
     val TUNISIA_DHUHR_END: LocalTime = LocalTime.of(13, 15)
 
-    /** An unset end of a prayer without a D12 default, never produced by the phone, which stores its own defaults. */
+    /** Default duration of an ordinary unedited silence window. */
     const val DEFAULT_MINUTES = 30
+    const val RAMADAN_ISHA_MINUTES = 90
 
     /** The adhan offset of a fixed end saved before the offset was stored: D12's adhan + 45. */
     const val FALLBACK_OFFSET_MINUTES = DHUHR_END_MINUTES
@@ -116,7 +118,7 @@ object SilenceEndpoints {
      * at 13:15 or 45 min after Jumu'a, whichever is later (a mosque's Jumu'a an hour before Asr keeps 45 min).
      * [inm] is true for a Tunisian delegation.
      */
-    fun withDefaults(rule: SilenceRule, prayer: Prayer, inm: Boolean): SilenceRule {
+    fun withDefaults(rule: SilenceRule, prayer: Prayer, inm: Boolean, ramadanNight: RamadanNight = RamadanNight.ORDINARY): SilenceRule {
         val dhuhrOrJumua = prayer == Prayer.DHUHR || prayer == Prayer.JOMOAA
         val start = if (rule.start != SilenceStart.Unset) rule.start else when {
             prayer == Prayer.DHUHR && inm -> SilenceStart.Clock(TUNISIA_DHUHR_START)
@@ -127,6 +129,7 @@ object SilenceEndpoints {
             prayer == Prayer.JOMOAA && inm -> SilenceEnd.Clock(TUNISIA_DHUHR_END, DHUHR_END_MINUTES, atLeastAdhanMinutes = DHUHR_END_MINUTES)
             dhuhrOrJumua && inm -> SilenceEnd.Clock(TUNISIA_DHUHR_END, DHUHR_END_MINUTES)
             dhuhrOrJumua -> SilenceEnd.FromAdhan(DHUHR_END_MINUTES)
+            prayer == Prayer.ISHA && inm && ramadanNight != RamadanNight.ORDINARY -> SilenceEnd.FromStart(RAMADAN_ISHA_MINUTES)
             else -> SilenceEnd.FromStart(DEFAULT_MINUTES)
         }
         return SilenceRule(start, end)

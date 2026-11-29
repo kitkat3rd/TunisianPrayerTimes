@@ -13,6 +13,7 @@ on:
       - "data/official-islamic-dates/**"
       - "test-data/**"
       - "build-logic/**"
+      - "release.sh"
       - ".github/workflows/android-tests.yml"
   pull_request:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - "data/official-islamic-dates/**"
       - "test-data/**"
       - "build-logic/**"
+      - "release.sh"
       - ".github/workflows/android-tests.yml"
 
 env:
@@ -78,6 +80,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+
+      - name: Check when a phone release needs a Play bundle
+        run: python3 ../build-logic/tests/test_phone_release.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5

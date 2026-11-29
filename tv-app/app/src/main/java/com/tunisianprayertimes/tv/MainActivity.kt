@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -36,10 +37,10 @@ import androidx.compose.ui.platform.LocalContext
 import com.tunisianprayertimes.DayPrayerTimes
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerFormulaSettings
-import com.tunisianprayertimes.HijriLabels
 import com.tunisianprayertimes.IslamicDays
 import com.tunisianprayertimes.ManualIslamicDateOverrides
 import com.tunisianprayertimes.OfficialIslamicDates
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.RamadanOverrideChecker
 import com.tunisianprayertimes.mosque.DayBanner
 import com.tunisianprayertimes.mosque.DayBanners
@@ -435,7 +436,7 @@ private fun TvApp(
 
     // Tunisia's time from the guarded device clock, on the second. Every screen of the prayer flow
     // is derived from it, so a restart or a clock change lands on the right screen.
-    val clockStore = remember { PrefsClockStore(context) }
+    val clockStore = (activity.application as TvApplication).clockStore
     val clock = remember {
         // Read once: a process never outlives its boot.
         val boot = BootId.current(context)
@@ -498,7 +499,7 @@ private fun TvApp(
             afterSalahMinutes = minutes.coerceIn(FlowTiming().afterSalahMinutes, FlowTiming.MAX_AFTER_SALAH_MINUTES),
         )
     }
-    val events = remember(todayTimes, yesterdayTimes, schedule, islamicDays, timing) {
+    val scheduledEvents = remember(todayTimes, yesterdayTimes, schedule, islamicDays, timing) {
         val yesterday = today.minusDays(1)
         listOfNotNull(
             yesterdayTimes?.let { PrayerFlow.eventsFor(yesterday, it, schedule, islamicDays[yesterday], timing, nextDay = islamicDay) },
@@ -508,9 +509,10 @@ private fun TvApp(
     // The running prayer is kept as it started, so a change of settings or a clock put back by a few
     // minutes never replays its countdown or its black screen; an impossible clock runs no prayer at all.
     val flowPin = remember { AtomicReference<RunningPrayer.Pin?>(null) }
-    val running = RunningPrayer.stateAt(now, events, flowPin.get(), clockPlausible = reading.trust != ClockTrust.IMPLAUSIBLE)
+    val running = RunningPrayer.stateAt(now, scheduledEvents, flowPin.get(), reading.trust != ClockTrust.IMPLAUSIBLE, schedule)
     SideEffect { flowPin.set(running.pin) }
     val flow = running.state
+    val events = remember(scheduledEvents, running.pin?.event) { RunningPrayer.timesAsStarted(scheduledEvents, running.pin) }
     val iqamahTimes: Map<Prayer, LocalTime> = remember(events, today) {
         events.filter { it.adhanAt.toLocalDate() == today }.associate { it.prayer to it.iqamahAt.toLocalTime() }
     }
@@ -538,22 +540,23 @@ private fun TvApp(
     val minute = now.truncatedTo(ChronoUnit.MINUTES)
     val sky = remember(minute, todayTimes, withSky) { if (withSky) Sky.at(minute, todayTimes) else null }
 
-    // Offline, a Ramadan or Eid date a few days ahead is still the estimate: the admin is asked to confirm it.
-    val estimatedDate = remember(minute, manualDates, officialDates) { EstimatedDates.pending(today, WeatherRepository.isOnline(context)) }
+    // Use this TV's saved reminder choice and the national decision for each event.
+    var dateReminderVersion by remember { mutableIntStateOf(0) }
+    val dateNotices = remember(today, manualDates, officialDates, dateReminderVersion) {
+        EstimatedDates.pending(today, prefs)
+    }
 
     // Gouvernorats for setup/settings
     val gouvernorats = remember { gouvernoratRepo.loadAll() }
     val gouvernoratName = remember(gouvernorats, delegationId) { gouvernorats.findDelegation(delegationId)?.first?.nomAr }
 
-    // The official Ramadan and Eid dates are polled only in the few days around an announcement, and
-    // the process can run for weeks (a box put in standby every night misses the nightly restart): the
-    // poller is asked again each day, on each return to the screen, and when the network comes back.
-    // It starts one poller at most.
-    var networkBacks by remember { mutableIntStateOf(0) }
-    LaunchedEffect(today, activity.resumes, networkBacks) {
-        // Its windows follow the screen's date: the guard's correction of a wrong device clock.
-        RamadanOverrideChecker.todayProvider = { correctedToday(clockStore, Instant.now()) }
-        withContext(Dispatchers.IO) { runCatching { RamadanOverrideChecker.startPollingIfNeeded() } }
+    // Check for corrections while the display is visible. The shared store decides when a fetch is due.
+    var dateNetwork by remember { mutableStateOf<Pair<Network, Boolean>?>(null) }
+    val dateCheckTime = if (reading.trust == ClockTrust.IMPLAUSIBLE) null else minute.withMinute(minute.minute / 15 * 15)
+    LaunchedEffect(dateCheckTime, activity.resumes, dateNetwork) {
+        if (dateCheckTime != null && activity.isResumed && WeatherRepository.hasInternet(context)) {
+            withContext(Dispatchers.IO) { RamadanOverrideChecker.refreshIfDue() }
+        }
     }
 
     // The mosque's images (copied from USB keys) and written announcements. In safe mode none are
@@ -642,10 +645,9 @@ private fun TvApp(
 
     // After Isha the hall empties: a dim clock and the Fajr time on black until shortly before Fajr.
     val nextFajrEvent = NightWindow.nextFajr(now, events + tomorrowEvents)
-    val lastIshaIqamah = NightWindow.lastIshaIqamah(now, events)
-    // Tarawih follow Isha on the nights before a fast (the Hijri day begins at sunset).
-    val ramadanNight = lastIshaIqamah?.let { islamicDays[it.toLocalDate().plusDays(1)]?.isRamadan } == true
-    val isNight = NightWindow.isNight(now, lastIshaIqamah, nextFajrEvent?.adhanAt, ramadanNight, nightScreenEnabled)
+    val lastIsha = NightWindow.lastIsha(now, events)
+    val ramadanNight = lastIsha != null && lastIsha.ramadanNight != RamadanNight.ORDINARY
+    val isNight = NightWindow.isNight(now, lastIsha?.iqamahAt, nextFajrEvent?.adhanAt, ramadanNight, nightScreenEnabled)
     val eidMorning = EidMorning.isShown(
         now, banner,
         fajrDoneAt = events.firstOrNull { it.prayer == Prayer.FAJR && it.adhanAt.toLocalDate() == today }?.afterSalahEndAt,
@@ -727,12 +729,7 @@ private fun TvApp(
     // Set further down, where the admin's presence is known: no night install or restart under the admin's
     // hands (settings, the phone's session, a key's offer or its copy).
     val adminHere = remember { AtomicBoolean(false) }
-    val lastIsha = events.filter { it.prayer == Prayer.ISHA && !it.iqamahAt.isAfter(now) }.maxOfOrNull { it.iqamahAt }
-    val nextFajr = listOfNotNull(
-        todayTimes?.let { today.atTime(it.fajr.hour, it.fajr.minute) },
-        tomorrowTimes?.let { today.plusDays(1).atTime(it.fajr.hour, it.fajr.minute) },
-    ).firstOrNull { it.isAfter(now) }
-    val quietHours by rememberUpdatedState(MaintenanceRestart.isDue(now, Duration.ofDays(1), flow.phase, lastIsha, nextFajr, ramadanNight))
+    val quietHours by rememberUpdatedState(MaintenanceRestart.isDue(now, Duration.ofDays(1), flow.phase, lastIsha?.iqamahAt, nextFajrEvent?.adhanAt, ramadanNight))
     LaunchedEffect(Unit) {
         while (true) {
             delay(UPDATE_TICK_MILLIS)
@@ -874,12 +871,7 @@ private fun TvApp(
     LaunchedEffect(now.minute) {
         if (currentScreen != Screen.Display || !activity.isResumed) return@LaunchedEffect
         val uptime = Duration.ofMillis(SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
-        val lastIsha = events.filter { it.prayer == Prayer.ISHA && !it.iqamahAt.isAfter(now) }.maxOfOrNull { it.iqamahAt }
-        val nextFajr = listOfNotNull(
-            todayTimes?.let { today.atTime(it.fajr.hour, it.fajr.minute) },
-            tomorrowTimes?.let { today.plusDays(1).atTime(it.fajr.hour, it.fajr.minute) },
-        ).firstOrNull { it.isAfter(now) }
-        if (MaintenanceRestart.isDue(now, uptime, flow.phase, lastIsha, nextFajr, ramadanNight, adminBusy = adminHere.get())) {
+        if (MaintenanceRestart.isDue(now, uptime, flow.phase, lastIsha?.iqamahAt, nextFajrEvent?.adhanAt, ramadanNight, adminBusy = adminHere.get())) {
             activity.kiosk.eventLog.append(KioskEvent.MAINT_RESTART, "uptime ${uptime.toHours()} h")
             KioskController.relaunch(activity)
         }
@@ -948,8 +940,15 @@ private fun TvApp(
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 timeChecks.trySend(Unit)
-                networkBacks++
                 linkChanges++
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    dateNetwork = network to capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                } else if (dateNetwork?.first == network) {
+                    dateNetwork = null
+                }
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
@@ -957,6 +956,7 @@ private fun TvApp(
             }
 
             override fun onLost(network: Network) {
+                if (dateNetwork?.first == network) dateNetwork = null
                 linkChanges++
             }
         }
@@ -1050,7 +1050,7 @@ private fun TvApp(
         usbWaiting && (usbFound != null || usbMedia != null) -> TvStrings.USB_WAITING
         // Not confirmed, offline, on a box in another zone: where the admin answers.
         reading.trust == ClockTrust.UNVERIFIED -> TvStrings.CLOCK_UNVERIFIED_MARK
-        estimatedDate != null -> TvStrings.estimatedDateMark(estimatedDate.first)
+        dateNotices.isNotEmpty() -> dateNotices.first().wallMark
         else -> null
     }
 
@@ -1068,7 +1068,7 @@ private fun TvApp(
             clockTrusted = reading.trust != ClockTrust.IMPLAUSIBLE,
             times = todayTimes,
             iqamahTimes = iqamahTimes,
-            hijriLabel = HijriLabels.dateLabel(islamicDay.hijri),
+            hijriLabel = TvStrings.hijriDate(islamicDay.hijri),
             banner = banner?.let { dayBannerLines(it, now) }?.let { (title, detail) -> listOfNotNull(title, detail).joinToString(" · ") },
             flow = flow,
             weather = weather.takeIf { weatherEnabled },
@@ -1252,6 +1252,11 @@ private fun TvApp(
                     writtenAnnouncementCount = textAnnouncements.count { it.isShownOn(today) },
                     currentThemeId = currentThemeId,
                     today = today,
+                    dateNotices = dateNotices,
+                    onDismissDateReminder = { notice ->
+                        prefs.dismissDateReminder(notice.year, notice.event, notice.value.date)
+                        dateReminderVersion++
+                    },
                     onMosqueNameChanged = { name ->
                         prefs.mosqueName = name
                         mosqueName = name
@@ -1327,7 +1332,7 @@ private fun TvApp(
                                     kioskRows = {
                                         healthRows(KioskReport.collect(context, activity.kiosk, activity.safeMode, android.os.Process.getStartElapsedRealtime())) +
                                             clockSnapshot.get()?.rows().orEmpty() + updateRows(updater.status, context.packageName) +
-                                            EstimatedDates.rows(dashboardLive.get()?.let { EstimatedDates.pending(it.now.toLocalDate(), WeatherRepository.isOnline(context)) }) +
+                                            dashboardLive.get()?.let { EstimatedDates.pending(it.now.toLocalDate(), prefs).map { notice -> notice.healthRow } }.orEmpty() +
                                             dashboardLive.get()?.movedIqamahs.orEmpty()
                                     },
                                     onSettingsChanged = {
@@ -1387,7 +1392,7 @@ private fun TvApp(
                         KioskHealthScreen(
                             report = report,
                             extraRows = clockSnapshot.get()?.rows().orEmpty() + updateRows(update, context.packageName) +
-                                EstimatedDates.rows(estimatedDate) + movedIqamahs,
+                                dateNotices.map { it.healthRow } + movedIqamahs,
                             onAllowUpdates = if (update.supported && update.needsPermission) {
                                 {
                                     awayForAdmin(activity, ADMIN_SYSTEM_SETTINGS_AWAY, wallNow, prayerAhead)
@@ -1507,7 +1512,7 @@ private fun TvApp(
                     kioskPreview = {
                         healthRows(KioskReport.collect(context, activity.kiosk, activity.safeMode, android.os.Process.getStartElapsedRealtime())) +
                             clockSnapshot.get()?.rows().orEmpty() + updateRows(updater.status, context.packageName) +
-                            EstimatedDates.rows(estimatedDate) + movedIqamahs
+                            dateNotices.map { it.healthRow } + movedIqamahs
                     },
                     clockPage = { openPhone ->
                         clockView?.let { view ->
@@ -1553,13 +1558,13 @@ private fun TvApp(
                 NightScreen(
                     now, nextFajrEvent.adhanAt, nextFajrEvent.iqamahAt,
                     // The Fajr adhan ends the suhoor of tomorrow's fast.
-                    imsak = nextFajrEvent.adhanAt.takeIf { ramadanNight },
+                    ramadanNight = islamicDays[nextFajrEvent.adhanAt.toLocalDate()]?.precedingRamadanNight ?: RamadanNight.ORDINARY,
                     eidNote = eidNote,
                     mark = wallMark,
                 )
             }
             eidMorning && banner is DayBanner.Eid -> EidScreen(
-                banner, now, mosqueName, HijriLabels.dateLabel(islamicDay.hijri),
+                banner, now, mosqueName, TvStrings.hijriDate(islamicDay.hijri),
                 nextPrayerLine = MainScreenModel.nextPrayerLine(now, todayTimes, tomorrowTimes, iqamahTimes, tomorrowFajrIqamah),
             )
             else -> {
@@ -1570,11 +1575,11 @@ private fun TvApp(
                     delegationName = delegationName,
                     gouvernoratName = gouvernoratName,
                     now = now,
-                    hijriLabel = HijriLabels.dateLabel(islamicDay.hijri),
+                    hijriLabel = TvStrings.hijriDate(islamicDay.hijri),
                     iqamahTimes = iqamahTimes,
                     tomorrowFajrIqamah = tomorrowFajrIqamah,
                     banner = banner,
-                    ramadanTomorrow = islamicDays.getValue(today.plusDays(1)).isRamadan,
+                    ramadanNight = todayEvents[Prayer.ISHA]?.ramadanNight ?: islamicDays.getValue(today.plusDays(1)).precedingRamadanNight,
                     eidNote = eidNote,
                     weather = weatherNow,
                     ticker = tickerSlides,

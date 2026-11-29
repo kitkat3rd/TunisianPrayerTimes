@@ -13,6 +13,7 @@ import com.tunisianprayertimes.mosque.MosqueSilenceMonitor
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.silence.SilenceDay
+import com.tunisianprayertimes.silence.SilenceEnd
 import com.tunisianprayertimes.silence.SilenceRule
 import com.tunisianprayertimes.silence.SilenceWindow
 import com.tunisianprayertimes.silence.SilenceWindowPlanner
@@ -64,7 +65,7 @@ object SilenceScheduler {
     /** Schedule every window of the scan (D−2..D+1). */
     fun scheduleAll(context: Context) {
         RamadanOverrideChecker.loadCachedOverrideIfNeeded()
-        scheduleAllInternal(context, Calendar.getInstance())
+        scheduleAllInternal(context)
     }
 
     /** Called when announcements change, including while no screen is open: Eid windows move with them. */
@@ -79,7 +80,7 @@ object SilenceScheduler {
             return
         }
         // The scan re-arms every window, so a running window and its end alarm are kept.
-        scheduleAllInternal(context, Calendar.getInstance(), allowDelegationBridge = false)
+        scheduleAllInternal(context, allowDelegationBridge = false)
     }
 
     /**
@@ -94,12 +95,18 @@ object SilenceScheduler {
     }
 
     /** The planner with one prayer's window replaced by an editor's draft (the wake conflict guide, 6.9). */
-    fun plannerWithDraft(context: Context, prayer: Prayer, draft: PrayerSilenceConfig?): SilenceWindowPlanner {
+    fun plannerWithDraft(context: Context, prayer: Prayer, draft: PrayerSilenceConfig?, prayerDay: LocalDate? = null): SilenceWindowPlanner {
         val place = PrayerTimesRepository.place(context)
         val rules = Prayer.entries.filter { PrefsManager.isPrayerSilenceEnabled(context, it) }
             .associateWith { PrefsManager.getSilenceRule(context, it) }
-            .let { enabled -> if (draft != null) enabled + (prayer to SilenceRule.of(draft)) else enabled }
-        return planner(context, place, rules)
+        if (draft == null) return planner(context, place, rules)
+        val proposed = SilenceRule.of(draft)
+        val saved = rules[prayer]
+        val day = prayerDay ?: LocalDate.now(place.zone)
+        val preserveNightDefault = prayer == Prayer.ISHA && saved?.end == SilenceEnd.Unset &&
+            proposed.end == SilenceRule.of(PrefsManager.getEffectiveConfig(context, prayer, place, day)).end
+        val rule = if (preserveNightDefault) proposed.copy(end = SilenceEnd.Unset) else proposed
+        return planner(context, place, rules + (prayer to rule))
     }
 
     internal fun planner(context: Context, place: PrayerPlace, rules: Map<Prayer, SilenceRule>): SilenceWindowPlanner =
@@ -108,8 +115,9 @@ object SilenceScheduler {
             SilenceDay(
                 date = date,
                 day = day,
+                ramadanNight = PrefsManager.defaultIshaNight(context, place, date, rules[Prayer.ISHA]),
                 jumua = if (date.dayOfWeek == DayOfWeek.FRIDAY && day != null) PrayerTimesRepository.jumuaTime(context, date, place) else null,
-                eid = EidSilenceWindows.eidPrayers(context, place, date, day),
+                eid = EidSilenceWindows.authorizedPrayers(context, place, date, day),
             )
         }
 
@@ -195,14 +203,17 @@ object SilenceScheduler {
 
     @VisibleForTesting
     @Synchronized
-    internal fun scheduleAllInternal(context: Context, now: Calendar, allowDelegationBridge: Boolean = true) {
+    internal fun scheduleAllInternal(
+        context: Context,
+        now: Calendar = Calendar.getInstance().apply { timeInMillis = SilenceScheduler.now().toEpochMilli() },
+        allowDelegationBridge: Boolean = true,
+    ) {
         if (!PrefsManager.isEnabled(context) || MosqueSilenceSettings.mode(context) == null) {
             com.tunisianprayertimes.mosque.MosqueMetrics.scheduled(context, emptyList(), now.timeInMillis)
             cancelAll(context)
             return
         }
 
-        PrefsManager.applyRamadanIshaOverrideIfNeeded(context)
         val place = PrayerTimesRepository.place(context)
         val planner = planner(context, place)
         val nowMillis = now.timeInMillis
@@ -239,6 +250,7 @@ object SilenceScheduler {
                     Log.d(TAG, "In ${window.prayer} of ${window.prayerDay}, dismissed; only its end is armed")
                 } else {
                     SilenceModeController.enableAutoSilence(context, window.prayer)
+                    ActivePrayerDates.remember(context, place, window)
                     Log.d(TAG, "In ${window.prayer} of ${window.prayerDay} until ${window.end}")
                 }
                 continue
@@ -285,6 +297,7 @@ object SilenceScheduler {
 
     @Synchronized
     fun cancelAll(context: Context) {
+        ActivePrayerDates.clearAll(context)
         com.tunisianprayertimes.mosque.MosqueMetrics.scheduled(context, emptyList(), now().toEpochMilli())
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         for (prayer in Prayer.entries) {

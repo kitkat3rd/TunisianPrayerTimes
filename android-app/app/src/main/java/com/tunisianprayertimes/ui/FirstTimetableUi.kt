@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.MainActivity
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
@@ -84,6 +85,24 @@ internal fun prayerTimetableOrder(
     return rows.map { if (at(it) == null) it else knownTimes.next() }
 }
 
+/** Offer the selected possible Eid day, or the next one from the timetable's two-day preview. */
+internal fun eidTimetableDate(days: ClosedRange<LocalDate>, selectedDay: LocalDate, pastDhuhr: Boolean): LocalDate? {
+    val firstVisible = if (pastDhuhr) selectedDay.plusDays(1) else selectedDay
+    val day = maxOf(firstVisible, days.start)
+    return day.takeIf { it <= days.endInclusive && it <= selectedDay.plusDays(2) }
+}
+
+@Composable
+internal fun EidDateSilenceSwitch(prayerName: String, prayerDay: LocalDate, chosen: Boolean, onChange: (Boolean) -> Unit) {
+    PrayerSettingsSwitch(
+        title = stringResource(R.string.timetable_eid_silence_on_date, prayerName),
+        summary = stringResource(R.string.timetable_eid_estimated, gregorianDateLabel(prayerDay)),
+        checked = chosen,
+        onCheckedChange = onChange,
+        modifier = Modifier.testTag("eid_date_silence"),
+    )
+}
+
 @Composable
 internal fun timetableSilenceSummary(
     anchor: PrayerTimelineAnchor,
@@ -91,6 +110,7 @@ internal fun timetableSilenceSummary(
     enabled: Boolean,
     ready: Boolean,
     mosqueMode: Boolean,
+    ramadanNight: RamadanNight = RamadanNight.ORDINARY,
 ): String {
     if (!enabled) return stringResource(R.string.timetable_silence_disabled)
     val ends = remember(anchor, config) { silenceEndsAt(anchor, config) }
@@ -101,7 +121,12 @@ internal fun timetableSilenceSummary(
         mosqueMode -> R.string.timetable_mosque_window
         else -> R.string.timetable_silence_window
     }
-    return stringResource(label, start, end)
+    val window = stringResource(label, start, end)
+    if (!ready || ramadanNight == RamadanNight.ORDINARY) return window
+    return stringResource(
+        if (ramadanNight == RamadanNight.ESTIMATED) R.string.timetable_ramadan_estimated else R.string.timetable_ramadan,
+        window,
+    )
 }
 
 @Composable

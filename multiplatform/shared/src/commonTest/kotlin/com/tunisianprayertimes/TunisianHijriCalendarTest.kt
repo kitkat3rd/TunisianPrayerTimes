@@ -52,7 +52,7 @@ class TunisianHijriCalendarTest {
 
     @Test
     fun unannouncedDayThirtyBecomesShawwalOneAfterTwentyNineDayAnnouncement() {
-        val ramadan = LocalDate.of(2026, 2, 19)
+        val ramadan = LocalDate.of(2026, 2, 18)
         val before = calendar(record(ramadan = ramadan))
         val disputedDay = ramadan.plusDays(29)
         assertEquals(HijriCalendarDate(1447, 9, 29, false), before.date(disputedDay.minusDays(1)))
@@ -70,7 +70,7 @@ class TunisianHijriCalendarTest {
 
     @Test
     fun dayThirtyBecomesConfirmedWhenFitrEstablishesThirtyDayRamadan() {
-        val ramadan = LocalDate.of(2026, 2, 19)
+        val ramadan = LocalDate.of(2026, 2, 18)
         val before = calendar(record(ramadan = ramadan))
         val after = calendar(record(ramadan = ramadan, fitr = ramadan.plusDays(30)))
         assertEquals(HijriCalendarDate(1447, 9, 30, true), before.date(ramadan.plusDays(29)))
@@ -89,11 +89,11 @@ class TunisianHijriCalendarTest {
     }
 
     @Test
-    fun latestKnownOffsetPredictsOnlyUnannouncedEventsInThatYear() {
+    fun unannouncedEidsReturnToTheBaselineAfterALateFirstFast() {
         val ramadan = LocalDate.of(2026, 2, 19)
         val startOnly = calendar(record(ramadan = ramadan))
-        assertEquals(LocalDate.of(2026, 3, 21), startOnly.month(1447, 10).start)
-        assertEquals(LocalDate.of(2026, 5, 28), startOnly.month(1447, 12).start.plusDays(9))
+        assertEquals(LocalDate.of(2026, 3, 20), startOnly.month(1447, 10).start)
+        assertEquals(LocalDate.of(2026, 5, 27), startOnly.month(1447, 12).start.plusDays(9))
         val withFitr = calendar(record(ramadan = ramadan, fitr = LocalDate.of(2026, 3, 20)))
         assertEquals(LocalDate.of(2026, 5, 27), withFitr.month(1447, 12).start.plusDays(9))
         for (month in 8..12) {

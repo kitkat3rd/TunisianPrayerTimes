@@ -17,11 +17,10 @@ import com.tunisianprayertimes.place.CountryResolver
 import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.place.ZoneResolver
 import com.tunisianprayertimes.place.ZoneSource
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.serialization.json.Json
-import java.time.chrono.HijrahDate
-import java.time.temporal.ChronoField
 
 enum class ManualSilenceMode { UNTIL_STOPPED, DURATION, UNTIL_PRAYER }
 
@@ -877,14 +876,10 @@ object PrefsManager {
         prefs(context).edit().putBoolean(KEY_FAJR_ALARM_SUGGESTION_DISMISSED, true).apply()
     }
 
-    private const val RAMADAN_ISHA_MINUTES = 90
     private const val KEY_RAMADAN_OVERRIDE_APPLIED = "ramadan_isha_override_hijri_year"
-    // The user's own Isha values from before the override, restored once that Ramadan is over.
-    // UNSET marks a key that was not set, so the restore removes it again.
     private const val KEY_RAMADAN_SAVED_ISHA_AFTER = "ramadan_isha_saved_after_minutes"
     private const val KEY_RAMADAN_SAVED_ISHA_END_OFFSET = "ramadan_isha_saved_end_offset"
     private const val UNSET = Int.MIN_VALUE
-    private const val HIJRI_RAMADAN = 9
 
     private fun defaultAfterMinutes(prayer: Prayer): Int = when (prayer) {
         Prayer.FAJR -> 60
@@ -901,76 +896,31 @@ object PrefsManager {
         return prefs(context).getInt("after_${prayer.name}", defaultAfterMinutes(prayer))
     }
 
-    /**
-     * One-time Ramadan override: if it's Ramadan and we haven't already applied the
-     * override this Hijri year, bump Isha duration to 90 min (only if current value < 90).
-     * The user's own Isha values are saved first and restored once that Ramadan is over.
-     * After this, the user's changes are respected: an Isha edit drops the saved values,
-     * so it is kept after Ramadan.
-     */
-    fun applyRamadanIshaOverrideIfNeeded(context: Context) {
-        applyRamadanIshaOverrideIfNeeded(context, HijrahDate.now(), getPlace(context))
-    }
-
-    /**
-     * Plan 6.10's order: (1) the restore, at every place, with nothing checked before it; (2) the bump, at a
-     * Tunisian delegation only (A10), so a place abroad neither writes it nor records the year, and a return to
-     * Tunisia later in the same Ramadan applies it then; (3) a place abroad reads the saved values ([getConfig]).
-     */
-    // Synchronized: the Application (main thread) and the scheduler can run this at once, and
-    // a second override must not save the first one's 90 as the user's own value.
+    /** Recover the original end saved by versions that wrote 90 minutes into the ordinary Isha rule. */
     @Synchronized
-    internal fun applyRamadanIshaOverrideIfNeeded(context: Context, hijrahDate: HijrahDate, place: PrayerPlace = getPlace(context)) {
+    fun migrateRamadanIshaSettings(context: Context) {
         val settings = prefs(context)
-        val isRamadan = RamadanDetector.isRamadan(hijrahDate)
-        val hijriYear = hijrahDate.get(ChronoField.YEAR)
-        val appliedYear = settings.getInt(KEY_RAMADAN_OVERRIDE_APPLIED, -1)
-        // Restore only after that Ramadan: a date before it (a clock or an official date
-        // change) must not end an override that would then not be applied again this year.
-        val afterAppliedRamadan = hijriYear > appliedYear ||
-            (hijriYear == appliedYear && !isRamadan && hijrahDate.get(ChronoField.MONTH_OF_YEAR) > HIJRI_RAMADAN)
-        if (afterAppliedRamadan) restoreIshaSavedBeforeRamadan(context)
-        if (!isRamadan) return
-        if (place !is PrayerPlace.Inm) return // the bump is Tunisian only (A10)
-        if (appliedYear == hijriYear) return // already applied this Ramadan
-
-        val afterKey = "after_${Prayer.ISHA.name}"
-        val endOffsetKey = "end_offset_${Prayer.ISHA.name}"
-        val edit = settings.edit().putInt(KEY_RAMADAN_OVERRIDE_APPLIED, hijriYear)
-        if (getAfterMinutes(context, Prayer.ISHA) < RAMADAN_ISHA_MINUTES) {
-            edit.putInt(KEY_RAMADAN_SAVED_ISHA_AFTER, settings.getInt(afterKey, UNSET))
-                .putInt(KEY_RAMADAN_SAVED_ISHA_END_OFFSET, settings.getInt(endOffsetKey, UNSET))
-                .putInt(afterKey, RAMADAN_ISHA_MINUTES)
-                // An explicit adhan-relative end would otherwise keep overriding the
-                // legacy duration this override relies on.
-                .remove(endOffsetKey)
-        }
-        edit.apply()
-    }
-
-    private fun restoreIshaSavedBeforeRamadan(context: Context) {
-        val settings = prefs(context)
-        if (!settings.contains(KEY_RAMADAN_SAVED_ISHA_AFTER)) return
-        val afterKey = "after_${Prayer.ISHA.name}"
-        val endOffsetKey = "end_offset_${Prayer.ISHA.name}"
-        val savedAfter = settings.getInt(KEY_RAMADAN_SAVED_ISHA_AFTER, UNSET)
-        val savedEndOffset = settings.getInt(KEY_RAMADAN_SAVED_ISHA_END_OFFSET, UNSET)
+        if (!settings.contains(KEY_RAMADAN_OVERRIDE_APPLIED) &&
+            !settings.contains(KEY_RAMADAN_SAVED_ISHA_AFTER) &&
+            !settings.contains(KEY_RAMADAN_SAVED_ISHA_END_OFFSET)) return
         val edit = settings.edit()
+        // With no backup, a stored 90 is indistinguishable from an explicit user choice.
+        // A new duration or adhan offset also takes precedence over an old backup.
+        if (settings.contains(KEY_RAMADAN_SAVED_ISHA_AFTER) && settings.getInt("after_ISHA", UNSET) == 90 &&
+            !settings.contains("end_offset_ISHA")) {
+            val after = settings.getInt(KEY_RAMADAN_SAVED_ISHA_AFTER, UNSET)
+            if (after == UNSET) edit.remove("after_ISHA") else edit.putInt("after_ISHA", after)
+            val offset = settings.getInt(KEY_RAMADAN_SAVED_ISHA_END_OFFSET, UNSET)
+            if (offset != UNSET) edit.putInt("end_offset_ISHA", offset)
+        }
+        edit.remove(KEY_RAMADAN_OVERRIDE_APPLIED)
             .remove(KEY_RAMADAN_SAVED_ISHA_AFTER)
             .remove(KEY_RAMADAN_SAVED_ISHA_END_OFFSET)
-        if (savedAfter == UNSET) edit.remove(afterKey) else edit.putInt(afterKey, savedAfter)
-        if (savedEndOffset == UNSET) edit.remove(endOffsetKey) else edit.putInt(endOffsetKey, savedEndOffset)
-        edit.apply()
-    }
-
-    /** An Isha edit is the user's choice: drop the values saved by the Ramadan override so it is kept. */
-    private fun SharedPreferences.Editor.dropIshaSavedBeforeRamadan(prayer: Prayer): SharedPreferences.Editor {
-        if (prayer == Prayer.ISHA) remove(KEY_RAMADAN_SAVED_ISHA_AFTER).remove(KEY_RAMADAN_SAVED_ISHA_END_OFFSET)
-        return this
+            .apply()
     }
 
     fun setAfterMinutes(context: Context, prayer: Prayer, minutes: Int) {
-        prefs(context).edit().putInt("after_${prayer.name}", minutes).dropIshaSavedBeforeRamadan(prayer).apply()
+        prefs(context).edit().putInt("after_${prayer.name}", minutes).apply()
     }
 
     private fun defaultSilenceMode(prayer: Prayer): SilenceMode = when (prayer) {
@@ -988,7 +938,7 @@ object PrefsManager {
     }
 
     fun setSilenceMode(context: Context, prayer: Prayer, mode: SilenceMode) {
-        prefs(context).edit().putString("mode_${prayer.name}", mode.name).dropIshaSavedBeforeRamadan(prayer).apply()
+        prefs(context).edit().putString("mode_${prayer.name}", mode.name).apply()
     }
 
     fun getFixedTimeHour(context: Context, prayer: Prayer): Int {
@@ -1005,7 +955,6 @@ object PrefsManager {
         prefs(context).edit()
             .putInt("fixed_hour_${prayer.name}", hour)
             .putInt("fixed_minute_${prayer.name}", minute)
-            .dropIshaSavedBeforeRamadan(prayer)
             .apply()
     }
 
@@ -1016,7 +965,7 @@ object PrefsManager {
     }
 
     fun setDelayMinutes(context: Context, prayer: Prayer, minutes: Int) {
-        prefs(context).edit().putInt("delay_${prayer.name}", minutes).dropIshaSavedBeforeRamadan(prayer).apply()
+        prefs(context).edit().putInt("delay_${prayer.name}", minutes).apply()
     }
 
     fun getDelayMode(context: Context, prayer: Prayer): DelayMode {
@@ -1025,7 +974,7 @@ object PrefsManager {
     }
 
     fun setDelayMode(context: Context, prayer: Prayer, mode: DelayMode) {
-        prefs(context).edit().putString("delay_mode_${prayer.name}", mode.name).dropIshaSavedBeforeRamadan(prayer).apply()
+        prefs(context).edit().putString("delay_mode_${prayer.name}", mode.name).apply()
     }
 
     fun getDelayFixedHour(context: Context, prayer: Prayer): Int {
@@ -1040,7 +989,6 @@ object PrefsManager {
         prefs(context).edit()
             .putInt("delay_fixed_hour_${prayer.name}", hour)
             .putInt("delay_fixed_minute_${prayer.name}", minute)
-            .dropIshaSavedBeforeRamadan(prayer)
             .apply()
     }
 
@@ -1054,7 +1002,7 @@ object PrefsManager {
     }
 
     fun setEndOffsetMinutes(context: Context, prayer: Prayer, minutes: Int?) {
-        val edit = prefs(context).edit().dropIshaSavedBeforeRamadan(prayer)
+        val edit = prefs(context).edit()
         if (minutes == null) {
             edit.remove("end_offset_${prayer.name}")
         } else {
@@ -1063,37 +1011,25 @@ object PrefsManager {
         edit.apply()
     }
 
-    /**
-     * A prayer's window settings. At a place abroad, while a Tunisian Ramadan bump is in force, Isha reads
-     * the user's own values saved before it (plan 6.10): the bump is Tunisian only, and the stored keys stay
-     * untouched so a Tunisian place later in the same Ramadan still gets 90. A saved UNSET reads as the default.
-     */
-    fun getConfig(context: Context, prayer: Prayer, place: PrayerPlace = getPlace(context)): PrayerSilenceConfig {
-        val settings = prefs(context)
-        val savedBeforeRamadan = prayer == Prayer.ISHA && place is PrayerPlace.Coordinates && settings.contains(KEY_RAMADAN_SAVED_ISHA_AFTER)
-        val afterMinutes = if (savedBeforeRamadan) {
-            settings.getInt(KEY_RAMADAN_SAVED_ISHA_AFTER, UNSET).takeIf { it != UNSET } ?: defaultAfterMinutes(prayer)
-        } else getAfterMinutes(context, prayer)
-        val endOffsetMinutes = if (savedBeforeRamadan) {
-            settings.getInt(KEY_RAMADAN_SAVED_ISHA_END_OFFSET, UNSET).takeIf { it != UNSET }
-        } else getEndOffsetMinutes(context, prayer)
+    /** The stored settings for a prayer, before applying defaults for a particular place and day. */
+    fun getConfig(context: Context, prayer: Prayer): PrayerSilenceConfig {
         return PrayerSilenceConfig(
             mode = getSilenceMode(context, prayer),
-            afterMinutes = afterMinutes,
+            afterMinutes = getAfterMinutes(context, prayer),
             fixedHour = getFixedTimeHour(context, prayer),
             fixedMinute = getFixedTimeMinute(context, prayer),
             delayMode = getDelayMode(context, prayer),
             delayMinutes = getDelayMinutes(context, prayer),
             delayFixedHour = getDelayFixedHour(context, prayer),
             delayFixedMinute = getDelayFixedMinute(context, prayer),
-            endOffsetMinutes = endOffsetMinutes
+            endOffsetMinutes = getEndOffsetMinutes(context, prayer),
         )
     }
 
     /**
      * A prayer's window as the planner reads it (plan 6.9): an unedited Dhuhr or Jumu'a start or end is unset,
-     * since its default (D12, A18) depends on the place and the date, which [getConfig] does not have. An
-     * endpoint is edited once any of its keys is stored. A fixed end carries the adhan offset it was saved at (D16).
+     * since its default depends on the place and date. An unedited Isha end also stays unset so the planner can
+     * apply the Ramadan duration for that night. A fixed end carries the adhan offset it was saved at (D16).
      */
     fun getSilenceRule(context: Context, prayer: Prayer): com.tunisianprayertimes.silence.SilenceRule {
         val settings = prefs(context)
@@ -1104,7 +1040,7 @@ object PrefsManager {
         return com.tunisianprayertimes.silence.SilenceRule.of(
             getConfig(context, prayer),
             startUnset = dhuhrOrJumua && startKeys.none(settings::contains),
-            endUnset = dhuhrOrJumua && endKeys.none(settings::contains),
+            endUnset = (dhuhrOrJumua || prayer == Prayer.ISHA) && endKeys.none(settings::contains),
             savedEndOffsetMinutes = saved,
         )
     }
@@ -1189,18 +1125,32 @@ object PrefsManager {
                 .putInt("delay_fixed_minute_$p", config.delayFixedMinute)
             EndpointSave.CLEAR -> listOf("delay_mode_$p", "delay_$p", "delay_fixed_hour_$p", "delay_fixed_minute_$p").forEach(edit::remove)
         }
-        if (start != EndpointSave.KEEP || end != EndpointSave.KEEP) edit.dropIshaSavedBeforeRamadan(prayer)
         edit.apply()
     }
 
-    /**
-     * The window the editors open on (plan 6.9): [getConfig] with the defaults of a Dhuhr or Jumu'a endpoint never
-     * edited written out (D12, A18), so the editors show what the planner arms.
-     */
-    fun getEffectiveConfig(context: Context, prayer: Prayer, place: PrayerPlace = getPlace(context)): PrayerSilenceConfig {
+    fun useDefaultIshaEnd(context: Context) {
+        setConfig(context, Prayer.ISHA, getConfig(context, Prayer.ISHA), start = EndpointSave.KEEP, end = EndpointSave.CLEAR)
+    }
+
+    internal fun defaultIshaNight(
+        context: Context, place: PrayerPlace, date: LocalDate, rule: com.tunisianprayertimes.silence.SilenceRule?,
+    ): RamadanNight {
+        if (place !is PrayerPlace.Inm || rule?.end != com.tunisianprayertimes.silence.SilenceEnd.Unset) return RamadanNight.ORDINARY
+        return ActivePrayerDates.ramadanNight(context, place, date, RamadanNight.of(date))
+    }
+
+    /** The rule the editor displays for the prayer day at the selected place. */
+    fun getEffectiveConfig(
+        context: Context,
+        prayer: Prayer,
+        place: PrayerPlace = getPlace(context),
+        prayerDay: LocalDate = LocalDate.now(place.zone),
+    ): PrayerSilenceConfig {
         val rule = getSilenceRule(context, prayer)
-        val defaults = com.tunisianprayertimes.silence.SilenceEndpoints.withDefaults(rule, prayer, inm = place is PrayerPlace.Inm)
-        var config = getConfig(context, prayer, place)
+        val inm = place is PrayerPlace.Inm
+        val night = if (prayer == Prayer.ISHA) defaultIshaNight(context, place, prayerDay, rule) else RamadanNight.ORDINARY
+        val defaults = com.tunisianprayertimes.silence.SilenceEndpoints.withDefaults(rule, prayer, inm, night)
+        var config = getConfig(context, prayer)
         if (rule.start == com.tunisianprayertimes.silence.SilenceStart.Unset) {
             config = when (val start = defaults.start) {
                 is com.tunisianprayertimes.silence.SilenceStart.Clock ->
@@ -1244,6 +1194,7 @@ object PrefsManager {
     }
 
     fun setPrayerSilenceEnabled(context: Context, prayer: Prayer, enabled: Boolean) {
+        if (!enabled) ActivePrayerDates.clear(context, prayer)
         prefs(context).edit().putBoolean(prayerEnabledKey(prayer), enabled).apply()
     }
 
@@ -1275,6 +1226,15 @@ object PrefsManager {
     }
 
     // --- Aid Fitr custom time (defaults to -1 = use Shuruk) ---
+
+    internal fun eidSilenceChoice(context: Context, prayer: Prayer, year: Int): LocalDate? =
+        prefs(context).getString("eid_silence_day_${prayer.name}_$year", null)?.let { saved ->
+            runCatching { LocalDate.parse(saved) }.getOrNull()
+        }
+
+    internal fun setEidSilenceChoice(context: Context, prayer: Prayer, year: Int, date: LocalDate?) {
+        prefs(context).edit().putString("eid_silence_day_${prayer.name}_$year", date?.toString()).apply()
+    }
 
     fun getAidFitrTimeHour(context: Context): Int {
         return prefs(context).getInt("aid_fitr_time_hour", -1)

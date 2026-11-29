@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.tv.ui.TvStrings
 import com.tunisianprayertimes.tv.ui.common.Digits
 import com.tunisianprayertimes.tv.ui.theme.Midad
@@ -33,7 +34,7 @@ import java.time.LocalDateTime
 /**
  * The night, while the hall is empty ([NightWindow.isNight]): black, and one small block with a dim
  * clock and the next Fajr ([fajrAdhan], and its iqamah when known). On the nights of Ramadan it counts
- * down to the [imsak] too, for suhoor and the qiyam of the last ten nights, and before an Eid it says
+ * down to imsak too, for suhoor and the qiyam of the last ten nights, and before an Eid it says
  * the Eid prayer's time ([eidNote]). The block moves to another of
  * nine places every few minutes ([NightWindow.anchorAt]), fading out and in, so a panel left on all
  * night keeps no clock burnt into it; nothing else is on the screen. The wall's [mark] (the clock not
@@ -44,7 +45,7 @@ fun NightScreen(
     now: LocalDateTime,
     fajrAdhan: LocalDateTime,
     fajrIqamah: LocalDateTime?,
-    imsak: LocalDateTime? = null,
+    ramadanNight: RamadanNight = RamadanNight.ORDINARY,
     eidNote: String? = null,
     mark: String? = null,
 ) {
@@ -64,7 +65,7 @@ fun NightScreen(
             now,
             fajrAdhan,
             fajrIqamah,
-            imsak,
+            ramadanNight,
             eidNote,
             mark,
             // The fade is read in the draw phase: the clock's tick does not restart it, nor it the layout.
@@ -85,7 +86,7 @@ private fun NightBlock(
     now: LocalDateTime,
     fajrAdhan: LocalDateTime,
     fajrIqamah: LocalDateTime?,
-    imsak: LocalDateTime?,
+    ramadanNight: RamadanNight,
     eidNote: String?,
     mark: String?,
     modifier: Modifier,
@@ -111,11 +112,11 @@ private fun NightBlock(
                 )
             }
         }
-        imsak?.let {
+        if (ramadanNight != RamadanNight.ORDINARY) {
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                Text(TvStrings.IMSAK_COUNTDOWN, style = midadStyle(22.sp, color = Midad.NightText), modifier = Modifier.alignByBaseline())
+                Text(if (ramadanNight == RamadanNight.ESTIMATED) TvStrings.ESTIMATED_IMSAK_COUNTDOWN else TvStrings.IMSAK_COUNTDOWN, style = midadStyle(22.sp, color = Midad.NightText), modifier = Modifier.alignByBaseline())
                 Digits(
-                    TvStrings.countdown(IqamahWait.remainingSeconds(now, it)),
+                    TvStrings.countdown(IqamahWait.remainingSeconds(now, fajrAdhan)),
                     midadStyle(32.sp, FontWeight.Medium, Midad.NightText),
                     Modifier.alignByBaseline(),
                 )

@@ -461,8 +461,13 @@ class DashboardBackendImpl(
         put("name", MosqueSettingsFile.dateEventName(event))
         put("date", date.date.toString())
         put("source", date.source.name)
-        // Where the TV's own page returns on «تلقائي»: the admin's other dates kept (a manual Ramadan start moves Shawwal).
-        put("automatic", automaticDate(year, ManualIslamicDateOverrides.forYear(year), event).toString())
+        if (date.conflictsWithAnnouncement) put("announcedDate", date.withoutManual.toString())
+        // Returning this event to automatic leaves the mosque's other chosen dates in force.
+        val automatic = automaticDate(year, ManualIslamicDateOverrides.forYear(year), event)
+        put("automatic", automatic.date.toString())
+        put("automaticSource", automatic.source.name)
+        put("candidateFirst", automatic.candidateDates.start.toString())
+        put("candidateLast", automatic.candidateDates.endInclusive.toString())
         put("min", range.start.toString())
         put("max", range.endInclusive.toString())
     }

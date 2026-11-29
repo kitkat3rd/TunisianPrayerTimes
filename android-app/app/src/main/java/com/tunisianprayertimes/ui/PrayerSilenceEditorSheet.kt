@@ -89,6 +89,7 @@ internal fun PrayerSilenceEditorSheet(
     endpoint: SilenceEndpoint,
     onDismiss: () -> Unit,
     onSave: (PrayerSilenceConfig) -> Boolean,
+    onUseDefaultEnd: (() -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val start = endpoint == SilenceEndpoint.START
@@ -253,6 +254,14 @@ internal fun PrayerSilenceEditorSheet(
                     !windowValid -> EditorError(stringResource(R.string.prayer_silence_end_before_start_error))
                 }
                 EndpointResultPreview(anchor, ends, showOffset)
+                if (onUseDefaultEnd != null) {
+                    TextButton(
+                        onClick = { focusManager.clearFocus(); onUseDefaultEnd() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.prayer_isha_default_end), color = AppStrongAccent)
+                    }
+                }
             }
             PrayerEditorActions(
                 canSave = valid && !saved,

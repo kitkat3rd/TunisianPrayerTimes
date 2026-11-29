@@ -171,6 +171,8 @@ internal fun SettingsScreen(
     onNightScreenChanged: (Boolean) -> Unit = {},
     /** A phone session is running: the menu's preview says so, so the admin remembers to stop it. */
     phoneSessionOpen: Boolean = false,
+    dateNotices: List<DateNotice> = emptyList(),
+    onDismissDateReminder: (DateNotice) -> Unit = {},
     /** The kiosk page's rows, read when the admin reaches the kiosk section; null shows a description only. */
     kioskPreview: (() -> List<HealthRow>)? = null,
     /**
@@ -280,7 +282,7 @@ internal fun SettingsScreen(
                     onEditorInteraction = onTyping,
                 )
             }
-            SettingsPage.Dates -> IslamicDatesSection(today = today)
+            SettingsPage.Dates -> IslamicDatesSection(today, dateNotices, onDismissDateReminder)
             SettingsPage.Clock -> clockPage { go(SettingsPage.Phone) }
             SettingsPage.Media -> MediaPage(
                 announcementsEnabled = announcementsEnabled,
@@ -566,10 +568,9 @@ private fun ColumnScope.SectionPreview(section: SettingsPage, summary: SettingsS
                     TvStrings.RAMADAN_START to upcoming.dates.ramadanStart,
                     TvStrings.EID_FITR to upcoming.dates.eidFitr,
                     TvStrings.EID_ADHA to upcoming.dates.eidAdha,
-                ).map { (label, event) -> listOf(label, TvStrings.gregorianDate(event.date), sourceLabel(event.source)) },
+                ).map { (label, event) -> listOf(label, dateLabel(event), sourceLabel(event.source)) },
                 widths = listOf(210.dp, 56.dp),
             )
-            Note(TvStrings.ISLAMIC_DATES_HINT)
         }
         SettingsPage.Clock -> {
             PreviewHeader(section.title)
