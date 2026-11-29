@@ -2,12 +2,14 @@
 
 import argparse
 import base64
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+from time import perf_counter
 
 from sign_lunar_dates import sign_directory, verify_envelope
 
@@ -43,6 +45,8 @@ def build(output: Path, private_key: Path, public_key: Path) -> None:
             ("withdrawn", "withdraw", "2027-03-10", "mercredi 10 mars 2027"),
         )
         for revision, (stage, operation, date, wording) in enumerate(stages, 1):
+            submitted = datetime.now(timezone.utc)
+            started = perf_counter()
             if operation:
                 quote = (f"Le mufti de la République tunisienne a annoncé que le {wording} "
                          "sera le premier jour de l’Aïd el-Fitr en Tunisie.")
@@ -64,6 +68,9 @@ def build(output: Path, private_key: Path, public_key: Path) -> None:
             expected = date if operation in {"announce", "correct"} else None
             if signed["revision"] != revision or signed["eidFitrDate"] != expected:
                 raise ValueError(f"Unexpected record for {stage}: {signed}")
+            elapsed_ms = round(1000 * (perf_counter() - started))
+            print(f"{stage}: submitted {submitted.isoformat()}, staged revision {revision} "
+                  f"at {datetime.now(timezone.utc).isoformat()} ({elapsed_ms} ms)")
 
         # Replay a valid older publication, and then change one byte in a valid signature.
         shutil.copytree(output / "confirmed", output / "stale")

@@ -1232,8 +1232,15 @@ object PrefsManager {
             runCatching { LocalDate.parse(saved) }.getOrNull()
         }
 
-    internal fun setEidSilenceChoice(context: Context, prayer: Prayer, year: Int, date: LocalDate?) {
-        prefs(context).edit().putString("eid_silence_day_${prayer.name}_$year", date?.toString()).apply()
+    /** The scheduling dispatcher commits consent before any alarm reflects it. */
+    internal fun setEidSilenceChoice(context: Context, prayer: Prayer, year: Int, date: LocalDate?): Boolean {
+        val settings = prefs(context)
+        val key = "eid_silence_day_${prayer.name}_$year"
+        val previous = settings.getString(key, null)
+        if (settings.edit().putString(key, date?.toString()).commit()) return true
+        // Android updates its in-memory map even if the disk write fails.
+        settings.edit().putString(key, previous).commit()
+        return false
     }
 
     fun getAidFitrTimeHour(context: Context): Int {

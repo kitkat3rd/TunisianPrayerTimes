@@ -842,7 +842,7 @@ _CONDITIONAL = re.compile(
 _FR_FIRST = r"(?:debut|premier jour|entree)(?: du mois)? (?:de |du |d')?"
 _AR_FIRST = r"(?:غرة|اول (?:ايام|يوم)|بداية|دخول|حلول)(?: شهر)? "
 _EID_AR = r"(?:اول ايام )?عيد "
-_EID_FR = r"(?:jour de l')?aid(?:[ -]+(?:el|al|ul))?[ -]+"
+_EID_FR = r"(?:(?:premier )?jour de l')?aid(?:[ -]+(?:el|al|ul))?[ -]+"
 _EVENT_NAMES = {
     "ramadan_start": re.compile(_AR_FIRST + r"رمضان|" + _FR_FIRST + r"ramadan"),
     "eid_fitr": re.compile(_EID_AR + r"الفطر|" + _EID_FR + r"fitr|" + _AR_FIRST + r"شوال|" + _FR_FIRST + r"(?:chaw|shaw)wal"),

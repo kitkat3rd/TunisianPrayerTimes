@@ -25,8 +25,8 @@ def article(domain, text, *, provider="publisher_article", **fields):
     return lunar.ArticleCandidate(**(values | fields))
 
 
-def assess(*articles, allow_attested=False, event="ramadan_start"):
-    return lunar.assess_announcements(lunar.EVENTS[event], 1447, list(articles), allow_attested=allow_attested)
+def assess(*articles, allow_attested=False, event="ramadan_start", year=1447):
+    return lunar.assess_announcements(lunar.EVENTS[event], year, list(articles), allow_attested=allow_attested)
 
 
 class LunarValidationTests(unittest.TestCase):
@@ -153,6 +153,31 @@ class LunarValidationTests(unittest.TestCase):
     def test_sighting_failure_without_a_dated_decision_leaves_date_open(self):
         report = article(TAP, "أعلن مفتي الجمهورية التونسية مساء 17 فيفري 2026 أن رؤية هلال رمضان لم تثبت.")
         self.assert_no_evidence(assess(report))
+
+    def test_date_of_a_sermon_about_completing_shaban_is_not_a_decision(self):
+        sermon = article(TAP, "أعلن مفتي الجمهورية أن خطبة عن تمام شهر شعبان يوم 18 فيفري 2026.")
+        self.assert_no_evidence(assess(sermon))
+        declaration = article(TAP, "أعلن مفتي الجمهورية أن غدا الأربعاء هو المتمم لشهر شعبان.",
+                              statement_date="2026-02-17")
+        self.assert_accepted(assess(declaration), "2026-02-19")
+
+    def test_french_date_before_eid_name_in_a_reviewed_transcript(self):
+        prefix = "Le mufti de la République tunisienne a annoncé que "
+        for clause, expected in (
+            ("le mardi 9 mars 2027 sera le premier jour de l’Aïd el-Fitr en Tunisie.", "2027-03-09"),
+            ("le mercredi 10 mars 2027 sera le premier jour de l’Aïd el-Fitr en Tunisie.", "2027-03-10"),
+            ("si le croissant est visible, le mardi 9 mars 2027 sera le premier jour de l’Aïd el-Fitr en Tunisie.", None),
+            ("le mercredi 9 mars 2027 sera le premier jour de l’Aïd el-Fitr en Tunisie.", None),
+            ("le mardi 9 mars 2027 ne sera pas le premier jour de l’Aïd el-Fitr en Tunisie.", None),
+            ("le mardi 9 mars 2027 sera le premier jour du marché de l’Aïd el-Fitr en Tunisie.", None),
+        ):
+            with self.subTest(clause=clause):
+                report = article(TAP, prefix + clause, provider="manual_transcript", statement_date="2027-03-08")
+                result = assess(report, event="eid_fitr", year=1448, allow_attested=True)
+                if expected:
+                    self.assert_accepted(result, expected)
+                else:
+                    self.assert_no_evidence(result)
 
     def test_two_independently_written_reports_or_one_explicit_tap_report(self):
         first = article("mosaiquefm.net", ANNOUNCEMENT)

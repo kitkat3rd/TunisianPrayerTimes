@@ -2647,9 +2647,10 @@ private fun PrayerSettingsCard(
                 if (offerDatedChoice) {
                     var choice by remember(prayer, anchor.prayerDay, refreshTick) { mutableStateOf(prayer in chosenEids) }
                     EidDateSilenceSwitch(prayerName(context, prayer), anchor.prayerDay, choice) { chosen ->
-                        choice = chosen
                         choiceScope.launch {
-                            EidSilenceWindows.setChosen(context, prayer, anchor.prayerDay, chosen)
+                            val saved = EidSilenceWindows.setChosen(context, prayer, anchor.prayerDay, chosen)
+                            choice = EidSilenceWindows.isChosen(context, prayer, anchor.prayerDay)
+                            if (!saved) Toast.makeText(context, R.string.prayer_silence_save_failed, Toast.LENGTH_LONG).show()
                             refreshTick++
                             onEidChoiceApplied()
                         }

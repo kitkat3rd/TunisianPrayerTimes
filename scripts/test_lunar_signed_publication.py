@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 import prepare_islamic_date_pr as reviews
+import rehearse_lunar_dates as rehearsal
 import sign_lunar_dates as publisher
 from lunar_revision import check_transition, next_revision
 
@@ -23,6 +24,22 @@ class SignedPublicationTest(unittest.TestCase):
         self.source.mkdir(parents=True)
         self.output = self.root / "site" / "v2"
         self.record = {**json.loads((FIXTURES / "1447.json").read_bytes()), "revision": 1}
+
+    def test_rehearsal_runs_the_manual_publisher_and_signs_every_device_phase(self):
+        private, public = self.genkey("device-rehearsal")
+        rehearsal.build(self.output, private, public)
+
+        def read(stage):
+            return (self.output / stage / rehearsal.FEED_PATH / "1448.json").read_bytes()
+
+        for stage, rev, eid in (("empty", 1, None), ("confirmed", 2, "2027-03-09"),
+                               ("corrected", 3, "2027-03-10"), ("withdrawn", 4, None)):
+            with self.subTest(stage=stage):
+                row = publisher.verify_envelope(read(stage), public)
+                self.assertEqual((1448, rev, eid), (row["hijriYear"], row["revision"], row["eidFitrDate"]))
+        self.assertEqual(read("confirmed"), read("stale"))
+        with self.assertRaises(ValueError):
+            publisher.verify_envelope(read("invalid"), public)
 
     def save(self):
         (self.source / "1447.json").write_text(json.dumps(self.record), encoding="utf-8")

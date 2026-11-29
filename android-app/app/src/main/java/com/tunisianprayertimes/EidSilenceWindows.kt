@@ -33,18 +33,18 @@ internal object EidSilenceWindows {
         prayer in prayers && PrefsManager.eidSilenceChoice(context, prayer, IslamicDays.hijriYearOf(day)) == day
 
     /** A new choice replaces the earlier day for this Eid only. A stale tap cannot move an announced prayer. */
-    suspend fun setChosen(context: Context, prayer: Prayer, day: LocalDate, chosen: Boolean) {
+    suspend fun setChosen(context: Context, prayer: Prayer, day: LocalDate, chosen: Boolean): Boolean =
         withContext(NonCancellable + ScheduleRefreshCoordinator.scheduling) {
-            if (dateSource(prayer, day) != DateSource.ESTIMATE) return@withContext
+            if (dateSource(prayer, day) != DateSource.ESTIMATE) return@withContext true
             val year = IslamicDays.hijriYearOf(day)
             val previous = PrefsManager.eidSilenceChoice(context, prayer, year)
-            if ((previous == day) == chosen) return@withContext
-            PrefsManager.setEidSilenceChoice(context, prayer, year, day.takeIf { chosen })
+            if ((previous == day) == chosen) return@withContext true
+            if (!PrefsManager.setEidSilenceChoice(context, prayer, year, day.takeIf { chosen })) return@withContext false
             if (previous != null) ActivePrayerDates.clear(context, prayer, previous)
             SilenceScheduler.onOfficialDatesChanged(context)
             ScheduleRefreshCoordinator.syncWake(context)
+            true
         }
-    }
 
     /** All possible days, including the alternative, for browsing and choosing a date in the timetable. */
     fun eidPrayers(context: Context, place: PrayerPlace, date: LocalDate, day: PrayerDay?) =
