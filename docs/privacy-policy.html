@@ -131,12 +131,12 @@
       the service delivering the files.
     </p>
     <p>
-      Apart from these downloads, the App makes one optional network request: once per day during Ramadan it
-      fetches a small JSON file from GitHub to check whether this project has
-      published a Ramadan or Aid prayer time adjustment based on public source
-      data. No personal data is sent in this request. If the request fails or
-      the device has no internet access, the App continues to work normally
-      using the bundled data.
+      The app checks GitHub Pages for a small, signed file containing Tunisia’s
+      announced Ramadan and Eid dates. It checks more often around those dates
+      and refreshes stale dates when the app opens or the connection returns.
+      The request identifies the Hijri year. As with any download, GitHub sees
+      the device’s IP address. The app can use bundled dates and saved verified
+      dates offline.
     </p>
     <p>
       Firebase Analytics may send the limited events described in Section 1 to
@@ -181,7 +181,7 @@
       </li>
       <li>
         <strong>Internet access</strong> — for the Quran downloads and the
-        optional Ramadan prayer adjustment check described in Section 3.
+        official date updates described in Section 3.
       </li>
       <li>
         <strong>Vibration</strong> — to vibrate the phone at the end of a

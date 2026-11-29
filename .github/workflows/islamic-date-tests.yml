@@ -10,6 +10,8 @@ on:
       - "config/islamic-dates-public.pem"
       - "test-data/islamic-calendar/**"
       - "data/official-islamic-dates/**"
+      - "worker/lunar-monitor/**"
+      - ".github/workflows/notify-islamic-date-health.yml"
       - ".github/workflows/check-islamic-dates.yml"
       - ".github/workflows/publish-islamic-date.yml"
       - ".github/workflows/islamic-date-tests.yml"
@@ -22,6 +24,8 @@ on:
       - "config/islamic-dates-public.pem"
       - "test-data/islamic-calendar/**"
       - "data/official-islamic-dates/**"
+      - "worker/lunar-monitor/**"
+      - ".github/workflows/notify-islamic-date-health.yml"
       - ".github/workflows/check-islamic-dates.yml"
       - ".github/workflows/publish-islamic-date.yml"
       - ".github/workflows/islamic-date-tests.yml"
@@ -49,3 +53,9 @@ jobs:
         run: python -B scripts/sign_lunar_dates.py check-history
       - name: Run publisher, evidence, merge and app contract tests
         run: python -B -m unittest discover -s scripts -p 'test_lunar*.py'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check the Cloudflare monitor against signed dates and failed deliveries
+        run: node --test worker/lunar-monitor/index.test.js
