@@ -33,7 +33,9 @@ class WalkingEntryDetectorTest {
     }
 
     private fun stillUnconfirmed(o: AdaptiveObservation, samples: List<Sample>,
-        temporarySilenceAt: IntRange = IntRange.EMPTY) {
+        temporarySilenceAt: IntRange = IntRange.EMPTY) = stillUnconfirmed(o, samples, temporarySilenceAt.toSet())
+
+    private fun stillUnconfirmed(o: AdaptiveObservation, samples: List<Sample>, temporarySilenceAt: Set<Int>) {
         for (s in samples) {
             feed(o, s)
             assertNull("confirmed at ${s.sec}s", o.detector.arrival)
@@ -78,8 +80,10 @@ class WalkingEntryDetectorTest {
         feed(sparse, entry.last())
         assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, sparse.detector.arrival)
 
+        // Readings outside from more than a minute ago measure nothing. Silence then waits for a reading
+        // whose whole accuracy circle is indoors, and the walk alone cannot confirm the visit.
         val expired = observing()
-        stillUnconfirmed(expired, approach + entry)
+        stillUnconfirmed(expired, approach + entry, 78..82)
     }
 
     @Test fun anUnsampledTurnFromAParallelPathCanEstablishEntryThroughDifferentWalls() {
@@ -117,16 +121,24 @@ class WalkingEntryDetectorTest {
         stillUnconfirmed(observing(listOf(hall.copy(requireStrongerEvidence = true))), walk)
     }
 
-    @Test fun sparseOutdoorEvidenceStillRequiresAnUnambiguousReachableAndRecentStartingPoint() {
+    @Test fun aWalkInIsMeasuredFromARecentReachableReadingOutside() {
         val inside = listOf(Sample(66, 2), Sample(71, 10), Sample(77, 14))
-        val weakOrBroken = listOf(
-            Sample(39, -14, accuracy = 7.0),  // The exterior fix must clear uncertainty plus 8 m.
-            Sample(39, -32, accuracy = 12.0), // Too uncertain even though the centre is outside.
-            Sample(3, -32),                   // No recent measurement before crossing.
-            Sample(61, -76),                  // Impossible displacement within five seconds.
+        val broken = listOf(
+            Sample(3, -32),  // No recent measurement before crossing.
+            Sample(61, -76), // Impossible displacement within five seconds.
         )
-        for (anchor in weakOrBroken) stillUnconfirmed(observing(), listOf(anchor) + inside)
-        stillUnconfirmed(observing(), inside)
+        // Silence still starts once the whole accuracy circle is indoors, at 71 s.
+        for (anchor in broken) stillUnconfirmed(observing(), listOf(anchor) + inside, 71..77)
+        stillUnconfirmed(observing(), inside, 71..77)
+
+        // A centre outside is enough, however near the wall or uncertain it is.
+        for (anchor in listOf(Sample(39, -14, accuracy = 7.0), Sample(39, -32, accuracy = 12.0))) {
+            val o = observing()
+            stillUnconfirmed(o, listOf(anchor) + inside.dropLast(1), 66..71)
+            feed(o, inside.last())
+            assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, o.detector.arrival)
+            assertTrue(o.desired)
+        }
     }
 
     @Test fun anOutsideSnapshotFollowedByEdgeSkimmingOrImprovingPrecisionDoesNotConfirmAVisit() {
@@ -139,23 +151,21 @@ class WalkingEntryDetectorTest {
         stillUnconfirmed(observing(), outside + precisionChange, 40..49)
     }
 
-    @Test fun recentInteriorEvidenceRequiresACorroboratedOutsideReturnBeforeAnotherWalkIn() {
-        val recentlyInside = Sample(0, 18)
-        val outside = Sample(12, -30)
-        val entering = listOf(Sample(28, 2), Sample(32, 10), Sample(38, 16))
-        stillUnconfirmed(observing(), listOf(recentlyInside, outside) + entering)
-
-        val corroborated = observing()
-        stillUnconfirmed(corroborated, listOf(recentlyInside, outside, Sample(18, -30)) + entering.dropLast(1), 28..32)
-        feed(corroborated, entering.last())
-        assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, corroborated.detector.arrival)
-        assertTrue(corroborated.desired)
+    @Test fun afterSilenceIsLiftedOnlyAReadingWellIndoorsBringsItBack() {
+        val o = observing()
+        // The whole accuracy circle is indoors at 0 s, and a reading clearly outside lifts silence at 12 s.
+        // For the next minute a centre 2 m across the wall is not enough. One 10 m across it is.
+        stillUnconfirmed(o, listOf(Sample(0, 18), Sample(12, -30), Sample(28, 2), Sample(32, 10), Sample(38, 16)),
+            setOf(0, 32, 38))
+        feed(o, Sample(42, 20))
+        assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, o.detector.arrival)
+        assertTrue(o.desired)
     }
 
     @Test fun sustainedAccurateInteriorWalkingConfirmsPresenceWhenObservationStartsIndoors() {
         val moving = listOf(Sample(0, 19, -15), Sample(5, 19, -7), Sample(10, 19, 1), Sample(15, 19, 9))
         val o = observing()
-        stillUnconfirmed(o, moving.dropLast(1))
+        stillUnconfirmed(o, moving.dropLast(1), 0..10)
         feed(o, moving.last())
         assertEquals(AdaptiveVisitDetector.Arrival.INSIDE, o.detector.arrival)
         assertEquals(hall.id, o.detector.confirmedAreaId)
@@ -173,7 +183,7 @@ class WalkingEntryDetectorTest {
         val inside = listOf(Sample(0, 24, -8), Sample(60, 31, 4), Sample(120, 42, 12),
             Sample(155, 53, 0), Sample(215, 47, -6), Sample(260, 35, 5))
         val o = observing()
-        stillUnconfirmed(o, inside.take(2))
+        stillUnconfirmed(o, inside.take(2), 0..60)
         for (s in inside.drop(2)) {
             feed(o, s)
             assertEquals("indoor evidence at ${s.sec}s", AdaptiveVisitDetector.Arrival.INSIDE, o.detector.arrival)
@@ -189,22 +199,23 @@ class WalkingEntryDetectorTest {
         val narrow = hall.copy(id = "narrow", polygons = listOf(SilencePolygon(rectangle(-25, 25, -90, 90))))
 
         val o = observing(listOf(spacious))
-        stillUnconfirmed(o, fixes.take(2))
+        stillUnconfirmed(o, fixes.take(2), 0..35)
         feed(o, fixes.last())
         assertEquals(AdaptiveVisitDetector.Arrival.INSIDE, o.detector.arrival)
         assertEquals(spacious.id, o.detector.confirmedAreaId)
         assertTrue(o.desired)
         assertFalse(o.fallback)
 
-        // Centres are 24–25 m inside: one reported 18 m radius fits, but the sparse-evidence margin does not.
-        stillUnconfirmed(observing(listOf(narrow)), fixes)
+        // Centres are 24–25 m inside: one reported 18 m radius fits and silences for a while, but the
+        // sparse-evidence margin does not, so the visit stays unconfirmed.
+        stillUnconfirmed(observing(listOf(narrow)), fixes, 0..88)
     }
 
     @Test fun sparseFixesSixteenMetresInsideQualifyOnBothSidesOfTenMetreAccuracy() {
         for (accuracy in listOf(9.9, 10.1)) {
             val o = observing()
             val fixes = listOf(Sample(0, 16, -10, accuracy), Sample(35, 16, 0, accuracy), Sample(85, 16, 12, accuracy))
-            stillUnconfirmed(o, fixes.take(2))
+            stillUnconfirmed(o, fixes.take(2), 0..35)
             feed(o, fixes.last())
             assertEquals("accuracy $accuracy", AdaptiveVisitDetector.Arrival.INSIDE, o.detector.arrival)
             assertTrue(o.desired)
@@ -220,8 +231,9 @@ class WalkingEntryDetectorTest {
             listOf(Sample(70, 50), Sample(105, 23), Sample(145, 26)), // Inside the excluded courtyard.
             listOf(Sample(70, -24), Sample(105, 23), Sample(145, 26)), // Clearly outside the outer wall.
         )
+        // Each reading whose accuracy circle is indoors silences the phone for a while. None of them confirms.
         for (interruption in broken) {
-            stillUnconfirmed(observing(listOf(withCourtyard)), firstPair + interruption)
+            stillUnconfirmed(observing(listOf(withCourtyard)), firstPair + interruption, setOf(0, 35, 105, 145, 175))
         }
     }
 
@@ -230,7 +242,7 @@ class WalkingEntryDetectorTest {
         val jump = listOf(Sample(10, 86, 25), Sample(15, 80, 19), Sample(20, 74, 13))
         val uncertain = listOf(Sample(10, 26, 0, 22.0), Sample(15, 35, 7), Sample(20, 43, 13))
         val gap = listOf(Sample(23, 28, 5), Sample(28, 36, 12), Sample(33, 44, 18))
-        for (interruption in listOf(jump, uncertain, gap)) stillUnconfirmed(observing(), begin + interruption)
+        for (interruption in listOf(jump, uncertain, gap)) stillUnconfirmed(observing(), begin + interruption, 0..33)
     }
 
     @Test fun confirmedWalkBeforePrayerOnlySilencesWhenTheWindowOpensAndEndsWithIt() {
@@ -246,6 +258,8 @@ class WalkingEntryDetectorTest {
         assertFalse(o.desired)
         o.period(true, 70_000)
         assertFalse("old arrival cannot open a subsequent window without fresh support", o.desired)
+        feed(o, Sample(72, 17))
+        assertTrue(o.desired)
     }
 
     @Test fun strictMosqueWaitsForExistingDwellAndDepartureStillRequiresConsecutiveAwayReadings() {
@@ -260,7 +274,7 @@ class WalkingEntryDetectorTest {
         assertTrue(usual.desired)
         for (s in listOf(Sample(39, -25), Sample(49, -26), Sample(58, -28))) {
             feed(usual, s)
-            assertTrue("a measured exit needs a full 20 seconds", usual.desired)
+            assertTrue("readings resting outside show no walk, so the exit takes the full 20 seconds", usual.desired)
         }
         feed(usual, Sample(59, -29))
         assertFalse(usual.desired)
@@ -273,8 +287,9 @@ class WalkingEntryDetectorTest {
             Sample(31, -8, 25), Sample(35, -18, 35))
         val cuttingCorner = listOf(Sample(12, -8, -28), Sample(15, 1, -31),
             Sample(18, 5, -34), Sample(21, 9, -38), Sample(24, 14, -42), Sample(27, 17, -47))
-        stillUnconfirmed(observing(), approach.map { it.copy(y = alongWall.first().y) } + alongWall)
-        stillUnconfirmed(observing(), approach.map { it.copy(y = cuttingCorner.first().y) } + cuttingCorner, 15..24)
+        // Either walk comes within 10 m of the wall, which silences until a reading shows it moving away.
+        stillUnconfirmed(observing(), approach.map { it.copy(y = alongWall.first().y) } + alongWall, 15..31)
+        stillUnconfirmed(observing(), approach.map { it.copy(y = cuttingCorner.first().y) } + cuttingCorner, 12..27)
     }
 
     @Test fun oneUncertainReversalInterruptsWalkingConfirmationButKeepsTheOriginalTemporarySilence() {
@@ -299,9 +314,8 @@ class WalkingEntryDetectorTest {
         val gap = listOf(Sample(20, 2), Sample(23, 9), Sample(40, 15), Sample(43, 19), Sample(46, 22), Sample(49, 25))
         val jump = listOf(Sample(10, 55), Sample(13, 52), Sample(16, 49), Sample(19, 46))
         val uncertainAtDoor = listOf(Sample(20, 2), Sample(26, 11), Sample(30, 4), Sample(34, 12))
-        for (samples in listOf(imprecise, jump)) stillUnconfirmed(observing(), approach + samples)
-        for (samples in listOf(lostPrecision, frozenPosition, gap, uncertainAtDoor)) {
-            stillUnconfirmed(observing(), approach + samples, 20..samples.last().sec)
+        for (samples in listOf(imprecise, jump, lostPrecision, frozenPosition, gap, uncertainAtDoor)) {
+            stillUnconfirmed(observing(), approach + samples, samples.first().sec..samples.last().sec)
         }
     }
 
@@ -324,26 +338,29 @@ class WalkingEntryDetectorTest {
         val throughHole = listOf(Sample(20, 2), Sample(23, 9), Sample(26, 17), Sample(29, 22),
             Sample(31, 26), Sample(33, 30), Sample(35, 34), Sample(38, 38))
         // A single uncertain centre in the 6 m-wide excluded courtyard breaks the walk-in
-        // evidence. It cannot prove the user has left, or advance the original silence deadline.
+        // evidence. It cannot prove the user has left. Silence then ends 30 s after the last reading indoors.
         stillUnconfirmed(o, approach + throughHole, 20..38)
-        o.tick(65_000)
+        o.tick(67_999)
+        assertTrue(o.desired)
+        o.tick(68_000)
         assertFalse(o.desired)
     }
 
-    @Test fun eachAdjacentMosqueNeedsItsOwnOutdoorEvidence() {
+    @Test fun anAdjacentMosqueIsEnteredByItsOwnMeasuredCrossing() {
         val westHall = hall.copy(id = "west-hall", polygons = listOf(SilencePolygon(rectangle(0, 100, -10, 10))))
         fun northHall(south: Int) = hall.copy(id = "north-hall", polygons = listOf(SilencePolygon(rectangle(-100, 100, south, 80))))
         val changeDirection = listOf(Sample(20, 2), Sample(23, 9), Sample(26, 13),
             Sample(36, 15, 34), Sample(39, 16, 37), Sample(42, 17, 40), Sample(45, 18, 43))
         val walk = approach + changeDirection
-        // These outside samples approach the west hall. They stay 12 m from the nearer north wall.
-        stillUnconfirmed(observing(listOf(westHall, northHall(12))), walk, 20..26)
-        // At 24 m the north hall has its own clear outside fix, then a genuine measured crossing.
-        val separated = observing(listOf(westHall, northHall(24)))
-        stillUnconfirmed(separated, walk.dropLast(1), 20..42)
-        feed(separated, walk.last())
-        assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, separated.detector.arrival)
-        assertEquals("north-hall", separated.detector.confirmedAreaId)
-        assertTrue(separated.desired)
+        // The walk enters the west hall, then crosses 12 m or 24 m of open ground into the north hall.
+        // Its readings in the west hall are outside the north hall, and measure the walk into it.
+        for (gap in listOf(12, 24)) {
+            val o = observing(listOf(westHall, northHall(gap)))
+            stillUnconfirmed(o, walk.dropLast(1), 20..42)
+            feed(o, walk.last())
+            assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, o.detector.arrival)
+            assertEquals("north-hall", o.detector.confirmedAreaId)
+            assertTrue(o.desired)
+        }
     }
 }

@@ -10,6 +10,7 @@ import android.media.MediaPlayer
 import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import com.tunisianprayertimes.LauncherIcon
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.R
@@ -67,12 +68,16 @@ class AdhanAlertDeliveryTest {
 
     @Test
     fun aSilentPhoneStillGetsTheFullScreenPrayerWithoutAudio() {
+        LauncherIcon.choose(context, LauncherIcon.Lilac)
         audio.ringerMode = AudioManager.RINGER_MODE_SILENT
         deliver(occurrence())
         awaitDecision()
 
         assertSilentWave(R.string.adhan_quiet_silent_phone)
-        assertNotNull(notification().fullScreenIntent)
+        val shown = notification()
+        assertNotNull(shown.fullScreenIntent)
+        assertEquals(context.getColor(R.color.lilac_primary), shown.color)
+        assertEquals(R.drawable.ic_adhkar_mosque, shown.smallIcon.resId)
         assertEquals(AudioManager.RINGER_MODE_SILENT, audio.ringerMode)
     }
 

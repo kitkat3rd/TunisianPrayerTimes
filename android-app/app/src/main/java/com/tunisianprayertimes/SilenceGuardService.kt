@@ -108,6 +108,7 @@ class SilenceGuardService : Service() {
 
     private fun buildNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setColor(notificationAccent())
             .setSmallIcon(R.drawable.mosque_silhouette)
             .setContentTitle(getString(R.string.guard_notification_title))
             .setContentText(getString(R.string.guard_notification_text))

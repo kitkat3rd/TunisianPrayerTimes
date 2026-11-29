@@ -15,7 +15,7 @@ import org.junit.Test
 class AdaptiveDepartureReplayTest {
     private data class Sample(val at: Long, val metersOutside: Double, val accuracy: Double)
 
-    @Test fun outwardCrossingRequestsFreshFixesButReleasesOnlyAfterTwentySecondsClearlyOutside() {
+    @Test fun aSettledVisitorWhoMovesIsFollowedAndReleasedOnTheThirdReadingWalkingAway() {
         // Replay the measured perpendicular clearances against an invented straight boundary.
         // Time zero corresponds to 14:04:00 on the recorded walk.
         val boundary = SilencePolygon(listOf(
@@ -39,33 +39,24 @@ class AdaptiveDepartureReplayTest {
         assertTrue(observation.desired)
         deliver(Sample(43_330, -13.676, 9.728))
         deliver(Sample(70_591, -16.273, 11.109))
-        deliver(Sample(98_091, -5.379, 6.950))
-        deliver(Sample(125_488, -8.152, 6.230))
         assertEquals(AdaptiveObservation.Sampling.BALANCED, observation.sampling)
-
-        deliver(Sample(152_698, 6.161, 10.147))
-        assertTrue(observation.desired)
-        assertNull(observation.detector.outsideSince)
+        // Eleven metres since the last reading, after a minute and a half at rest: the visitor may be leaving.
+        deliver(Sample(98_091, -5.379, 6.950))
+        assertEquals(AdaptiveObservation.Sampling.PRECISE, observation.sampling)
+        assertEquals(218_091L, observation.requestEnd)
+        deliver(Sample(125_488, -8.152, 6.230))
         assertEquals(AdaptiveObservation.Sampling.PRECISE, observation.sampling)
 
-        // The independent route recorder saw these between two balanced monitor callbacks.
-        // A monitor staying in balanced mode cannot use them to build departure evidence.
-        val intermediate = listOf(
-            Sample(155_360, 12.260, 9.257), Sample(157_680, 16.532, 9.007),
-            Sample(159_727, 22.105, 8.239), Sample(162_081, 25.550, 7.556),
-            Sample(164_162, 28.579, 6.994), Sample(166_568, 32.046, 7.365),
-            Sample(169_042, 33.847, 8.220), Sample(171_140, 36.703, 9.164),
-            Sample(173_331, 38.949, 10.787), Sample(175_405, 39.640, 10.733),
-            Sample(177_776, 37.140, 9.508),
-        )
-        for (sample in intermediate) {
-            if (observation.sampling == AdaptiveObservation.Sampling.PRECISE) deliver(sample)
-            assertTrue("premature release at ${sample.at}", observation.desired)
-        }
-        assertEquals(159_727L, observation.detector.outsideSince)
-        // This sample was seen by both providers, 20.079 s after the first clear exterior fix.
-        deliver(Sample(179_806, 37.237, 8.493))
+        // The door was passed between two readings, so the crossing itself went unseen.
+        deliver(Sample(152_698, 6.161, 10.147))
+        assertTrue(observation.desired)
+        deliver(Sample(155_360, 12.260, 9.257))
+        assertTrue("two readings outside without a seen crossing", observation.desired)
+        deliver(Sample(157_680, 16.532, 9.007))
         assertFalse(observation.desired)
-        assertEquals(AdaptiveVisitDetector.Departure.CLEAR_OUTSIDE, observation.detector.departureOnLastFix)
+        assertEquals(AdaptiveVisitDetector.Departure.WALKED_OUT, observation.detector.departureOnLastFix)
+        // A short precise check follows, in case a reading back at the visitor's place undoes the release.
+        assertEquals(AdaptiveObservation.Sampling.PRECISE, observation.sampling)
+        assertEquals(187_680L, observation.requestEnd)
     }
 }

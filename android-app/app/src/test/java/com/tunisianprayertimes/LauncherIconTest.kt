@@ -26,6 +26,19 @@ class LauncherIconTest {
         }
     }
 
+    @Test fun notificationAccentFollowsTheSelectedAppearance() {
+        val expectedColors = mapOf(
+            LauncherIcon.Teal to R.color.green_primary,
+            LauncherIcon.Blue to R.color.blue_primary,
+            LauncherIcon.Rose to R.color.rose_primary,
+            LauncherIcon.Lilac to R.color.lilac_primary,
+        )
+        for (icon in LauncherIcon.entries) {
+            LauncherIcon.choose(context, icon)
+            assertEquals(context.getColor(expectedColors.getValue(icon)), context.notificationAccent())
+        }
+    }
+
     @Test fun theChosenColourBecomesTheOnlyLauncherEntryAndTakesTheShortcuts() {
         val shortcuts = context.getSystemService(ShortcutManager::class.java)
         LauncherShortcuts.refresh(context)

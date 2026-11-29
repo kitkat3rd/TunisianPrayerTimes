@@ -55,6 +55,21 @@ internal class SilenceWalkSensors private constructor(private val context: Conte
             val sensors = current ?: return@onMain
             if (sensors.context === context.applicationContext && sensors.isCurrent()) sensors.steps.start()
         }
+
+        private fun settings(context: Context) = context.getSharedPreferences("debug_silence_walk", Context.MODE_PRIVATE)
+
+        /**
+         * The route asks for a precise location every five seconds, so the monitor's own balanced requests
+         * receive satellite readings the published app would not get. A walk recorded without it shows the
+         * monitor as its users have it.
+         */
+        fun recordsRoute(context: Context) = settings(context).getBoolean("records_route", true)
+
+        fun setRecordsRoute(context: Context, records: Boolean) {
+            val app = context.applicationContext
+            settings(app).edit().putBoolean("records_route", records).apply()
+            onMain { current?.takeIf { it.context === app && it.isCurrent() }?.updateProvider() }
+        }
     }
 
     private val locations = context.getSystemService(LocationManager::class.java)
@@ -105,6 +120,11 @@ internal class SilenceWalkSensors private constructor(private val context: Conte
     @SuppressLint("MissingPermission")
     private fun updateProvider() {
         if (!isCurrent()) return
+        if (!recordsRoute(context)) {
+            removeLocationListener()
+            reportLocationStatus(context.getString(R.string.silence_walk_route_off))
+            return
+        }
         val fine = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
         if (!fine && !hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)) {
             removeLocationListener()

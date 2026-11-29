@@ -22,6 +22,7 @@ import com.tunisianprayertimes.ui.bidiClock
 import java.time.Instant
 import java.time.LocalDate
 import com.tunisianprayertimes.engine.TimeEvent
+import com.tunisianprayertimes.notificationAccent
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -844,7 +845,9 @@ object DhikrReminderScheduler {
             .putExtra(MainTabNavigation.EXTRA_DESTINATION, MainTabNavigation.DESTINATION_ADHKAR)
             .putExtra(EXTRA_REMINDER_ID, occurrence.ruleId).putExtra(EXTRA_OCCURRENCE_ID, occurrence.id)
         val open = PendingIntent.getActivity(context, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val builder = NotificationCompat.Builder(context, channelId(rule?.vibrate != false)).setSmallIcon(R.drawable.ic_tab_adhkar)
+        val builder = NotificationCompat.Builder(context, channelId(rule?.vibrate != false))
+            .setColor(context.notificationAccent())
+            .setSmallIcon(R.drawable.ic_tab_adhkar)
             .setContentTitle(title).setContentText(body)
             .setCategory(NotificationCompat.CATEGORY_REMINDER).setContentIntent(open).setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

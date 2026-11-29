@@ -7,7 +7,6 @@ import com.tunisianprayertimes.mosque.presence.AdaptiveObservation
 import com.tunisianprayertimes.mosque.presence.PresenceFix
 
 internal object DetectionRecording {
-    inline fun awaitingReturn(token: String) = false
     inline fun acquiring(c: Context, token: String, engine: AdaptiveObservation, periods: MosquePeriods? = null,
         recheck: Boolean = false, prayerStart: Boolean = false, fix: PresenceFix? = null) = Unit
     inline fun settled(c: Context, token: String, engine: AdaptiveObservation) = Unit

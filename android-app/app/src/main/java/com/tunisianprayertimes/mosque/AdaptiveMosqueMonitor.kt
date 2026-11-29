@@ -189,6 +189,8 @@ internal object AdaptiveMosqueMonitor {
         r.silenceStart = periods.silence?.start
         r.continuing = continuing
         engine.period(periods.silence != null || continuing, now)
+        // Past the nominal end this monitor stops with the visit, and could not restore a mistaken release.
+        engine.detector.finalRelease = continuing
         val previouslyDisabled = engine.isUnavailable
         engine.locationDisabled(hardLoss, now)
         if (hardLoss && !previouslyDisabled) MosqueObservationService.cancelNative(c)
@@ -261,7 +263,14 @@ internal object AdaptiveMosqueMonitor {
         }
         return MosqueObservationPlan(r.token, observeEnd, deadline,
             engine.sampling == AdaptiveObservation.Sampling.PRECISE, engine.state, areas,
-            engine.generation, minOf(observeEnd, engine.requestEnd ?: observeEnd))
+            engine.generation, minOf(observeEnd, engine.requestEnd ?: observeEnd), engine.awaitsMotion)
+    }
+
+    fun motion(c: Context, token: String) {
+        val r = current?.takeIf { it.token == token } ?: return
+        val followed = r.engine.motion(SystemClock.elapsedRealtime())
+        activeMosqueDiagnostics(c)?.motion(followed)
+        if (followed) reconcile(c)
     }
 
     fun canActivate(c: Context, alreadyRequested: Boolean): Boolean {
@@ -320,13 +329,15 @@ internal object AdaptiveMosqueMonitor {
         val engine = runtime.engine
         val previousArrival = engine.detector.arrival
         val wasProvisional = engine.detector.tentativeUntil != null
-        val used = engine.observe(fix, SystemClock.elapsedRealtime(), DetectionRecording.awaitingReturn(token))
+        val used = engine.observe(fix, SystemClock.elapsedRealtime())
         MosqueWalkSharing.fix(c, fix, fixTime, used, runtime.areas)
         if (used && previousArrival == null && engine.detector.arrival != null) MosqueWalkSharing.event(c, fixTime, "arrival")
         if (used && previousArrival != null && engine.detector.arrival == null) MosqueWalkSharing.event(c, fixTime, "departure")
         if (used && !wasProvisional && engine.detector.tentativeUntil != null) MosqueWalkSharing.event(c, fixTime, "provisional")
+        // The reading the detector acts on counts as entry evidence, whether indoors or arriving at the wall.
         MosqueMetrics.fix(c, used, fix.accuracyMeters, SystemClock.elapsedRealtime() - fix.elapsedRealtimeMillis,
-            used && engine.detector.distance <= 0, SilenceScheduler.now().toEpochMilli())
+            used && (engine.detector.distance <= 0 || engine.detector.tentativeUntil != null),
+            SilenceScheduler.now().toEpochMilli())
         // A first native fix can race the asynchronous request-accepted callback.
         if (used && runtime.journal == null && engine.sampling != AdaptiveObservation.Sampling.PARKED)
             recordObservation(c, runtime)

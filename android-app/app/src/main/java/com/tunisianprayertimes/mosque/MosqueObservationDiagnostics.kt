@@ -18,5 +18,6 @@ internal interface MosqueObservationDiagnostics {
     fun engine(engine: AdaptiveObservation, areas: List<SavedSilenceArea>, fix: PresenceFix? = null)
     fun fix(fix: PresenceFix, time: Long, used: Boolean, distance: Double): Boolean
     fun geofence(event: GeofencingEvent)
+    fun motion(followed: Boolean)
     fun prayerAlarm(prayerName: String, alarm: MosqueAlarm)
 }

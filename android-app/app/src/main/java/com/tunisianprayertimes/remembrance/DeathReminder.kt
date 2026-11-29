@@ -29,6 +29,7 @@ import com.tunisianprayertimes.postReminderIfAllowed
 import com.tunisianprayertimes.fasting.FastingReminder
 import com.tunisianprayertimes.quran.QuranReading
 import com.tunisianprayertimes.quran.hifz.hifzOutsidePrayers
+import com.tunisianprayertimes.notificationAccent
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -235,6 +236,7 @@ object DeathReminder {
         )
         val endOfDay = moment.day.plusDays(1).atStartOfDay(zone(context)).toInstant()
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setColor(context.notificationAccent())
             .setSmallIcon(R.drawable.ic_hourglass)
             .setContentTitle(item.headline)
             .setContentText(deed)

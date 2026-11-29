@@ -31,11 +31,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.trace.SilenceTraceStore
+import com.tunisianprayertimes.mosque.trace.SilenceWalkSensors
 import com.tunisianprayertimes.mosque.trace.TraceEntry
 import com.tunisianprayertimes.mosque.trace.TraceSession
 import com.tunisianprayertimes.mosque.trace.WalkStepPermission
 import com.tunisianprayertimes.ui.AppFontFamily
 import com.tunisianprayertimes.ui.AppInfoButton
+import com.tunisianprayertimes.ui.PrayerSettingsSwitch
 import com.tunisianprayertimes.ui.PrayerSilencePalette
 import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +81,7 @@ private fun SilenceWalkScreen(onBack: () -> Unit) {
     var revision by remember { mutableIntStateOf(0) }
     var readFailed by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<WalkView?>(null) }
+    var recordsRoute by remember { mutableStateOf(SilenceWalkSensors.recordsRoute(context)) }
     LaunchedEffect(selectedId, lifecycle, revision) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             SilenceTraceStore.changes.collect {
@@ -151,6 +154,15 @@ private fun SilenceWalkScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             WalkStepPermission(onLauncher = false)
+            PrayerSettingsSwitch(
+                title = stringResource(R.string.silence_walk_route_switch),
+                summary = stringResource(R.string.silence_walk_route_switch_info),
+                checked = recordsRoute,
+                onCheckedChange = {
+                    recordsRoute = it
+                    SilenceWalkSensors.setRecordsRoute(context, it)
+                },
+            )
             if (readFailed) {
                 Text(stringResource(R.string.silence_walk_read_failed))
                 OutlinedButton(onClick = { revision++ }) { Text(stringResource(R.string.silence_walk_retry)) }

@@ -74,54 +74,6 @@ data class PresenceFix(
     val isMock: Boolean = false,
 )
 
-internal data class ExteriorCrossing(val point: GeoPoint, val segmentIndex: Int)
-
-/** A single crossing through the interior of an exterior edge, with both observations off the wall. */
-internal fun SilencePolygon.singleExteriorCrossing(from: GeoPoint, to: GeoPoint): ExteriorCrossing? {
-    if (!from.isValid() || !to.isValid() || holes.any { crossesRing(from, to, it) }) return null
-    val ring = openRing(exterior)
-    var crossing: ExteriorCrossing? = null
-    for (index in ring.indices) {
-        val a = ring[index]
-        val b = ring[(index + 1) % ring.size]
-        if (!segmentsIntersect(from, to, a, b)) continue
-        // At a vertex both adjacent edges are touched. Concave outlines can be crossed several times.
-        if (crossing != null) return null
-        val fromSide = signedArea2(a, b, from)
-        val toSide = signedArea2(a, b, to)
-        if (kotlin.math.abs(fromSide) <= 1e-14 || kotlin.math.abs(toSide) <= 1e-14 || fromSide * toSide >= 0) return null
-        val fraction = fromSide / (fromSide - toSide)
-        val point = GeoPoint(from.latitude + fraction * (to.latitude - from.latitude),
-            from.longitude + fraction * (to.longitude - from.longitude))
-        crossing = ExteriorCrossing(point, index)
-    }
-    return crossing
-}
-
-/** Two measured exterior crossings immediately on either side of one convex corner. */
-internal fun SilencePolygon.crossingsNearConvexCorner(
-    first: ExteriorCrossing, second: ExteriorCrossing, maxDistance: Double,
-): Boolean {
-    val ring = openRing(exterior)
-    val i = first.segmentIndex
-    val j = second.segmentIndex
-    if (i !in ring.indices || j !in ring.indices || !maxDistance.isFinite() || maxDistance <= 0 ||
-        !first.point.isValid() || !second.point.isValid()) return false
-    val shared = when {
-        (i + 1) % ring.size == j -> j
-        (j + 1) % ring.size == i -> i
-        else -> return false
-    }
-    val corner = ring[shared]
-    if (first.point.distanceFrom(corner) > maxDistance || second.point.distanceFrom(corner) > maxDistance ||
-        first.point.distanceFrom(second.point) > maxDistance) return false
-    val turn = signedArea2(ring[(shared + ring.size - 1) % ring.size], corner, ring[(shared + 1) % ring.size])
-    if (kotlin.math.abs(turn) <= 1e-14) return false
-    // Using one vertex as origin keeps the signed area stable for small buildings away from (0, 0).
-    val area = ring.indices.sumOf { k -> signedArea2(ring.first(), ring[k], ring[(k + 1) % ring.size]) }
-    return turn * area > 0
-}
-
 private fun openRing(ring: List<GeoPoint>): List<GeoPoint> =
     if (ring.size > 1 && ring.first() == ring.last()) ring.dropLast(1) else ring
 

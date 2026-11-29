@@ -43,6 +43,7 @@ import com.tunisianprayertimes.adhan.AdhanScheduler.occurrence
 import com.tunisianprayertimes.adhan.AdhanScheduler.putOccurrence
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
+import com.tunisianprayertimes.notificationAccent
 import java.time.Instant
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -607,6 +608,7 @@ class AdhanPlaybackService : Service() {
         createChannels(this)
         val prayerName = occurrence?.let { AdhanSettings.prayerName(this, it.prayer) }
         val notification = NotificationCompat.Builder(this, CHANNEL_PLAYING)
+            .setColor(notificationAccent())
             .setSmallIcon(R.drawable.ic_adhkar_mosque)
             .setContentTitle(prayerName?.let { getString(R.string.adhan_notification_title, it) } ?: getString(R.string.adhan_settings_title))
             .apply { if (prayerName != null) setContentText(getString(R.string.adhan_notification_text, prayerName)) }
@@ -659,6 +661,7 @@ class AdhanPlaybackService : Service() {
         alertState.value = shown
         startForegroundWith(
             NotificationCompat.Builder(this, CHANNEL_PLAYING)
+                .setColor(notificationAccent())
                 .setSmallIcon(R.drawable.ic_adhkar_mosque)
                 .setContentTitle(getString(R.string.adhan_quiet_title, AdhanSettings.prayerName(this, occurrence.prayer)))
                 .setContentText(getString(reason))
@@ -849,6 +852,7 @@ class AdhanPlaybackService : Service() {
             val prayerName = AdhanSettings.prayerName(context, occurrence.prayer)
             val text = context.getString(quietReasonResId ?: R.string.adhan_soon_text)
             return NotificationCompat.Builder(context, CHANNEL_SOON)
+                .setColor(context.notificationAccent())
                 .setSmallIcon(R.drawable.ic_adhkar_mosque)
                 .setContentTitle(context.getString(R.string.adhan_soon_title, prayerName))
                 .setContentText(text)
@@ -1015,6 +1019,7 @@ class AdhanPlaybackService : Service() {
             val prayerName = AdhanSettings.prayerName(context, occurrence.prayer)
             val reason = context.getString(reasonResId)
             val notification = NotificationCompat.Builder(context, CHANNEL_QUIET)
+                .setColor(context.notificationAccent())
                 .setSmallIcon(R.drawable.ic_adhkar_mosque)
                 .setContentTitle(context.getString(R.string.adhan_quiet_title, prayerName))
                 .setContentText(reason)

@@ -8,6 +8,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.TriggerEvent
+import android.hardware.TriggerEventListener
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -21,6 +25,7 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.presence.MAX_WAKE_CIRCLES
 import com.tunisianprayertimes.mosque.presence.PresenceState
 import com.tunisianprayertimes.mosque.presence.mosqueWakeCircles
+import com.tunisianprayertimes.notificationAccent
 
 /** A finite, typed location service. Start authority is checked by its exact-alarm/geofence/UI callers. */
 class MosqueObservationService : Service() {
@@ -121,12 +126,29 @@ class MosqueObservationService : Service() {
     private var geofenceEnd = -1L
     private var geofenceAttempt = 0L
     private var geofenceRetryAt = 0L
+    private val sensors by lazy { getSystemService(SensorManager::class.java) }
+    private val motionSensor by lazy { sensors?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION) }
+    private var motionArmed = false
+    private var motionRetryAt = 0L
+    // Between two balanced readings a worshipper can stand up and reach the door. The phone's own
+    // low-power motion sensor wakes the service the moment they start walking.
+    private val motion = object : TriggerEventListener() {
+        override fun onTrigger(event: TriggerEvent?) {
+            motionArmed = false
+            motionRetryAt = SystemClock.elapsedRealtime() + 30_000L
+            val current = token ?: return
+            MosqueSilenceMonitor.onMotion(this@MosqueObservationService, current)
+            handler.removeCallbacks(tick)
+            tick.run()
+        }
+    }
     private val tick = object : Runnable {
         override fun run() {
             val current = token ?: return
             val plan = MosqueSilenceMonitor.plan(this@MosqueObservationService, current)
             if (plan == null) {
                 cancelProvider()
+                watchMotion(false)
                 // Circles remain only until this currently eligible window ends. They may start a
                 // bounded new episode on a later qualifying event; no timer reacquisition loop.
                 stopSelf()
@@ -134,6 +156,7 @@ class MosqueObservationService : Service() {
             }
             DetectionRecording.foreground(this@MosqueObservationService, current)
             updateProvider(plan)
+            watchMotion(plan.awaitsMotion)
             registerGeofences(plan)
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(plan.state))
             handler.postDelayed(this, (plan.deadlineElapsed - SystemClock.elapsedRealtime()).coerceIn(1L, 30_000L))
@@ -176,6 +199,7 @@ class MosqueObservationService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         cancelProvider()
+        watchMotion(false)
         if (instance === this) {
             instance = null
             AdaptiveMosqueMonitor.serviceGone(this, token)
@@ -226,6 +250,16 @@ class MosqueObservationService : Service() {
     private fun cancelProvider() {
         callback?.let { runCatching { fused.removeLocationUpdates(it) } }
         callback = null; requestIntervalMillis = -1L; requestEnd = -1
+    }
+
+    /** One-shot and optional: a phone without the sensor keeps relying on its location readings. */
+    private fun watchMotion(wanted: Boolean) {
+        val sensor = motionSensor ?: return
+        if (wanted == motionArmed || wanted && SystemClock.elapsedRealtime() < motionRetryAt) return
+        motionArmed = runCatching {
+            if (wanted) sensors.requestTriggerSensor(motion, sensor)
+            else sensors.cancelTriggerSensor(motion, sensor).let { false }
+        }.getOrDefault(false)
     }
 
     private fun deferGeofences() {
@@ -292,6 +326,7 @@ class MosqueObservationService : Service() {
             else -> getString(R.string.mosque_status_checking)
         }
         val builder = NotificationCompat.Builder(this, CHANNEL)
+        .setColor(notificationAccent())
         .setSmallIcon(R.drawable.mosque_silhouette).setContentTitle(getString(R.string.mosque_observing_title))
         .setContentText(actionState)
         .setContentIntent(PendingIntent.getActivity(this, 81_203, Intent(this, MosqueSettingsActivity::class.java),

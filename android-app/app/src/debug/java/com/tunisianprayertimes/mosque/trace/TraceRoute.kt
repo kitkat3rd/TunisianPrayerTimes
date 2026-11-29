@@ -60,6 +60,7 @@ internal val TraceEntry.displayTitle: String get() = when (kind) {
     "mosque_sampling" -> "وتيرة رصد الموقع"
     "mosque_decision" -> "قرار الإسكات"
     "mosque_geofence" -> "عبور النطاق الجغرافي"
+    "mosque_motion" -> "إشارة مستشعر الحركة"
     "mosque_skipped" -> "تخطّي رصد المسجد"
     "mosque_observation_failed" -> "تعذّر رصد المسجد"
     "rule_requested" -> "طلب تفعيل قاعدة الإسكات"

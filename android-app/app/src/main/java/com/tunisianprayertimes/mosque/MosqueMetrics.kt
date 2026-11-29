@@ -336,12 +336,13 @@ internal object MosqueMetrics {
 
     fun decision(c: Context, engine: AdaptiveObservation, now: Long) {
         val arrival = engine.detector.arrival?.name?.lowercase()
-        // The v1 aggregate uses stable outcome buckets. The walk report retains the precise reason.
+        // The v1 aggregate uses stable outcome buckets. "exterior_path" counts a departure
+        // recognised from the visitor's walk, whichever rule measured it.
         val departure =
             when (engine.detector.departureOnLastFix) {
-                Departure.CLEAR_OUTSIDE, Departure.ENTRANCE_RETURN, Departure.ENTRANCE_CORNER -> "clear_outside"
+                Departure.CLEAR_OUTSIDE -> "clear_outside"
                 Departure.SUSTAINED_OUTSIDE -> "sustained_outside"
-                Departure.EXTERIOR_PATH -> "exterior_path"
+                Departure.WALKED_OUT -> "exterior_path"
                 null -> null
             }
         val provisional = engine.detector.tentativeUntil != null

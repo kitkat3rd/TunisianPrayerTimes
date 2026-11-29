@@ -21,6 +21,7 @@ import com.tunisianprayertimes.adhkar.DhikrTimeKind
 import com.tunisianprayertimes.quran.QuranReading
 import com.tunisianprayertimes.quran.QuranRepository
 import com.tunisianprayertimes.silence.SilenceWindow
+import com.tunisianprayertimes.notificationAccent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -926,6 +927,7 @@ object HifzReminder {
         val style = Notification.InboxStyle().setBigContentTitle(title).also { inbox -> lines.forEach(inbox::addLine) }
         val review = openIntent(context, NOTIFICATION_ID, MainTabNavigation.QURAN_ACTION_HIFZ_REVIEW)
         val builder = Notification.Builder(context, CHANNEL_ID)
+            .setColor(context.notificationAccent())
             .setSmallIcon(R.drawable.ic_tab_quran)
             .setContentTitle(title)
             .setContentText(summary)

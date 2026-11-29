@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.mosque
 
 import com.tunisianprayertimes.mosque.presence.AdaptiveObservation
+import com.tunisianprayertimes.mosque.presence.AdaptiveVisitDetector
 import com.tunisianprayertimes.mosque.presence.GeoPoint
 import com.tunisianprayertimes.mosque.presence.PresenceFix
 import com.tunisianprayertimes.mosque.presence.SilenceArea
@@ -20,8 +21,7 @@ class ProvisionalArrivalTest {
 
     private data class Sample(val seconds: Int, val x: Int, val y: Int, val accuracy: Double)
 
-    // The x=0 wall faces the pavement. Both approach readings are well outside,
-    // while the second has a slightly larger than 10 m uncertainty radius.
+    // The x=0 wall faces the pavement. Both approach readings are well outside.
     private val approach = listOf(Sample(0, -30, -40, 8.0), Sample(27, -26, -22, 11.0))
 
     // Walk 13's accuracy and wall clearances on an invented straight doorway.
@@ -49,32 +49,43 @@ class ProvisionalArrivalTest {
         }
     }
 
-    @Test fun borderlineDoorwayReadingsPreserveTheApproachUntilAnAccurateCrossing() {
+    @Test fun theFirstIndoorCentreAfterAMeasuredApproachSilencesWhateverItsUncertaintyOverlaps() {
         val observation = observing()
-        observation.expectUnconfirmed(listOf(outdoor) + doorway, silent = false)
-        observation.expectUnconfirmed(listOf(inside), silent = true)
-        assertEquals(77_000L, observation.detector.tentativeUntil)
+        observation.expectUnconfirmed(listOf(outdoor), silent = false)
+        // Three metres across the wall with an 11 m radius: the 43 m walked since the outdoor reading is the evidence.
+        observation.expectUnconfirmed(doorway + inside, silent = true)
+        assertEquals(72_000L, observation.detector.tentativeUntil)
 
-        // A passerby who brushes the doorway and turns back is released on the first clear exterior fix.
-        observation.expectUnconfirmed(listOf(Sample(39, -12, 6, 6.0)), silent = false)
+        // A passerby who brushes the doorway and turns back is released once a reading shows them walking away.
+        observation.expectUnconfirmed(listOf(Sample(39, -12, 6, 6.0)), silent = true)
+        observation.expectUnconfirmed(listOf(Sample(43, -19, 8, 6.0)), silent = false)
     }
 
-    @Test fun uncertainDoorwayReadingsCannotCreateOrRefreshAnExteriorAnchor() {
+    @Test fun anIndoorCentreNearTheWallNeedsARecentReadingOutside() {
         observing().expectUnconfirmed(doorway + inside, silent = false)
-        val lateDoorway = doorway.map { it.copy(seconds = it.seconds + 29) }
-        observing().expectUnconfirmed(listOf(outdoor) + lateDoorway + inside.copy(seconds = 61), silent = false)
+        // The outdoor reading is more than a minute old by the time the centre crosses the wall.
+        val lateDoorway = doorway.map { it.copy(seconds = it.seconds + 34) }
+        observing().expectUnconfirmed(listOf(outdoor) + lateDoorway + inside.copy(seconds = 66), silent = false)
     }
 
-    @Test fun anImplausibleJumpBetweenUncertainDoorwayFixesInvalidatesTheApproach() {
-        // Each indoor point is reachable from the original fix, but a 63 m side-step in one second is not.
-        val jump = doorway[1].copy(y = 60)
-        val readings = listOf(outdoor, doorway.first(), jump, inside.copy(y = 60))
-        observing().expectUnconfirmed(readings, silent = false)
+    @Test fun aCoarseReadingCannotStartSilence() {
+        val observation = observing()
+        observation.expectUnconfirmed(listOf(outdoor, doorway[0].copy(accuracy = 25.0), doorway[1].copy(accuracy = 35.0)),
+            silent = false)
+        observation.expectUnconfirmed(listOf(doorway[2], inside), silent = true)
     }
 
-    @Test fun aCoarseFixOrAnUncertaintyCircleFullyInsideCannotBridgeTheCrossing() {
-        for (interruption in listOf(doorway[1].copy(accuracy = 20.0), doorway[1].copy(x = 16))) {
-            observing().expectUnconfirmed(listOf(outdoor, doorway.first(), interruption, inside), silent = false)
+    @Test fun anImplausibleJumpCannotCompleteAWalkIn() {
+        // The same steps inward, taken beside the doorway or 60 m along the wall after a one-second leap.
+        for (y in listOf(0, 60)) {
+            val observation = observing()
+            observation.expectUnconfirmed(listOf(outdoor), silent = false)
+            observation.expectUnconfirmed(listOf(doorway.first(), Sample(28, 3, y, 10.86), Sample(32, 8, y, 6.0),
+                Sample(35, 14, y, 5.0)), silent = true)
+            observation.feed(Sample(38, 18, y, 5.0))
+            assertTrue(observation.desired)
+            if (y == 0) assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, observation.detector.arrival)
+            else assertNull("a leap is no walk", observation.detector.arrival)
         }
     }
 
@@ -88,7 +99,9 @@ class ProvisionalArrivalTest {
         // Two metres outside at y=77, then one metre back inside. Neither is a fresh exterior anchor.
         observation.expectUnconfirmed(listOf(Sample(61, 10, 77, 7.0), Sample(64, 8, 74, 7.0)), silent = true)
         observation.expectUnconfirmed(listOf(Sample(75, -26, 74, 6.0)), silent = false)
-        observation.expectUnconfirmed(listOf(Sample(88, 1, 70, 7.0)), silent = true)
+        // Silence was just lifted, so a centre one metre across the wall does not bring it back. One six metres in does.
+        observation.expectUnconfirmed(listOf(Sample(88, 1, 70, 7.0)), silent = false)
+        observation.expectUnconfirmed(listOf(Sample(91, 6, 66, 7.0)), silent = true)
     }
 
     @Test fun improvingAccuracyOnAParallelTrackDoesNotConfirmTheTemporaryVisit() {
@@ -99,8 +112,9 @@ class ProvisionalArrivalTest {
             Sample(56, 8, 12, 6.5), Sample(58, 8, 16, 6.0), Sample(60, 8, 20, 5.0),
             Sample(62, 8, 24, 4.5), Sample(64, 8, 28, 4.0),
         ), silent = true)
-        observation.expectUnconfirmed(listOf(Sample(66, -2, 31, 6.0)), silent = true)
-        observation.expectUnconfirmed(listOf(Sample(70, -3, 38, 6.0)), silent = false)
+        // Stepping back out beside the wall keeps silence. Walking away from it lifts it.
+        observation.expectUnconfirmed(listOf(Sample(66, -2, 31, 6.0), Sample(70, -3, 38, 6.0)), silent = true)
+        observation.expectUnconfirmed(listOf(Sample(74, -17, 45, 6.0)), silent = false)
     }
 
     private val narrow = SilenceArea("narrow", 1, listOf(SilencePolygon(listOf(
@@ -122,11 +136,13 @@ class ProvisionalArrivalTest {
         }
     }
 
-    @Test fun slowIndoorUpdatesCanConfirmAStopButCannotExtendTemporarySilence() {
+    @Test fun eachIndoorReadingKeepsTemporarySilenceForHalfAMinuteAndSlowOnesCanConfirmAStop() {
         val observation = observing(areas = listOf(narrow))
         observation.expectUnconfirmed(approach, silent = false)
         observation.expectUnconfirmed(listOf(Sample(50, 5, 0, 8.0), Sample(80, 5, 0, 8.0)), silent = true)
-        observation.tick(95_000)
+        observation.tick(109_999)
+        assertTrue(observation.desired)
+        observation.tick(110_000)
         assertFalse(observation.desired)
         observation.feed(Sample(110, 5, 0, 8.0))
         assertEquals(narrow.id, observation.detector.confirmedAreaId)
@@ -137,8 +153,9 @@ class ProvisionalArrivalTest {
         val observation = observing(areas = listOf(narrow))
         observation.expectUnconfirmed(approach, silent = false)
         observation.expectUnconfirmed(listOf(Sample(50, 5, 0, 8.0), Sample(80, 5, 1, 8.0)), true)
-        observation.expectUnconfirmed(listOf(Sample(102, 5, 30, 8.0), Sample(117, 5, 30, 8.0),
-            Sample(132, 5, 30, 8.0)), false)
+        // Temporary silence ended at 110 s. A stop elsewhere in the hall then has no crossing of its own.
+        observation.expectUnconfirmed(listOf(Sample(130, 5, 30, 8.0), Sample(145, 5, 30, 8.0),
+            Sample(160, 5, 30, 8.0)), false)
     }
 
     @Test fun aCrossingCannotConfirmAStopAfterAnImpossibleJumpOrProviderOutage() {
@@ -154,6 +171,8 @@ class ProvisionalArrivalTest {
                 observation.feed(sample)
                 assertNull("unsupported stop at ${sample.seconds}s", observation.detector.arrival)
             }
+            // Indoor readings keep temporary silence for half a minute each. They never confirm this stop.
+            observation.tick(later.last().seconds * 1_000L + 30_000L)
             assertFalse(observation.desired)
         }
     }
@@ -165,7 +184,7 @@ class ProvisionalArrivalTest {
         observation.expectUnconfirmed(listOf(Sample(126, 2, 0, 7.0)), true)
     }
 
-    @Test fun overlappingCrossingsCannotRenewTemporarySilence() {
+    @Test fun overlappingCrossingsCannotCarryTemporarySilencePastItsLimit() {
         val other = SilenceArea("other", 1, listOf(SilencePolygon(listOf(
             point(-20, 0), point(20, 0), point(20, 120), point(-20, 120),
         ))))
@@ -173,20 +192,29 @@ class ProvisionalArrivalTest {
         observation.expectUnconfirmed(listOf(Sample(0, -30, -50, 7.0)), false)
         observation.expectUnconfirmed(listOf(Sample(25, 1, -30, 7.0), Sample(43, 1, 2, 7.0),
             Sample(48, -8, 2, 6.0)), true)
-        assertEquals(70_000L, observation.detector.tentativeUntil)
-        observation.tick(70_000)
+        // Walking on inside the second area, 7 m from its wall, supports silence without confirming a visit.
+        // When the first area's 45 seconds end at 70 s, the second carries silence on without a break.
+        observation.expectUnconfirmed((53..170 step 9).mapIndexed { i, at -> Sample(at, -13, 10 + 8 * i, 6.0) }, true)
+        // The limit still runs from the first crossing, at 25 s, and ends silence in both.
+        assertEquals(175_000L, observation.detector.tentativeUntil)
+        observation.tick(174_999)
+        assertTrue(observation.desired)
+        observation.tick(175_000)
         assertFalse(observation.desired)
+        observation.expectUnconfirmed(listOf(Sample(179, -13, 118, 6.0)), false)
     }
 
-    @Test fun anOutageOrUnusableFixBetweenAmbiguousOutsideReadingsCannotCorroborateAReversal() {
+    @Test fun readingsJustOutsideTheWallKeepTemporarySilenceUntilItsTimeLimit() {
         val observation = observing()
         observation.expectUnconfirmed(approach, silent = false)
+        // One centre indoors, then a metre or two outside: a visitor at the door and indoor jitter look alike.
+        // A coarse reading and one without accuracy among them change nothing.
         observation.expectUnconfirmed(listOf(Sample(50, 2, 0, 7.0), Sample(52, -1, 0, 9.0),
             Sample(68, -1, 0, 9.0), Sample(70, -1, 0, 60.0), Sample(73, -2, 0, 9.0)), true)
         val missingAccuracy = PresenceFix(point(0, 0), null, 75_000L)
         assertFalse(observation.observe(missingAccuracy, 75_000L))
-        observation.expectUnconfirmed(listOf(Sample(78, -2, 0, 9.0)), true)
-        observation.expectUnconfirmed(listOf(Sample(82, -2, 0, 9.0)), false)
+        observation.expectUnconfirmed(listOf(Sample(78, -2, 0, 9.0), Sample(82, -2, 0, 9.0), Sample(94, -2, 0, 9.0)), true)
+        observation.expectUnconfirmed(listOf(Sample(95, -2, 0, 9.0), Sample(99, -2, 0, 9.0)), false)
     }
 
     @Test fun noFurtherFixesExpireTemporarySilenceAndWeakInteriorReadingsCannotRearmIt() {
@@ -200,12 +228,18 @@ class ProvisionalArrivalTest {
         observation.expectUnconfirmed(listOf(Sample(99, 2, 13, 8.0), Sample(105, 4, 20, 7.0)), silent = false)
     }
 
-    @Test fun anUncertainFixOnTheDoorstepCannotReplaceAnExpiredExteriorAnchor() {
-        val ambiguousApproach = listOf(approach.first(), Sample(27, -3, -22, 11.0))
-        observing().expectUnconfirmed(ambiguousApproach + listOf(
-            Sample(62, 1, 0, 7.0), Sample(65, 7, 4, 6.0),
-            Sample(68, 12, 8, 5.0), Sample(71, 16, 12, 5.0),
-        ), silent = false)
+    @Test fun silenceThatBeganAtTheWallLastsThroughASlowWalkToTheDoorWhichIsStillMeasuredAsAWalkIn() {
+        val observation = observing()
+        observation.expectUnconfirmed(listOf(approach.first()), silent = false)
+        // Three metres outside after walking 27 m closer, then 22 m along the wall to the door, unseen for 35 seconds.
+        observation.expectUnconfirmed(listOf(Sample(27, -3, -22, 11.0)), silent = true)
+        assertEquals(72_000L, observation.detector.tentativeUntil)
+        observation.expectUnconfirmed(listOf(Sample(62, 1, 0, 7.0)), silent = true)
+        assertEquals("45 seconds from the first reading indoors", 107_000L, observation.detector.tentativeUntil)
+        observation.expectUnconfirmed(listOf(Sample(65, 7, 4, 6.0), Sample(68, 12, 8, 5.0)), silent = true)
+        observation.feed(Sample(71, 16, 12, 5.0))
+        assertEquals(AdaptiveVisitDetector.Arrival.WALKED_IN, observation.detector.arrival)
+        assertTrue(observation.desired)
     }
 
     @Test fun strictMosquesAndThePrePrayerObservationPeriodCannotStartTemporarySilence() {

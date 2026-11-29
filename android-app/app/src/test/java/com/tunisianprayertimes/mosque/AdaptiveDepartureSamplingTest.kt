@@ -37,14 +37,84 @@ class AdaptiveDepartureSamplingTest {
         return observation
     }
 
-    @Test fun persistentlyCoarseExteriorFixesGetThreeShortChecksAcrossFourteenMinutes() {
+    @Test fun aVisitConfirmedBeforeTheWindowAsksForAFreshReadingWhenItOpens() {
+        val observation = AdaptiveObservation(listOf(hall), 0)
+        observation.start(0)
+        for (at in listOf(1_000L, 9_000L, 17_000L)) observation.fix(at, -20)
+        assertEquals(hall.id, observation.detector.confirmedAreaId)
+        assertEquals(Sampling.BALANCED, observation.sampling)
+        assertFalse(observation.desired)
+
+        observation.period(true, 60_000)
+        assertFalse("the last reading indoors is 43 seconds old", observation.desired)
+        // The next balanced reading may be a minute away, so a precise one is requested now.
+        assertEquals(Sampling.PRECISE, observation.sampling)
+        assertEquals(90_000L, observation.requestEnd)
+        observation.fix(62_000, -20)
+        assertTrue(observation.desired)
+        assertEquals(Sampling.BALANCED, observation.sampling)
+    }
+
+    @Test fun aSettledVisitorSeenMovingIsFollowedForTwoMinutesAndKeepsSilenceWhereTheyStop() {
         val observation = seated()
-        for (at in 45_000L..885_000L step 5_000L) {
-            observation.fix(at, 60, accuracy = 45.0)
-            val shouldProbe = (at - 45_000L) % 300_000L < 30_000L
-            assertEquals("sampling at $at", if (shouldProbe) Sampling.PRECISE else Sampling.BALANCED, observation.sampling)
-            assertNull(observation.detector.outsideSince)
+        for (at in 47_000L..137_000L step 30_000L) observation.fix(at, -20)
+        assertEquals(Sampling.BALANCED, observation.sampling)
+        observation.fix(167_000, -8) // Twelve metres towards the door since the last reading.
+        assertEquals(Sampling.PRECISE, observation.sampling)
+        assertEquals(287_000L, observation.requestEnd)
+        // They stop there, perhaps for their shoes. Nothing renews the request, and silence holds.
+        for (at in 169_000L..285_000L step 2_000L) {
+            observation.fix(at, -8)
+            assertEquals(287_000L, observation.requestEnd)
             assertTrue(observation.desired)
+        }
+        observation.tick(287_000)
+        assertEquals(Sampling.BALANCED, observation.sampling)
+        assertTrue(observation.desired)
+    }
+
+    @Test fun theMotionSensorIsAwaitedOnceAVisitorHasSettledAndNeverTouchesSilence() {
+        val observation = seated()
+        assertFalse("a visitor still arriving", observation.awaitsMotion)
+        assertFalse(observation.motion(20_000))
+        assertEquals(Sampling.BALANCED, observation.sampling)
+        for (at in 47_000L..107_000L step 30_000L) observation.fix(at, -20)
+        assertTrue(observation.awaitsMotion)
+        assertTrue(observation.motion(110_000))
+        assertEquals(Sampling.PRECISE, observation.sampling)
+        assertEquals(230_000L, observation.requestEnd)
+        assertFalse(observation.awaitsMotion)
+        assertTrue(observation.desired)
+
+        // A sensor that fires again and again under someone at prayer runs out of allowance.
+        var at = 110_000L
+        var granted = 1
+        while (true) {
+            at += 121_000L
+            observation.fix(at - 1_000L, -20) // An ordinary reading at their place, once the request has ended.
+            assertEquals(Sampling.BALANCED, observation.sampling)
+            assertTrue(observation.desired)
+            if (!observation.motion(at)) break
+            granted++
+        }
+        assertEquals(3, granted)
+        assertEquals(Sampling.BALANCED, observation.sampling)
+        assertTrue(observation.desired)
+    }
+
+    @Test fun persistentlyCoarseFixesGetAShortCheckEveryTwoMinutesAndNeverALongOne() {
+        // A coarse reading clearly away from the hall is checked at once. One whose circle overlaps the hall
+        // is checked once nothing better has come for 45 seconds, here since the reading at 17 s.
+        for ((metersOutside, first) in listOf(60 to 45_000L, 40 to 65_000L)) {
+            val observation = seated()
+            for (at in 45_000L..885_000L step 5_000L) {
+                observation.fix(at, metersOutside, accuracy = 45.0)
+                val shouldProbe = at >= first && (at - first) % 120_000L < 30_000L
+                assertEquals("sampling at $at, $metersOutside m outside",
+                    if (shouldProbe) Sampling.PRECISE else Sampling.BALANCED, observation.sampling)
+                assertNull(observation.detector.outsideSince)
+                assertTrue(observation.desired)
+            }
         }
     }
 
@@ -88,17 +158,22 @@ class AdaptiveDepartureSamplingTest {
             observation.geofence(110_000L + index * 5_000, event)
             assertEquals(Sampling.BALANCED, observation.sampling)
         }
-        observation.fix(165_000, 60, accuracy = 45.0)
+        observation.fix(160_000, 60, accuracy = 45.0)
         assertEquals(Sampling.BALANCED, observation.sampling)
+        assertTrue(observation.desired)
+        // Two minutes after the first check, the next coarse reading gets another.
+        observation.fix(165_000, 60, accuracy = 45.0)
+        assertEquals(Sampling.PRECISE, observation.sampling)
         assertTrue(observation.desired)
     }
 
-    @Test fun staleSupportCannotRepeatedlyRunLongChecksOnCoarseFixesOverlappingTheBoundary() {
+    @Test fun usableReadingsThatDoNotSupportTheVisitGetOneLongCheckAfterThreeMinutes() {
         val observation = seated()
-        for (at in 45_000L..885_000L step 5_000L) {
-            observation.fix(at, 40, accuracy = 45.0)
-            val shouldProbe = at in 200_000L until 320_000L ||
-                at in 500_000L until 530_000L || at in 800_000L until 830_000L
+        // Five metres indoors with a 12 m radius: neither clearly indoors nor grounds for an exit check.
+        for (at in 45_000L..645_000L step 30_000L) {
+            observation.fix(at, -5, accuracy = 12.0)
+            // The last supporting reading was at 17 s. Later checks end on their first reading indoors.
+            val shouldProbe = at in 225_000L until 345_000L
             assertEquals("sampling at $at", if (shouldProbe) Sampling.PRECISE else Sampling.BALANCED, observation.sampling)
             assertTrue(observation.desired)
         }

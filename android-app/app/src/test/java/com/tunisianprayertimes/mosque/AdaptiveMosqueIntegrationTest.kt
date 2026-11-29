@@ -38,13 +38,14 @@ class AdaptiveMosqueIntegrationTest {
     private val originalClock = SilenceScheduler.clock
     @After fun resetClock() { SilenceScheduler.clock = originalClock }
 
-    @Test fun onlyAPreciseArrivalCheckRequestsTwoSecondUpdates() {
+    @Test fun everyPreciseRequestAsksForTwoSecondUpdates() {
         val plan = MosqueObservationPlan("session", 120_000, 120_000, true, PresenceState.ACQUIRING, emptyList())
-        assertEquals(2_000L, plan.intervalMillis)
-        assertEquals(2_000L, plan.copy(state = PresenceState.ENTERING).intervalMillis)
         assertEquals(60_000L, plan.copy(highAccuracy = false).intervalMillis)
-        assertEquals(5_000L, plan.copy(state = PresenceState.EXITING).intervalMillis)
-        assertEquals(5_000L, plan.copy(state = PresenceState.VISIT_CONFIRMED).intervalMillis)
+        // A walk out is measured from readings as close together as a walk in.
+        for (state in listOf(PresenceState.ACQUIRING, PresenceState.ENTERING, PresenceState.VISIT_CONFIRMED,
+            PresenceState.EXITING)) {
+            assertEquals("$state", 2_000L, plan.copy(state = state).intervalMillis)
+        }
     }
 
     @Test fun existingMosqueMethodObservesArrivalBeforePrayerWithoutTheOldOptIn() {

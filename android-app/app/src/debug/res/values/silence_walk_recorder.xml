@@ -14,6 +14,9 @@
     <string name="silence_walk_write_failed">تعذّر حفظ قراءة المسار على الهاتف.</string>
     <string name="silence_walk_sensor_failed">تعذّرت متابعة بعض تغيّرات حالة الهاتف.</string>
     <string name="silence_walk_source">مصدر موقع المسار: %1$s</string>
+    <string name="silence_walk_route_off">تسجيل نقاط المسار متوقف. يعرض التقرير قراءات التحقق وحدها.</string>
+    <string name="silence_walk_route_switch">تسجيل نقاط المسار</string>
+    <string name="silence_walk_route_switch_info">يطلب تسجيل المسار موقعًا عالي الدقة كل 5 ثوانٍ، فيتلقّى التحقق قراءات أدقّ ممّا يتلقّاه في النسخة المنشورة. أوقفه لتختبر الإسكات كما يعمل عند المستخدمين، واضغط «سجّل وصولي» و«سجّل مغادرتي» عند الباب.</string>
     <string name="silence_walk_device_audio">وضع رنين الهاتف: %1$s. وضع عدم الإزعاج: %2$s.</string>
     <string name="silence_walk_clock_changed">تغيّر وقت الهاتف أو منطقته الزمنية. الوقت الجديد: %1$s.</string>
     <string name="silence_walk_ringing">رنين</string>

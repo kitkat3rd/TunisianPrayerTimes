@@ -59,6 +59,18 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         assertEquals("recording_stopped", events(id).last().kind)
     }
 
+    @Test fun aMotionSensorSignalIsRecordedWithWhatItLedTo() {
+        begin(secondsBeforeEnd = 180)
+        val id = requireNotNull(active())
+        // At rest outside for twenty seconds, the monitor is back to balanced readings.
+        for (second in -180L..-158L step 2L) fix(second, inside = false)
+        MosqueSilenceMonitor.onMotion(context, token)
+        MosqueSilenceMonitor.onMotion(context, token)
+        assertEquals(listOf(context.getString(R.string.trace_mosque_motion_followed),
+            context.getString(R.string.trace_mosque_motion_ignored)),
+            events(id).filter { it.kind == "mosque_motion" }.map { it.detail })
+    }
+
     @Test fun aVisitStaysInOneReportAcrossGraceUntilTheDepartureAndReleaseAreSaved() {
         begin()
         val id = requireNotNull(active())
@@ -169,9 +181,10 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         move(-26, 8)
         move(-18, 11)
         move(-10, 14)
+        // Walking up to the wall is taken for arriving, so the rule is requested from the pavement on.
         for (north in 20..60 step 8) {
             move(-5, north)
-            assertFalse(requested())
+            assertTrue(requested())
         }
         for (east in listOf(3, 11, 19, 25)) move(east, 60, 4f)
         repeat(4) { move(25, 60, 4f) }
@@ -186,7 +199,7 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         assertNull(active())
         val rows = events(id)
         val exit = rows.single { it.kind == "mosque_visit_ended" }
-        assertEquals(context.getString(R.string.trace_mosque_returned_to_path, "Hall"), exit.detail)
+        assertEquals(context.getString(R.string.trace_mosque_walked_out, "Hall"), exit.detail)
         assertEquals(-5 / 111_319.5, requireNotNull(exit.longitude), 0.000001)
         assertTrue(exit.id < rows.single { it.kind == "rule_released" }.id)
         assertEquals("recording_stopped", rows.last().kind)

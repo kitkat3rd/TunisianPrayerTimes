@@ -22,12 +22,9 @@ internal const val ARRIVAL_FIX_INTERVAL_MILLIS = 2_000L
 
 data class MosqueObservationPlan(val token: String, val endElapsed: Long, val deadlineElapsed: Long,
     val highAccuracy: Boolean, val state: PresenceState, val areas: List<SilenceArea>,
-    val generation: Long = 0, val providerEnd: Long = endElapsed) {
-    internal val intervalMillis: Long get() = when {
-        !highAccuracy -> 60_000L
-        state == PresenceState.ACQUIRING || state == PresenceState.ENTERING -> ARRIVAL_FIX_INTERVAL_MILLIS
-        else -> 5_000L
-    }
+    val generation: Long = 0, val providerEnd: Long = endElapsed, val awaitsMotion: Boolean = false) {
+    // Leaving is measured from readings a couple of seconds apart, exactly as arriving is.
+    internal val intervalMillis: Long get() = if (highAccuracy) ARRIVAL_FIX_INTERVAL_MILLIS else 60_000L
 }
 
 /** Production authority: actual planner intervals, never the future-prayer/45-minute bridge lookup. */
@@ -90,6 +87,11 @@ object MosqueSilenceMonitor {
 
     fun plan(context: Context, token: String): MosqueObservationPlan? = synchronized(SilenceCoordinator.serial) {
         AdaptiveMosqueMonitor.plan(context, token)
+    }
+
+    /** The phone's motion sensor woke the service. It can only bring the next precise readings forward. */
+    fun onMotion(context: Context, token: String) = synchronized(SilenceCoordinator.serial) {
+        AdaptiveMosqueMonitor.motion(context, token)
     }
 
     internal fun stopLocked(context: Context, needsRearm: Boolean) {

@@ -33,7 +33,7 @@ class AdaptiveWalkNineArrivalTest {
         observation.fix(387_107, 112.725, -29.900, 9.855)
         observation.fix(415_118, 66.488, -29.774, 9.377)
         observation.fix(442_311, 20.398, -26.067, 10.621)
-        assertEquals(AdaptiveObservation.Sampling.BALANCED, observation.sampling)
+        assertEquals("a walk this close to the wall is followed", AdaptiveObservation.Sampling.PRECISE, observation.sampling)
         assertFalse(observation.desired)
 
         observation.fix(469_453, -0.054, 9.768, 9.964) // First fix just inside the angled wall.
@@ -87,15 +87,11 @@ class AdaptiveWalkNineArrivalTest {
         for (at in 540_351L..1_250_351L step 30_000L) stillSilent(at, 58.6, 15.2, 6.0)
         stillSilent(1_260_999, 55.143, 19.496, 9.866)
         stillSilent(1_288_178, 20.569, 8.222, 8.268)
+        // The wall was crossed between two readings 27 seconds apart, so the walk shows only from outside.
         stillSilent(1_315_596, -0.074, -11.576, 7.512)
         stillSilent(1_318_121, 1.113, -15.871, 8.172)
-        stillSilent(1_320_186, 2.063, -19.385, 8.949)
-        stillSilent(1_325_082, 4.739, -27.916, 9.049)
-        stillSilent(1_331_668, 15.174, -34.827, 10.331)
-        stillSilent(1_337_912, 24.885, -31.503, 9.504)
-        stillSilent(1_340_182, 28.517, -30.741, 10.323) // Four milliseconds short of 20 s.
-        observation.fix(1_342_041, 31.516, -29.720, 10.557)
+        observation.fix(1_320_186, 2.063, -19.385, 8.949) // The third reading walking away, 4.6 s after the first.
         assertFalse(observation.desired)
-        assertEquals(AdaptiveVisitDetector.Departure.CLEAR_OUTSIDE, observation.detector.departureOnLastFix)
+        assertEquals(AdaptiveVisitDetector.Departure.WALKED_OUT, observation.detector.departureOnLastFix)
     }
 }

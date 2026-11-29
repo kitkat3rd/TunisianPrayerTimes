@@ -1,6 +1,5 @@
 package com.tunisianprayertimes.mosque.presence
 
-import kotlin.math.abs
 import kotlin.math.hypot
 
 internal const val MAX_DEPARTURE_GAP_MILLIS = 15_000L
@@ -9,13 +8,32 @@ internal const val MAX_DEPARTURE_GAP_MILLIS = 15_000L
 internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
     private companion object {
         const val RELIABLE_ACCURACY_METERS = 10.0
-        const val DOORWAY_ACCURACY_METERS = 15.0
+        /** Two readings measure a walk only when both are at least this accurate. */
+        const val WALK_ACCURACY_METERS = 20.0
         const val BOUNDARY_MARGIN_METERS = 2.0
         const val TEMPORARY_SILENCE_MILLIS = 45_000L
+        /** Each reading well on the indoor side keeps temporary silence this much longer, up to the limit. */
+        const val TEMPORARY_SUPPORT_MILLIS = 30_000L
+        const val TEMPORARY_LIMIT_MILLIS = 150_000L
+        const val APPROACH_MILLIS = 60_000L
+        /** A walker measured approaching is arriving once this near the wall, or as near as their accuracy circle reaches. */
+        const val ARRIVING_METERS = 10.0
+        /** Temporary silence is lifted by a reading this much farther out than that. */
+        const val LEAVING_METERS = 5.0
+        /** After silence is lifted, only a reading well indoors can start it again for this long. */
+        const val CAUTIOUS_ENTRY_MILLIS = 60_000L
+        /** A visitor who has left is not arriving again this soon, wherever their way home passes the wall. */
+        const val AFTER_VISIT_MILLIS = 300_000L
+        const val WALK_GAP_MILLIS = 10_000L
+        /** A brisk walk. Two readings further apart than this allows, beyond their margin, are a leap. */
+        const val WALKING_PACE_METERS_PER_SECOND = 2.5
+        const val SETTLED_MILLIS = 45_000L
+        const val SETTLED_RADIUS_METERS = 10.0
+        const val RETURN_MILLIS = 120_000L
     }
 
     enum class Arrival { INSIDE, EDGE, EARLIER_PRECISE, WALKED_IN }
-    enum class Departure { CLEAR_OUTSIDE, SUSTAINED_OUTSIDE, EXTERIOR_PATH, ENTRANCE_RETURN, ENTRANCE_CORNER }
+    enum class Departure { CLEAR_OUTSIDE, SUSTAINED_OUTSIDE, WALKED_OUT }
     private data class Reading(val point: GeoPoint, val at: Long, val accuracy: Double, val distance: Double) {
         fun separation(other: Reading): Double {
             val (x, y) = project(point, other.point)
@@ -23,6 +41,14 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         }
         fun reachableFrom(previous: Reading) =
             point.reachableOnFootFrom(previous.point, at - previous.at, previous.accuracy + accuracy)
+        /** The two positions differ by more than their reported errors explain. */
+        fun movedFrom(other: Reading) = separation(other) >= maxOf(8.0, 0.75 * (accuracy + other.accuracy))
+        /** The wall is nearer than it was at [other] by more than the two reported errors explain. */
+        fun nearerThan(other: Reading) = other.distance - distance >= maxOf(8.0, 0.75 * (accuracy + other.accuracy))
+        /** How far from the wall still counts as being at the mosque. */
+        val reach get() = maxOf(ARRIVING_METERS, accuracy)
+        /** Clearance that separates one side of a wall from jitter across it. */
+        val margin get() = maxOf(3.0, accuracy / 2)
         val nearEdge get() = distance <= 3
         val inside get() = distance < -(accuracy + BOUNDARY_MARGIN_METERS)
         val accuracyCircleInside get() = distance < -accuracy
@@ -71,131 +97,79 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         }
     }
 
-    /** A measured walk from clearly outside to confidently inside this one polygon. */
-    private class WalkIn {
-        private var outside: Reading? = null
-        val outdoorPoint get() = outside?.point
-        private var lastStrongInsideAt: Long? = null
-        private var firstInside: Reading? = null
-        private var secondInsideAt: Long? = null
-        private var firstDeepAt: Long? = null
-        private var last: Reading? = null
-        var crossedAt: Long? = null
-            private set
-        val awaitingAccurateEntry get() = outside != null && firstInside == null &&
-            last?.let { it.distance < 0 && it.accuracy > RELIABLE_ACCURACY_METERS } == true
-
-        fun clear() {
-            clearPassage()
-            lastStrongInsideAt = null
-            last = null
-        }
-
-        private fun clearPassage() {
-            outside = null
-            firstInside = null
-            secondInsideAt = null
-            firstDeepAt = null
-            crossedAt = null
-        }
-
-        fun observe(r: Reading): Boolean {
-            val previous = last
-            if (r.accuracy > RELIABLE_ACCURACY_METERS) {
-                // Keep the original outdoor fix and its timestamp through doorway uncertainty.
-                // A later accurate indoor fix must still establish the crossing.
-                val anchor = outside
-                val overlapsDoorway = r.accuracy <= DOORWAY_ACCURACY_METERS && abs(r.distance) <= r.accuracy
-                if (firstInside == null && anchor != null && previous != null &&
-                    (r.clearlyOutside || overlapsDoorway) && r.at - anchor.at <= 60_000 &&
-                    r.reachableFrom(anchor) && r.reachableFrom(previous)) {
-                    last = r
-                } else {
-                    clearPassage()
-                    last = null
-                }
-                return false
-            }
-            val entry = firstInside
-            // A balanced outside reading can be up to a minute old. The inside evidence must
-            // come from one uninterrupted sequence, and an actual excursion starts a new attempt.
-            val maxGap = if (entry == null) 60_000L else 12_000L
-            val gap = previous?.let { r.at - it.at }
-            val jump = previous != null && r.at - previous.at <= 60_000 && !r.reachableFrom(previous)
-            val brokenSequence = gap != null && gap > maxGap
-            val endedPassage = entry != null && (r.distance >= 0 || r.at - entry.at > 30_000)
-            if (brokenSequence || endedPassage || jump) clearPassage()
-            last = r
-            if (r.inside) lastStrongInsideAt = r.at
-            if (r.distance >= 0) {
-                // An outdoor fix establishes the starting side even on a parallel path. After
-                // a strong indoor fix, require corroboration before accepting a new exterior.
-                val recentlyInside = lastStrongInsideAt?.let { r.at - it <= 60_000 } == true
-                val exteriorConfirmed = previous != null && previous.clearlyOutside &&
-                    r.at - previous.at in 1_500L..60_000L
-                if (r.clearlyOutside && !jump && (!recentlyInside || exteriorConfirmed)) {
-                    outside = r
-                    lastStrongInsideAt = null
-                }
-                return false
-            }
-            val anchor = outside ?: return false
-            val start = firstInside ?: run {
-                if (r.at - anchor.at > 60_000 || !r.reachableFrom(anchor)) { clearPassage(); return false }
-                firstInside = r
-                if (anchor.distance - r.distance > anchor.accuracy + r.accuracy) crossedAt = r.at
-                r
-            }
-            if (secondInsideAt == null && r.at - start.at >= 1_500) secondInsideAt = r.at
-            // Between two strong fixes, the accuracy circle must stay inside. The points can
-            // settle on the same coordinates after the measured advance through the entrance.
-            if (r.distance >= -r.accuracy) {
-                firstDeepAt = null
-                return false
-            }
-            if (!r.inside) return false
-            val deepStart = firstDeepAt ?: r.at.also { firstDeepAt = it }
-            val middle = secondInsideAt ?: return false
-            // From an uncertain edge, require actual inward progress. If the crossing landed
-            // well inside between samples, subsequent movement can be in any direction.
-            val advance = if (start.inside) start.separation(r) else start.distance - r.distance
-            return r.at - middle >= 1_500 && r.at - deepStart >= 3_000 && r.at - start.at >= 8_000 &&
-                advance >= maxOf(2.0, minOf(start.accuracy, r.accuracy) / 2) &&
-                r.reachableFrom(anchor) && r.reachableFrom(start)
-        }
-    }
-
-    /** The crossing can support a later measured stop. Its temporary silence has a fixed deadline. */
-    private class Crossing(private val first: Reading, val entrance: ExteriorCrossing?) {
+    /**
+     * Temporary silence at one polygon. It starts when a walker measured approaching comes within reach of
+     * the wall, or at the first reading indoors, and lasts a limited time: someone who walks on is released by
+     * a reading that shows them moving away, and a visitor is confirmed by the readings that follow.
+     */
+    private class Entry(private val first: Reading, private val measured: Boolean) {
         val at get() = first.at
-        val until = at + TEMPORARY_SILENCE_MILLIS
+        var until = at + TEMPORARY_SILENCE_MILLIS
+            private set
         private var last = first
-        private var firstOutsideAt: Long? = null
+        /** The first reading indoors. The walk in is measured from it. */
+        private var indoors = first.takeIf { it.distance < 0 }
+        private var indoorReadings = if (first.distance < 0) 1 else 0
+        private var deepSince: Long? = null
+        private var walking = true
         var supportsStop = true
             private set
 
         fun interrupt() {
             supportsStop = false
-            firstOutsideAt = null
+            walking = false
         }
 
         fun continues(r: Reading, shallowStop: Stop): Boolean {
             val gap = r.at - last.at
-            if (!r.reachableFrom(last) || !r.reachableFrom(first)) supportsStop = false
+            if (!r.reachableFrom(last) || !r.reachableFrom(first)) { supportsStop = false; walking = false }
+            // The walk in is watched from its first reading indoors. Before the wall, a gap only delays it.
+            if (gap > 12_000 && indoors != null) walking = false
             last = r
             // Three balanced readings may take two minutes. Only an uninterrupted stop that
             // started during the temporary window can finish confirming after its deadline.
-            if (gap > 75_000 || r.at > at + 150_000) return false
+            if (gap > 75_000 || r.at > at + TEMPORARY_LIMIT_MILLIS) return false
             if (r.at >= until && !(supportsStop && r.shallowInterior && shallowStop.started && shallowStop.fits(r))) return false
             if (r.distance < 0) {
-                firstOutsideAt = null
+                indoorReadings++
+                if (indoors == null) {
+                    // Silence that began on the approach lasts as long past the wall as any other.
+                    indoors = r
+                    until = minOf(at + TEMPORARY_LIMIT_MILLIS, maxOf(until, r.at + TEMPORARY_SILENCE_MILLIS))
+                }
+                // A centre barely across the wall says little. One well on the indoor side says the
+                // visitor is still walking in, so the phone stays silent while such readings continue.
+                if (r.accuracy <= WALK_ACCURACY_METERS && r.distance <= -r.margin) {
+                    until = minOf(at + TEMPORARY_LIMIT_MILLIS, maxOf(until, r.at + TEMPORARY_SUPPORT_MILLIS))
+                }
                 return true
             }
-            if (r.distance > r.accuracy) return false
-            // A centre just across the wall can be indoor GPS jitter. Require another
-            // exterior-side observation over four seconds, with no long gap or return inside.
-            if (gap > 12_000 || firstOutsideAt == null) firstOutsideAt = r.at
-            return r.at - firstOutsideAt!! < 4_000
+            // A reading back outside breaks the walk in. Silence holds while the readings stay at the wall,
+            // where indoor jitter and a visitor at the door look alike, and ends once one moves away.
+            if (indoors != null) walking = false
+            return r.distance <= r.reach + LEAVING_METERS
+        }
+
+        /** An unbroken walk from the first indoor reading to two readings well inside, three seconds apart. */
+        fun walkedIn(r: Reading): Boolean {
+            val entered = indoors
+            if (entered == null || !walking || r.accuracy > RELIABLE_ACCURACY_METERS) {
+                deepSince = null
+                return false
+            }
+            // Between two strong fixes, the accuracy circle must stay inside. The points can
+            // settle on the same coordinates after the measured advance through the entrance.
+            if (!r.accuracyCircleInside) {
+                deepSince = null
+                return false
+            }
+            if (!r.inside) return false
+            val deep = deepSince ?: r.at.also { deepSince = it }
+            // From an uncertain edge, require actual inward progress. If the first indoor reading was
+            // already well inside, subsequent movement can be in any direction.
+            val advance = if (entered.inside) entered.separation(r) else entered.distance - r.distance
+            return measured && indoorReadings >= 3 && r.at - deep >= 3_000 && r.at - entered.at >= 8_000 &&
+                advance >= maxOf(2.0, minOf(entered.accuracy, r.accuracy) / 2)
         }
     }
 
@@ -205,10 +179,12 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         private val edge = Stop()
         private val drift = Stop()
         private val shallowInterior = Stop()
-        private val walkIn = if (stricter) null else WalkIn()
-        val awaitingAccurateEntry get() = walkIn?.awaitingAccurateEntry == true
-        var crossing: Crossing? = null
+        /** Recent readings outside this polygon. They outlive gaps and coarse fixes, within a minute. */
+        private val outsideTrail = ArrayDeque<Reading>()
+        var entry: Entry? = null
             private set
+        private var cautiousUntil = 0L
+        private var approachFrom = 0L
         private val spacedInterior = ArrayDeque<Reading>(3)
         private var previousInterior: Reading? = null
         private var firstDoor: Reading? = null
@@ -218,26 +194,47 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
             private set
 
         fun clear() {
-            crossing = null
+            entry = null
+            outsideTrail.clear()
             clearMeasurements()
         }
 
         fun unusableFix() {
-            crossing?.interrupt()
+            entry?.interrupt()
             clearMeasurements()
+        }
+
+        /** Silence was just lifted here. Jitter across the same wall must not bring it straight back. */
+        fun beCautious(at: Long) {
+            cautiousUntil = at + CAUTIOUS_ENTRY_MILLIS
+        }
+
+        fun afterVisit(at: Long) {
+            beCautious(at)
+            approachFrom = at + AFTER_VISIT_MILLIS
+        }
+
+        fun endEntry(at: Long) {
+            if (entry == null) return
+            entry = null
+            shallowInterior.clear()
+            beCautious(at)
+        }
+
+        fun expireEntry(now: Long) {
+            if (entry?.let { now >= it.at + TEMPORARY_LIMIT_MILLIS } == true) endEntry(now)
         }
 
         private fun clearMeasurements() {
             spacedInterior.clear()
             previousInterior = null
-            walkIn?.clear()
             clearDwellEvidence()
         }
 
         fun endBurst() {
-            // A change of request does not invalidate a fresh exterior fix. WalkIn checks
+            // A change of request does not invalidate a fresh exterior fix. The entry checks
             // the actual age, reachability and gaps between delivered fixes.
-            clearDwellEvidence(keepShallowStop = crossing != null)
+            clearDwellEvidence(keepShallowStop = entry != null)
         }
 
         private fun clearDwellEvidence(keepShallowStop: Boolean = false) {
@@ -294,30 +291,47 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         }
 
         private fun approachedShallowStop(r: Reading, approach: Boolean): Boolean {
-            crossing?.let { return it.supportsStop }
+            entry?.let { return it.supportsStop }
             return (shallowInterior.started || approach) && history.any {
                 it.clearlyOutside && it.accuracy <= RELIABLE_ACCURACY_METERS &&
                     r.at - it.at <= 60_000 && r.reachableFrom(it)
             }
         }
 
-        fun indoorReference(r: Reading, holding: Arrival?): ExteriorReturnPath.IndoorSupport {
-            if (r.accuracy > RELIABLE_ACCURACY_METERS) return ExteriorReturnPath.IndoorSupport.NONE
-            if (r.inside) return ExteriorReturnPath.IndoorSupport.ESTABLISHED
-            if (holding != Arrival.EDGE || stricter || !r.shallowInterior) return ExteriorReturnPath.IndoorSupport.NONE
-            return if (shallowInterior.shallowStopComplete()) ExteriorReturnPath.IndoorSupport.ESTABLISHED
-                else ExteriorReturnPath.IndoorSupport.CONTINUING
+        private fun rememberOutside(r: Reading) {
+            while (outsideTrail.isNotEmpty() && r.at - outsideTrail.first().at > APPROACH_MILLIS) outsideTrail.removeFirst()
+            if (r.distance <= 0) return
+            // Dense fixes add nothing to one another here. Keep the trail short.
+            if (outsideTrail.lastOrNull()?.let { r.at - it.at < 3_000 } == true) return
+            outsideTrail.addLast(r)
+        }
+
+        /**
+         * Whether this reading starts temporary silence. Null: no. True: the visitor measurably walked here from
+         * farther out. False: the whole accuracy circle is indoors and nothing shows how they came.
+         */
+        private fun entering(r: Reading): Boolean? {
+            if (stricter || r.accuracy > WALK_ACCURACY_METERS) return null
+            if (r.at < cautiousUntil && r.distance > -maxOf(5.0, 0.75 * r.accuracy)) return null
+            val walkedFrom = outsideTrail.filter { r.at - it.at <= APPROACH_MILLIS && r.reachableFrom(it) }
+            return when {
+                r.distance < 0 -> if (walkedFrom.any { r.movedFrom(it) }) true else false.takeIf { r.inside }
+                // Someone who saved this mosque and walks up to its wall is almost always coming in.
+                r.at >= approachFrom && r.distance <= r.reach && walkedFrom.any { r.nearerThan(it) } -> true
+                else -> null
+            }
         }
 
         fun observe(r: Reading, holding: Arrival?): Boolean {
-            if (holding != null) crossing = null
+            if (holding != null) entry = null
             if (r.accuracy > 30) { unusableFix(); return false }
-            if (crossing?.continues(r, shallowInterior) == false) {
-                crossing = null
-                shallowInterior.clear()
+            if (entry?.continues(r, shallowInterior) == false) endEntry(r.at)
+            if (polygon.inHole(r.point)) {
+                rememberOutside(r)
+                clearMeasurements()
+                return false
             }
-            if (polygon.inHole(r.point)) { clearMeasurements(); return false }
-            if (lastAt?.let { r.at - it > 12_000 } == true) clearDwellEvidence(keepShallowStop = crossing != null)
+            if (lastAt?.let { r.at - it > 12_000 } == true) clearDwellEvidence(keepShallowStop = entry != null)
             lastAt = r.at
             if (holding != null) {
                 edge.add(r, r.nearEdge || edge.started, edgeException = true)
@@ -341,12 +355,9 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
             inside.add(r, r.inside)
             edge.add(r, (edge.started || approach) && (edge.started || r.nearEdge), edgeException = true)
             drift.add(r, door != null && r.accuracy > 8 && r.nearby)
-            val walkedIn = walkIn?.observe(r) == true
-            if (walkIn?.crossedAt == r.at && crossing == null) {
-                val entrance = walkIn.outdoorPoint?.let { polygon.singleExteriorCrossing(it, r.point) }
-                    ?.takeIf { it.point.distanceFrom(r.point) <= 15.0 }
-                crossing = Crossing(r, entrance)
-            }
+            if (entry == null) entering(r)?.let { measured -> entry = Entry(r, measured) }
+            rememberOutside(r)
+            val walkedIn = entry?.walkedIn(r) == true
             // A narrow hall may never enclose the entire uncertainty circle. Require a measured
             // approach from outside followed by a sustained stop on the indoor side.
             val shallowCandidate = !stricter && r.shallowInterior && approachedShallowStop(r, approach)
@@ -363,21 +374,26 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         }
     }
 
+    /** Where a confirmed visitor stopped, from readings accurate enough to tell it from a walk. */
+    private class Settled(val anchor: Reading) {
+        var last = anchor.at
+        val established get() = last - anchor.at >= SETTLED_MILLIS
+    }
+
+    /** A visit that just ended. A reading back where the visitor stopped, or was last seen indoors, shows they never left. */
+    private class Left(val component: Component, val arrival: Arrival, val places: List<Reading>, val at: Long)
+
     private val components = areas.filter { it.enabled }.flatMap { area ->
         area.polygons.map { Component(area.id, it, area.requireStrongerEvidence) }
     }
-    private val exteriorPath = ExteriorReturnPath(components.map { it.polygon })
-    private var entranceReturn: EntranceReturn? = null
-    val approachingEntrance get() = entranceReturn?.returning == true
-    val entranceCheckUntil get() = entranceReturn?.exteriorCheckUntil
-    val awaitingAccurateEntry get() = components.any { it.awaitingAccurateEntry }
-    val returningToExteriorPath get() = exteriorPath.checking
     var departureOnLastFix: Departure? = null
         private set
+    /** Nothing will be watching for the visitor's return, so a release cannot be undone. */
+    var finalRelease = false
     private var source: Component? = null
-    private data class TentativeEntry(val component: Component, val until: Long)
-    private var tentative: TentativeEntry? = null
-    val tentativeUntil get() = tentative?.until
+    private var tentative: Component? = null
+    private var tentativeSince = 0L
+    val tentativeUntil get() = tentative?.entry?.let { minOf(it.until, tentativeSince + TEMPORARY_LIMIT_MILLIS) }
     val confirmedAreaId get() = source?.areaId
     private var lastTimestamp = -1L
     var arrival: Arrival? = null
@@ -395,17 +411,34 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         private set
     var clearlyAway = false
         private set
+    /** Readings of the current visit against every saved polygon, newest last. */
+    private val trail = ArrayDeque<Reading>()
+    private var settling: Settled? = null
+    private var stopped: Settled? = null
+    private var left: Left? = null
     val expiry get() = if (arrival == null) null else minOf(lastSupport!! + 900_000, lastUsable!! + 300_000)
     fun tick(now: Long) {
-        if (tentativeUntil?.let { now >= it } == true) tentative = null
+        components.forEach { it.expireEntry(now) }
+        if (arrival == null) handOn(now)
         if (expiry?.let { now >= it } == true) reset()
+    }
+
+    /** Temporary silence follows whichever polygon still has it, within one limit from where it first began. */
+    private fun handOn(at: Long) {
+        val current = tentative
+        if (current?.entry != null && tentativeUntil?.let { at < it } == true) return
+        // Overlapping areas may hand the visitor on. They cannot restart the limit: at its end, all of them stop.
+        if (current != null && at >= tentativeSince + TEMPORARY_LIMIT_MILLIS) components.forEach { it.endEntry(at) }
+        val next = components.firstOrNull { it.entry?.let { entry -> entry.until > at } == true }
+        if (next != null && current == null) tentativeSince = requireNotNull(next.entry).at
+        tentative = next
+        if (tentativeUntil?.let { at >= it } != false) tentative = null
     }
     fun clearEvidence() {
         tentative = null
-        entranceReturn = null
+        left = null
         components.forEach { it.clear() }
-        exteriorPath.clear()
-        clearExteriorEvidence()
+        clearVisit()
     }
     fun endBurst() { components.forEach { it.endBurst() } }
     fun reset() {
@@ -414,11 +447,21 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         departureOnLastFix = null
     }
 
+    private fun clearVisit() {
+        trail.clear()
+        settling = null
+        stopped = null
+        clearExteriorEvidence()
+    }
+
     private fun clearExteriorEvidence() {
         outsideSince = null
         fullyOutsideSince = null
         previousExterior = null
     }
+
+    private fun crossesBoundary(from: Reading, to: Reading) =
+        components.any { it.polygon.crossesBoundary(from.point, to.point) }
 
     private fun continuesOutside(previous: Reading, r: Reading): Boolean {
         if (r.at - previous.at > MAX_DEPARTURE_GAP_MILLIS) return false
@@ -427,7 +470,7 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         if ((!previous.clearlyOutside || !r.clearlyOutside) && !r.reachableFrom(previous)) return false
         // A segment shorter than the sum of the endpoint clearances cannot cross a boundary.
         if (r.separation(previous) < r.distance + previous.distance) return true
-        return components.none { it.polygon.crossesBoundary(previous.point, r.point) }
+        return !crossesBoundary(previous, r)
     }
 
     private fun exteriorDeparture(r: Reading): Departure? {
@@ -450,6 +493,61 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         }
     }
 
+    private fun rememberStop(r: Reading, sourceDistance: Double) {
+        if (r.accuracy > WALK_ACCURACY_METERS || sourceDistance >= 0) return
+        val current = settling
+        if (current != null && r.separation(current.anchor) <= SETTLED_RADIUS_METERS) {
+            current.last = r.at
+            if (current.established) stopped = current
+        } else settling = Settled(r)
+    }
+
+    /**
+     * The readings follow the visitor across the wall and on outside. A walk needs no waiting: nobody
+     * at prayer produces it, and a reading back at the stopping place undoes a release at once.
+     */
+    private fun walkedOut(r: Reading, now: Long): Boolean {
+        // A hall narrower than the phone's error leaves a centre just outside it open to more doubt.
+        val narrow = arrival == Arrival.EDGE || arrival == Arrival.EARLIER_PRECISE
+        if (r.accuracy > WALK_ACCURACY_METERS || now - r.at > 5_000 ||
+            r.distance < if (narrow) maxOf(5.0, r.accuracy) else r.margin) return false
+        val usable = trail.filter { it.accuracy <= WALK_ACCURACY_METERS }
+        val previous = usable.lastOrNull() ?: return false
+        if (r.at - previous.at < 1_500 || r.distance < previous.distance - 1) return false
+        // Back over the readings outside. Standing in a doorway scatters them within a few metres, and one
+        // bad reading leaps away from the rest. A walk does neither.
+        var moving = false
+        var outside = 1
+        var newer = r
+        var index = usable.lastIndex
+        while (index >= 0) {
+            val earlier = usable[index]
+            if (earlier.distance <= 0 || newer.at - earlier.at > WALK_GAP_MILLIS || !newer.reachableFrom(earlier) ||
+                crossesBoundary(earlier, newer)) break
+            if (r.at - earlier.at <= WALK_GAP_MILLIS) {
+                val apart = r.separation(earlier)
+                val stride = WALKING_PACE_METERS_PER_SECOND * (r.at - earlier.at) / 1_000.0 + r.margin
+                if (apart >= maxOf(4.0, r.accuracy / 2) && apart <= stride) moving = true
+            }
+            if (outside == usable.lastIndex - index + 1 && earlier.distance >= earlier.margin) outside++
+            newer = earlier
+            index--
+        }
+        if (!moving) return false
+        // How far the visitor has come from anywhere a reading of the last minute and a half placed them indoors.
+        val travelled = usable.filter { it.distance <= -it.margin && r.reachableFrom(it) }.maxOfOrNull { r.separation(it) } ?: 0.0
+        val away = travelled >= maxOf(15.0, r.accuracy + 8)
+        val sustained = outside >= 3 && r.at - usable[usable.lastIndex - 1].at >= 4_000
+        // Seen crossing: the reading before those outside was indoors. Two readings beyond the wall are
+        // enough while a mistake can still be undone, and three when it cannot.
+        val indoors = usable.getOrNull(index)?.takeIf {
+            it.distance < 0 && newer.at - it.at <= WALK_GAP_MILLIS && newer.reachableFrom(it)
+        }
+        if (indoors != null && (away || r.movedFrom(indoors)) && (sustained || !finalRelease)) return true
+        // Crossing unseen between two sparse readings: three in a row outside, well away from the indoor ones.
+        return away && sustained
+    }
+
     /** True for a valid provider reading, even when its uncertainty makes it unusable for arrival. */
     fun observe(fix: PresenceFix, now: Long, since: Long): Boolean {
         tick(now)
@@ -459,20 +557,15 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         lastTimestamp = at
         departureOnLastFix = null
         if (!fix.point.isValid() || a == null || !a.isFinite() || a <= 0) {
-            entranceReturn?.interrupt()
             components.forEach { it.unusableFix() }
             clearExteriorEvidence()
-            exteriorPath.clearMatch()
+            trail.clear()
             return false
         }
         distance = Double.POSITIVE_INFINITY
         val previouslyPresent = arrival != null
         var supported = false
         var sourceDistance = Double.POSITIVE_INFINITY
-        var otherDistance = Double.POSITIVE_INFINITY
-        var indoorSupport = ExteriorReturnPath.IndoorSupport.NONE
-        var inHole = false
-        var entered: Component? = null
         for (component in components) {
             val shape = component.polygon
             val clearance = shape.boundaryDistance(fix.point)
@@ -485,39 +578,45 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
             } else if (component.observe(reading, null) && arrival == null) {
                 arrival = component.arrival
                 source = component
-                entranceReturn = component.crossing?.takeIf { it.supportsStop }?.entrance?.let { entrance ->
-                    EntranceReturn(shape, entrance, components.filter { it !== component }.map { it.polygon })
-                }
                 supported = true
             }
-            if (!previouslyPresent && component.crossing?.at == at) entered = component
-            if (component === source) {
-                sourceDistance = d
-                indoorSupport = component.indoorReference(reading, arrival)
-            } else otherDistance = minOf(otherDistance, d)
-            if (d >= 0 && shape.holes.isNotEmpty() && shape.inHole(fix.point)) inHole = true
+            if (component === source) sourceDistance = d
+            val gone = left
+            if (arrival == null && gone != null && gone.component === component && at - gone.at <= RETURN_MILLIS &&
+                a <= WALK_ACCURACY_METERS && d <= -reading.margin) {
+                // Back at a place of the visit: the readings that looked like a departure were wrong.
+                gone.places.firstOrNull { reading.separation(it) <= SETTLED_RADIUS_METERS }?.let { place ->
+                    arrival = gone.arrival
+                    source = component
+                    sourceDistance = d
+                    supported = true
+                    stopped = Settled(place).also { it.last = at }
+                    settling = stopped
+                }
+            }
         }
         clearlyAway = distance > a + 8
-        if (!previouslyPresent) {
-            val previous = tentative
-            if (previous?.component?.crossing == null) {
-                // Overlapping areas may hand off the crossing without renewing the original deadline.
-                val next = entered ?: previous?.let { components.firstOrNull { (it.crossing?.until ?: -1) > at } }
-                tentative = next?.let { TentativeEntry(it, minOf(requireNotNull(it.crossing).until, previous?.until ?: Long.MAX_VALUE)) }
-            }
-            exteriorPath.approach(fix, distance, inHole)
-            if (arrival != null) exteriorPath.confirmed(fix, indoorSupport)
-        }
+        if (!previouslyPresent) handOn(at)
         if (arrival != null) {
             tentative = null
+            left = null
             if (a <= 100) lastUsable = now
             if (supported) lastSupport = at
-            val exterior = exteriorDeparture(Reading(fix.point, at, a, distance))
-            val pathExit = exteriorPath.duringVisit(fix, sourceDistance, otherDistance, inHole, indoorSupport)
-            val doorExit = entranceReturn?.observe(fix, sourceDistance, otherDistance, inHole, now)
-            val departure = exterior ?: Departure.EXTERIOR_PATH.takeIf { pathExit } ?: doorExit
+            val reading = Reading(fix.point, at, a, distance)
+            val departure = exteriorDeparture(reading) ?: Departure.WALKED_OUT.takeIf { walkedOut(reading, now) }
+            if (a <= 30) {
+                rememberStop(reading, sourceDistance)
+                trail.addLast(reading)
+                while (trail.size > 48 || at - trail.first().at > 90_000) trail.removeFirst()
+            }
             if (departure != null && now - at <= MAX_DEPARTURE_GAP_MILLIS) {
+                // The latest stop may be too recent to be established, yet seen often enough to recognise.
+                val places = listOfNotNull(stopped?.anchor, settling?.takeIf { it.last - it.anchor.at >= 15_000 }?.anchor,
+                    trail.lastOrNull { it.distance < 0 && it.accuracy <= WALK_ACCURACY_METERS }).distinct()
+                val gone = source?.takeIf { places.isNotEmpty() }?.let { Left(it, requireNotNull(arrival), places, at) }
                 reset()
+                left = gone
+                components.forEach { it.afterVisit(at) }
                 departureOnLastFix = departure
             }
         }

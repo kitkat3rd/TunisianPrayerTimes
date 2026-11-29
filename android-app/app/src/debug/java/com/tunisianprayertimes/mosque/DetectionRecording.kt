@@ -26,8 +26,6 @@ internal object DetectionRecording {
     private val receivedStarts = mutableSetOf<String>()
     private var baseline: Job? = null
 
-    fun awaitingReturn(token: String) = this.token == token && waitingForReturn
-
     fun acquiring(c: Context, token: String, engine: AdaptiveObservation, periods: MosquePeriods? = null,
         recheck: Boolean = false, prayerStart: Boolean = false, fix: PresenceFix? = null) {
         if (this.token != token) {

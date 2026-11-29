@@ -13,6 +13,10 @@ class AdaptiveObservationTest {
     private fun fix(t: Long, x: Double = 2.0, y: Double = -3.0, a: Double = 4.0) = PresenceFix(point(x,y), a, t)
 
     @Test fun allSixteenWalksUseTheProductionDecisionUnderBothPolicies() {
+        // Walking up to the wall is taken for arriving, unless the mosque asks for stronger evidence. These
+        // walkers stop beside it without going in. Silence lasts until they move away, or 45 seconds from
+        // reaching the wall: the last reading that may still find them silent.
+        val besideTheWall = mapOf("adjacent" to 70, "door" to 81, "jitter" to 71, "gap" to 80, "frontage" to 62)
         for (strict in listOf(false, true)) {
             val expected = mapOf("precise" to 60, "coarse" to null, "adjacent" to null, "inside" to 60, "door" to null,
                 "jitter" to null, "shifted" to null, "opposite" to null,
@@ -31,7 +35,12 @@ class AdaptiveObservationTest {
                     machine.tick(now)
                     if (machine.desired) on += t
                 }
-                assertEquals("$name strict=$strict", first, on.firstOrNull())
+                val lifted = besideTheWall[name].takeUnless { strict }
+                assertEquals("$name strict=$strict", if (lifted != null) 60 else first, on.firstOrNull())
+                if (lifted != null) {
+                    assertEquals("$name is silenced until", lifted, on.last())
+                    assertNull("$name is never taken for a visit", machine.detector.arrival)
+                }
                 assertFalse(120 in on)
                 if (name == "precise") assertFalse(115 in on)
             }
@@ -105,7 +114,9 @@ class AdaptiveObservationTest {
             observation.period(true, 0)
             for (time in listOf(0L, 8_000L)) {
                 observation.observe(fix(time), time)
-                assertFalse(observation.desired)
+                // A reading whose whole accuracy circle is indoors silences at once, except under the strict policy.
+                assertEquals(!strict, observation.desired)
+                assertNull(observation.detector.arrival)
             }
             observation.observe(fix(16_000), 16_000)
             assertEquals(AdaptiveVisitDetector.Arrival.INSIDE, observation.detector.arrival)

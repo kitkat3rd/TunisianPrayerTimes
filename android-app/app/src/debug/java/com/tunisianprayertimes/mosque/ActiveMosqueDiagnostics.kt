@@ -75,6 +75,11 @@ private class ActiveMosqueDiagnostics(
             accuracyMeters = location?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(), sessionId = sessionId)
     }
 
+    override fun motion(followed: Boolean) {
+        val detail = if (followed) R.string.trace_mosque_motion_followed else R.string.trace_mosque_motion_ignored
+        SilenceTraceStore.append(context, "mosque_motion", context.getString(detail), sessionId = sessionId)
+    }
+
     override fun prayerAlarm(prayerName: String, alarm: MosqueAlarm) {
         val prayer = runCatching { Prayer.valueOf(prayerName) }.getOrNull()
         val name = prayer?.displayName(context) ?: context.getString(R.string.mosque_rule_prayer)

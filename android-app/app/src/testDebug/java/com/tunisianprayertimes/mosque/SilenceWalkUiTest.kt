@@ -21,8 +21,10 @@ import com.google.android.gms.common.GooglePlayServicesUtilLight
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.trace.SilenceTraceStore
+import com.tunisianprayertimes.mosque.trace.SilenceWalkSensors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -71,6 +73,23 @@ class SilenceWalkUiTest {
             compose.onNodeWithText(save).performScrollTo().assertIsDisplayed()
             assertTrue(compose.onAllNodesWithText(arrived).fetchSemanticsNodes().isEmpty())
             assertEquals(listOf(id), SilenceTraceStore.sessions(context).map { it.id })
+        } finally {
+            walk.pause().stop().destroy()
+        }
+    }
+
+    @Test fun theRouteSwitchTurnsTheRecordersOwnPreciseRequestOffAndOnAgain() {
+        val walk = Robolectric.buildActivity(SilenceWalkActivity::class.java).setup()
+        try {
+            // The screen has finished reading the recordings once it says there are none.
+            val idle = context.getString(R.string.silence_walk_intro)
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(idle).fetchSemanticsNodes().isNotEmpty() }
+            val route = context.getString(R.string.silence_walk_route_switch)
+            assertTrue(SilenceWalkSensors.recordsRoute(context))
+            compose.onNodeWithText(route).performScrollTo().performClick()
+            assertFalse(SilenceWalkSensors.recordsRoute(context))
+            compose.onNodeWithText(route).performScrollTo().performClick()
+            assertTrue(SilenceWalkSensors.recordsRoute(context))
         } finally {
             walk.pause().stop().destroy()
         }

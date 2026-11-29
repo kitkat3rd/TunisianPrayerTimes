@@ -124,12 +124,15 @@ abstract class MosqueGraceFixture {
         MosqueSilenceMonitor.onLocation(context, token, location, plan.generation)
     }
 
+    /** A reading with its whole accuracy circle indoors silences at once. A stop of 15 seconds confirms the visit. */
     protected fun confirm() {
         fix(-20)
+        assertTrue(requested())
+        assertEquals(PresenceState.ENTERING, requireNotNull(plan()).state)
         fix(-12)
-        assertFalse(requested())
         fix(-4)
         assertTrue(requested())
+        assertEquals(PresenceState.VISIT_CONFIRMED, requireNotNull(plan()).state)
     }
 
     protected fun endAlarm(offsetSeconds: Long = 0) {
@@ -292,7 +295,8 @@ class MosqueDepartureGraceTest : MosqueGraceFixture() {
         begin(Prayer.ASR)
         fix(-8)
         fix(-2)
-        assertFalse(requested())
+        assertTrue("temporary silence", requested())
+        assertEquals(PresenceState.ENTERING, requireNotNull(plan()).state)
         endAlarm()
         assertNull(plan())
         assertFalse(requested())

@@ -17,9 +17,7 @@
     <string name="trace_mosque_exiting">رصد التحقق موقعًا خارج حدود المسجد ويترقب تأكيد الخروج.</string>
     <string name="trace_mosque_departed">تأكّدت مغادرة %1$s بعد قراءات متتالية بعيدًا عن المسجد.</string>
     <string name="trace_mosque_stayed_outside">تأكّدت مغادرة %1$s بعد أن ظلّ الموقع ونطاق دقّته خارج حدود المسجد في قراءات متتالية.</string>
-    <string name="trace_mosque_left_by_entrance">بعد مكوثك في %1$s وعودتك إلى المدخل نفسه، أكّدت قراءتان متتاليتان أنك خارج المسجد.</string>
-    <string name="trace_mosque_left_by_corner">أكّدت قراءات متتالية مغادرتك %1$s وابتعادك عن زاوية قريبة من المدخل.</string>
-    <string name="trace_mosque_returned_to_path">أظهرت قراءات الموقع أنك غادرت %1$s وعدت إلى المسار الذي سلكته خارج المسجد قبل الدخول.</string>
+    <string name="trace_mosque_walked_out">تأكّدت مغادرة %1$s بعد قراءات متتالية أظهرت أنك خرجت من حدود المسجد سيرًا وواصلت الابتعاد عنه.</string>
     <string name="trace_mosque_lost_evidence">لم تعد قراءات الموقع تؤكّد وجودك في %1$s.</string>
     <string name="trace_mosque_stopped">التحقق من الوصول إلى المسجد متوقف.</string>
     <string name="trace_mosque_failed">تعذّر على خدمة التحقق متابعة رصد الموقع.</string>
@@ -36,4 +34,6 @@
     <string name="trace_mosque_geofence_exit">أبلغ أندرويد عن مغادرة محيط مسجد محفوظ وطلب التحقق من الموقع.</string>
     <string name="trace_mosque_geofence_dwell">أبلغ أندرويد عن البقاء في محيط مسجد محفوظ وطلب التحقق من الوصول.</string>
     <string name="trace_mosque_geofence_check">تلقّى التطبيق إشارة من محيط أحد المساجد المحفوظة.</string>
+    <string name="trace_mosque_motion_followed">رصد مستشعر الحركة في الهاتف بدء التنقّل، فطلب التحقق قراءات متقاربة عالية الدقة.</string>
+    <string name="trace_mosque_motion_ignored">رصد مستشعر الحركة في الهاتف بدء التنقّل، ولم يطلب التحقق قراءات إضافية.</string>
 </resources>
