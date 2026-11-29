@@ -2,23 +2,27 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import dataclasses
 import datetime as dt
 import email.utils
 import html
 import http.client
 import json
-import math
 import os
 import re
 import sys
-import textwrap
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+from lunar_calendar import baseline_date, candidate_dates, event_window, hijri_year_on
+from lunar_revision import EVENT_TIMESTAMPS, check_metadata, check_transition, next_revision, read_json, revision
+from lunar_source_discovery import discover_direct_articles
+from lunar_source_pages import parse_article, tunis_day
 
 
 @dataclasses.dataclass(frozen=True)
@@ -49,25 +53,15 @@ class ArticleCandidate:
     url: str
     published: str | None
     snippet: str
-
-    def prompt_record(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "sourceName": self.source_name,
-            "sourceDomain": self.source_domain,
-            "sourceTier": self.source_tier,
-            "provider": self.provider,
-            "published": self.published,
-            "title": self.title,
-            "url": self.url,
-            "snippet": self.snippet,
-        }
+    source_text: str = ""
+    origin_domain: str = ""
+    statement_date: str | None = None
 
 
 KNOWN_SOURCES: tuple[Source, ...] = (
-    Source("Dar al-Ifta Tunisia", "mufti.tn", "official"),
-    Source("Ministry of Religious Affairs", "affaires-religieuses.tn", "official"),
-    Source("Institut National de la Meteorologie", "meteo.tn", "official"),
+    Source("Office of the Mufti of Tunisia", "diwanalifta.pm.gov.tn", "official"),
+    Source("Ministry of Religious Affairs", "affaires-religieuses.tn", "official_relay"),
+    Source("Institut National de la Meteorologie", "meteo.tn", "official_relay"),
     Source("TAP", "tap.info.tn", "state_news"),
     Source("La Presse de Tunisie", "lapresse.tn", "trusted_news"),
     Source("Mosaique FM", "mosaiquefm.net", "trusted_news"),
@@ -77,6 +71,10 @@ KNOWN_SOURCES: tuple[Source, ...] = (
     Source("Tunisie Numerique", "tunisienumerique.com", "trusted_news"),
     Source("Webdo", "webdo.tn", "trusted_news"),
     Source("Business News", "businessnews.com.tn", "trusted_news"),
+    Source("Tuniscope", "tuniscope.com", "trusted_news"),
+    Source("Kapitalis", "kapitalis.com", "trusted_news"),
+    Source("National Radio of Tunisia", "radionationale.tn", "trusted_news"),
+    Source("Tunisian Television", "tunisiatv.tn", "trusted_news"),
 )
 
 EVENTS: dict[str, TargetEvent] = {
@@ -128,8 +126,8 @@ TAG_RE = re.compile(r"<[^>]+>")
 SCRIPT_STYLE_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 HREF_RE = re.compile(r"href=[\"']([^\"']+)[\"']", re.IGNORECASE)
 SPACE_RE = re.compile(r"\s+")
+MAX_PUBLISHED_OFFSET_DAYS = 3
 JSON_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-ISLAMIC_EPOCH = 1_948_439
 SOURCE_FETCH_ERRORS = (OSError, http.client.HTTPException)
 METEO_LIST_URL = "https://www.meteo.tn/ar/liste-visibilite-croissant-lunaire"
 TUNISIAN_MONTHS = {
@@ -149,103 +147,82 @@ TUNISIAN_MONTHS = {
     "نوفمبر": 11,
     "ديسمبر": 12,
 }
-TUNISIAN_DATE_RE = re.compile(
-    r"(\d{1,2})\s*(جانفي|فيفري|مارس|أفريل|افريل|ماي|جوان|جويلية|أوت|اوت|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر)\s*(\d{4})",
-)
+
+
+def read_year(root: Path, year: int) -> dict:
+    path = official_dates_path(root, year)
+    if not path.exists():
+        return {"hijriYear": year}
+    record = read_json(path.read_bytes())
+    validate_override_record(record, year)
+    return record
 
 
 def main() -> int:
     args = parse_args()
-    repo_root = Path(args.repo_root).resolve()
-    today = parse_iso_date(args.today) if args.today else dt.date.today()
-    targets = target_events_for(today, args.event)
-    report_lines: list[str] = [
-        "# Tunisian Ramadan/Aid date detection",
-        "",
-        f"Run date: `{today.isoformat()}`",
-        f"Mode: `{args.event}`",
-        "",
-    ]
+    root = Path(args.repo_root).resolve()
+    # Tunisia uses UTC+1 year-round. Windows runners do not necessarily ship a zoneinfo database.
+    tunis = dt.timezone(dt.timedelta(hours=1))
+    today = parse_iso_date(args.today) if args.today else dt.datetime.now(tunis).date()
+    problems = []
+    checked = []
+    report = ["# Ramadan and Eid announcement check", "", f"Check date in Tunis: {today}.", ""]
 
-    if not targets:
-        report_lines.append("No relevant Ramadan/Aid polling window is active today.")
-        write_reports(args, report_lines)
-        print("No active Ramadan/Aid polling window; nothing to update.")
-        return 0
+    def problem(event_key: str, year: int | None, kind: str, message: str) -> None:
+        problems.append({"event": event_key, "year": year, "kind": kind, "message": message})
+        report.extend([message, ""])
 
-    changed_files: list[Path] = []
-    failed_events = 0
-    for event, hijri_year in targets:
-        report_lines.extend([f"## {event.label} {hijri_year}", ""])
+    targets = []
+    try:
+        targets = target_events_for(today, args.event, root)
+    except (ValueError, OSError) as error:
+        problem(args.event, None, "validation_error", str(error))
+    if not targets and not problems:
+        report.append("No Ramadan or Eid announcement window is open.")
+    for event, year in targets:
+        report.extend([f"## {event.label} {year}", ""])
         if args.skip_network:
-            report_lines.append("Skipped network and LLM work because `--skip-network` was set.")
-            report_lines.append("")
+            report.extend(["Source checks skipped by request.", ""])
             continue
-
-        candidates = collect_candidates(event, hijri_year, today, args.max_candidates, args.use_gdelt)
-        report_lines.append(f"Found `{len(candidates)}` candidate articles/snippets.")
-        if not candidates:
-            report_lines.append("No candidate source material was found, so no update was made.")
-            report_lines.append("")
-            continue
-
+        checked.append({"event": event.key, "year": year})
         try:
-            decision = deterministic_decision_from_candidates(event, hijri_year, candidates)
-            if decision is None:
-                deepseek_key = load_deepseek_key(repo_root, args.env_file)
-                if not deepseek_key:
-                    raise ValueError("DEEP secret is required when search fallback needs LLM extraction.")
-                decision = ask_deepseek(
-                    api_key=deepseek_key,
-                    event=event,
-                    hijri_year=hijri_year,
-                    today=today,
-                    candidates=candidates,
-                )
-            validation = validate_decision(decision, event, hijri_year, candidates)
-        except (*SOURCE_FETCH_ERRORS, ValueError, TypeError, KeyError, RuntimeError) as error:
-            # One unusable response must not discard another event's valid detection.
-            failed_events += 1
-            report_lines.extend([f"Detection failed: {error}", "No JSON update was made for this event.", ""])
-            print(f"Detection failed for {event.key}: {error}", file=sys.stderr)
-            continue
-        changed = False
-        if validation["accepted"]:
-            try:
-                changed = update_override_file(
-                    repo_root=repo_root,
-                    event=event,
-                    hijri_year=hijri_year,
-                    gregorian_date=validation["selected_date"],
-                    dry_run=args.dry_run,
-                )
-            except ValueError as error:
-                validation = {**validation, "accepted": False, "rejection_reason": str(error)}
-        append_validation_report(report_lines, event, validation)
-        if validation["accepted"]:
-            if changed:
-                changed_files.append(official_dates_path(repo_root, hijri_year))
-                if args.dry_run:
-                    report_lines.append("Official date JSON would be updated; dry run did not write files.")
-                else:
-                    report_lines.append("Official date JSON was updated.")
-            else:
-                report_lines.append("Official date JSON already contains this date; no file change was needed.")
-        else:
-            report_lines.append("No JSON update was made.")
-        report_lines.append("")
-
-    if changed_files:
-        report_lines.extend(["## Files changed", ""])
-        for path in changed_files:
-            report_lines.append(f"- `{path.relative_to(repo_root)}`")
-    else:
-        report_lines.extend(["## Files changed", "", "No files changed."])
-
-    write_reports(args, report_lines)
-    print("\n".join(report_lines))
-    # Keep valid partial updates reviewable; otherwise make extraction failures visible in Actions.
-    return 1 if failed_events and not changed_files else 0
+            record = read_year(root, year)
+            found = collect_candidates(event, year, today, args.max_candidates, args.use_gdelt)
+            verified = assess_announcements(event, year, found, as_of=today)
+            append_validation_report(report, verified)
+            if not found.successful_providers and not verified["evidence"]:
+                problem(event.key, year, "sources_unavailable", "All announcement sources were unavailable.")
+            if verified["conflict"]:
+                problem(event.key, year, "conflict", verified["rejection_reason"])
+            elif verified.get("outside_window"):
+                problem(event.key, year, "validation_error", verified["rejection_reason"])
+            elif verified["accepted"]:
+                date = verified["selected_date"]
+                current = record.get(event.override_field)
+                if current and current != date:
+                    problem(event.key, year, "conflict",
+                            f"The published date is {current}. The sources now support {date}. Review a correction.")
+                elif current is None and record.get(EVENT_TIMESTAMPS[event.override_field]):
+                    problem(event.key, year, "conflict",
+                            f"This date was withdrawn. Review the sources for {date} before announcing it again.")
+                elif update_override_file(root, event, year, date, args.dry_run):
+                    report.append("Date change prepared for review." if not args.dry_run else "Dry run: a date would change.")
+            elif not record.get(event.override_field):
+                # The Adha decision is due at the start of Dhul Hijja, nine days before Eid.
+                latest = candidate_dates(year, event.key, record)[1] - dt.timedelta(days=event.hijri_day - 1)
+                if today >= latest:
+                    problem(event.key, year, "overdue", f"No verified decision has arrived by the latest estimated month start, {latest}.")
+        except (*SOURCE_FETCH_ERRORS, ValueError) as error:
+            problem(event.key, year, "validation_error", f"Unable to verify {event.label}: {error}")
+        report.append("")
+    write_reports(args, report)
+    if args.status_file:
+        path = Path(args.status_file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        status = {"state": "action_required" if problems else "ok", "problems": problems, "checked": checked}
+        path.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print("\n".join(report))
+    return int(bool(problems))
 
 
 def parse_args() -> argparse.Namespace:
@@ -262,61 +239,39 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--max-candidates", type=int, default=36)
     parser.add_argument("--dry-run", action="store_true", help="Do not write official-date JSON files.")
-    parser.add_argument("--skip-network", action="store_true", help="Skip source fetches and the DeepSeek call.")
+    parser.add_argument("--skip-network", action="store_true", help="Skip source fetching and leave published dates unchanged.")
     parser.add_argument("--use-gdelt", action="store_true", help="Use GDELT as an additional historical search fallback.")
-    parser.add_argument(
-        "--env-file",
-        default=".env.local",
-        help="Local-only env file for DEEP when the environment variable is not set.",
-    )
+    parser.add_argument("--status-file", help="Write the machine-readable run outcome and alerts here.")
     parser.add_argument("--pr-body", help="Markdown file to write for the generated pull request body.")
     return parser.parse_args()
-
-
-def load_deepseek_key(repo_root: Path, env_file: str) -> str:
-    from_environment = os.environ.get("DEEP", "").strip()
-    if from_environment:
-        return from_environment
-    path = Path(env_file)
-    if not path.is_absolute():
-        path = repo_root / path
-    if not path.exists():
-        return ""
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        if key.strip() == "DEEP":
-            return unquote_env_value(value.strip())
-    return ""
-
-
-def unquote_env_value(value: str) -> str:
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-        return value[1:-1]
-    return value
 
 
 def parse_iso_date(value: str) -> dt.date:
     return dt.date.fromisoformat(value)
 
 
-def target_events_for(today: dt.date, event_arg: str) -> list[tuple[TargetEvent, int]]:
-    hijri_year, hijri_month, hijri_day = gregorian_to_hijri(today)
+def target_events_for(today: dt.date, event_arg: str, root: Path = Path(".")) -> list[tuple[TargetEvent, int]]:
+    year = hijri_year_on(today)
     if event_arg == "all":
-        return [(event, hijri_year) for event in EVENTS.values()]
+        return [(event, year) for event in EVENTS.values()]
     if event_arg != "auto":
-        return [(EVENTS[event_arg], hijri_year)]
-
-    targets: list[tuple[TargetEvent, int]] = []
-    if (hijri_month == 8 and hijri_day >= 24) or (hijri_month == 9 and hijri_day <= 3):
-        targets.append((EVENTS["ramadan_start"], hijri_year))
-    if (hijri_month == 9 and hijri_day >= 25) or (hijri_month == 10 and hijri_day <= 3):
-        targets.append((EVENTS["eid_fitr"], hijri_year))
-    if (hijri_month == 11 and hijri_day >= 25) or (hijri_month == 12 and hijri_day <= 13):
-        targets.append((EVENTS["eid_adha"], hijri_year))
+        return [(EVENTS[event_arg], year)]
+    record = read_year(root, year)
+    targets = []
+    for event in EVENTS.values():
+        first, last = event_window(year, event.key, record)
+        if first <= today <= last:
+            targets.append((event, year))
     return targets
+
+
+class CollectedCandidates(list[ArticleCandidate]):
+    """Discovery health is separate from whether a decision has been announced."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.successful_providers: set[str] = set()
+        self.failed_providers: set[str] = set()
 
 
 def collect_candidates(
@@ -325,102 +280,88 @@ def collect_candidates(
     today: dt.date,
     max_candidates: int,
     use_gdelt: bool,
-) -> list[ArticleCandidate]:
-    candidates: list[ArticleCandidate] = []
-    seen: set[str] = set()
-    candidate_index = 1
+) -> CollectedCandidates:
+    result = CollectedCandidates()
+    # Cache failures as well as successes. Different queries often lead to the same article.
+    visited: dict[str, ArticleCandidate | None] = {}
+    matched_providers: set[str] = set()
+    readable_providers: set[str] = set()
+    kept: set[str] = set()
 
-    for item in collect_meteo_direct_candidates(event, hijri_year):
-        key = article_key(item)
-        if key in seen:
-            continue
-        seen.add(key)
-        candidate = dataclasses.replace(item, id=f"a{candidate_index}")
-        candidate_index += 1
-        candidates.append(candidate)
-        if len(candidates) >= max_candidates:
-            return candidates
+    def read_links(provider: str, urls: list[str]) -> None:
+        for url in urls:
+            if len(result) >= max_candidates:
+                break
+            key = normalize_url(url)
+            if not key:
+                continue
+            matched_providers.add(provider)
+            if key not in visited:
+                try:
+                    visited[key] = indexed_article(url)
+                except SOURCE_FETCH_ERRORS as error:
+                    print(f"Article fetch failed via {provider}: {error}", file=sys.stderr)
+                    visited[key] = None
+            article = visited[key]
+            if article is None:
+                continue
+            readable_providers.add(provider)
+            article_url = normalize_url(article.url)
+            if article_url in kept or not candidate_matches_tunisian_event(event, article):
+                continue
+            kept.add(article_url)
+            result.append(dataclasses.replace(article, id=f"a{len(result) + 1}"))
 
-    for provider, url in search_feed_urls(event, hijri_year, today):
-        if len(candidates) >= max_candidates:
-            return candidates
+    direct = discover_direct_articles(event.key, fetch_text)
+    result.successful_providers.update(direct.successful_providers)
+    result.failed_providers.update(direct.failed_providers)
+    for url in direct.urls:
+        read_links(classify_source(url, "").domain, [url])
+
+    indexes = list(search_feed_urls(event, hijri_year, today))
+    if use_gdelt:
+        indexes.extend(("gdelt", url) for url in gdelt_search_urls(event, hijri_year))
+    for provider, url in indexes:
+        if len(result) >= max_candidates:
+            break
         try:
-            feed_xml = fetch_text(url)
-        except SOURCE_FETCH_ERRORS as error:
+            body = fetch_text(url)
+            items = parse_gdelt(body) if provider == "gdelt" else parse_feed(body, provider)
+        except (*SOURCE_FETCH_ERRORS, ET.ParseError, ValueError) as error:
+            result.failed_providers.add(provider)
             print(f"Search fetch failed via {provider}: {error}", file=sys.stderr)
             continue
-        for item in parse_feed(feed_xml, provider):
-            if not candidate_matches_tunisian_event(event, item):
-                continue
-            key = article_key(item)
-            if key in seen:
-                continue
-            seen.add(key)
-            candidate = dataclasses.replace(item, id=f"a{candidate_index}")
-            candidate_index += 1
-            candidates.append(candidate)
-            if len(candidates) >= max_candidates:
-                return candidates
+        result.successful_providers.add(provider)
+        links = [item.url for item in items if candidate_matches_tunisian_event(event, item)]
+        read_links(provider, links[:4])
 
-    if not use_gdelt:
-        return candidates
-    for url in gdelt_search_urls(event, hijri_year):
-        if len(candidates) >= max_candidates:
-            return candidates
-        try:
-            gdelt_json = fetch_text(url)
-        except SOURCE_FETCH_ERRORS as error:
-            print(f"GDELT fetch failed: {error}", file=sys.stderr)
-            continue
-        for item in parse_gdelt(gdelt_json):
-            if not candidate_matches_tunisian_event(event, item):
-                continue
-            key = article_key(item)
-            if key in seen:
-                continue
-            seen.add(key)
-            candidate = dataclasses.replace(item, id=f"a{candidate_index}")
-            candidate_index += 1
-            candidates.append(candidate)
-            if len(candidates) >= max_candidates:
-                return candidates
-    return candidates
+    # Reaching an index whose matching articles all failed is not enough to read a decision.
+    for provider in matched_providers - readable_providers:
+        result.successful_providers.discard(provider)
+        result.failed_providers.add(provider)
+    # A crescent visibility page alone cannot establish that announcement sources were reachable.
+    result.successful_providers.discard("meteo.tn")
+    if len(result) < max_candidates:
+        for item in collect_meteo_direct_candidates(event, hijri_year):
+            key = normalize_url(item.url)
+            if key not in kept:
+                kept.add(key)
+                result.append(dataclasses.replace(item, id=f"a{len(result) + 1}"))
+                if len(result) >= max_candidates:
+                    break
+    return result
 
 
 def collect_meteo_direct_candidates(event: TargetEvent, hijri_year: int) -> list[ArticleCandidate]:
-    source = classify_source("https://www.meteo.tn", "Institut National de la Meteorologie")
-    candidates: list[ArticleCandidate] = []
+    candidates = []
     for url in meteo_direct_urls(event, hijri_year):
         try:
-            page_html = fetch_text(url)
+            article = publisher_article(url)
         except SOURCE_FETCH_ERRORS as error:
             print(f"Source fetch failed for meteo.tn direct page: {error}", file=sys.stderr)
             continue
-        plain_text = html_to_text(page_html)
-        if not meteo_text_matches_event(event, hijri_year, plain_text):
-            continue
-        evidence = derive_meteo_evidence(event, hijri_year, plain_text)
-        snippet = plain_text[:6_000]
-        if evidence is not None and evidence[1] not in snippet:
-            # Preserve the actual source paragraph even when site navigation has
-            # pushed it beyond the normal excerpt. Never turn our calculation
-            # into a second, apparently independent source record.
-            quote_start = plain_text.find(evidence[1])
-            if quote_start >= 0:
-                snippet = plain_text[:2_000] + "\n" + plain_text[max(0, quote_start - 400) : quote_start + len(evidence[1]) + 400]
-        candidates.append(
-            ArticleCandidate(
-                id="",
-                source_name=source.name,
-                source_domain=source.domain,
-                source_tier=source.tier,
-                provider="meteo_direct",
-                title=extract_html_title(page_html)[:300],
-                url=url,
-                published=parse_meteo_published_date(plain_text),
-                snippet=snippet,
-            ),
-        )
+        if article and meteo_text_matches_event(event, hijri_year, article.source_text):
+            candidates.append(dataclasses.replace(article, provider="meteo_direct"))
     return candidates
 
 
@@ -482,228 +423,28 @@ def meteo_text_matches_event(event: TargetEvent, hijri_year: int, text: str) -> 
     return "ذو الحجة" in text or "ذي الحجة" in text or "dhou-el-hijja" in lowered
 
 
-def derive_meteo_event_date(event: TargetEvent, hijri_year: int, text: str) -> dt.date | None:
-    evidence = derive_meteo_evidence(event, hijri_year, text)
-    return evidence[0] if evidence else None
-
-
-def derive_meteo_ramadan_start_date(event: TargetEvent, text: str) -> dt.date | None:
-    if event.key != "ramadan_start":
-        return None
-    evidence = _meteo_visibility_evidence(event, text)
-    return evidence[0] + dt.timedelta(days=1) if evidence else None
-
-
-def derive_meteo_eid_adha_date(event: TargetEvent, hijri_year: int, text: str) -> dt.date | None:
-    if event.key != "eid_adha":
-        return None
-    return derive_meteo_event_date(event, hijri_year, text)
-
-
-def derive_meteo_evidence(event: TargetEvent, hijri_year: int, text: str) -> tuple[dt.date, str] | None:
-    """Return a calculated event date and its verbatim affirmative source clause.
-
-    The caller must establish that the text comes from meteo.tn. Visibility is
-    astronomy evidence, not an announcement; a caption, a negative statement or
-    several possible dates cannot establish one event date deterministically.
-    """
-    if event.key not in {"ramadan_start", "eid_adha"} or not meteo_text_matches_event(event, hijri_year, text):
-        return None
-    evidence = _meteo_visibility_evidence(event, text)
-    if evidence is None:
-        return None
-    visibility_date, quote = evidence
-    selected = visibility_date + dt.timedelta(days=10 if event.key == "eid_adha" else 1)
-    expected = hijri_to_gregorian(hijri_year, event.hijri_month, event.hijri_day)
-    if abs((selected - expected).days) > 4:
-        return None
-    return selected, quote
-
-
-def _meteo_visibility_evidence(event: TargetEvent, text: str) -> tuple[dt.date, str] | None:
-    # Title/body and excerpt paragraph boundaries must survive normalization:
-    # joining them can invent a supporting quote that exists in neither field.
-    normalized = "\n".join(clean_text(line) for line in text.splitlines())
-    target_month = r"رمضان" if event.key == "ramadan_start" else r"ذ[وي]\s+الحجة"
-    if not re.search(target_month, normalized):
-        return None
-    affirmative = re.compile(
-        r"(?:الرؤية\s+ممكنة|يمكن\s+رؤية\s+(?:هلال|الهلال)|"
-        r"رؤية\s+(?:هلال|الهلال)[^،.!?؟؛;]{0,65}\s+ممكنة)",
-    )
-    negated_or_conditional = re.compile(
-        r"\b[وف]?(?:لا|لن|لم|ليس|ليست|غير|مستحيل|مستحيلة|تعذر|يتعذر|استحالة|"
-        r"قد|ربما|احتمال|محتمل|محتملة|مشروط|شريطة|إذا|إلا|عدا|باستثناء)\b",
-    )
-    positive: dict[dt.date, str] = {}
-    negative: set[dt.date] = set()
-    # Sentence/clause boundaries prevent dates in adjacent chart captions or
-    # paragraphs from being borrowed by a visibility statement.
-    month_names = r"رمضان|شوال|شعبان|ذ[وي]\s+الحجة|ذ[وي]\s+القعدة"
-    for clause_match in re.finditer(r"[^.!?؟؛;،\n]+", normalized):
-        clause = clause_match.group(0).strip()
-        if len(clause) > 800 or not re.search(r"(?:الرؤية|رؤية|الهلال|هلال)", clause):
-            continue
-        dates = set(parse_tunisian_dates(clause))
-        if not dates:
-            continue
-        if negated_or_conditional.search(clause):
-            negative.update(dates)
-            continue
-        affirmation = affirmative.search(clause)
-        if len(dates) != 1 or affirmation is None:
-            continue
-        if not re.search(r"\b(?:يوم|مساء|ليلة|غروب)\b", clause):
-            continue
-        # A statement explicitly about another lunar month is not evidence for
-        # the target just because the site's menu mentions it elsewhere.
-        lunar_months = re.findall(month_names, clause)
-        if lunar_months and not any(re.fullmatch(target_month, month) for month in lunar_months):
-            continue
-        if not lunar_months:
-            preceding_months = re.findall(month_names, normalized[:clause_match.start()])
-            if not preceding_months or not re.fullmatch(target_month, preceding_months[-1]):
-                continue
-        date_match = TUNISIAN_DATE_RE.search(clause)
-        if date_match is None:
-            continue
-        quote = clause[min(affirmation.start(), date_match.start()) : max(affirmation.end(), date_match.end())]
-        if len(quote) > 400:
-            continue
-        positive.setdefault(next(iter(dates)), quote)
-    if len(positive) != 1 or negative.intersection(positive):
-        return None
-    return next(iter(positive.items()))
-
-
-def meteo_dhul_hijja_visibility_windows(text: str) -> list[str]:
-    evidence = _meteo_visibility_evidence(EVENTS["eid_adha"], text)
-    return [evidence[1]] if evidence else []
-
-
-def build_meteo_derived_snippet(event: TargetEvent, selected_date: dt.date) -> str:
-    if event.key == "eid_adha":
-        visibility_date = selected_date - dt.timedelta(days=10)
-        first_dhul_hijja = selected_date - dt.timedelta(days=9)
-        return (
-            "Official INM/meteo.tn Dhul Hijja crescent visibility report derived date. "
-            f"The report indicates Dhul Hijja crescent visibility after sunset on {visibility_date.isoformat()}. "
-            f"Because 1 Dhul Hijja is the Gregorian day after evening visibility, 1 Dhul Hijja is "
-            f"{first_dhul_hijja.isoformat()} and Aid el-Adha is {selected_date.isoformat()}. "
-            f"Selected date: {selected_date.isoformat()}."
-        )
-    visibility_date = selected_date - dt.timedelta(days=1)
-    return (
-        "Official INM/meteo.tn crescent visibility report derived date. "
-        f"The report states that Ramadan crescent visibility becomes possible after sunset on "
-        f"{visibility_date.isoformat()}. "
-        f"Because the first fasting day is the Gregorian day after the evening visibility, "
-        f"Ramadan start is {selected_date.isoformat()}. "
-        f"Selected date: {selected_date.isoformat()}. "
-        "Do not use the imsakiyya publication date as the Ramadan start unless the page explicitly says it is 1 Ramadan."
-    )
-
-
-def parse_tunisian_dates(text: str) -> list[dt.date]:
-    dates: list[dt.date] = []
-    for match in TUNISIAN_DATE_RE.finditer(text):
-        day = int(match.group(1))
-        month = TUNISIAN_MONTHS[match.group(2)]
-        year = int(match.group(3))
-        if not 1900 <= year <= 2200:
-            continue
-        try:
-            dates.append(dt.date(year, month, day))
-        except ValueError:
-            continue
-    return dates
-
-
-def deterministic_decision_from_candidates(
-    event: TargetEvent,
-    hijri_year: int,
-    candidates: list[ArticleCandidate],
-) -> dict[str, Any] | None:
-    credible = [candidate for candidate in candidates
-                if candidate.source_tier in {"official", "state_news", "trusted_news"}]
-    if not credible or any(candidate.provider != "meteo_direct" or candidate.source_domain != "meteo.tn"
-                           for candidate in credible):
-        # An announcement or another credible report must participate in the
-        # normal extraction/validation, even if the first INM page was derivable.
-        return None
-    evidence = [(candidate, derive_meteo_evidence(event, hijri_year, f"{candidate.title}\n{candidate.snippet}"))
-                for candidate in credible]
-    if any(derived is None for _, derived in evidence):
-        return None
-    selected_dates = {derived[0] for _, derived in evidence if derived is not None}
-    if len(selected_dates) != 1:
-        return None
-    selected_date = next(iter(selected_dates)).isoformat()
-    return {
-        "event": event.key,
-        "hijriYear": hijri_year,
-        "selectedDate": selected_date,
-        "confidence": "high",
-        "reason": "The supplied INM reports consistently imply this date from one affirmative visibility date.",
-        "claims": [
-            {
-                "sourceId": candidate.id,
-                "gregorianDate": selected_date,
-                "certainty": "official_astronomical_report",
-                "isOfficialAnnouncement": False,
-                "authorityMentioned": "INM/meteo.tn",
-                "quote": derived[1],
-            }
-            for candidate, derived in evidence if derived is not None
-        ],
-        "conflicts": [],
-    }
-
-
-def extract_selected_date(text: str) -> str | None:
-    match = re.search(r"Selected date:\s*(\d{4}-\d{2}-\d{2})", text)
-    return match.group(1) if match else None
-
-
 def search_feed_urls(event: TargetEvent, hijri_year: int, today: dt.date) -> list[tuple[str, str]]:
-    urls: list[tuple[str, str]] = []
-    year_hint = f"{today.year} {hijri_year}"
-    recency_hint = "when:45d" if abs((dt.date.today() - today).days) <= 45 else year_hint
+    urls = []
+    first = today - dt.timedelta(days=14)
+    last = today + dt.timedelta(days=1)
     for query in event.queries:
-        search_query = f"{query} {recency_hint} تونس Tunisie"
-        urls.append(
-            (
-                "google_news",
-                "https://news.google.com/rss/search?"
-                + urllib.parse.urlencode(
-                    {
-                        "q": search_query,
-                        "hl": "ar",
-                        "gl": "TN",
-                        "ceid": "TN:ar",
-                    },
-                ),
-            ),
-        )
-        urls.append(
-            (
-                "bing_news",
-                "https://www.bing.com/news/search?"
-                + urllib.parse.urlencode(
-                    {
-                        "q": search_query,
-                        "format": "RSS",
-                        "cc": "tn",
-                        "setlang": "ar",
-                    },
-                ),
-            ),
-        )
+        language = "ar" if re.search(r"[\u0600-\u06ff]", query) else "fr"
+        country = "تونس" if language == "ar" else "Tunisie"
+        terms = query if country.casefold() in query.casefold() else f"{query} {country}"
+        # Absolute bounds keep historical replays independent of the machine's current day.
+        google = urllib.parse.urlencode({
+            "q": f"{terms} after:{first} before:{last}", "hl": language, "gl": "TN", "ceid": f"TN:{language}",
+        })
+        bing = urllib.parse.urlencode({
+            "q": f"{terms} {today.year}", "format": "RSS", "cc": "tn", "setlang": language,
+        })
+        urls.extend([("google_news", "https://news.google.com/rss/search?" + google),
+                     ("bing_news", "https://www.bing.com/news/search?" + bing)])
     return urls
 
 
 def gdelt_search_urls(event: TargetEvent, hijri_year: int) -> list[str]:
-    expected = hijri_to_gregorian(hijri_year, event.hijri_month, event.hijri_day)
+    expected = baseline_date(hijri_year, event.hijri_month, event.hijri_day)
     start = expected - dt.timedelta(days=14)
     end = expected + dt.timedelta(days=4)
     urls: list[str] = []
@@ -726,26 +467,123 @@ def gdelt_search_urls(event: TargetEvent, hijri_year: int) -> list[str]:
     return urls
 
 
-def fetch_text(url: str, timeout_seconds: int = 15) -> str:
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "TunisianPrayerTimesDateChecker/1.0 (+https://github.com/bsafwen/TunisianPrayerTimes)",
-            "Accept": "application/rss+xml, application/xml, text/xml, */*",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
-        raw = response.read(2_000_000)
-        charset = response.headers.get_content_charset() or "utf-8"
-        return raw.decode(charset, errors="replace")
+class _FetchedText(str):
+    """A fetched document keeps its final URL so redirects cannot lend it a publisher's identity."""
+
+    url: str
+
+
+def _https_host(url: str) -> str:
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if (parts.scheme != "https" or "\\" in url or any(ch.isspace() or ord(ch) < 32 or ch in "<>" for ch in url)
+                or parts.username is not None or parts.password is not None or parts.port not in (None, 443)):
+            return ""
+        return (parts.hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+def is_mufti_office_domain(domain: str) -> bool:
+    return domain.lower().removeprefix("www.") == "diwanalifta.pm.gov.tn"
+
+
+def is_publisher_url(url: str) -> bool:
+    host = _https_host(url)
+    return any(host == source.domain for source in KNOWN_SOURCES)
+
+
+def _allowed_request(url: str) -> bool:
+    return is_publisher_url(url) or _https_host(url) in {"news.google.com", "bing.com", "api.gdeltproject.org"}
+
+
+def _request_url(url: str) -> str:
+    if not _allowed_request(url):
+        raise OSError("The source URL is outside the known news publishers and indexes.")
+    split = urllib.parse.urlsplit(url)
+    # Publisher pages and feed links can use literal Arabic/French characters.
+    return urllib.parse.urlunsplit((split.scheme, split.netloc, urllib.parse.quote(split.path, safe="/%:@!$&'()*+,;=-._~"),
+                                    urllib.parse.quote(split.query, safe="=&%+,:;/?!$'()*-._~"), ""))
+
+
+class _PublisherRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, _request_url(newurl))
+
+
+def fetch_text(url: str, timeout_seconds: int = 8) -> str:
+    request = urllib.request.Request(_request_url(url), headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+        "Accept": "text/html, application/rss+xml, application/xml, application/json, */*",
+    })
+    # Apply the same host and TLS restrictions to every hop of an article link.
+    with urllib.request.build_opener(_PublisherRedirect()).open(request, timeout=timeout_seconds) as response:
+        raw = response.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise OSError("Publisher document exceeded the size limit.")
+        try:
+            decoded = raw.decode(response.headers.get_content_charset() or "utf-8", errors="replace")
+        except LookupError as exc:
+            raise OSError("Publisher document has an unrecognized encoding.") from exc
+        body = _FetchedText(decoded)
+        body.url = response.geturl()
+        return body
+
+
+def _source_article(body: str, url: str) -> ArticleCandidate | None:
+    if not is_publisher_url(url):
+        return None
+    page = parse_article(body, url)
+    if not page:
+        return None
+    source = classify_source(url, "")
+    text = f"{page.title}\n{page.text}"
+    return ArticleCandidate("", source.name, source.domain, source.tier, "publisher_article", page.title,
+                            url, page.published, page.text[:1_500], text, page.origin_domain,
+                            page.published if is_mufti_office_domain(source.domain) else None)
+
+
+def publisher_article(url: str, *, fetch: Callable[[str], str] | None = None) -> ArticleCandidate | None:
+    """Fetch the original report. A news-index label or snippet cannot identify its author."""
+    if not is_publisher_url(url):
+        return None
+    body = (fetch or fetch_text)(url)
+    return _source_article(body, getattr(body, "url", url))
+
+
+def indexed_article(link: str) -> ArticleCandidate | None:
+    if is_publisher_url(link):
+        return publisher_article(link)
+    host = _https_host(link)
+    if not host:
+        return None
+    parts = urllib.parse.urlsplit(link)
+    if host == "bing.com" and parts.path.lower() == "/news/apiclick.aspx":
+        destination = urllib.parse.parse_qs(parts.query).get("url", [""])[0]
+        return publisher_article(destination)
+    if host != "news.google.com" or not parts.path.startswith(("/rss/articles/", "/articles/")):
+        return None
+
+    # Older Google News IDs contain an original URL. Newer IDs are opaque, so follow
+    # the link only when it really redirects to a recognized publisher's document.
+    token = parts.path.rsplit("/", 1)[-1]
+    try:
+        encoded = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+    except ValueError:
+        encoded = b""
+    direct = re.search(rb"https://[!-~]+", encoded)
+    if direct:
+        candidate = direct.group().decode("ascii")
+        if is_publisher_url(candidate):
+            return publisher_article(candidate)
+    body = fetch_text(link)
+    return _source_article(body, getattr(body, "url", link))
 
 
 def parse_feed(feed_xml: str, provider: str) -> list[ArticleCandidate]:
-    try:
-        root = ET.fromstring(feed_xml)
-    except ET.ParseError:
-        return []
-
+    root = ET.fromstring(feed_xml)
+    if root.tag.rsplit("}", 1)[-1].lower() not in {"rss", "rdf", "feed"}:
+        raise ValueError("Source did not return a news feed.")
     items = list(root.findall(".//item")) + list(root.findall(".//{*}entry"))
     articles: list[ArticleCandidate] = []
     for item in items:
@@ -753,7 +591,14 @@ def parse_feed(feed_xml: str, provider: str) -> list[ArticleCandidate]:
         link = child_text(item, "link") or child_attr(item, "link", "href")
         source_url = child_attr(item, "source", "url")
         source_name = clean_text(child_text(item, "source"))
-        source = classify_source(source_url or link, source_name)
+        target = link
+        if _https_host(link) == "bing.com":
+            params = urllib.parse.urlsplit(link)
+            if params.path.lower() == "/news/apiclick.aspx":
+                target = urllib.parse.parse_qs(params.query).get("url", [""])[0]
+        source = classify_source(target, source_name)
+        if source.tier == "search_result":
+            source = classify_source(source_url or target, source_name)
         description = child_text(item, "description") or child_text(item, "summary") or child_text(item, "content")
         published = parse_feed_date(
             child_text(item, "pubDate") or child_text(item, "published") or child_text(item, "updated"),
@@ -778,10 +623,9 @@ def parse_feed(feed_xml: str, provider: str) -> list[ArticleCandidate]:
 
 
 def parse_gdelt(gdelt_json: str) -> list[ArticleCandidate]:
-    try:
-        payload = json.loads(gdelt_json)
-    except json.JSONDecodeError:
-        return []
+    payload = json.loads(gdelt_json)
+    if not isinstance(payload, dict) or not isinstance(payload.get("articles"), list):
+        raise ValueError("GDELT did not return an article list.")
     articles: list[ArticleCandidate] = []
     for item in payload.get("articles", []):
         if not isinstance(item, dict):
@@ -812,7 +656,7 @@ def parse_gdelt(gdelt_json: str) -> list[ArticleCandidate]:
 def classify_source(url: str, source_name: str) -> Source:
     domain = domain_from_url(url)
     for known_source in KNOWN_SOURCES:
-        if domain == known_source.domain or domain.endswith(f".{known_source.domain}"):
+        if domain == known_source.domain:
             return known_source
     if domain:
         return Source(clean_text(source_name) or domain, domain, "search_result")
@@ -822,11 +666,7 @@ def classify_source(url: str, source_name: str) -> Source:
 def domain_from_url(url: str) -> str:
     if not url:
         return ""
-    parsed = urllib.parse.urlparse(url if "://" in url else f"https://{url}")
-    domain = parsed.netloc.lower()
-    if domain.startswith("www."):
-        domain = domain[4:]
-    return domain
+    return _https_host(url)
 
 
 def candidate_matches_tunisian_event(event: TargetEvent, article: ArticleCandidate) -> bool:
@@ -844,7 +684,7 @@ def candidate_matches_tunisian_event(event: TargetEvent, article: ArticleCandida
         "مفتي الجمهورية",
         "دار الإفتاء",
     )
-    if not any(term in content for term in tunisian_terms):
+    if article.source_tier == "search_result" and not any(term in content for term in tunisian_terms):
         return False
     if event.key == "ramadan_start":
         return "ramadan" in content or "رمضان" in content
@@ -866,14 +706,14 @@ def parse_gdelt_date(value: str) -> str | None:
 
 def child_text(element: ET.Element, local_name: str) -> str:
     for child in list(element):
-        if child.tag.rsplit("}", 1)[-1] == local_name:
+        if child.tag.rsplit("}", 1)[-1].lower() == local_name.lower():
             return child.text or ""
     return ""
 
 
 def child_attr(element: ET.Element, local_name: str, attr_name: str) -> str:
     for child in list(element):
-        if child.tag.rsplit("}", 1)[-1] == local_name:
+        if child.tag.rsplit("}", 1)[-1].lower() == local_name.lower():
             return child.attrib.get(attr_name, "")
     return ""
 
@@ -883,25 +723,22 @@ def parse_feed_date(value: str) -> str | None:
         return None
     try:
         parsed = email.utils.parsedate_to_datetime(value)
-        return parsed.date().isoformat()
+        if parsed.tzinfo is None:
+            return None
+        day = tunis_day(parsed)
+        return day.isoformat() if day else None
     except (TypeError, ValueError):
         return None
-
-
-def article_key(article: ArticleCandidate) -> str:
-    normalized_url = normalize_url(article.url)
-    if normalized_url:
-        if article.provider.endswith("_derived"):
-            return f"{normalized_url}:{article.provider}:{article.title.lower()}"
-        return normalized_url
-    return f"{article.source_domain}:{article.title.lower()}"
 
 
 def normalize_url(url: str) -> str:
     if not url:
         return ""
-    parsed = urllib.parse.urlparse(url)
-    if not parsed.netloc:
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        return ""
+    if not _https_host(url):
         return ""
     query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=False)
     filtered_query = urllib.parse.urlencode(
@@ -923,149 +760,6 @@ def html_to_text(value: str) -> str:
     return clean_text(without_scripts)
 
 
-def extract_html_title(value: str) -> str:
-    for tag_name in ("h1", "h2", "title"):
-        match = re.search(rf"<{tag_name}[^>]*>(.*?)</{tag_name}>", value or "", re.IGNORECASE | re.DOTALL)
-        if match:
-            title = clean_text(match.group(1))
-            if title:
-                return title
-    return "Official meteo.tn crescent report"
-
-
-def parse_meteo_published_date(text: str) -> str | None:
-    for match in re.finditer(r"\b(\d{2})/(\d{2})/(\d{4})\b", text):
-        first, second, year = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-        for month, day in ((first, second), (second, first)):
-            try:
-                parsed = dt.date(year, month, day)
-            except ValueError:
-                continue
-            if parsed <= dt.date.today() + dt.timedelta(days=400):
-                return parsed.isoformat()
-    return None
-
-
-def ask_deepseek(
-    api_key: str,
-    event: TargetEvent,
-    hijri_year: int,
-    today: dt.date,
-    candidates: list[ArticleCandidate],
-) -> dict[str, Any]:
-    expected = hijri_to_gregorian(hijri_year, event.hijri_month, event.hijri_day)
-    prompt = {
-        "today": today.isoformat(),
-        "event": event.key,
-        "eventLabel": event.label,
-        "hijriYear": hijri_year,
-        "roughCalendarWindowCenter": expected.isoformat(),
-        "roughCalendarWindowNote": "Arithmetic approximation for search and validation only; not evidence and not a source.",
-        "allowedDateDriftDays": 4,
-        "sourceTiers": {
-            "official": "Tunisian government or official authority website",
-            "state_news": "Tunisian state news agency; acceptable only when it reports an official authority announcement",
-            "trusted_news": "Popular Tunisian news website; needs corroboration from another distinct trusted source",
-        },
-        "articles": [candidate.prompt_record() for candidate in candidates],
-        "requiredOutput": {
-            "event": event.key,
-            "hijriYear": hijri_year,
-            "selectedDate": "YYYY-MM-DD or null",
-            "confidence": "high | medium | low",
-            "reason": "short explanation",
-            "claims": [
-                {
-                    "sourceId": "article id from input",
-                    "gregorianDate": "YYYY-MM-DD or null",
-                    "certainty": "announced | official_astronomical_report | expected | unclear",
-                    "isOfficialAnnouncement": True,
-                    "authorityMentioned": "Dar al-Ifta, INM/meteo.tn, ministry, or null",
-                    "quote": "short quote from title/snippet only",
-                },
-            ],
-            "conflicts": ["short conflict descriptions"],
-        },
-    }
-    body = {
-        "model": os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"),
-        "temperature": 0,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {
-                "role": "system",
-                "content": textwrap.dedent(
-                    """
-                    You extract Tunisian official Ramadan and Aid date announcements from provided article records.
-                    Use only the provided records. Do not browse. Do not infer a date from the rough calendar window.
-                    Treat expected or predicted dates as low confidence. The rough calendar window is not evidence and must
-                    never be used as selectedDate unless one or more provided article records announce that date. A
-                    high-confidence date needs an announced official Tunisian authority decision, an official meteo.tn/INM
-                    crescent visibility report that clearly implies the first day, or at least two distinct trusted Tunisian
-                    sources that report the same official authority announcement. For meteo.tn Ramadan crescent reports,
-                    never treat the report publication date or imsakiyya publication date as the start date unless the text
-                    explicitly says it is 1 Ramadan. If the report says the crescent is not visible after sunset on 29 Shaaban
-                    on date D, do not select D+1 as the first fasting day; Shaaban completes on D+1. If the report says
-                    visibility becomes possible after sunset on date V, select V+1 as the first fasting day and mark the claim
-                    certainty as official_astronomical_report. You may resolve relative phrases such as tomorrow, Saturday,
-                    or مساء اليوم only when the article's published date is available in the provided record. Return strict
-                    JSON only. Every supporting quote must be copied verbatim from one provided title or snippet and
-                    include the event and its date (or an unambiguous relative date). Do not paraphrase quotes. GDELT
-                    seendate is not a reliable publication date for relative-date inference. Report every conflicting
-                    official date in conflicts; any unresolved conflict prevents publication.
-                    """,
-                ).strip(),
-            },
-            {
-                "role": "user",
-                "content": json.dumps(prompt, ensure_ascii=False, indent=2),
-            },
-        ],
-    }
-    request = urllib.request.Request(
-        "https://api.deepseek.com/chat/completions",
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            response_body = response.read().decode("utf-8")
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")[:1_000]
-        raise RuntimeError(f"DeepSeek request failed with HTTP {error.code}: {detail}") from error
-
-    payload = json.loads(response_body)
-    try:
-        choices = payload["choices"]
-        if not isinstance(choices, list) or not choices:
-            raise ValueError("DeepSeek response did not contain a message.")
-        content = choices[0]["message"]["content"]
-    except (KeyError, TypeError, IndexError) as error:
-        raise ValueError("DeepSeek response had a malformed message envelope.") from error
-    return parse_json_object(content)
-
-
-def parse_json_object(content: str) -> dict[str, Any]:
-    if not isinstance(content, str):
-        raise ValueError("DeepSeek message content was not text.")
-    try:
-        value = json.loads(content)
-    except json.JSONDecodeError:
-        start = content.find("{")
-        end = content.rfind("}")
-        if start < 0 or end <= start:
-            raise
-        value = json.loads(content[start : end + 1])
-    if not isinstance(value, dict):
-        raise ValueError("DeepSeek response was not a JSON object.")
-    return value
-
-
 def normalize_evidence_text(value: str) -> str:
     """Normalize typography and Arabic/French accents, without changing words or dates."""
     import unicodedata
@@ -1077,17 +771,6 @@ def normalize_evidence_text(value: str) -> str:
     return SPACE_RE.sub(" ", text).strip()
 
 
-def normalized_quote(value: str) -> str:
-    return re.sub(r"[^\w]+", " ", normalize_evidence_text(value)).strip()
-
-
-def quote_is_in_candidate(quote: str, candidate: ArticleCandidate) -> bool:
-    quoted = normalized_quote(quote)
-    return len(quoted) >= 12 and any(
-        f" {quoted} " in f" {normalized_quote(part)} " for part in (candidate.title, candidate.snippet)
-    )
-
-
 def evidence_iso_date(value: Any) -> dt.date | None:
     if not isinstance(value, str) or not JSON_DATE_RE.fullmatch(value):
         return None
@@ -1097,340 +780,413 @@ def evidence_iso_date(value: Any) -> dt.date | None:
         return None
 
 
-def reliable_publication_date(candidate: ArticleCandidate) -> dt.date | None:
-    # GDELT's seendate is a crawler timestamp; meteo's page date can be a visibility
-    # date. Neither can safely anchor an announcement's "tomorrow" or weekday.
-    if candidate.provider not in {"google_news", "bing_news"}:
-        return None
-    return evidence_iso_date(candidate.published)
+# The printed event date and the date of a statement serve different purposes.
+# Only a dated statement can anchor "tomorrow"; a later news article can quote it unchanged.
+_MONTHS = {normalize_evidence_text(name): number for name, number in TUNISIAN_MONTHS.items()}
+_MONTHS.update(zip("janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre".split(), range(1, 13)))
+_MONTHS.update({"يناير": 1, "فبراير": 2, "ابريل": 4, "يونيو": 6, "يوليو": 7, "اغسطس": 8})
+_NAMED_DATE = re.compile(
+    r"(?<!\w)(\d{1,2})(?:er|eme)?\s+(" + "|".join(map(re.escape, _MONTHS)) + r")(?:\s+(\d{4}))?(?!\w)"
+)
+_WEEKDAYS = {
+    "الاثنين": 0, "الثلاثاء": 1, "الاربعاء": 2, "الخميس": 3, "الجمعة": 4, "السبت": 5, "الاحد": 6,
+    "lundi": 0, "mardi": 1, "mercredi": 2, "jeudi": 3, "vendredi": 4, "samedi": 5, "dimanche": 6,
+}
+_WEEKDAY = re.compile(r"\b(" + "|".join(_WEEKDAYS) + r")\b")
+_MUFTI = r"(?:ال)?مفتي|(?:دار|ديوان) الافتاء|\bm(?:u|ou)fti\b|(?:dar|diwan).{0,8}ift[a-z]*"
+_NATIONAL = re.compile(r"تونس|tunisi|مفتي الجمهورية|m(?:u|ou)fti de la republique")
+_AR_VERB = r"(?:اعلن|اكد|قرر|حدد|افاد|قال|اوضح|بين)(?:ت)?|تعلن|يعلن"
+_FR_VERB = r"(?:annonce|confirme|declare|fixe|indique|precise)"
+_AR_OFFICE = r"(?:(?:ال)?مفتي(?: الجمهورية(?: التونسية)?)?|(?:دار|ديوان) الافتاء(?: التونسي[ة]?)?)"
+_FR_OFFICE = r"m(?:u|ou)fti(?: (?:de (?:la republique|tunisie)|tunisien))?(?: tunisienne)?"
+_ATTRIBUTION = re.compile(
+    rf"(?:و|ف)?(?:{_AR_VERB})\s+(?:(?:سماحة|فضيلة|الشيخ|السيد)\s+){{0,2}}{_AR_OFFICE}\b|"
+    rf"{_AR_OFFICE}\s+(?:قد\s+)?(?:{_AR_VERB})\b|"
+    rf"(?:بلاغ|بيان)(?: رسمي)? (?:صادر )?(?:عن |من |ل){_AR_OFFICE}|(?:بحسب|وفق) {_AR_OFFICE}|"
+    rf"{_FR_OFFICE}\s+(?:a\s+)?(?:officiellement\s+)?{_FR_VERB}\b|"
+    rf"{_FR_VERB}\s+(?:par\s+)?le\s+{_FR_OFFICE}\b|selon (?:le|un communique du) {_FR_OFFICE}|"
+    rf"(?:{_AR_OFFICE}|{_FR_OFFICE})\s*[:：]|\(\s*(?:{_AR_OFFICE}|{_FR_OFFICE})\s*\)"
+)
+_FOREIGN_OFFICE = re.compile(
+    r"m(?:u|ou)fti de la republique\s+(?:(?:du |des |de |d')(?!(?:la )?tunisie\b)|"
+    r"(?:islamique|federale|democratique|populaire)\b)|"
+    r"مفتي الجمهورية\s+(?:ال(?!تونسية\b)[^\W\d_]+ية\b|(?:في|بدولة|لجمهورية)\s+(?!تونس\b))"
+)
+_FORECAST = re.compile(
+    r"متوقع|يتوقع|توقع|مرتقب|فلكي[ا ]|تقديري|حسب الحساب|قد يكون|المرجح|المنتظر|"
+    r"من الممكن|علي الارجح|احتمال|لم يعلن|لم يحدد|لم يتقرر|لم يوكد|لم يتم (?:الاعلان|تحديد|تاكيد)|"
+    r"لن يكون|ليس|غير موكد|سيعلن|سيتم الاعلان|سيتحدد|لا يمكن|استطلاع|موعد تحري|اجتماع|جلسة|"
+    r"في انتظار|بانتظار|لم يصدر|احتفال ب|استعداد|تحضير|ندوة|اجازة|موعد صلاة|"
+    r"en attendant|dans l'attente|aucun communique|preparatifs|reunion|horaires|ceremonie|"
+    r"\b(?:prevu[es]*|previsions?|probable|pourrait|devrait|serait|estime[es]*|attendu[es]*|astronomiques?|"
+    r"annoncera|confirmera|prevoit|selon les calculs)\b|(?:pas|non) (?:encore )?(?:confirme|annonce|fixe)|"
+    r"ne (?:sera|debutera|commencera|tombera) pas|n'est pas|n'a pas (?:annonce|confirme)|"
+    r"(?:sera|doit etre) (?:annonce|fixe)|(?:priere|صلاة|عطلة|conge) (?:de |d['’])?(?:l['’])?(?:عيد|aid)"
+)
+_FOREIGN = re.compile(
+    r"السعودي|المغرب|الجزاير|مصر|ليبيا|ليبي|الامارات|موريتانيا|لبنان|سوريا|تركيا|قطر|الكويت|الاردن|"
+    r"عمان|اليمن|فلسطين|البحرين|العراق|السودان|باكستان|اندونيسيا|فرنسا|القاهرة|الرياض|الدوحة|الرباط|"
+    r"\b(?:saoud|maroc|alger|egyp|liby|emirat|mauritan|liban|syri|turqu|qatar|koweit|jordan|oman|yemen|"
+    r"palestin|bahrein|ira[qk]|soudan|pakistan|indones|franc[eai]|caire|riyad|dakar|rabat|doha)\w*"
+)
+_DENIAL = re.compile(
+    r"\b(?:dementi|dement|rectificatif|errone[es]*|rumeur|intox|fau(?:x|sse)|inexact[es]*|infond[e][es]*|trompeu[rs]\w*)\b|"
+    r"نفي (?:خبر|ما تم|ما راج|صحة)|ينفي|(?:خبر|بلاغ|منشور) (?:كاذب|زايف|زائف|مضلل|مفبرك)|"
+    r"لا (?:اساس له|صحة له|صحة لما)|(?:غير|ليس) صحيح|لا صحه له|(?:سحب|الغاء) (?:البلاغ|بلاغه)"
+)
+_CONDITIONAL = re.compile(
+    r"\b(?:si|s'il|s'ils|a condition|sous reserve|a supposer|pourvu que|dans l'hypothese|au cas ou)\b|"
+    r"(?:^|\s|[،,:])(?:و?اذا|لو|شريطة|بشرط|في حال|في صورة|ربما|في انتظار|ان ثبت|ان تعذرت)\b|"
+    r"\bقد (?:ي|ت)(?:صادف|وافق|حل|كون|بدا)|\bla date .{0,55}\bexclu[e]?\b"
+)
+_FR_FIRST = r"(?:debut|premier jour|entree)(?: du mois)? (?:de |du |d')?"
+_AR_FIRST = r"(?:غرة|اول (?:ايام|يوم)|بداية|دخول|حلول)(?: شهر)? "
+_EID_AR = r"(?:اول ايام )?عيد "
+_EID_FR = r"(?:jour de l')?aid(?:[ -]+(?:el|al|ul))?[ -]+"
+_EVENT_NAMES = {
+    "ramadan_start": re.compile(_AR_FIRST + r"رمضان|" + _FR_FIRST + r"ramadan"),
+    "eid_fitr": re.compile(_EID_AR + r"الفطر|" + _EID_FR + r"fitr|" + _AR_FIRST + r"شوال|" + _FR_FIRST + r"(?:chaw|shaw)wal"),
+    "eid_adha": re.compile(_EID_AR + r"الاضحي|" + _EID_FR + r"(?:adha|idhha|idha|kebir)"),
+}
+_DHUL_HIJJA = re.compile(_AR_FIRST + r"ذ[يو] الحجة|" + _FR_FIRST + r"(?:dhou|dhul|dhu)(?:[ -]+(?:el|al))?[ -]+(?:hijj?a[h]?|hid[jg]+a)")
+_LAST_DAY_AR = (r"(?:تمام (?:شهر )?|(?:اليوم )?(?:المتمم|المكمل) ل(?:شهر )?|"
+                r"(?:اليوم )?(?:الثلاثون|الثلاثين|30) (?:من )?(?:شهر )?|(?:يتم|يكمل) الثلاثين من (?:شهر )?)")
+_LAST_DAY_FR = r"(?:dernier|30e|30eme|trentieme) jour (?:du mois )?(?:de |du |d')?"
+_PREVIOUS_MONTH_END = {
+    "ramadan_start": re.compile(_LAST_DAY_AR + r"شعبان|" + _LAST_DAY_FR + r"cha{1,2}bane?"),
+    "eid_fitr": re.compile(_LAST_DAY_AR + r"رمضان|" + _LAST_DAY_FR + r"ramadan"),
+    "eid_adha": re.compile(_LAST_DAY_AR + r"ذ[يو] القعدة|" + _LAST_DAY_FR + r"dhou[ -]+(?:al[ -]+)?qi.?da"),
+}
 
 
-def date_from_evidence(text: str, candidate: ArticleCandidate) -> dt.date | None:
-    text = normalize_evidence_text(text)
-    months = {normalize_evidence_text(name): number for name, number in TUNISIAN_MONTHS.items()}
-    months.update(dict(zip(
-        "janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre".split(),
-        range(1, 13),
-    )))
-    months.update({"يناير": 1, "فبراير": 2, "ابريل": 4, "يونيو": 6, "يوليو": 7, "اغسطس": 8})
-    dates: set[dt.date] = set()
-    malformed = False
-
-    def add_date(year: int, month: int, day: int) -> None:
-        nonlocal malformed
-        try:
-            dates.add(dt.date(year, month, day))
-        except ValueError:
-            malformed = True
-
-    for match in re.finditer(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)", text):
-        add_date(*map(int, match.groups()))
-    for match in re.finditer(r"(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?!\d)", text):
-        day, month, year = map(int, match.groups())
-        add_date(year, month, day)
-    month_names = "|".join(sorted(map(re.escape, months), key=len, reverse=True))
-    named_pattern = rf"(?<!\w)(\d{{1,2}})(?:er|eme)?\s+({month_names})(?:\s+(\d{{4}}))?(?!\w)"
-    published = reliable_publication_date(candidate)
-    for match in re.finditer(named_pattern, text):
-        day, month, year = match.groups()
+def written_date(text: str, published: dt.date | None) -> tuple[bool, dt.date | None]:
+    """Distinguish an absent written date from an ambiguous or invalid written date."""
+    values = []
+    for year, month, day in re.findall(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)", text):
+        values.append((int(year), int(month), int(day)))
+    for day, month, year in re.findall(r"(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?!\d)", text):
+        values.append((int(year), int(month), int(day)))
+    for match in _NAMED_DATE.finditer(text):
+        day, month_name, year = match.groups()
+        month = _MONTHS[month_name]
         if year:
-            add_date(int(year), months[month], int(day))
-        elif published:
-            possible = []
-            for inferred_year in (published.year - 1, published.year, published.year + 1):
+            values.append((int(year), month, int(day)))
+        elif published is not None:
+            # A date without a year must be close to publication, including at New Year.
+            for y in (published.year - 1, published.year, published.year + 1):
                 try:
-                    value = dt.date(inferred_year, months[month], int(day))
+                    possible = dt.date(y, month, int(day))
                 except ValueError:
                     continue
-                if -1 <= (value - published).days <= 14:
-                    possible.append(value)
-            if len(possible) != 1:
-                malformed = True
+                if abs((possible - published).days) <= 16:
+                    values.append((y, month, int(day)))
+                    break
             else:
-                dates.add(possible[0])
+                return True, None
         else:
-            malformed = True
-    if malformed or len(dates) > 1:
+            return True, None
+    try:
+        dates = {dt.date(*value) for value in values}
+    except ValueError:
+        return True, None
+    return bool(values), next(iter(dates)) if len(dates) == 1 else None
+
+
+def effective_day(text: str, stated: dt.date | None, published: dt.date | None) -> dt.date | None:
+    has_written, absolute = written_date(text, published)
+    if has_written and absolute is None:
         return None
-    relative = None
-    if published is not None:
-        if re.search(r"\b(?:بعد غد|apres[- ]demain)\b", text):
-            relative = published + dt.timedelta(days=2)
-        elif re.search(r"\b(?:غدا|غد|demain)\b", text):
-            relative = published + dt.timedelta(days=1)
-        elif re.search(r"\b(?:اليوم|aujourd[' ]hui)\b", text):
-            relative = published
-    if dates:
-        explicit = next(iter(dates))
-        # A sentence can date the announcement itself, then say the event is
-        # tomorrow. Do not mistake that publication date for the event; require
-        # a focused event quote when absolute and relative dates disagree.
-        if relative is not None and relative != explicit:
+    offsets = {"بعد غد": 2, "apres-demain": 2, "apres demain": 2, "غدا": 1, "غد": 1,
+               "demain": 1, "اليوم": 0, "aujourd'hui": 0, "aujourd hui": 0}
+    mentioned_offsets = {offsets[word] for word in re.findall(r"\b(?:بعد غد|apres[- ]demain|غدا|غد|demain|اليوم|aujourd[' ]hui)\b", text)}
+    if len(mentioned_offsets) > 1:
+        return None
+    relative = next(iter(mentioned_offsets), None)
+    if relative is not None and stated is not None:
+        resolved = stated + dt.timedelta(days=relative)
+        if absolute and absolute != resolved:
             return None
-        return explicit
-    if published is None:
+        absolute = resolved
+    weekdays = {_WEEKDAYS[day] for day in _WEEKDAY.findall(text)}
+    if len(weekdays) > 1:
         return None
-    # A focused announcement quote may mention "announced today ... begins tomorrow";
-    # the future expression is the event's date, while "today" describes the announcement.
-    if relative is not None:
-        return relative
-    weekdays = {
-        "الاثنين": 0, "الثلاثاء": 1, "الاربعاء": 2, "الخميس": 3,
-        "الجمعة": 4, "السبت": 5, "الاحد": 6,
-        "lundi": 0, "mardi": 1, "mercredi": 2, "jeudi": 3,
-        "vendredi": 4, "samedi": 5, "dimanche": 6,
-    }
-    mentioned = {number for name, number in weekdays.items() if re.search(rf"\b{re.escape(name)}\b", text)}
-    if len(mentioned) != 1:
+    if absolute:
+        if weekdays and absolute.weekday() not in weekdays:
+            return None
+        return absolute
+    if stated is None or not weekdays or relative is not None:
         return None
-    offset = (next(iter(mentioned)) - published.weekday()) % 7
+    offset = (next(iter(weekdays)) - stated.weekday()) % 7
     if offset == 0 and re.search(r"\b(?:القادم|المقبل|prochain)\b", text):
         offset = 7
-    return published + dt.timedelta(days=offset)
+    return stated + dt.timedelta(days=offset)
 
 
-def announced_date_in_text(
-    event: TargetEvent, candidate: ArticleCandidate, text: str,
-) -> dt.date | None:
-    """Conservative local grounding; model labels and authorityMentioned are not evidence."""
-    normalized = normalize_evidence_text(text)
-    source_text = normalize_evidence_text(f"{candidate.title} {candidate.snippet}")
-    uncertain = (
-        r"متوقع|يتوقع|توقع|مرتقب|فلكي|تقديري|حسابات|حسب الحساب|قد يكون|من المرجح|من المنتظر|"
-        r"من الممكن|علي الارجح|احتمال|لم يعلن|لم يتم|لم تثبت|لم تتاكد|لن يكون|ليس|غير موكد|"
-        r"عدم ثبوت|لا يمكن|لا تكون|لا رؤية|لم تر|prevu|prevision|probable|pourrait|devrait|"
-        r"estime|attendu|astronomique|non confirme|pas confirme|pas annonce|ne .{0,45} pas|"
-        r"لاحقا|سيتحدد|سيعلن|سيتم الاعلان|تحري|استطلاع|جلسة|sera annonce|sera fixe"
-    )
-    # A model must not turn "expected: [event on date]" into an announcement by
-    # cropping the forecast/negation prefix out of an otherwise verbatim quote.
-    surrounding_clauses = []
-    quoted_words = normalized_quote(text)
-    for source_part in (candidate.title, candidate.snippet):
-        clauses = re.split(r"[!?؟؛;\n]|(?<!\d)\.(?!\d)", source_part)
-        surrounding_clauses.extend(
-            normalize_evidence_text(clause) for clause in clauses
-            if quoted_words and quoted_words in normalized_quote(clause)
-        )
-    if re.search(uncertain, normalized) or any(re.search(uncertain, clause) for clause in surrounding_clauses):
-        return None
-    authority = re.search(
-        r"مفتي|دار الافتا|ديوان الافتا|وزارة الشوون الدينية|mufti|dar.{0,12}ift|"
-        r"ministere.{0,18}affaires religieuses", source_text,
-    )
-    announced = re.search(
-        r"اعلن|اعلنت|افاد|افادت|اكد|اكدت|قرر|قررت|حدد|حددت|ثبوت|ثبتت|بلاغ|بيان|تعلن|"
-        r"annonce|confirme|fixe|declare|communique", source_text,
-    )
-    announced = announced or re.search(r"(?:مفتي الجمهورية|دار الافتا|mufti)[^:]{0,35}:", source_text)
-    if candidate.source_tier != "official" and not (authority and announced):
-        return None
-    # A Tunisian newspaper can report another country's announcement. Such a quote
-    # must explicitly identify Tunisia before it can ground a Tunisian calendar date.
-    if any(
-        re.search(r"السعودية|المغرب|الجزاير|مصر|saoud|maroc|algerie|egypte", clause)
-        and not re.search(r"تونس|tunisi", clause)
-        for clause in [normalized, *surrounding_clauses]
-    ):
-        return None
-    offset = 0
-    if event.key == "ramadan_start":
-        identifies_event = re.search(
-            r"(?:غرة|اول (?:ايام|يوم)|بداية)(?: شهر)? رمضان|"
-            r"(?:رمضان|ramadan).{0,55}(?:يبدا|ينطلق|يحل|سيكون|يوافق|sera|debut|commenc)|"
-            r"(?:debut|premier jour).{0,30}ramadan", normalized,
-        )
-    elif event.key == "eid_fitr":
-        identifies_event = re.search(r"عيد الفطر|(?:غرة|اول (?:ايام|يوم))(?: شهر)? شوال|aid.{0,12}fitr", normalized)
+_DATE_WORDS = set(_MONTHS) | set(_WEEKDAYS) | set(
+    "اليوم غدا بعد غد يوم الموافق ل بتاريخ من شهر سنة عام الجاري القادم المقبل "
+    "le du de l au annee courant prochain prochaine aujourd hui demain apres ce er".split()
+)
+_SUBJECT_LEAD = re.compile(r"(?:[ ,،:]|l'|\b(?:le|la|رسميا|موعد|بتونس|في تونس|en tunisie)\b)*")
+_EVENT_QUALIFIER = re.compile(r"^\s*(?:(?:المبارك|السعيد|المعظم|بتونس|في تونس|en tunisie|(?:لسنة |لعام )?1[3-6]\d{2}|هجري[ةه]?|هـ)\b[\s،,]*)*")
+_EVENT_VERB = re.compile(
+    r"(?:س?[يت](?:كون|وافق|صادف|حل|بدا)|"
+    r"ينطلق|هو|هي|(?:est|sera) (?:celebre[e]?|fete[e]?|fixe[e]?)|celebre[e]?|fete[e]?|"
+    r"aura lieu|tombera|debutera|debute|commencera|commence|sera|est)\b\s*"
+)
+_DATE_VERB = re.compile(
+    r"\s+(?:هو|هي|يوافق|سيوافق|يصادف|سيكون|تكون|sera|est|marque(?:ra)?|coincide(?:ra)? avec)"
+    r"(?: le| la| l')?\s*$"
+)
+
+
+def event_day(assertion: str, event_name: re.Match, stated: dt.date | None, published: dt.date | None,
+              *, bare_month: bool = False) -> dt.date | None:
+    """Read 'Eid is on Friday' or 'Friday is Eid', with a complete date phrase on the other side."""
+    punctuation = " \t.,،:：؛;«»“”\"()"
+    before = assertion[:event_name.start()].strip(punctuation)
+    after = _EVENT_QUALIFIER.sub("", assertion[event_name.end():], count=1).strip(punctuation)
+    if _SUBJECT_LEAD.fullmatch(before):
+        # A prepositional mention such as 'la vente des moutons pour l’Aïd' cannot be the subject.
+        verb = _EVENT_VERB.match(after)
+        if bare_month and (not verb or not re.search(r"بدا|ينطلق|debut|commenc", verb.group())):
+            return None
+        date_text = after[verb.end():] if verb else after
+    elif not after and not bare_month:
+        # French determiners belong to the event ('le 18 mai marquera le début du mois').
+        date_text = _DATE_VERB.sub("", before)
+        date_text = re.sub(r"^(?:يكون|سيكون|تكون|ستكون)\s+", "", date_text)
     else:
-        identifies_event = re.search(r"عيد الاضحي|aid.{0,12}(?:adha|idha)", normalized)
-        month_start = re.search(r"(?:غرة|اول (?:ايام|يوم))(?: شهر)? ذ[يو] الحجة|premier jour.{0,20}(?:hijja|hijjah)", normalized)
-        if identifies_event and month_start:
-            return None  # Two event anchors in one quote require a more focused quote.
-        if month_start:
-            identifies_event = month_start
-            offset = 9
-    if not identifies_event:
         return None
-    explicit = date_from_evidence(text, candidate)
-    return explicit + dt.timedelta(days=offset) if explicit is not None else None
+    # Allow only a date, weekday or relative day with its ordinary grammar. A verb
+    # or unrelated noun on this side means the date may belong to another activity.
+    tokens = re.findall(r"[^\W\d_]+|\d+", date_text)
+    if not tokens or any(word not in _DATE_WORDS and not word.isdecimal() for word in tokens):
+        return None
+    return effective_day(date_text, stated, published)
+
+
+def _announcement_date(event: TargetEvent, candidate: ArticleCandidate, sentence: str,
+                       article_mentions_foreign_country: bool) -> dt.date | None:
+    clause = normalize_evidence_text(sentence)
+    if (_FORECAST.search(clause) or _CONDITIONAL.search(clause) or _DENIAL.search(clause)
+            or _FOREIGN.search(clause) or _FOREIGN_OFFICE.search(clause)
+            or sentence.rstrip().endswith(("?", "؟"))):
+        return None
+    original_office = is_mufti_office_domain(candidate.source_domain) or candidate.provider == "manual_mufti_broadcast"
+    authority = re.search(_MUFTI, clause)
+    # A newspaper's country is insufficient when an article also covers foreign decisions.
+    if article_mentions_foreign_country and not re.search(r"تونس|tunisi", clause):
+        return None
+    named_speaker = _ATTRIBUTION.search(clause)
+    if not original_office:
+        title = normalize_evidence_text(candidate.title)
+        identified_in_title = re.search(_MUFTI, title) and _NATIONAL.search(title)
+        if not authority or not (_NATIONAL.search(clause) or identified_in_title):
+            return None
+        if not named_speaker:
+            return None
+    elif not named_speaker:
+        # The Office can quote other speakers and publish schedules or congratulations.
+        # Without a named speaker, accept the direct declaration of an event day only.
+        opening = re.match(
+            r"^(?:(?:بلاغ|بيان|communique)(?: رسمي| officiel)?\s*[:：–-]\s*)?"
+            r"(?:(?:نعلن|تقرر) (?:ان )?|(?:ف?ان |يكون |سيكون |يوم |le |l')?)"
+            r"(?:غرة|اول ايام|عيد|غدا|بعد غد|اليوم|ال(?:اثنين|ثلاثاء|اربعاء|خميس|جمعة|سبت|احد)|"
+            r"aid|ramadan|premier jour|debut|demain|apres[- ]demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|\d)", clause,
+        )
+        if not opening:
+            return None
+
+    # Text before "announced that" may date the announcement. Text after it dates the event.
+    split = re.split(r"\b(?:ان|بان|فان|وان|انه|que)\b", clause, maxsplit=1)
+    assertion = split[-1]
+    stated = evidence_iso_date(candidate.statement_date)
+    published = evidence_iso_date(candidate.published) if candidate.source_text else None
+    if len(split) == 2:
+        has_date, statement_day = written_date(split[0], published)
+        if has_date and statement_day is None:
+            return None
+        if statement_day:
+            stated = statement_day
+    elif named_speaker:
+        # Headline attributions can precede or follow a date. Remove only the
+        # attribution matched above; preserve the assertion's subject and predicate.
+        lead = clause[:named_speaker.start()].strip(" ,،:«»")
+        if _SUBJECT_LEAD.fullmatch(lead) or lead in {"و", "ف"}:
+            assertion = clause[named_speaker.end():]
+        elif not clause[named_speaker.end():].strip(" .،,()«»"):
+            assertion = lead
+    # Discard a closing attribution that describes when a communiqué appeared.
+    assertion = re.split(r"(?:،|,)\s*(?:وذلك وفق|وذلك حسب|وفق ما جاء|selon un communique)", assertion, maxsplit=1)[0]
+    identifies_event = _EVENT_NAMES[event.key].search(assertion)
+    month_start = event.key == "eid_adha" and _DHUL_HIJJA.search(assertion)
+    bare_month = False
+    if not identifies_event and event.key == "ramadan_start":
+        identifies_event = re.search(
+            r"(?:(?:شهر )?رمضان|\bramadan\b)(?=\s+(?:1[3-6]\d{2}\s+)?(?:س?يبدا|ينطلق|debut|commenc))",
+            assertion,
+        )
+        bare_month = bool(identifies_event)
+    if identifies_event and month_start:
+        return None
+    if identifies_event or month_start:
+        offset = 9 if month_start else 0
+        when = event_day(assertion, month_start or identifies_event, stated, published or stated, bare_month=bare_month)
+    else:
+        # A date attached to the observation describes the preceding evening. Only the
+        # completion clause can tell us which civil day completes the preceding month.
+        result_clause = re.split(r"\b(?:وعليه|وبالتالي|لذلك|par consequent|en consequence|donc)\b", assertion)[-1]
+        last_day = _PREVIOUS_MONTH_END[event.key].search(result_clause)
+        if not last_day:
+            return None
+        offset = 10 if event.key == "eid_adha" else 1
+        when = event_day(result_clause, last_day, stated, published or stated)
+    return when + dt.timedelta(days=offset) if when else None
+
+
+def grounded_candidate_evidence(event: TargetEvent, hijri_year: int, candidate: ArticleCandidate) -> list[tuple[dt.date, str]]:
+    """Keep the original sentence, including negations and the authority named by a reporting outlet."""
+    if not candidate.source_text or candidate.provider.endswith("_derived"):
+        return []
+    body = candidate.source_text
+    year_pattern = r"(?<!\d)(1[3-5]\d{2}|1600)(?!\d)"
+    title = normalize_evidence_text(candidate.title)
+    title_years = re.findall(year_pattern, title)
+    if any(int(year) != hijri_year for year in title_years):
+        return []
+    article_text = normalize_evidence_text(body)
+    # A quoted claim in a denial or correction needs a human to identify what
+    # was withdrawn. Reading just the fluent affirmative quotation would invert it.
+    if _DENIAL.search(title) or _DENIAL.search(article_text) or _CONDITIONAL.search(title):
+        return []
+    mentions_foreign = bool(_FOREIGN.search(article_text) or _FOREIGN_OFFICE.search(article_text))
+    dateline = re.compile(r"^([^\W\d_]+(?:[ -][^\W\d_]+){0,2})\s*[,،:：-]\s*(?:\d{1,2}\s+[^()]{1,24}\(|بلاغ (?:دار|ديوان) الافتاء)")
+    for line in body.splitlines():
+        location = dateline.match(normalize_evidence_text(line))
+        if location and location.group(1) not in {"tunis", "تونس"}:
+            mentions_foreign = True
+            break
+    expected = baseline_date(hijri_year, event.hijri_month, event.hijri_day)
+    older_year = any(int(year) != hijri_year for year in re.findall(year_pattern, article_text))
+    archive = bool(re.search(r"\barchives?\b|ارشيف|اعادة نشر", article_text))
+    evidence = []
+    # Preserve dots inside numeric dates, and paragraph boundaries across unrelated reports.
+    # An explicit consequence can follow a non-sighting announcement after a full stop.
+    boundary = r"(?<=[.!?؟؛;])\s+(?!(?:وعليه|وبالتالي|لذلك|par consequent|en consequence|donc)\b)(?=\S)|[\r\n]+"
+    for sentence in re.split(boundary, body, flags=re.IGNORECASE):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        normalized = normalize_evidence_text(sentence)
+        named_years = re.findall(year_pattern, normalized)
+        if any(int(year) != hijri_year for year in named_years):
+            continue
+        # The publication year cannot date a yearless quote reproduced from an archive.
+        if (older_year or archive) and not named_years and written_date(normalized, None)[1] is None:
+            continue
+        date = _announcement_date(event, candidate, sentence, mentions_foreign)
+        # If the report explicitly names this Hijri year, an anomalous date merits a review.
+        if date is not None and (named_years or title_years or abs((date - expected).days) <= 4):
+            evidence.append((date, sentence))
+    return evidence
 
 
 def grounded_candidate_dates(event: TargetEvent, hijri_year: int, candidate: ArticleCandidate) -> set[dt.date]:
-    if candidate.source_tier not in {"official", "state_news", "trusted_news"} or candidate.provider.endswith("_derived"):
-        return set()
-    if candidate.source_domain == "meteo.tn":
-        evidence = derive_meteo_evidence(event, hijri_year, f"{candidate.title}. {candidate.snippet}")
-        return {evidence[0]} if evidence else set()
+    return {date for date, _ in grounded_candidate_evidence(event, hijri_year, candidate)}
+
+
+# A reviewer must explicitly attest a first-person broadcast. An ordinary TV article is a news report.
+BROADCAST_DOMAINS = {"tunisiatv.tn", "radionationale.tn"}
+
+
+def independent_reports(first: ArticleCandidate, second: ArticleCandidate) -> bool:
+    first_origin = first.origin_domain or first.source_domain
+    second_origin = second.origin_domain or second.source_domain
+    if first.source_domain == second.source_domain or first_origin == second_origin:
+        return False
+    # Publishers sometimes remove the wire credit or change the headline. Compare body wording as well.
+    def wording(article: ArticleCandidate) -> set[tuple[str, ...]]:
+        text = article.source_text.removeprefix(article.title).strip() or article.source_text
+        words = normalize_evidence_text(text).split()
+        width = min(5, len(words))
+        return {tuple(words[i:i + width]) for i in range(len(words) - width + 1)} if width else set()
+
+    left, right = wording(first), wording(second)
+    return bool(left and right and len(left & right) < 0.65 * min(len(left), len(right)))
+
+
+def eligible_original(candidate: ArticleCandidate, allow_attested: bool) -> bool:
+    source = classify_source(candidate.url, "")
+    if not candidate.source_text or source.tier == "search_result" or candidate.source_domain != source.domain:
+        return False
+    if candidate.provider in {"publisher_article", "meteo_direct"}:
+        return True
+    if allow_attested and candidate.provider == "manual_mufti_broadcast":
+        return source.domain in BROADCAST_DOMAINS
+    return allow_attested and candidate.provider == "manual_transcript"
+
+
+def sufficient_sources(reports: list[ArticleCandidate], *, allow_attested: bool = False) -> bool:
+    """Check the origin and independence of reports whose text supports the same decision."""
+    originals = [report for report in reports if eligible_original(report, allow_attested)]
+    for report in originals:
+        if (is_mufti_office_domain(report.source_domain) or report.source_domain in {"tap.info.tn", "meteo.tn"}
+                or report.provider == "manual_mufti_broadcast"):
+            return True
+    return any(independent_reports(a, b) for i, a in enumerate(originals) for b in originals[i + 1:])
+
+
+def assess_announcements(event: TargetEvent, hijri_year: int, candidates: list[ArticleCandidate],
+                         *, allow_attested: bool = False, as_of: dt.date | None = None) -> dict[str, Any]:
+    """Check the original statements, their dates and their independence; all decisions need human review."""
+    evidence = []
+    reports = []
     dates = set()
-    for part in (candidate.title, candidate.snippet):
-        for clause in re.split(r"[!?؟؛;\n]|(?<!\d)\.(?!\d)", part):
-            parsed = announced_date_in_text(event, candidate, clause)
-            if parsed is not None:
-                dates.add(parsed)
-    return dates
-
-
-def validate_decision(
-    decision: dict[str, Any],
-    event: TargetEvent,
-    hijri_year: int,
-    candidates: list[ArticleCandidate],
-) -> dict[str, Any]:
-    decision = decision if isinstance(decision, dict) else {}
-    candidate_by_id = {candidate.id: candidate for candidate in candidates}
-    selected_date = decision.get("selectedDate")
-    result: dict[str, Any] = {
-        "accepted": False,
-        "selected_date": selected_date if isinstance(selected_date, str) else None,
-        "confidence": decision.get("confidence") if isinstance(decision.get("confidence"), str) else "low",
-        "reason": decision.get("reason") if isinstance(decision.get("reason"), str) else "",
-        "evidence": [],
-        "rejection_reason": "",
-    }
-    parsed_selected = evidence_iso_date(selected_date)
-    if parsed_selected is None:
-        result["rejection_reason"] = "No ISO selected date was returned."
-        return result
-    model_year = decision.get("hijriYear")
-    valid_year = (type(model_year) is int and model_year == hijri_year) or (
-        isinstance(model_year, str) and re.fullmatch(r"[0-9]{4}", model_year) and int(model_year) == hijri_year
-    )
-    if decision.get("event") != event.key or not valid_year:
-        result["rejection_reason"] = "The response event or Hijri year did not match the request."
-        return result
-    if decision.get("confidence") != "high":
-        result["rejection_reason"] = "The model did not mark the result as high confidence."
-        return result
-
-    expected = hijri_to_gregorian(hijri_year, event.hijri_month, event.hijri_day)
-    if abs((parsed_selected - expected).days) > 4:
-        result["rejection_reason"] = (
-            f"Selected date {selected_date} is too far from rough calendar window center {expected.isoformat()}."
-        )
-        return result
-
-    conflicts = decision.get("conflicts", [])
-    if not isinstance(conflicts, list) or any(not isinstance(conflict, str) for conflict in conflicts):
-        result["rejection_reason"] = "The response contained malformed conflicts."
-        return result
-    if any(conflict.strip() for conflict in conflicts):
-        result["rejection_reason"] = "The response reported unresolved conflicts."
-        return result
-    claims = decision.get("claims")
-    if not isinstance(claims, list) or any(not isinstance(claim, dict) for claim in claims):
-        result["rejection_reason"] = "The response contained malformed claims."
-        return result
-    matching_announced_claims = []
-    conflicting_dates: set[dt.date] = set()
     for candidate in candidates:
-        conflicting_dates.update(
-            date for date in grounded_candidate_dates(event, hijri_year, candidate)
-            if date != parsed_selected and abs((date - expected).days) <= 4
-        )
-    for claim in claims:
-        claim_date = claim.get("gregorianDate")
-        if claim_date is None:
+        if not eligible_original(candidate, allow_attested):
             continue
-        parsed_claim = evidence_iso_date(claim_date)
-        if parsed_claim is None or not isinstance(claim.get("sourceId"), str):
-            result["rejection_reason"] = "The response contained a malformed claim date or source ID."
-            return result
-        candidate = candidate_by_id.get(claim["sourceId"])
-        if candidate is None or candidate.provider.endswith("_derived"):
-            result["rejection_reason"] = "A claim did not reference an original provided source."
-            return result
-        authoritative_candidate = candidate is not None and candidate.source_tier in {
-            "official",
-            "state_news",
-            "trusted_news",
-        }
-        claim_is_announced = (
-            claim.get("certainty") == "announced"
-            and claim.get("isOfficialAnnouncement") is True
-            and authoritative_candidate
-        )
-        claim_is_meteo_report = (
-            claim.get("certainty") == "official_astronomical_report"
-            and candidate is not None
-            and candidate.source_domain == "meteo.tn"
-            and type(claim.get("isOfficialAnnouncement")) is bool
-        )
-        if not (claim_is_announced or claim_is_meteo_report):
-            continue
-        quote = claim.get("quote")
-        if not isinstance(quote, str) or not quote_is_in_candidate(quote, candidate):
-            result["rejection_reason"] = "A supporting quote was not found in its provided title/snippet."
-            return result
-        if claim_is_meteo_report:
-            evidence = derive_meteo_evidence(event, hijri_year, f"{candidate.title}. {candidate.snippet}")
-            grounded = evidence[0] if evidence and normalized_quote(evidence[1]) in normalized_quote(quote) else None
-        elif candidate.source_domain == "meteo.tn":
-            grounded = None  # A forecast cannot bypass the separate visibility-evidence rules.
-        else:
-            grounded = announced_date_in_text(event, candidate, quote)
-        if grounded != parsed_claim:
-            result["rejection_reason"] = "A claimed event date was not grounded in its quoted source text."
-            return result
-        if parsed_claim == parsed_selected:
-            matching_announced_claims.append(claim)
-        else:
-            conflicting_dates.add(parsed_claim)
-    if conflicting_dates:
-        result["rejection_reason"] = "Conflicting announced dates were found."
-        return result
-
-    source_domains: dict[str, str] = {}
-    official_evidence = False
-    for claim in matching_announced_claims:
-        candidate = candidate_by_id.get(str(claim.get("sourceId")))
-        if not candidate:
-            continue
-        source_domains[candidate.source_domain] = candidate.source_tier
-        quote = clean_text(claim["quote"])
-        result["evidence"].append(
-            {
-                "source": candidate.source_name,
-                "domain": candidate.source_domain,
-                "tier": candidate.source_tier,
-                "url": candidate.url,
-                "quote": quote,
-            },
-        )
-        if (
-            candidate.source_domain == "meteo.tn"
-            and claim.get("certainty") == "official_astronomical_report"
-        ) or candidate.source_tier == "official" or (
-            candidate.source_tier == "state_news"
+        if as_of is not None and any(
+            day and day > as_of for day in (evidence_iso_date(candidate.published), evidence_iso_date(candidate.statement_date))
         ):
-            official_evidence = True
+            continue
+        source = classify_source(candidate.url, "")
+        reported_dates = set()
+        for day, quote in grounded_candidate_evidence(event, hijri_year, candidate):
+            if day in reported_dates:
+                continue
+            reported_dates.add(day)
+            dates.add(day)
+            evidence.append({"source": source.name, "domain": source.domain, "tier": source.tier,
+                             "url": candidate.url, "quote": quote, "date": day.isoformat(), "provider": candidate.provider})
+        if reported_dates:
+            reports.append(candidate)
+    conflict = len(dates) > 1
+    accepted = False
+    outside_window = False
+    reason = "No Tunisian decision with a clear event date was found in the original sources."
+    if conflict:
+        reason = "Conflicting Tunisian decisions were reported for " + " and ".join(sorted(d.isoformat() for d in dates)) + "."
+    elif dates:
+        accepted = sufficient_sources(reports, allow_attested=allow_attested)
+        reason = ("The source records Tunisia's decision." if accepted else
+                  "A second independently reported account of the Mufti's decision is needed.")
+        expected = baseline_date(hijri_year, event.hijri_month, event.hijri_day)
+        if accepted and abs((next(iter(dates)) - expected).days) > MAX_PUBLISHED_OFFSET_DAYS:
+            accepted = False
+            outside_window = True
+            reason = "The sources give a date outside the supported calendar range. Verify the year and the statement."
+    return {"accepted": accepted, "selected_date": next(iter(dates)).isoformat() if len(dates) == 1 else None,
+            "conflict": conflict, "outside_window": outside_window, "reason": reason, "rejection_reason": "" if accepted else reason, "evidence": evidence}
 
-    corroborated_news_count = sum(1 for tier in source_domains.values() if tier in {"state_news", "trusted_news"})
-    if not official_evidence and corroborated_news_count < 2:
-        result["rejection_reason"] = "The date was not confirmed by an official source or two distinct trusted sources."
-        return result
 
-    result["accepted"] = True
-    return result
-
-
-def append_validation_report(report_lines: list[str], event: TargetEvent, validation: dict[str, Any]) -> None:
-    report_lines.append(f"Selected date: `{validation.get('selected_date')}`")
-    report_lines.append(f"Confidence: `{validation.get('confidence')}`")
-    if validation.get("reason"):
-        report_lines.append(f"Reason: {validation['reason']}")
-    if validation["accepted"]:
-        report_lines.append("Validation: accepted.")
-        evidence = validation.get("evidence", [])
-        if evidence:
-            report_lines.append("")
-            report_lines.append("Evidence:")
-            for item in evidence:
-                report_lines.append(
-                    f"- [{item['source']}]({item['url']}) (`{item['domain']}`, {item['tier']}): {item['quote']}",
-                )
-    else:
-        report_lines.append(f"Validation: rejected. {validation['rejection_reason']}")
+def append_validation_report(report_lines: list[str], validation: dict[str, Any]) -> None:
+    report_lines.append(validation["reason"])
+    for item in validation["evidence"]:
+        # Render fetched text as a quotation and keep it out of link destinations.
+        quote = html.escape(clean_text(item["quote"]))
+        url = urllib.parse.quote(item["url"], safe=":/?#[]@!$&'()*+,;=%")
+        report_lines.extend(["", f"- {item['source']} ({item['date']}): <{url}>", f"  <pre>{quote}</pre>"])
+    report_lines.append("")
 
 
 def update_override_file(
@@ -1441,8 +1197,9 @@ def update_override_file(
     dry_run: bool,
 ) -> bool:
     path = official_dates_path(repo_root, hijri_year)
-    if path.exists():
-        data = json.loads(path.read_text(encoding="utf-8"))
+    previous = read_json(path.read_bytes()) if path.exists() else None
+    if previous is not None:
+        data = previous.copy()
     else:
         data = {
             "hijriYear": hijri_year,
@@ -1459,16 +1216,19 @@ def update_override_file(
         raise ValueError(
             f"{path} already has {event.override_field}={existing_date}; refusing to overwrite with {gregorian_date}.",
         )
+    if data.get(EVENT_TIMESTAMPS[event.override_field]):
+        raise ValueError("This event was withdrawn. A maintainer must review a new announcement.")
+    data["revision"] = next_revision(previous)
     updated = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    timestamps = {"ramadanStart": "ramadanStartUpdated", "eidFitrDate": "eidFitrUpdated", "eidAdhaDate": "eidAdhaUpdated"}
-    for date_field, updated_field in timestamps.items():
+    for date_field, updated_field in EVENT_TIMESTAMPS.items():
         # A later Adha announcement must not make a retained Ramadan/Fitr date look newer.
         if updated_field not in data:
             data[updated_field] = data.get("lastUpdated") if data.get(date_field) else None
     data[event.override_field] = gregorian_date
-    data[timestamps[event.override_field]] = updated
+    data[EVENT_TIMESTAMPS[event.override_field]] = updated
     data["lastUpdated"] = updated
     validate_override_record(data, hijri_year)
+    check_transition(previous, data)
     validate_neighboring_records(repo_root, data, hijri_year)
     if dry_run:
         return True
@@ -1483,6 +1243,8 @@ def validate_override_record(data: Any, hijri_year: int) -> None:
         raise ValueError(f"Official-date record must have hijriYear={hijri_year}.")
     if not 1300 <= hijri_year <= 1600:
         raise ValueError(f"Hijri year {hijri_year} is outside the app calendar's supported range.")
+    revision(data)
+    check_metadata(data)
     anchors: list[tuple[int, dt.date, str]] = []
     for event in EVENTS.values():
         value = data.get(event.override_field)
@@ -1494,8 +1256,8 @@ def validate_override_record(data: Any, hijri_year: int) -> None:
             date = parse_iso_date(value)
         except ValueError as error:
             raise ValueError(f"Invalid {event.override_field}: {value}.") from error
-        expected = hijri_to_gregorian(hijri_year, event.hijri_month, event.hijri_day)
-        if abs((date - expected).days) > 4:
+        expected = baseline_date(hijri_year, event.hijri_month, event.hijri_day)
+        if abs((date - expected).days) > MAX_PUBLISHED_OFFSET_DAYS:
             raise ValueError(f"{event.override_field}={value} is outside the {hijri_year} event window.")
         anchors.append((hijri_year * 12 + event.hijri_month, date - dt.timedelta(days=event.hijri_day - 1), event.override_field))
     validate_anchor_spacing(anchors)
@@ -1519,7 +1281,7 @@ def validate_neighboring_records(repo_root: Path, incoming: dict[str, Any], hijr
             path = official_dates_path(repo_root, year)
             if not path.exists():
                 continue
-            record = json.loads(path.read_text(encoding="utf-8"))
+            record = read_json(path.read_bytes())
         validate_override_record(record, year)
         for event in EVENTS.values():
             if record.get(event.override_field) is not None:
@@ -1543,52 +1305,6 @@ def write_reports(args: argparse.Namespace, report_lines: list[str]) -> None:
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write(content)
             summary.write("\n")
-
-
-def gregorian_to_jd(date: dt.date) -> int:
-    month = date.month
-    year = date.year
-    day = date.day
-    a = (14 - month) // 12
-    y = year + 4800 - a
-    m = month + 12 * a - 3
-    return day + ((153 * m + 2) // 5) + 365 * y + y // 4 - y // 100 + y // 400 - 32045
-
-
-def jd_to_gregorian(jd: int) -> dt.date:
-    a = jd + 32044
-    b = (4 * a + 3) // 146097
-    c = a - (146097 * b) // 4
-    d = (4 * c + 3) // 1461
-    e = c - (1461 * d) // 4
-    m = (5 * e + 2) // 153
-    day = e - (153 * m + 2) // 5 + 1
-    month = m + 3 - 12 * (m // 10)
-    year = 100 * b + d - 4800 + (m // 10)
-    return dt.date(year, month, day)
-
-
-def hijri_to_jd(year: int, month: int, day: int) -> int:
-    return (
-        day
-        + math.ceil(29.5 * (month - 1))
-        + (year - 1) * 354
-        + math.floor((3 + 11 * year) / 30)
-        + ISLAMIC_EPOCH
-        - 1
-    )
-
-
-def hijri_to_gregorian(year: int, month: int, day: int) -> dt.date:
-    return jd_to_gregorian(hijri_to_jd(year, month, day))
-
-
-def gregorian_to_hijri(date: dt.date) -> tuple[int, int, int]:
-    jd = gregorian_to_jd(date)
-    year = math.floor((30 * (jd - ISLAMIC_EPOCH) + 10646) / 10631)
-    month = min(12, math.ceil((jd - (29 + hijri_to_jd(year, 1, 1))) / 29.5) + 1)
-    day = jd - hijri_to_jd(year, month, 1) + 1
-    return year, month, day
 
 
 if __name__ == "__main__":

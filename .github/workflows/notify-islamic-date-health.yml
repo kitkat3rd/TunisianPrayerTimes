@@ -1,0 +1,48 @@
+name: Deliver Ramadan and Eid monitor alert
+
+on:
+  workflow_dispatch:
+    inputs:
+      alert_mode:
+        description: Independent check result to send to the configured maintainer
+        required: true
+        type: choice
+        options: [test, test-recovery, watch-feed, watch-heartbeat, watch-both, watch-recovery]
+      expected_assignee:
+        description: Optional check against the configured recipient
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      alert_mode:
+        required: true
+        type: string
+      expected_assignee:
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ${{ startsWith(inputs.alert_mode, 'test') && 'islamic-date-notification-test' || 'islamic-date-notification-watch' }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Notify the configured maintainer as GitHub Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LUNAR_ALERT_ASSIGNEE: ${{ vars.LUNAR_ALERT_ASSIGNEE || github.repository_owner }}
+          ALERT_MODE: ${{ inputs.alert_mode }}
+          EXPECTED_ASSIGNEE: ${{ inputs.expected_assignee }}
+        run: |
+          python3 -B scripts/monitor_lunar_dates.py relay --repo "$GITHUB_REPOSITORY" \
+            --mode "$ALERT_MODE" --expected-assignee "$EXPECTED_ASSIGNEE"

@@ -6,6 +6,8 @@ on:
     paths:
       - "scripts/*lunar*.py"
       - "scripts/prepare_islamic_date_pr.py"
+      - "scripts/data/umm-al-qura.tsv"
+      - "config/islamic-dates-public.pem"
       - "test-data/islamic-calendar/**"
       - "data/official-islamic-dates/**"
       - ".github/workflows/check-islamic-dates.yml"
@@ -16,6 +18,8 @@ on:
     paths:
       - "scripts/*lunar*.py"
       - "scripts/prepare_islamic_date_pr.py"
+      - "scripts/data/umm-al-qura.tsv"
+      - "config/islamic-dates-public.pem"
       - "test-data/islamic-calendar/**"
       - "data/official-islamic-dates/**"
       - ".github/workflows/check-islamic-dates.yml"
@@ -35,8 +39,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Check approved year revision history
+        run: python -B scripts/sign_lunar_dates.py check-history
       - name: Run publisher, evidence, merge and app contract tests
         run: python -B -m unittest discover -s scripts -p 'test_lunar*.py'

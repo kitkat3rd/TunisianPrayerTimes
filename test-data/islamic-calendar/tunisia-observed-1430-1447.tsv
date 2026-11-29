@@ -1,0 +1,61 @@
+# Observations of Tunisia's first Ramadan fast, Eid al-Fitr and Eid al-Adha, 1430-1447 AH.
+# tunisian-article = article opened during the November 2026 historical review.
+# tunisian-headline = headline or search snippet that agreed with the International Crescent Observation Project.
+# foreign-list = a foreign observation site's entry for Tunisia. Each source supports only its recorded date.
+# For Eid al-Adha, a reported 1 Dhul Hijja places Eid nine civil days later.
+# Eid al-Adha 1430 is missing because the review found no Tunisian observation.
+# Eid al-Adha 1431 is missing because the only Tunisian article inferred it from the Saudi date:
+# https://www.webdo.tn/fr/actualite/divers/laid-el-idha-sera-pour-le-mardi-16-novembre-2010/178765/
+hijriYear	event	observedDate	sourceType	source
+1430	RAMADAN	2009-08-22	tunisian-article	https://www.tuniscope.com/article/1667/harrer-el-wakt/jaw/le-mufti-annonce-le-samedi-1er-jour-de-ramadan
+1430	EID_FITR	2009-09-20	foreign-list	https://moonsighting.com/1430shw.html
+1431	RAMADAN	2010-08-11	foreign-list	https://astronomycenter.net/icop/ram31.html
+1431	EID_FITR	2010-09-10	foreign-list	https://astronomycenter.net/icop/shw31.html
+1432	RAMADAN	2011-08-01	tunisian-article	https://businessnews.com.tn/2011/07/30/article-1099250/1099250/
+1432	EID_FITR	2011-08-30	tunisian-article	https://businessnews.com.tn/2011/08/29/article-1099676/1099676/
+1432	EID_ADHA	2011-11-06	tunisian-article	https://africanmanager.com/aid-al-idh%c2%92a-6-novembre-2011/
+1433	RAMADAN	2012-07-20	foreign-list	https://astronomycenter.net/icop/ram33.html
+1433	EID_FITR	2012-08-19	foreign-list	https://astronomycenter.net/icop/shw33.html
+1433	EID_ADHA	2012-10-26	tunisian-article	https://africanmanager.com/?p=206835
+1434	RAMADAN	2013-07-10	tunisian-article	https://www.tuniscope.com/article/28086/actualites/societe/mufti-143221
+1434	EID_FITR	2013-08-08	foreign-list	https://astronomycenter.net/icop/shw34.html
+1434	EID_ADHA	2013-10-15	foreign-list	https://astronomycenter.net/icop/hej34.html
+1435	RAMADAN	2014-06-29	tunisian-article	https://www.webdo.tn/fr/actualite/national/dimanche-29-juin-premier-jour-du-ramadan/168930/
+1435	EID_FITR	2014-07-28	foreign-list	https://astronomycenter.net/icop/shw35.html
+1435	EID_ADHA	2014-10-04	tunisian-headline	https://www.webdo.tn/fr/actualite/national-45/tunisie-laid-el-idha-celebre-le-samedi-4-octobre/168281/
+1436	RAMADAN	2015-06-18	tunisian-headline	https://www.webdo.tn/fr/actualite/national/jeudi-18-juin-premier-jour-du-ramadan/166825/
+1436	EID_FITR	2015-07-17	tunisian-article	https://www.webdo.tn/fr/actualite/national/spoiler-alert-demain-vendredi-17-juillet-2015-cest-laid-tunisie/166546/
+1436	EID_ADHA	2015-09-24	tunisian-article	https://www.webdo.tn/fr/actualite/national/en-tunisie-on-fetera-el-aid-el-kebir-le-jeudi-24-septembre/166158/
+1437	RAMADAN	2016-06-06	tunisian-article	https://www.webdo.tn/fr/actualite/national/mufti-annonce-ramadan-demain/163670/
+1437	EID_FITR	2016-07-06	tunisian-headline	https://africanmanager.com/tunisie-le-mercredi-6-juillet-2016-premier-jour-de-laid-el-fitr/
+1437	EID_ADHA	2016-09-12	tunisian-article	https://kapitalis.com/anbaa-tounes/2016/09/02/مفتي-الجمهورية-عيد-الاصحى-يوم-12-سبتمبر/
+1438	RAMADAN	2017-05-27	tunisian-headline	https://www.webdo.tn/fr/actualite/national/tunisie-mufti-annonce-ramadan-demain-samedi-27-mai-2017/159517/
+1438	EID_FITR	2017-06-25	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-laid-el-fitr-demain-dimanche-25-juin/159092/
+1438	EID_ADHA	2017-09-01	tunisian-headline	https://www.webdo.tn/fr/actualite/national/tunisie-aid-al-idhha-1er-septembre-2017/158351/
+1439	RAMADAN	2018-05-17	tunisian-article	https://www.mosaiquefm.net/mobile/fr/actualite-national-tunisie/344244/jeudi-17-mai-2018-premier-jour-du-mois-de-ramadan
+1439	EID_FITR	2018-06-15	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-aid-el-fitr-celebre-demain-vendredi-15-juin/154600/
+1439	EID_ADHA	2018-08-21	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-aid-el-idha-le-21-aout/153915/
+1440	RAMADAN	2019-05-06	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-le-mufti-annonce-lundi-6-mai-premier-jour-du-ramadan/150187/
+1440	EID_FITR	2019-06-05	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-aid-el-fitr-celebre-mercredi-5-juin-2019/149734/
+1440	EID_ADHA	2019-08-11	tunisian-article	https://kapitalis.com/tunisie/?p=230352
+1441	RAMADAN	2020-04-24	tunisian-article	https://kapitalis.com/tunisie/?p=295577
+1441	EID_FITR	2020-05-24	tunisian-article	https://kapitalis.com/tunisie/?p=300301
+1441	EID_ADHA	2020-07-31	tunisian-article	https://www.tap.info.tn/fr/Portail-Politique/12901063-l-aid-el-kebir-sera
+1442	RAMADAN	2021-04-13	tunisian-article	https://kapitalis.com/anbaa-tounes/?p=263695
+1442	EID_FITR	2021-05-13	tunisian-article	https://kapitalis.com/tunisie/?p=348661
+1442	EID_ADHA	2021-07-20	tunisian-article	https://businessnews.com.tn/2021/07/10/article-1180298/1180298/
+1443	RAMADAN	2022-04-02	tunisian-article	https://www.mosaiquefm.net/mobile/ar/تونس-وطنية/1033544/رسمي-السبت-أول-أيام-شهر-رمضان
+1443	EID_FITR	2022-05-02	tunisian-article	https://kapitalis.com/tunisie/?p=389431
+1443	EID_ADHA	2022-07-09	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-laid-el-idha-celebre-le-samedi-9-juillet/132044/
+1444	RAMADAN	2023-03-23	tunisian-article	https://www.webdo.tn/fr/actualite/national/jeudi-23-mars-premier-jour-du-ramadan-en-tunisie/204150/
+1444	EID_FITR	2023-04-21	tunisian-article	https://kapitalis.com/tunisie/?p=7539946
+1444	EID_ADHA	2023-06-28	tunisian-article	https://www.webdo.tn/fr/actualite/national/l-aid-al-idha-mercredi-28-juin/206674/
+1445	RAMADAN	2024-03-11	tunisian-headline	https://www.webdo.tn/fr/actualite/national/tunisie-demain-lundi-11-mars-2024-premier-jour-du-ramadan/212869/
+1445	EID_FITR	2024-04-10	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-l-aid-al-fitr-mercredi-10-avril/213459/
+1445	EID_ADHA	2024-06-16	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-le-mufti-de-la-republique-annonce-la-date-de-l-aid-al-adha/214633/
+1446	RAMADAN	2025-03-01	tunisian-article	https://www.webdo.tn/fr/actualite/national/tunisie-demain-samedi-1er-mars-premier-jour-du-ramadan/220207/
+1446	EID_FITR	2025-03-31	tunisian-article	https://kapitalis.com/tunisie/?p=16019610
+1446	EID_ADHA	2025-06-06	tunisian-article	https://www.mosaiquefm.net/mobile/ar/تونس-وطنية/1421641/عطلة-بيومي-ن-بمناسبة-عيد-الأضحى
+1447	RAMADAN	2026-02-19	tunisian-article	https://kapitalis.com/tunisie/2026/02/17/officiel-date-du-premier-jour-du-mois-de-ramadan-2026-en-tunisie/
+1447	EID_FITR	2026-03-20	tunisian-article	https://www.leconomistemaghrebin.com/?p=663188
+1447	EID_ADHA	2026-05-27	tunisian-article	https://www.tuniscope.com/ar/article/431944/arabe/actu-arabe/tunisie-aid-idhha-dhouhaja-031710

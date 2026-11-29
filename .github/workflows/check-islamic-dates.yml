@@ -20,6 +20,16 @@ on:
           - ramadan_start
           - eid_fitr
           - eid_adha
+      alert_mode:
+        description: Run the date check, or deliver an independent monitoring result
+        type: choice
+        required: false
+        default: none
+        options: [none, test, test-recovery, watch-feed, watch-heartbeat, watch-both, watch-recovery]
+      expected_assignee:
+        description: Optional check against the configured alert recipient
+        required: false
+        type: string
       today:
         description: "Optional YYYY-MM-DD date override for manual testing"
         required: false
@@ -28,16 +38,28 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 concurrency:
-  group: islamic-date-overrides
+  group: ${{ inputs.alert_mode && inputs.alert_mode != 'none' && format('islamic-date-dispatch-relay-{0}', startsWith(inputs.alert_mode, 'test')) || 'islamic-date-overrides' }}
   cancel-in-progress: false
 
 jobs:
+  deliver-alert:
+    if: github.event_name == 'workflow_dispatch' && inputs.alert_mode != '' && inputs.alert_mode != 'none'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-islamic-date-health.yml
+    with:
+      alert_mode: ${{ inputs.alert_mode }}
+      expected_assignee: ${{ inputs.expected_assignee }}
+
   check-dates:
+    if: github.event_name == 'schedule' || !inputs.alert_mode || inputs.alert_mode == 'none'
     name: Check Islamic date announcements
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -82,16 +104,29 @@ jobs:
           fi
 
       - name: Detect Tunisian Ramadan/Aid dates
+        id: detect
         env:
-          DEEP: ${{ secrets.DEEP }}
           EVENT_INPUT: ${{ github.event.inputs.event || 'auto' }}
           TODAY_INPUT: ${{ github.event.inputs.today || '' }}
         run: |
-          args=(--event "$EVENT_INPUT" --pr-body .github/ramadan-aid-detection-pr.md)
+          set -euo pipefail
+          status_file="$RUNNER_TEMP/lunar-date-status.json"
+          args=(--event "$EVENT_INPUT" --pr-body .github/ramadan-aid-detection-pr.md --status-file "$status_file")
           if [[ -n "$TODAY_INPUT" ]]; then
             args+=(--today "$TODAY_INPUT")
           fi
-          python3 scripts/detect_tunisian_lunar_dates.py "${args[@]}"
+          result=0
+          python3 scripts/detect_tunisian_lunar_dates.py "${args[@]}" || result=$?
+          # An actionable status can accompany a valid proposal for another event.
+          # An interrupted run without a complete status must not open a review.
+          if [[ $result == 0 ]] && jq -e '.state == "ok" and .problems == []' "$status_file" >/dev/null; then
+            echo "attention=false" >> "$GITHUB_OUTPUT"
+          elif [[ $result == 1 ]] && jq -e '.state == "action_required" and (.problems | length > 0)' "$status_file" >/dev/null; then
+            echo "attention=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::The detector did not return a complete status."
+            exit 1
+          fi
 
       - name: Check for override changes
         id: diff
@@ -146,3 +181,16 @@ jobs:
               --title "Update Tunisian official Islamic date JSON" \
               --body-file .github/ramadan-aid-detection-pr.md
           fi
+
+      - name: Notify the maintainer about an incomplete or disputed decision
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LUNAR_ALERT_ASSIGNEE: ${{ vars.LUNAR_ALERT_ASSIGNEE }}
+        run: |
+          python3 scripts/monitor_lunar_dates.py detector \
+            --status-file "$RUNNER_TEMP/lunar-date-status.json" --repo "$GITHUB_REPOSITORY" --notify
+
+      - name: Flag a manual check requiring attention
+        if: ${{ !cancelled() && github.event_name != 'schedule' && steps.detect.outputs.attention == 'true' }}
+        run: exit 1

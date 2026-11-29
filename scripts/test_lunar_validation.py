@@ -1,219 +1,195 @@
-import copy
+"""Check which original sources can establish a Tunisian decision or a conflict."""
 import dataclasses
-import datetime as dt
 import json
+from pathlib import Path
 import unittest
-from unittest.mock import patch
 
 import detect_tunisian_lunar_dates as lunar
 
 
+OFFICE = "diwanalifta.pm.gov.tn"
+TAP = "tap.info.tn"
+INM = "meteo.tn"
+TV = "tunisiatv.tn"
+ANNOUNCEMENT = "أعلن مفتي الجمهورية التونسية أن غرة رمضان يوم 19 فيفري 2026."
+SECOND_ACCOUNT = "En Tunisie, le mufti de la République a confirmé que le Ramadan débutera le 19 février 2026."
+FORECAST = "حسب الحسابات الفلكية فإن غرة رمضان يوم 18 فيفري 2026."
+
+
+def article(domain, text, *, provider="publisher_article", **fields):
+    url = f"https://{domain}/communique"
+    source = lunar.classify_source(url, "")
+    values = dict(id="a", source_name=source.name, source_domain=source.domain,
+                  source_tier=source.tier, provider=provider, title="", url=url,
+                  published=None, snippet="", source_text=text)
+    return lunar.ArticleCandidate(**(values | fields))
+
+
+def assess(*articles, allow_attested=False, event="ramadan_start"):
+    return lunar.assess_announcements(lunar.EVENTS[event], 1447, list(articles), allow_attested=allow_attested)
+
+
 class LunarValidationTests(unittest.TestCase):
-    def candidate(self, text, *, candidate_id="a1", tier="official", domain="mufti.tn",
-                  published="2026-02-18", provider="google_news", title="بلاغ دار الإفتاء التونسية"):
-        return lunar.ArticleCandidate(
-            candidate_id, "Dar al-Ifta Tunisia", domain, tier, provider,
-            title, f"https://{domain}/{candidate_id}", published, text,
-        )
+    def test_out_of_window_decision_with_explicit_year_requires_review(self):
+        text = "Le mufti de la République a confirmé que le Ramadan 1447 débutera le 25 février 2026."
+        result = assess(article(TAP, text))
+        self.assertFalse(result["accepted"])
+        self.assertTrue(result["outside_window"], result)
+        self.assertEqual(result["selected_date"], "2026-02-25")
 
-    def decision(self, quote, *, date="2026-02-19", key="ramadan_start", source_id="a1"):
-        return {
-            "event": key, "hijriYear": 1447, "selectedDate": date, "confidence": "high",
-            "reason": "Grounded announcement", "conflicts": [],
-            "claims": [{
-                "sourceId": source_id, "gregorianDate": date, "certainty": "announced",
-                "isOfficialAnnouncement": True, "authorityMentioned": "Mufti",
-                "quote": quote,
-            }],
-        }
-
-    def validate(self, decision, candidates, key="ramadan_start"):
-        return lunar.validate_decision(decision, lunar.EVENTS[key], 1447, candidates)
-
-    def test_actual_arabic_announcement_is_accepted(self):
-        text = "أعلن مفتي الجمهورية أن يوم الخميس 19 فيفري 2026 هو غرة شهر رمضان."
-        result = self.validate(self.decision(text), [self.candidate(text)])
+    def assert_accepted(self, result, day="2026-02-19"):
         self.assertTrue(result["accepted"], result)
-        self.assertEqual(text, result["evidence"][0]["quote"])
+        self.assertEqual(day, result["selected_date"])
+        self.assertFalse(result["conflict"], result)
 
-    def test_french_announcement_with_accents_is_accepted(self):
-        text = "Le Mufti annonce que le Ramadan débutera jeudi 19 février 2026."
-        result = self.validate(self.decision(text), [self.candidate(text, tier="state_news", domain="tap.info.tn")])
-        self.assertTrue(result["accepted"], result)
-
-    def test_arabic_digits_and_diacritics_are_normalized(self):
-        source = "أَعْلَنَ مُفتي الجمهورية أن غُرّة رمضان يوم ١٩ فيفري ٢٠٢٦."
-        quote = "أعلن مفتي الجمهورية أن غرة رمضان يوم 19 فيفري 2026"
-        result = self.validate(self.decision(quote), [self.candidate(source)])
-        self.assertTrue(result["accepted"], result)
-
-    def test_fabricated_quote_is_rejected(self):
-        candidate = self.candidate("أعلن مفتي الجمهورية موعد تحري هلال رمضان.")
-        self.assertFalse(self.validate(self.decision("أعلن المفتي غرة رمضان يوم 19 فيفري 2026"), [candidate])["accepted"])
-
-    def test_real_quote_does_not_ground_a_different_claimed_date(self):
-        text = "أعلن مفتي الجمهورية أن غرة رمضان يوم 19 فيفري 2026."
-        self.assertFalse(self.validate(self.decision(text, date="2026-02-20"), [self.candidate(text)])["accepted"])
-
-    def test_quote_containing_only_a_date_is_not_event_evidence(self):
-        text = "أعلن مفتي الجمهورية عن اجتماع يوم 19 فيفري 2026 لدراسة غرة رمضان."
-        self.assertFalse(self.validate(self.decision("19 فيفري 2026"), [self.candidate(text)])["accepted"])
-
-    def test_trimmed_prediction_and_negation_cannot_be_laundered(self):
-        quote = "عيد الفطر يوم 20 مارس 2026"
-        for prefix in ("لن يكون ", "من المتوقع أن يكون ", "فلكيا سيكون ", "لم يعلن المفتي أن "):
-            with self.subTest(prefix=prefix):
-                candidate = self.candidate(prefix + quote)
-                result = self.validate(self.decision(quote, date="2026-03-20", key="eid_fitr"), [candidate], "eid_fitr")
-                self.assertFalse(result["accepted"], result)
-
-    def test_actual_tomorrow_from_feed_publication_is_supported(self):
-        text = "أعلن مفتي الجمهورية أن غدا أول أيام شهر رمضان."
-        result = self.validate(self.decision(text), [self.candidate(text)])
-        self.assertTrue(result["accepted"], result)
-
-    def test_tomorrow_cannot_use_a_missing_date_or_gdelt_seen_date(self):
-        text = "أعلن مفتي الجمهورية أن غدا أول أيام شهر رمضان."
-        for candidate in (self.candidate(text, published=None), self.candidate(text, provider="gdelt")):
-            with self.subTest(candidate=candidate):
-                self.assertFalse(self.validate(self.decision(text), [candidate])["accepted"])
-
-    def test_weekday_and_missing_year_can_use_feed_publication(self):
-        for text in (
-            "أعلن مفتي الجمهورية أن الخميس هو غرة رمضان.",
-            "أعلن مفتي الجمهورية أن غرة رمضان يوم 19 فيفري.",
-        ):
-            with self.subTest(text=text):
-                result = self.validate(self.decision(text), [self.candidate(text)])
-                self.assertTrue(result["accepted"], result)
-
-    def test_news_requires_an_authority_in_actual_source_text(self):
-        text = "عيد الفطر يوم 20 مارس 2026."
-        candidate = self.candidate(text, tier="state_news", domain="tap.info.tn", title="موعد العيد")
-        decision = self.decision(text, date="2026-03-20", key="eid_fitr")
-        self.assertFalse(self.validate(decision, [candidate], "eid_fitr")["accepted"])
-
-    def test_two_distinct_news_domains_can_corroborate(self):
-        text = "أعلن مفتي الجمهورية أن غرة رمضان يوم 19 فيفري 2026."
-        candidates = [
-            self.candidate(text, tier="trusted_news", domain="mosaiquefm.net"),
-            self.candidate(text, candidate_id="a2", tier="trusted_news", domain="lapresse.tn"),
-        ]
-        decision = self.decision(text)
-        decision["claims"].append(dict(decision["claims"][0], sourceId="a2"))
-        result = self.validate(decision, candidates)
-        self.assertTrue(result["accepted"], result)
-        candidates[1] = dataclasses.replace(candidates[1], source_domain="mosaiquefm.net")
-        self.assertFalse(self.validate(decision, candidates)["accepted"])
-
-    def test_foreign_country_announcement_does_not_set_tunisia_date(self):
-        text = "أعلن المفتي أن عيد الفطر في السعودية يوم 20 مارس 2026."
-        candidate = self.candidate(text, tier="state_news", domain="tap.info.tn")
-        self.assertFalse(self.validate(self.decision(text, date="2026-03-20", key="eid_fitr"), [candidate], "eid_fitr")["accepted"])
-
-    def test_cropped_foreign_authority_still_rejects(self):
-        text = "أعلن مفتي السعودية أن عيد الفطر سيكون يوم 20 مارس 2026."
-        quote = "عيد الفطر سيكون يوم 20 مارس 2026"
-        candidate = self.candidate(text, tier="state_news", domain="tap.info.tn")
-        self.assertFalse(self.validate(self.decision(quote, date="2026-03-20", key="eid_fitr"), [candidate], "eid_fitr")["accepted"])
-
-    def test_announcement_date_is_not_mistaken_for_relative_event_date(self):
-        text = "Le 19 mars 2026, le mufti a annoncé que l’Aïd el-Fitr sera célébré demain."
-        candidate = self.candidate(text, published="2026-03-19", tier="state_news", domain="tap.info.tn")
-        wrong = self.decision(text, date="2026-03-19", key="eid_fitr")
-        self.assertFalse(self.validate(wrong, [candidate], "eid_fitr")["accepted"])
-        focused = self.decision("l’Aïd el-Fitr sera célébré demain", date="2026-03-20", key="eid_fitr")
-        result = self.validate(focused, [candidate], "eid_fitr")
-        self.assertTrue(result["accepted"], result)
-
-    def test_reported_conflicts_block_publication(self):
-        text = "أعلن مفتي الجمهورية أن غرة رمضان يوم 19 فيفري 2026."
-        decision = self.decision(text)
-        decision["conflicts"] = ["An official source instead says 20 February."]
-        self.assertFalse(self.validate(decision, [self.candidate(text)])["accepted"])
-
-    def test_omitted_conflicting_source_is_still_detected(self):
-        text = "أعلن مفتي الجمهورية أن غرة رمضان يوم 19 فيفري 2026."
-        conflicting = "أعلن مفتي الجمهورية أن غرة رمضان يوم 20 فيفري 2026."
-        result = self.validate(self.decision(text), [self.candidate(text), self.candidate(conflicting, candidate_id="a2")])
+    def assert_no_evidence(self, result):
         self.assertFalse(result["accepted"], result)
-        self.assertIn("Conflicting", result["rejection_reason"])
+        self.assertIsNone(result["selected_date"], result)
+        self.assertFalse(result["conflict"], result)
+        self.assertEqual([], result["evidence"])
 
-    def test_malformed_model_fields_fail_closed_without_crashing(self):
-        text = "أعلن مفتي الجمهورية أن غرة رمضان يوم 19 فيفري 2026."
-        base = self.decision(text)
-        malformed = [None, [], "not an object"]
-        for field, value in (
-            ("hijriYear", []), ("hijriYear", None), ("hijriYear", True),
-            ("selectedDate", "2026-02-30"), ("selectedDate", {}),
-            ("claims", {}), ("claims", [None]), ("conflicts", {}), ("conflicts", [None]),
-        ):
-            decision = copy.deepcopy(base)
-            decision[field] = value
-            malformed.append(decision)
-        for field, value in (("sourceId", []), ("gregorianDate", "2026-02-30"), ("quote", {})):
-            decision = copy.deepcopy(base)
-            decision["claims"][0][field] = value
-            malformed.append(decision)
-        for decision in malformed:
-            with self.subTest(decision=decision):
-                self.assertFalse(self.validate(decision, [self.candidate(text)])["accepted"])
+    def test_official_publication_preserves_original_spelling_in_evidence(self):
+        text = "أَعْلَنَ مفتي الجمهورية التونسية أن غُرّة رمضان يوم ١٩ فيفري ٢٠٢٦."
+        candidate = article(OFFICE, text)
+        decision = assess(candidate)
+        self.assert_accepted(decision)
+        self.assertEqual(text, decision["evidence"][0]["quote"])
+        self.assertEqual(candidate.url, decision["evidence"][0]["url"])
 
-    def test_ambiguous_multiple_dates_in_one_quote_are_rejected(self):
-        text = "غرة رمضان يوم 19 فيفري 2026 أو يوم 20 فيفري 2026."
-        self.assertFalse(self.validate(self.decision(text), [self.candidate(text)])["accepted"])
+    def test_only_an_original_source_can_establish_attribution(self):
+        for domain in (OFFICE, TAP, INM):
+            with self.subTest(domain=domain):
+                fabricated = article(domain, "موعد اجتماع لجنة الرصد.", title=ANNOUNCEMENT, snippet=ANNOUNCEMENT)
+                self.assert_no_evidence(assess(fabricated))
+        original = article(OFFICE, ANNOUNCEMENT)
+        for provider in ("google_news", "bing_news", "gdelt", "meteo_direct_derived"):
+            with self.subTest(provider=provider):
+                self.assert_no_evidence(assess(dataclasses.replace(original, provider=provider)))
+        self.assert_no_evidence(assess(dataclasses.replace(original, url="https://example.org/report")))
 
-    def test_announced_dhul_hijja_start_can_ground_eid_adha(self):
-        text = "أعلن مفتي الجمهورية أن غرة شهر ذي الحجة يوم 18 ماي 2026."
-        result = self.validate(self.decision(text, date="2026-05-27", key="eid_adha"), [self.candidate(text)], "eid_adha")
-        self.assertTrue(result["accepted"], result)
+    def test_meteo_can_publish_an_explicit_decision_by_the_mufti(self):
+        candidate = article(INM, ANNOUNCEMENT, provider="meteo_direct")
+        self.assert_accepted(assess(candidate))
+        for dubious in (FORECAST, "غرة رمضان يوم 19 فيفري 2026.",
+                        "سيعلن مفتي الجمهورية التونسية أن غرة رمضان يوم 19 فيفري 2026."):
+            with self.subTest(dubious=dubious):
+                forecast = article(INM, dubious, provider="meteo_direct")
+                self.assert_no_evidence(assess(forecast))
+                decision = assess(article(TAP, ANNOUNCEMENT), forecast)
+                self.assert_accepted(decision)
+                self.assertEqual([TAP], [e["domain"] for e in decision["evidence"]])
 
-    def test_actual_meteo_derivation_survives_validation(self):
-        candidate = self.candidate(
-            "تصبح الرؤية ممكنة يوم 18 فيفري 2026 بعد غروب الشمس.",
-            title="المعهد الوطني للرصد الجوي: رؤية هلال رمضان 1447",
-            domain="meteo.tn", provider="meteo_direct",
+    def test_incompatible_reported_decisions_need_review(self):
+        a = article(OFFICE, ANNOUNCEMENT)
+        b = article(TAP, ANNOUNCEMENT.replace("19 فيفري", "20 فيفري"))
+        for ordered in ((a, b), (b, a)):
+            decision = assess(*ordered)
+            self.assertFalse(decision["accepted"])
+            self.assertIsNone(decision["selected_date"])
+            self.assertTrue(decision["conflict"], decision)
+            self.assertEqual({"2026-02-19", "2026-02-20"}, {e["date"] for e in decision["evidence"]})
+
+    def test_unrelated_cropped_negated_uncertain_or_stale_statements_do_not_count(self):
+        cases = (
+            "أعلن مفتي السعودية أن غرة رمضان يوم 19 فيفري 2026.",
+            "أعلن مفتي الجمهورية التونسية عن اجتماع يوم 19 فيفري 2026 لدراسة غرة رمضان.",
+            "لم يعلن مفتي الجمهورية التونسية أن غرة رمضان يوم 19 فيفري 2026.",
+            "من المتوقع أن يعلن مفتي الجمهورية التونسية أن غرة رمضان يوم 19 فيفري 2026.",
+            "أعلن مفتي الجمهورية التونسية أن غرة رمضان يوم 19 فيفري 2026 أو يوم 20 فيفري 2026.",
+            "أعلنت الجمعية أن غرة رمضان يوم 19 فيفري 2026، في انتظار قرار مفتي الجمهورية التونسية.",
+            "En attendant la décision du mufti de la République, un imam de Tunis a annoncé que le Ramadan débutera le 19 février 2026.",
+            "بحسب مفتي الجمهورية التونسية، لم يصدر أي بلاغ يحدد غرة رمضان يوم 19 فيفري 2026.",
+            "أعلن مفتي الجمهورية التونسية أن غرة رمضان 1446 ستكون يوم 19 فيفري 2026.",
+            "أعلن مفتي الجمهورية التونسية أن غرة رمضان يوم 1 مارس 2025.",
+            "أعلن مفتي الجمهورية التونسية أن عيد الفطر يوم 19 فيفري 2026.",
         )
-        decision = lunar.deterministic_decision_from_candidates(lunar.EVENTS["ramadan_start"], 1447, [candidate])
-        self.assertIsNotNone(decision)
-        result = self.validate(decision, [candidate])
-        self.assertTrue(result["accepted"], result)
+        for document in cases:
+            with self.subTest(document=document):
+                self.assert_no_evidence(assess(article(TAP, document, snippet=ANNOUNCEMENT)))
 
-    def test_meteo_model_date_must_equal_independently_derived_date(self):
-        candidate = self.candidate(
-            "تصبح الرؤية ممكنة يوم 18 فيفري 2026 بعد غروب الشمس.",
-            title="المعهد الوطني للرصد الجوي: رؤية هلال رمضان 1447",
-            domain="meteo.tn", provider="meteo_direct",
+    def test_publication_day_cannot_substitute_for_the_day_of_a_quoted_decision(self):
+        text = "أعلن مفتي الجمهورية التونسية أن غدا أول أيام شهر رمضان."
+        report = article(TAP, text, published="2026-02-19")
+        self.assert_no_evidence(assess(report))
+        self.assert_accepted(assess(dataclasses.replace(report, statement_date="2026-02-18")))
+
+    def test_only_a_final_domestic_decision_for_this_year_can_conflict_with_eid(self):
+        # The legitimate 27 May report is TAP's original 1447 headline. The other
+        # articles are constructed to mention another date without announcing Eid.
+        fixture = Path(__file__).resolve().parents[1] / "test-data/islamic-calendar/sources/tunisia-1447.json"
+        tap = json.loads(fixture.read_text(encoding="utf-8"))["tap_adha"]
+        official = article(TAP, tap["excerpt"], url=tap["url"], published=tap["published"])
+        examples = {
+            "visibility condition": "Le mufti de la République tunisienne a annoncé que, si le croissant est visible, l’Aïd al-Adha sera célébré le 26 mai 2026.",
+            "denied date": "Le mufti de la République tunisienne a annoncé que la date du 26 mai 2026 pour l’Aïd al-Adha est fausse.",
+            "date of a sale": "Le mufti de la République tunisienne a annoncé que la vente des moutons pour l’Aïd al-Adha débutera le 26 mai 2026.",
+            "possible date": "قال مفتي الجمهورية إن عيد الأضحى قد يصادف يوم 26 ماي 2026.",
+            "denied date in Arabic": "أعلن مفتي الجمهورية أن يوم 26 ماي 2026 لا يوافق عيد الأضحى.",
+            "foreign dateline": "القاهرة: بلاغ دار الإفتاء.\nأعلن مفتي الجمهورية أن عيد الأضحى يوم 26 ماي 2026.",
+            "previous year's archive": "Archives de l’année 1446 de l’hégire.\nLe mufti de la République tunisienne a annoncé que l’Aïd al-Adha sera célébré le 26 mai.",
+        }
+        for reason, document in examples.items():
+            with self.subTest(reason=reason):
+                misleading = article(TAP, document, published="2026-05-16")
+                self.assert_no_evidence(assess(misleading, event="eid_adha"))
+                result = assess(misleading, official, event="eid_adha")
+                self.assert_accepted(result, "2026-05-27")
+                self.assertEqual([official.url], [e["url"] for e in result["evidence"]])
+
+    def test_article_retracting_an_attributed_quote_does_not_announce_that_date(self):
+        french = "Le mufti de la République tunisienne a annoncé que l’Aïd al-Adha sera célébré le 26 mai 2026."
+        arabic = "أعلن مفتي الجمهورية التونسية أن عيد الأضحى يوم 26 ماي 2026."
+        cases = (
+            ("Démenti : la fausse annonce de l’Aïd", french),
+            ("نفي خبر متداول", arabic),
+            ("", french + "\nCette information est fausse et n’émane pas du mufti."),
+            ("", arabic + "\nهذا الخبر زائف ولا أساس له من الصحة."),
         )
-        decision = lunar.deterministic_decision_from_candidates(lunar.EVENTS["ramadan_start"], 1447, [candidate])
-        decision["selectedDate"] = decision["claims"][0]["gregorianDate"] = "2026-02-20"
-        self.assertFalse(self.validate(decision, [candidate])["accepted"])
+        for title, body in cases:
+            with self.subTest(title=title, body=body):
+                content = "\n".join(part for part in (title, body) if part)
+                self.assert_no_evidence(assess(article(TAP, content, title=title), event="eid_adha"))
 
-    def test_meteo_cannot_bypass_derivation_as_an_announcement(self):
-        text = "غرة رمضان يوم 19 فيفري 2026."
-        candidate = self.candidate(text, domain="meteo.tn", provider="meteo_direct")
-        self.assertFalse(self.validate(self.decision(text), [candidate])["accepted"])
+    def test_sighting_failure_without_a_dated_decision_leaves_date_open(self):
+        report = article(TAP, "أعلن مفتي الجمهورية التونسية مساء 17 فيفري 2026 أن رؤية هلال رمضان لم تثبت.")
+        self.assert_no_evidence(assess(report))
 
-    def test_synthetic_candidate_and_unknown_source_cannot_be_evidence(self):
-        text = "أعلن مفتي الجمهورية أن غرة رمضان يوم 19 فيفري 2026."
-        candidate = self.candidate(text)
-        unknown = self.decision(text, source_id="invented-source")
-        self.assertFalse(self.validate(unknown, [candidate])["accepted"])
-        synthetic = dataclasses.replace(candidate, provider="meteo_direct_derived")
-        self.assertFalse(self.validate(self.decision(text), [synthetic])["accepted"])
+    def test_two_independently_written_reports_or_one_explicit_tap_report(self):
+        first = article("mosaiquefm.net", ANNOUNCEMENT)
+        second = article("lapresse.tn", SECOND_ACCOUNT)
+        self.assert_accepted(assess(article(TAP, SECOND_ACCOUNT)))
+        for reports in ((first,), (second,), (first, article("mosaiquefm.net", SECOND_ACCOUNT))):
+            self.assertFalse(assess(*reports)["accepted"])
+        self.assert_accepted(assess(first, second))
 
-    def test_malformed_message_content_raises_value_error(self):
-        for value in (None, {}, [], 1447):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    lunar.parse_json_object(value)
+    def test_syndicated_reports_and_a_changed_headline_count_once(self):
+        body = "بعد اجتماع الهيئة، صدر هذا البيان مساء اليوم بتونس. " + ANNOUNCEMENT
+        first = article("mosaiquefm.net", "بلاغ رمضان\n" + body, title="بلاغ رمضان")
+        copy = article("lapresse.tn", "موعد بداية الصيام\n" + body, title="موعد بداية الصيام")
+        self.assertFalse(assess(first, copy)["accepted"])
+        wire = article("lapresse.tn", SECOND_ACCOUNT, origin_domain="mosaiquefm.net")
+        self.assertFalse(assess(first, wire)["accepted"])
 
-    def test_malformed_provider_envelope_is_rejected_without_network(self):
-        response = unittest.mock.MagicMock()
-        response.__enter__.return_value.read.return_value = json.dumps({"choices": []}).encode()
-        with patch.object(lunar.urllib.request, "urlopen", return_value=response):
-            with self.assertRaises(ValueError):
-                lunar.ask_deepseek("dummy-key", lunar.EVENTS["ramadan_start"], 1447, dt.date(2026, 2, 18), [])
+    def test_requested_manual_attestation_is_identified_in_review_evidence(self):
+        transcript = article(TAP, ANNOUNCEMENT, provider="manual_transcript")
+        self.assert_no_evidence(assess(transcript))
+        decision = assess(transcript, allow_attested=True)
+        self.assert_accepted(decision)
+        self.assertEqual("manual_transcript", decision["evidence"][0]["provider"])
+
+    def test_only_attested_direct_mufti_broadcast_on_national_station_counts_alone(self):
+        text = "نعلن أن غرة رمضان في تونس يوم 19 فيفري 2026."
+        for domain in (TV, "radionationale.tn"):
+            with self.subTest(domain=domain):
+                direct = article(domain, text, provider="manual_mufti_broadcast")
+                self.assert_no_evidence(assess(direct))
+                self.assert_accepted(assess(direct, allow_attested=True))
+                news = article(domain, ANNOUNCEMENT, provider="manual_transcript")
+                self.assertFalse(assess(news, allow_attested=True)["accepted"])
+        for domain in ("youtube.com", INM, TAP):
+            with self.subTest(domain=domain):
+                invalid = article(domain, text, provider="manual_mufti_broadcast")
+                self.assert_no_evidence(assess(invalid, allow_attested=True))
 
 
 if __name__ == "__main__":

@@ -88,29 +88,91 @@ class OfficialDateWriteTests(unittest.TestCase):
 
     def test_cross_year_anchors_must_also_fit(self):
         # Last month of 1446 to Ramadan 1447 spans nine lunar months.
-        previous = {"hijriYear": 1446, "eidAdhaDate": "2025-06-10"}
+        previous = {"hijriYear": 1446, "eidAdhaDate": "2025-06-09"}
         detector.validate_override_record(previous, 1446)
         detector.official_dates_path(self.root, 1446).write_text(json.dumps(previous))
-        self.record["ramadanStart"] = "2026-02-13"
+        self.record["ramadanStart"] = "2026-02-15"
         detector.validate_override_record(self.record, 1447)
         self.save()
         before = self.path.read_bytes()
         with self.assertRaisesRegex(ValueError, "29 or 30"):
-            self.write_fitr("2026-03-15")
+            self.write_fitr("2026-03-17")
         self.assertEqual(self.path.read_bytes(), before)
 
 
 class SourceFailureTests(unittest.TestCase):
     def test_search_timeout_and_disconnect_fall_through_to_next_source(self):
-        rss = '<rss><channel><item><title>Tunisia Eid Fitr announced</title><link>https://mufti.tn/eid</link></item></channel></rss>'
+        url = "https://diwanalifta.pm.gov.tn/ar/article/eid"
+        rss = f"<rss><channel><item><title>Tunisia Eid Fitr announced</title><link>{url}</link></item></channel></rss>"
+        page = "<article><h1>Tunisia Eid Fitr announced</h1><p>The Mufti announced the Eid date.</p></article>"
+        direct = SimpleNamespace(urls=[], successful_providers=set(), failed_providers=set())
         for error in (TimeoutError("timeout"), http.client.RemoteDisconnected("closed")):
             with self.subTest(error=type(error).__name__):
-                with patch.object(detector, "collect_meteo_direct_candidates", return_value=[]), \
+                with patch.object(detector, "discover_direct_articles", return_value=direct), \
+                     patch.object(detector, "collect_meteo_direct_candidates", return_value=[]), \
                      patch.object(detector, "search_feed_urls", return_value=[("one", "https://one"), ("two", "https://two")]), \
-                     patch.object(detector, "fetch_text", side_effect=[error, rss]), contextlib.redirect_stderr(io.StringIO()):
+                     patch.object(detector, "fetch_text", side_effect=[error, rss, page]), contextlib.redirect_stderr(io.StringIO()):
                     result = detector.collect_candidates(detector.EVENTS["eid_fitr"], 1447, dt.date(2026, 3, 19), 36, False)
                 self.assertEqual(len(result), 1)
-                self.assertEqual(result[0].source_domain, "mufti.tn")
+                self.assertEqual(result[0].source_domain, "diwanalifta.pm.gov.tn")
+                self.assertEqual(result.successful_providers, {"two"})
+                self.assertEqual(result.failed_providers, {"one"})
+
+    def test_publisher_body_not_search_preview_supplies_the_evidence_and_date(self):
+        url = "https://www.lapresse.tn/story"
+        rss = f"""<rss><channel><item><title>Mufti: Tunisia Eid al-Adha is 27 May</title>
+            <description>Fabricated search summary</description><source url="https://www.tap.info.tn">TAP</source>
+            <pubDate>Tue, 19 May 2026 23:35:00 GMT</pubDate><link>{url}</link></item></channel></rss>"""
+        page = """<html><head><meta property="article:published_time" content="2026-05-16T20:35:00+01:00"></head>
+            <body><article><h1>Eid al-Adha en Tunisie</h1><p>Tunis, 16 mai (TAP) -- Le mufti
+            annonce le mercredi 27 mai.</p></article></body></html>"""
+        direct = SimpleNamespace(urls=[], successful_providers=set(), failed_providers=set())
+        with patch.object(detector, "discover_direct_articles", return_value=direct), \
+             patch.object(detector, "collect_meteo_direct_candidates", return_value=[]), \
+             patch.object(detector, "search_feed_urls", return_value=[("bing_news", "https://index")]), \
+             patch.object(detector, "fetch_text", side_effect=[rss, page]) as fetch:
+            items = detector.collect_candidates(detector.EVENTS["eid_adha"], 1447, dt.date(2026, 5, 17), 8, False)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].source_domain, "lapresse.tn")
+        self.assertEqual(items[0].origin_domain, "tap.info.tn")
+        self.assertEqual(items[0].published, "2026-05-16")
+        self.assertIsNone(items[0].statement_date)
+        self.assertNotIn("Fabricated", items[0].source_text)
+
+    def test_empty_healthy_feed_differs_from_unreadable_articles_and_invalid_feeds(self):
+        direct = SimpleNamespace(urls=[], successful_providers={"meteo.tn"}, failed_providers=set())
+        url = "https://www.tap.info.tn/wanted"
+        rss = f"<rss><channel><item><title>Eid Fitr en Tunisie</title><link>{url}</link></item></channel></rss>"
+        with patch.object(detector, "discover_direct_articles", return_value=direct), \
+             patch.object(detector, "collect_meteo_direct_candidates", return_value=[]), \
+             patch.object(detector, "search_feed_urls", return_value=[
+                 ("empty", "https://healthy"), ("broken", "https://broken"), ("blocked", "https://blocked")]), \
+             patch.object(detector, "fetch_text", side_effect=[
+                 "<rss><channel/></rss>", "<html><body>blocked</body></html>", rss, TimeoutError()]), \
+             contextlib.redirect_stderr(io.StringIO()):
+            items = detector.collect_candidates(detector.EVENTS["eid_fitr"], 1447, dt.date(2026, 3, 19), 8, False)
+        self.assertEqual(items, [])
+        self.assertEqual(items.successful_providers, {"empty"})
+        self.assertEqual(items.failed_providers, {"broken", "blocked"})
+
+    def test_bing_wrapper_can_only_retrieve_the_actual_supported_publisher(self):
+        public = "https://www.bing.com/news/apiclick.aspx?url=https%3A%2F%2Fwww.tap.info.tn%2Ffr%2Fstory"
+        with patch.object(detector, "fetch_text", return_value="<article><h1>Eid</h1><p>The Mufti announces Eid.</p></article>") as fetch:
+            self.assertEqual(detector.indexed_article(public).source_domain, "tap.info.tn")
+            fetch.assert_called_once_with("https://www.tap.info.tn/fr/story")
+        for url in ("https://www.bing.com/news/apiclick.aspx?url=http://127.0.0.1/private",
+                    "https://fake.tap.info.tn/private", "https://www.tap.info.tn:8443/private",
+                    "https://www.tap.info.tn@example.com/private", "http://www.tap.info.tn/story"):
+            with self.subTest(url=url), patch.object(detector, "fetch_text", side_effect=AssertionError("unexpected fetch")):
+                self.assertIsNone(detector.indexed_article(url))
+
+    def test_direct_issuer_statement_date_is_its_own_publication_day_in_tunis(self):
+        page = """<html><head><meta property="article:published_time" content="2026-03-19T23:05:00Z"></head>
+            <body><article><h1>بلاغ</h1><p>غدا أول أيام عيد الفطر.</p></article></body></html>"""
+        article = detector.publisher_article("https://diwanalifta.pm.gov.tn/ar/article/eid", fetch=lambda _: page)
+        self.assertEqual(article.statement_date, "2026-03-20")
+        self.assertEqual(detector.parse_feed_date("Thu, 19 Mar 2026 23:05:00 GMT"), "2026-03-20")
 
     def test_meteo_list_timeout_preserves_known_direct_urls(self):
         with patch.object(detector, "fetch_text", side_effect=TimeoutError("timeout")), contextlib.redirect_stderr(io.StringIO()):
@@ -119,7 +181,7 @@ class SourceFailureTests(unittest.TestCase):
 
     def test_meteo_page_timeout_continues_to_other_pages(self):
         with patch.object(detector, "meteo_direct_urls", return_value=["https://www.meteo.tn/one", "https://www.meteo.tn/two"]), \
-             patch.object(detector, "fetch_text", side_effect=[TimeoutError("timeout"), "<h1>1447 شوال</h1>"]) as fetch, \
+             patch.object(detector, "fetch_text", side_effect=[TimeoutError("timeout"), "<article><h1>1447 شوال</h1><p>المعطيات الفلكية الخاصة بهلال شوال</p></article>"]) as fetch, \
              contextlib.redirect_stderr(io.StringIO()):
             candidates = detector.collect_meteo_direct_candidates(detector.EVENTS["eid_fitr"], 1447)
         self.assertEqual(fetch.call_count, 2)
@@ -127,43 +189,81 @@ class SourceFailureTests(unittest.TestCase):
 
 
 class EventIsolationTests(unittest.TestCase):
-    def test_model_failure_does_not_discard_another_valid_event(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            report = root / "report.md"
-            args = SimpleNamespace(repo_root=folder, today="2026-05-17", event="all", skip_network=False,
-                                   max_candidates=36, use_gdelt=False, env_file="unused", dry_run=False, pr_body=str(report))
-            candidate = detector.ArticleCandidate("a1", "INM", "meteo.tn", "official", "fixture", "Title", "https://www.meteo.tn/fixture", None, "Text")
-            validation = {"accepted": True, "selected_date": "2026-05-27", "confidence": "high", "evidence": []}
-            with patch.object(detector, "parse_args", return_value=args), \
-                 patch.object(detector, "target_events_for", return_value=[(detector.EVENTS["eid_fitr"], 1447), (detector.EVENTS["eid_adha"], 1447)]), \
-                 patch.object(detector, "collect_candidates", return_value=[candidate]), \
-                 patch.object(detector, "deterministic_decision_from_candidates", return_value=None), \
-                 patch.object(detector, "load_deepseek_key", return_value="offline-fixture"), \
-                 patch.object(detector, "ask_deepseek", side_effect=[RuntimeError("invalid response"), {}]), \
-                 patch.object(detector, "validate_decision", return_value=validation), \
-                 patch.object(detector, "os", SimpleNamespace(environ={})), \
-                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(detector.main(), 0)
-            stored = json.loads(detector.official_dates_path(root, 1447).read_text())
-            self.assertIsNone(stored["eidFitrDate"])
-            self.assertEqual(stored["eidAdhaDate"], "2026-05-27")
-            self.assertIn("Detection failed: invalid response", report.read_text())
-            self.assertIn("Validation: accepted", report.read_text())
+    class Collection(list):
+        def __init__(self, healthy):
+            super().__init__()
+            self.successful_providers = {"TAP"} if healthy else set()
 
-    def test_failed_extraction_without_changes_reports_a_failed_run(self):
-        with tempfile.TemporaryDirectory() as folder:
-            args = SimpleNamespace(repo_root=folder, today="2026-05-17", event="eid_adha", skip_network=False,
-                                   max_candidates=36, use_gdelt=False, env_file="unused", dry_run=False, pr_body=None)
-            with patch.object(detector, "parse_args", return_value=args), \
-                 patch.object(detector, "collect_candidates", return_value=[object()]), \
-                 patch.object(detector, "deterministic_decision_from_candidates", return_value=None), \
-                 patch.object(detector, "load_deepseek_key", return_value="offline-fixture"), \
-                 patch.object(detector, "ask_deepseek", side_effect=TimeoutError("model timeout")), \
-                 patch.object(detector, "os", SimpleNamespace(environ={})), \
-                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(detector.main(), 1)
-            self.assertFalse(detector.official_dates_path(Path(folder), 1447).exists())
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.status = self.root / "status.json"
+        self.report = self.root / "report.md"
+
+    def check(self, day, targets, collections, assessments=None):
+        args = SimpleNamespace(repo_root=str(self.root), today=day, event="auto", skip_network=False,
+                               max_candidates=36, use_gdelt=False, dry_run=False, pr_body=str(self.report),
+                               status_file=str(self.status))
+        known = [(detector.EVENTS[key], 1447) for key in targets]
+        with patch.object(detector, "parse_args", return_value=args), \
+             patch.object(detector, "target_events_for", return_value=known), \
+             patch.object(detector, "collect_candidates", side_effect=collections), \
+             patch.object(detector, "os", SimpleNamespace(environ={})), contextlib.redirect_stdout(io.StringIO()):
+            if assessments is None:
+                code = detector.main()
+            else:
+                with patch.object(detector, "assess_announcements", side_effect=assessments):
+                    code = detector.main()
+        status = json.loads(self.status.read_text(encoding="utf-8"))
+        self.assertEqual("action_required" if code else "ok", status["state"])
+        return [problem["kind"] for problem in status["problems"]]
+
+    def test_unavailable_sources_and_quiet_night_have_different_outcomes(self):
+        self.assertEqual(self.check("2026-05-15", ["eid_adha"], [self.Collection(False)]), ["sources_unavailable"])
+        self.assertEqual(self.check("2026-05-15", ["eid_adha"], [self.Collection(True)]), [])
+
+    def test_announcement_is_overdue_at_dhul_hijja_start_not_at_eid(self):
+        self.assertEqual(self.check("2026-05-19", ["eid_adha"], [self.Collection(True)]), ["overdue"])
+        self.assertFalse(detector.official_dates_path(self.root, 1447).exists())
+
+    def test_one_conflict_alert_does_not_discard_a_second_valid_proposal(self):
+        conflict = {"accepted": False, "conflict": True, "selected_date": None, "reason": "Different dates.",
+                    "rejection_reason": "Different dates.", "evidence": []}
+        accepted = {"accepted": True, "conflict": False, "selected_date": "2026-05-27",
+                    "reason": "The source records Tunisia's decision.", "evidence": []}
+        self.assertEqual(self.check("2026-05-17", ["eid_fitr", "eid_adha"], [self.Collection(True)] * 2,
+                                    [conflict, accepted]), ["conflict"])
+        record = json.loads(detector.official_dates_path(self.root, 1447).read_text(encoding="utf-8"))
+        self.assertIsNone(record["eidFitrDate"])
+        self.assertEqual(record["eidAdhaDate"], "2026-05-27")
+
+    def test_published_date_disagreement_is_flagged_and_preserved(self):
+        detector.update_override_file(self.root, detector.EVENTS["eid_adha"], 1447, "2026-05-27", False)
+        path = detector.official_dates_path(self.root, 1447)
+        before = path.read_bytes()
+        accepted = {"accepted": True, "conflict": False, "selected_date": "2026-05-28",
+                    "reason": "Different final decision.", "evidence": []}
+        self.assertEqual(self.check("2026-05-26", ["eid_adha"], [self.Collection(True)], [accepted]), ["conflict"])
+        self.assertEqual(before, path.read_bytes())
+
+    def test_a_withdrawn_date_cannot_be_reinstated_by_an_old_press_report(self):
+        path = detector.official_dates_path(self.root, 1447)
+        path.parent.mkdir(parents=True)
+        before = {"hijriYear": 1447, "revision": 3, "eidAdhaDate": None, "eidAdhaUpdated": "2026-05-17T20:00:00Z"}
+        path.write_text(json.dumps(before), encoding="utf-8")
+        accepted = {"accepted": True, "conflict": False, "selected_date": "2026-05-27",
+                    "reason": "The source reported a decision.", "evidence": []}
+        self.assertEqual(self.check("2026-05-18", ["eid_adha"], [self.Collection(True)], [accepted]), ["conflict"])
+        self.assertEqual(before, json.loads(path.read_text(encoding="utf-8")))
+        with self.assertRaisesRegex(ValueError, "withdrawn"):
+            detector.update_override_file(self.root, detector.EVENTS["eid_adha"], 1447, "2026-05-27", False)
+
+    def test_shared_windows_preserve_correction_checks_on_following_day(self):
+        detector.update_override_file(self.root, detector.EVENTS["eid_fitr"], 1447, "2026-03-20", False)
+        for day, expected in ((dt.date(2026, 3, 21), True), (dt.date(2026, 3, 22), False)):
+            active = detector.target_events_for(day, "auto", self.root)
+            self.assertEqual((detector.EVENTS["eid_fitr"], 1447) in active, expected)
 
 
 if __name__ == "__main__":

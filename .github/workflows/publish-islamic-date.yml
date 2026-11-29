@@ -18,14 +18,38 @@ on:
         options: [announce, correct, withdraw]
         required: true
       date:
-        description: Gregorian date (YYYY-MM-DD). Optional on withdrawal.
+        description: Proposed Gregorian date, or the published date to withdraw (YYYY-MM-DD)
         type: string
+        required: true
       source:
-        description: Link to the Mufti's statement, a TAP report, or the first of two independent reports
+        description: Original statement, broadcaster recording, or first report (HTTPS link)
         type: string
         required: true
       second_source:
         description: Link to the second independent report, if used
+        type: string
+      evidence_mode:
+        description: Read links, transcribe checked originals with their credits, or attest the Mufti's own broadcast
+        type: choice
+        options: [read-links, reviewed-excerpts, mufti-broadcast]
+        default: read-links
+        required: true
+      quote:
+        description: Exact passage from source, including attribution and wire credit (required for transcripts or withdrawal)
+        type: string
+      second_quote:
+        description: Exact passage from second source, including attribution and wire credit, when transcribing
+        type: string
+      statement_date:
+        description: Date in Tunis of the original statement or broadcast (YYYY-MM-DD, for transcripts)
+        type: string
+      withdrawal_basis:
+        description: For withdrawal, distinguish an error in our entry from an explicit retraction by the Mufti
+        type: choice
+        options: [select-if-withdrawing, entry-error, mufti-retraction]
+        default: select-if-withdrawing
+      reason:
+        description: For withdrawal, explain the publication error or cite the official retraction
         type: string
       mode:
         description: Preview the date or request a review on the selected branch
@@ -67,13 +91,25 @@ jobs:
           INPUT_DATE: ${{ inputs.date }}
           SOURCE: ${{ inputs.source }}
           SECOND_SOURCE: ${{ inputs.second_source }}
+          EVIDENCE_MODE: ${{ inputs.evidence_mode }}
+          QUOTE: ${{ inputs.quote }}
+          SECOND_QUOTE: ${{ inputs.second_quote }}
+          STATEMENT_DATE: ${{ inputs.statement_date }}
+          WITHDRAWAL_BASIS: ${{ inputs.withdrawal_basis }}
+          REASON: ${{ inputs.reason }}
         run: |
           set -euo pipefail
           preview="$RUNNER_TEMP/date-preview"
           mkdir -p "$preview"
+          withdrawal_args=()
+          if [[ "$WITHDRAWAL_BASIS" != select-if-withdrawing ]]; then
+            withdrawal_args+=(--withdrawal-basis "$WITHDRAWAL_BASIS")
+          fi
           python -B scripts/manual_lunar_date.py --event "$EVENT" --year "$HIJRI_YEAR" \
             --operation "$OPERATION" --date "$INPUT_DATE" --source "$SOURCE" \
-            --second-source "$SECOND_SOURCE" --body-file "$preview/review.md"
+            --second-source "$SECOND_SOURCE" --evidence-mode "$EVIDENCE_MODE" \
+            --quote "$QUOTE" --second-quote "$SECOND_QUOTE" --statement-date "$STATEMENT_DATE" \
+            "${withdrawal_args[@]}" --reason "$REASON" --body-file "$preview/review.md"
           python -B -m unittest discover -s scripts -p 'test_lunar*.py'
           record="data/official-islamic-dates/$HIJRI_YEAR.json"
           if [[ -f "$record" ]]; then

@@ -1,0 +1,50 @@
+{
+  "inm_adha": {
+    "url": "https://www.meteo.tn/ar/dhou-el-hijja",
+    "published": "2026-05-15",
+    "title": "تقرير حول هلال الشهر القمري ذو الحجة للسنة الهجرية 1447هـــــ",
+    "excerpt": "يمكن رؤية هلال شهر ذو الحجة يوم الأحد 16 ماي 2026، بداية من الساعة السابعة و 33 دقيقة صباحا حسب التوقيت المحلي",
+    "provenance": "The original May forecast was saved locally on 8 November 2026. The time and day of possible visibility are the wording on the saved page."
+  },
+  "tap_forecast": {
+    "url": "https://www.tap.info.tn/fr/Portail-Soci%C3%A9t%C3%A9/20181168-a%C3%AFd-al-adha-serait",
+    "published": "2026-05-14",
+    "excerpt": "Aïd al-Adha serait le 27 mai, selon les calculs astronomiques",
+    "provenance": "TAP headline. The report attributes the calculation to the Cité des sciences à Tunis."
+  },
+  "tap_adha": {
+    "url": "https://www.tap.info.tn/fr/Portail-%C3%A0-la-Une-FR-top/20188078-l-a%C3%AFd-al-adha",
+    "published": "2026-05-16",
+    "statement_date": "2026-05-16",
+    "excerpt": "L’Aïd al-Adha célébré le 27 mai 2026, annonce le mufti de la République",
+    "provenance": "TAP headline. The article is dated 20:58 in Tunis and identifies Hichem Ben Mahmoud as the Tunisian Mufti."
+  },
+  "tuniscope_adha": {
+    "url": "https://www.tuniscope.com/ar/article/431944/arabe/actu-arabe/tunisie-aid-idhha-dhouhaja-031710",
+    "published": "2026-05-17",
+    "statement_date": "2026-05-16",
+    "excerpt": "أعلن مفتي الجمهورية هشام بن محمود أن يوم الاثنين 18 ماي 2026 هو أول أيام شهر ذي الحجة 1447 هجري،",
+    "provenance": "Excerpt from Tuniscope's own account. The following words date the decision to Saturday evening. The report was published on Sunday."
+  },
+  "businessnews_adha": {
+    "url": "https://businessnews.com.tn/2026/05/16/aid-el-kebir-le-mufti-de-la-republique-annonce-officiellement-la-date-du-27-mai/1401922/",
+    "published": "2026-05-16",
+    "statement_date": "2026-05-16",
+    "excerpt": "Le mufti de la République a annoncé, ce samedi, que le lundi 18 mai 2026 marquera le début du mois de Dhou al-Hijja 1447",
+    "provenance": "Article signed by Myriam Ben Zineb at 21:15, 16 May. The independent French account uses the date of the start of Dhul Hijja."
+  },
+  "tap_ramadan": {
+    "url": "https://www.tap.info.tn/ar/ويب-سيت-أهم-الأخبار-Portal-Top-News/19836096-بعد-غد-الخميس-أول",
+    "published": "2026-02-17",
+    "statement_date": "2026-02-17",
+    "title": "بعد غد الخميس أول أيام شهر رمضان (مفتي الجمهورية)",
+    "excerpt": "لم تثبت رؤية هلال شهر رمضان، وعليه يكون تمام شهر شعبان غدا الاربعاء،",
+    "provenance": "TAP headline and excerpt. The 19:17 article explicitly dates the statement to Tuesday evening. The headline gives the first fast relative to that evening."
+  },
+  "businessnews_foreign": {
+    "url": "https://businessnews.com.tn/2026/02/17/ramadan-2026-larabie-saoudite-le-qatar-et-les-emirats-fixent-le-debut-au-mercredi-18-fevrier/1388751/",
+    "published": "2026-02-17",
+    "excerpt": "L’Arabie saoudite a officialisé le début du mois de Ramadan 1447 de l’Hégire pour le mercredi 18 février 2026.",
+    "provenance": "Opening sentence of the 16:51 report. Tunisia was still awaiting its own decision."
+  }
+}

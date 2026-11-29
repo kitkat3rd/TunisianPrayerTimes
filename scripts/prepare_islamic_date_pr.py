@@ -12,13 +12,10 @@ import subprocess
 import sys
 from typing import Any
 
+from lunar_revision import DATE_FIELDS, EVENT_TIMESTAMPS, next_revision, read_json, revision
+
 DATA_DIRECTORY = "data/official-islamic-dates"
 YEAR_PATH = re.compile(r"data/official-islamic-dates/([0-9]+)\.json\Z")
-EVENT_TIMESTAMPS = {
-    "ramadanStart": "ramadanStartUpdated",
-    "eidFitrDate": "eidFitrUpdated",
-    "eidAdhaDate": "eidAdhaUpdated",
-}
 MISSING = object()
 
 
@@ -34,7 +31,7 @@ def parse_record(content: bytes, path: str) -> dict[str, Any]:
     match = YEAR_PATH.fullmatch(path)
     if not match:
         raise ValueError(f"Unsupported official-date path: {path}")
-    record = json.loads(content)
+    record = read_json(content)
     year = int(match.group(1))
     if not isinstance(record, dict) or type(record.get("hijriYear")) is not int or record["hijriYear"] != year:
         raise ValueError(f"{path}: hijriYear must match the filename.")
@@ -93,7 +90,7 @@ def merge_record(path: str, ancestor: dict[str, Any] | None,
 
     ancestor = ancestor or {}
     merged = {}
-    special_keys = {"lastUpdated", *EVENT_TIMESTAMPS.values()}
+    special_keys = {"revision", "lastUpdated", *EVENT_TIMESTAMPS.values()}
     for key in sorted(set(ancestor) | set(base) | set(pending)):
         if key in special_keys:
             continue
@@ -101,6 +98,12 @@ def merge_record(path: str, ancestor: dict[str, Any] | None,
         if proposed == old or current == proposed:
             selected = current
         elif current == old:
+            # The event can have been announced and withdrawn while this review was pending.
+            # Its current null then looks like the ancestor's null, but a new review is required.
+            stamp_key = EVENT_TIMESTAMPS.get(key)
+            if (stamp_key and current is None and proposed is not None
+                    and base.get(stamp_key) is not None and base.get(stamp_key) != ancestor.get(stamp_key)):
+                raise ValueError(f"{path}: {key} was withdrawn after the pending review began.")
             selected = proposed
         else:
             raise ValueError(f"{path}: conflicting edits to {key}: base={current!r}, pending={proposed!r}. Review both before retrying.")
@@ -111,7 +114,11 @@ def merge_record(path: str, ancestor: dict[str, Any] | None,
         selected = merged.get(field)
         if selected is None:
             if updated_field in base or updated_field in pending:
-                merged[updated_field] = None
+                # Only an explicit event stamp identifies a withdrawal. The year timestamp also
+                # changes when any other date changes and must never turn a pending date into one.
+                merged[updated_field] = newest_timestamp([
+                    record.get(updated_field) for record in (base, pending) if record.get(field) is None
+                ])
             continue
         # A timestamp belongs to its event value, not to another changed field
         # in the same JSON document. Materialize old-format provenance on merge.
@@ -131,6 +138,9 @@ def merge_record(path: str, ancestor: dict[str, Any] | None,
         if updated is not None or updated_field in base or updated_field in pending:
             merged[updated_field] = updated
     merged["lastUpdated"] = newest_timestamp([base.get("lastUpdated"), pending.get("lastUpdated")])
+    if "revision" in base or "revision" in pending:
+        merged["revision"] = (next_revision(base) if any(merged.get(key) != base.get(key) for key in DATE_FIELDS)
+                              else revision(base))
     return merged
 
 
