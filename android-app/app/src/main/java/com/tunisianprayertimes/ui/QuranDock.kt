@@ -518,7 +518,7 @@ internal fun DockRepeat(
             ) {
                 Icon(painterResource(R.drawable.ic_quran_repeat), null, Modifier.size(22.dp), tint = if (active) Color.White else TextMuted)
             }
-            if (showLabel && active && label != null) Text(label, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = AppAccent, maxLines = 1)
+            if (showLabel && active) Text(label, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = AppAccent, maxLines = 1)
         }
     }
 }

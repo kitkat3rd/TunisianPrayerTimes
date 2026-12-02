@@ -16,11 +16,19 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         Log.d("BootReceiver", "Received action: $action")
+        SilenceDiagnostics.record(context, "system_schedule_trigger", "source" to sourceForAction(action))
         if (MosqueSilenceSettings.usesOwnedRules(context)) {
-            // A changed wall clock invalidates the native session; boot/update recovery cannot
-            // claim the location FGS exemption of a real prayer-window start alarm.
-            MosqueSilenceMonitor.environmentChanged(context)
             SilenceCoordinator.recover(context)
+            // These system broadcasts grant a foreground-service start exemption. The
+            // monitor rechecks the actual window, dismissal, background grant and saved areas.
+            if (MosqueSilenceSettings.combined(context)) {
+                MosqueSilenceMonitor.reconcile(context,
+                    canStart = action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED ||
+                        action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED)
+                if (action == ACTION_EXACT_ALARM_PERMISSION_CHANGED) synchronized(SilenceCoordinator.serial) {
+                    MosqueSilenceMonitor.requestRecheck(context)
+                }
+            }
         }
 
         when (action) {
@@ -47,7 +55,10 @@ class BootReceiver : BroadcastReceiver() {
                     } catch (error: Exception) {
                         refreshResult = "failure"
                         Log.w("BootReceiver", "Failed to refresh schedules", error)
+                        SilenceDiagnostics.record(context, "schedule_refresh_failed", "error" to error.javaClass.simpleName)
                     } finally {
+                        SilenceDiagnostics.record(context, "system_schedule_refresh_finished", "source" to sourceForAction(action),
+                            "result" to refreshResult)
                         AnalyticsTracker.scheduleRefreshResult(
                             context = context,
                             source = sourceForAction(action),

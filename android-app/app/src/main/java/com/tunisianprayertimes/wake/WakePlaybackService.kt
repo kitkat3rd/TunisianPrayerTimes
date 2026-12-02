@@ -11,7 +11,7 @@ import androidx.core.app.NotificationCompat
 import com.tunisianprayertimes.ManualSilenceScheduler
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceStatus
-import com.tunisianprayertimes.notificationAccent
+import com.tunisianprayertimes.setNotificationAppearance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -215,8 +215,7 @@ class WakePlaybackService : Service() {
 
     private fun buildNotification(payload: WakeTriggerPayload): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setColor(notificationAccent())
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setNotificationAppearance(this, android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(payload.title(this))
             .setContentText(payload.contentText(this))
             .setPriority(NotificationCompat.PRIORITY_MAX)

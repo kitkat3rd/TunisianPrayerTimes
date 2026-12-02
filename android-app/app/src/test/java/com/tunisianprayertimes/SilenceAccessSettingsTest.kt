@@ -4,17 +4,44 @@ import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.ResolveInfo
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class SilenceAccessSettingsTest {
+    @Test fun offersBackgroundAutostartOnlyWhenTheSystemSettingsActivityResolves() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        assertNull(SilenceAccessSettings.backgroundAutostartPage(app))
+        val page = Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter")
+        val info = ActivityInfo().apply {
+            packageName = "com.miui.securitycenter"
+            name = "com.miui.permcenter.autostart.AutoStartManagementActivity"
+            exported = true
+            applicationInfo = ApplicationInfo().apply {
+                packageName = "com.miui.securitycenter"
+                flags = ApplicationInfo.FLAG_SYSTEM
+            }
+        }
+        shadowOf(app.packageManager).addResolveInfoForIntent(page, ResolveInfo().apply {
+            activityInfo = info
+            isDefault = true
+        })
+        val resolved = requireNotNull(SilenceAccessSettings.backgroundAutostartPage(app))
+        assertEquals(page.action, resolved.action)
+        assertEquals(page.`package`, resolved.`package`)
+    }
+
     private fun settingsAttempts(vararg failures: RuntimeException): List<String?> {
         val actions = mutableListOf<String?>()
         val context = object : ContextWrapper(ApplicationProvider.getApplicationContext<Application>()) {

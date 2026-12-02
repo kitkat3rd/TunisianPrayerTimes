@@ -1,22 +1,86 @@
 package com.tunisianprayertimes.mosque
 
+import android.app.AlarmManager
 import android.app.Application
+import android.app.job.JobScheduler
+import android.content.Intent
 import android.location.Location
 import android.location.LocationManager
 import android.os.SystemClock
 import android.provider.Settings
+import com.google.android.gms.location.Geofence
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
+import com.tunisianprayertimes.mosque.presence.PresenceState
 import org.junit.Assert.*
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, shadows = [AvailablePlayServices::class],
     instrumentedPackages = ["com.google.android.gms.common"])
 class MosqueObservationInterruptionTest : MosqueGraceFixture() {
+    @Test fun locationSwitchJobRecoversAColdParkAndCannotRearmAfterDismissal() {
+        begin(secondsBeforeEnd = 600)
+        AdaptiveMosqueMonitor.setWakeCoverage(token, requireNotNull(plan()).endElapsed)
+        fixAtLongitude(-598, .05)
+        assertNull(plan())
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val job = requireNotNull(scheduler.getPendingJob(MosqueLocationSwitchJob.ID))
+        @Suppress("DEPRECATION")
+        val switch = Settings.Secure.getUriFor(Settings.Secure.LOCATION_MODE)
+        assertEquals(switch, job.triggerContentUris!!.single().uri)
+        assertFalse(job.isPersisted)
+        val scope = Intent().putExtras(job.transientExtras)
+        coldStart()
+        shadowOf(context.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        at(-550)
+        assertTrue(MosqueLocationSwitchJob.changed(context, scope))
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+        assertTrue(requested())
+
+        MosqueSilenceMonitor.skip(context, scope.getStringArrayListExtra("scope")!!.toSet())
+        assertFalse(requested())
+        assertNull(scheduler.getPendingJob(MosqueLocationSwitchJob.ID))
+        assertFalse(MosqueLocationSwitchJob.changed(context, scope))
+        assertFalse(requested())
+    }
+
+    @Test fun soundRevalidationBeforeLocationLossStillRetiresTheOldGeofences() {
+        begin()
+        confirm()
+        context.getSharedPreferences("mosque_presence", 0).edit().putString("geofence_token", token).commit()
+        shadowOf(context.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        assertTrue(SilenceCoordinator.set(context, SilenceOwner.MOSQUE, true))
+        assertNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertFalse(MosqueObservationService.validGeofenceToken(context, token))
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+    }
+
+    @Test fun soundRevalidationBeforeTheLocationBroadcastStillRearmsTheRestoredProvider() {
+        begin(secondsBeforeEnd = 100)
+        val locations = shadowOf(context.getSystemService(LocationManager::class.java))
+        locations.setLocationEnabled(false)
+        assertNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+
+        locations.setLocationEnabled(true)
+        // A DND callback can revalidate the existing rule before MODE_CHANGED is delivered.
+        assertTrue(SilenceCoordinator.set(context, SilenceOwner.MOSQUE, true))
+        val restored = requireNotNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertNotEquals(token, restored.token)
+        val alarm = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.single {
+            shadowOf(it.operation).savedIntent.action == MosqueControlReceiver.RECHECK
+        }
+        assertTrue(alarm.triggerAtTime in SystemClock.elapsedRealtime()..SystemClock.elapsedRealtime() + 1_000L)
+        assertTrue(requested())
+    }
+
     private fun coldStart() = synchronized(SilenceCoordinator.serial) {
         // A killed process loses these fields without receiving a service stop callback.
         AdaptiveMosqueMonitor::class.java.getDeclaredField("current").apply {
@@ -27,11 +91,228 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
             isAccessible = true
             setBoolean(null, false)
         }
+        MosqueSilenceMonitor::class.java.getDeclaredField("armedDeadline").apply {
+            isAccessible = true
+            set(null, null)
+        }
         SilenceCoordinator.recover(context)
     }
 
     private fun accept() = AdaptiveMosqueMonitor.accepted(context, token, requireNotNull(plan()).generation)
     private fun pending() = MosqueObservationInterruptions.pending(context)
+
+    private fun releases() = SilenceDiagnostics.snapshot(context)
+        .flatMap { it.toString(Charsets.UTF_8).lineSequence().filter(String::isNotBlank).toList() }
+        .map(::JSONObject).count { it.optString("event") == "dnd_rule_write_returned" &&
+            it.optString("owner") == "MOSQUE" && !it.optBoolean("desired") }
+
+    @Test fun gpsLostDuringTheRestartCheckHandsTheOwnedRuleToFallbackWithoutAnAudibleGap() {
+        restartDuringConfirmedVisit()
+        wakeAfterRestart()
+        val before = releases()
+        shadowOf(context.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        MosqueSilenceMonitor.reconcile(context)
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+        assertEquals("the already active rule was withdrawn during the handoff", before, releases())
+    }
+
+    @Test fun theParkedSettingsAlarmSurvivesProcessLossWithoutStartingGpsOnAHealthyPhone() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin(secondsBeforeEnd = 600)
+        context.getSharedPreferences("mosque_presence", Application.MODE_PRIVATE).edit()
+            .putString("geofence_token", token).commit()
+        AdaptiveMosqueMonitor.setWakeCoverage(token, requireNotNull(plan()).endElapsed)
+        fixAtLongitude(-598, .05)
+        assertNull(plan())
+        val alarm = MosqueSilenceMonitor.stampObservation(context, Intent(MosqueControlReceiver.RECHECK))
+            .putExtra("parked_registration", token)
+        coldStart()
+        at(-478)
+        MosqueControlReceiver().onReceive(context, alarm)
+        assertFalse(requested())
+        assertNull(AdaptiveMosqueMonitor.reconcile(context))
+        shadowOf(context.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        at(-358)
+        MosqueControlReceiver().onReceive(context, alarm)
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+    }
+
+    @Test fun theOrdinaryAndroidBuildRejectsANativeMockEvenAtTheCentreOfTheHall() {
+        begin()
+        val fake = Location("fused").apply {
+            latitude = 0.0005
+            longitude = 0.0005
+            accuracy = 2f
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        }
+        androidx.core.location.LocationCompat.setMock(fake, true)
+        assertTrue(fake.toMosqueFix().isMock)
+        MosqueSilenceMonitor.onLocation(context, token, fake, requireNotNull(plan()).generation)
+        assertFalse(requested())
+    }
+
+    @Test fun restartingWhileGpsIsOffKeepsTheScheduledRuleUntilItsOwnCutoff() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin(secondsBeforeEnd = 120)
+        shadowOf(context.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        AdaptiveMosqueMonitor.reconcile(context)
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+        val before = releases()
+        coldStart()
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+        assertEquals(before, releases())
+        at(1)
+        MosqueSilenceMonitor.reconcile(context)
+        assertFalse(requested())
+    }
+
+
+    @Test fun aLostForegroundServicePreservesOnlyConfirmedSilenceAndRechecksWithinTheCutoff() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin(secondsBeforeEnd = 120)
+        fix(-120)
+        fix(-112)
+        fix(-104)
+        val recheck = MosqueSilenceMonitor.stampObservation(context, Intent(MosqueControlReceiver.RECHECK))
+        AdaptiveMosqueMonitor.serviceGone(context, token)
+        assertTrue(requested())
+        assertTrue(MosqueSilenceMonitor.stillObserving(context, recheck))
+        at(-101)
+        MosqueControlReceiver().onReceive(context, recheck)
+        token = requireNotNull(AdaptiveMosqueMonitor.reconcile(context)).token
+        restartFix(-99, 0.0016, 5f)
+        assertFalse(requested())
+        at(1)
+        assertFalse(MosqueSilenceMonitor.stillObserving(context, recheck))
+    }
+
+    @Test fun aStaleRecoveryAlarmCannotResumeADismissedPrayerOrAPreviousBoot() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin()
+        val alarm = MosqueSilenceMonitor.stampObservation(context, Intent(MosqueControlReceiver.RECHECK))
+        assertTrue(MosqueSilenceMonitor.stillObserving(context, alarm))
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 8)
+        assertFalse(MosqueSilenceMonitor.stillObserving(context, alarm))
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        MosqueSilenceMonitor.skip(context, setOf(MosquePrayerActions.key(window)))
+        MosqueControlReceiver().onReceive(context, alarm)
+        assertFalse(MosqueSilenceMonitor.stillObserving(context, alarm))
+        assertFalse(requested())
+        assertNull(plan())
+    }
+
+    private fun restartDuringConfirmedVisit() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin(secondsBeforeEnd = 300)
+        fix(-300)
+        fix(-292)
+        fix(-284)
+        assertEquals(PresenceState.VISIT_CONFIRMED, plan()?.state)
+        at(-75)
+        coldStart()
+        assertTrue(requested())
+    }
+
+    private fun wakeAfterRestart(): MosqueObservationPlan =
+        requireNotNull(AdaptiveMosqueMonitor.reconcile(context, canStart = true,
+            transition = Geofence.GEOFENCE_TRANSITION_DWELL)).also { token = it.token }
+
+    private fun restartFix(offset: Long, longitude: Double, radius: Float) {
+        at(offset)
+        val plan = requireNotNull(plan())
+        val fresh = Location(LocationManager.GPS_PROVIDER).apply {
+            latitude = 0.0005
+            this.longitude = longitude
+            accuracy = radius
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            time = wall.toEpochMilli()
+        }
+        MosqueSilenceMonitor.onLocation(context, token, fresh, plan.generation)
+    }
+
+    @Test fun restartKeepsTheRuleOnThroughUncertainFixesAndContinuesOnFreshIndoorEvidence() {
+        restartDuringConfirmedVisit()
+        assertNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertTrue(requested())
+        assertTrue(wakeAfterRestart().highAccuracy)
+
+        restartFix(-71, 0.00014, 20f)
+        restartFix(-64, 0.00017, 34f)
+        assertTrue(requested())
+        assertEquals(PresenceState.ACQUIRING, plan()?.state)
+        restartFix(-57, 0.00016, 15.7f)
+        assertTrue(requested())
+        assertEquals(PresenceState.VISIT_CONFIRMED, plan()?.state)
+
+        at(-30)
+        MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
+        assertTrue(requested())
+    }
+
+    @Test fun restartReleasesOnFreshClearlyOutsideEvidence() {
+        restartDuringConfirmedVisit()
+        wakeAfterRestart()
+        restartFix(-74, 0.0016, 5f)
+        assertFalse(requested())
+    }
+
+    @Test fun theDeadlineReleasesWithoutAnyFixAndASecondRestartCannotExtendIt() {
+        restartDuringConfirmedVisit()
+        at(-50)
+        coldStart()
+        assertTrue(requested())
+        at(-31)
+        assertNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertTrue(requested())
+
+        at(-30)
+        MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
+        assertFalse(requested())
+        assertNull(MosqueVisitCheckpoint.load(context))
+    }
+
+    @Test fun theExistingPrayerCutoffEndsAnUnverifiedRestart() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin()
+        confirm()
+        coldStart()
+        assertTrue(requested())
+        assertEquals(SystemClock.elapsedRealtime() + 4_000, wakeAfterRestart().deadlineElapsed)
+        endAlarm()
+        assertFalse(requested())
+    }
+
+    @Test fun aRestartCannotKeepTemporaryArrivalSilence() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin()
+        fix(-20)
+        assertTrue(requested())
+        coldStart()
+        assertFalse(requested())
+    }
+
+    @Test fun aRestartCanRevalidateAnAlreadyActivePostPrayerContinuation() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin()
+        confirm()
+        endAlarm(3)
+        coldStart()
+        assertTrue(requested())
+        assertTrue(wakeAfterRestart().highAccuracy)
+        restartFix(5, 0.0005, 5f)
+        assertTrue(requested())
+        assertEquals(PresenceState.VISIT_CONFIRMED, plan()?.state)
+        assertNotNull(AdaptiveMosqueMonitor.periods(context).continuationEnd)
+    }
+
+    @Test fun anActualRebootDoesNotCarryARecentConfirmedRule() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin()
+        confirm()
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 8)
+        coldStart()
+        assertFalse(requested())
+    }
 
     @Test fun aScheduledWindowAndStaleRequestCallbacksDoNotCreateAnInterruption() {
         begin()

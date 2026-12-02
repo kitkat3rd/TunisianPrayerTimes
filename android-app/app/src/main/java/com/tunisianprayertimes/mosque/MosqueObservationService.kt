@@ -22,10 +22,11 @@ import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.*
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.mosque.presence.MAX_WAKE_CIRCLES
 import com.tunisianprayertimes.mosque.presence.PresenceState
 import com.tunisianprayertimes.mosque.presence.mosqueWakeCircles
-import com.tunisianprayertimes.notificationAccent
+import com.tunisianprayertimes.setNotificationAppearance
 
 /** A finite, typed location service. Start authority is checked by its exact-alarm/geofence/UI callers. */
 class MosqueObservationService : Service() {
@@ -34,12 +35,25 @@ class MosqueObservationService : Service() {
         private const val NOTIFICATION = 7_204
         private const val TOKEN = "observation_token"
         @Volatile private var instance: MosqueObservationService? = null
+        internal fun refreshRunning(): Boolean {
+            val service = instance ?: return false
+            if (service.callback == null || service.token == null) return false
+            service.handler.removeCallbacks(service.tick)
+            service.tick.run()
+            return true
+        }
 
         fun start(context: Context, token: String) {
-            if (Build.VERSION.SDK_INT < 29 || MosqueSilenceMonitor.plan(context, token) == null) return
+            if (Build.VERSION.SDK_INT < 29 || MosqueSilenceMonitor.plan(context, token) == null) {
+                SilenceDiagnostics.record(context, "mosque_service_start_skipped", "reason" to "unsupported_or_obsolete_plan")
+                return
+            }
+            SilenceDiagnostics.record(context, "mosque_service_start_requested")
             try {
-                context.startForegroundService(Intent(context, MosqueObservationService::class.java).putExtra(TOKEN, token))
-            } catch (_: Exception) {
+                val intent = Intent(context, MosqueObservationService::class.java).putExtra(TOKEN, token)
+                context.startForegroundService(MosqueSilenceMonitor.stampObservation(context, intent))
+            } catch (error: Exception) {
+                SilenceDiagnostics.record(context, "mosque_service_start_failed", "error" to error.javaClass.simpleName)
                 // A denied background/while-in-use start is a real loss of readiness, never a reason
                 // to run a receiver-side location request or claim confirmation.
                 observationFailed(context)
@@ -88,12 +102,15 @@ class MosqueObservationService : Service() {
             tokens.forEach { token ->
                 runCatching {
                     LocationServices.getGeofencingClient(context).removeGeofences(geofenceIntent(context, token)).addOnSuccessListener {
+                        SilenceDiagnostics.record(context, "mosque_geofence_removed")
                         synchronized(SilenceCoordinator.serial) {
                             val pending = state.getStringSet("geofence_cleanup", emptySet()).orEmpty() - token
                             state.edit().putStringSet("geofence_cleanup", pending).commit()
                         }
+                    }.addOnFailureListener {
+                        SilenceDiagnostics.record(context, "mosque_geofence_remove_failed", "error" to it.javaClass.simpleName)
                     }
-                }
+                }.onFailure { SilenceDiagnostics.record(context, "mosque_geofence_remove_failed", "error" to it.javaClass.simpleName) }
             }
         }
         internal fun validGeofenceToken(context: Context, token: String) =
@@ -131,7 +148,8 @@ class MosqueObservationService : Service() {
     private var motionArmed = false
     private var motionRetryAt = 0L
     // Between two balanced readings a worshipper can stand up and reach the door. The phone's own
-    // low-power motion sensor wakes the service the moment they start walking.
+    // low-power motion sensor wakes the service the moment they start walking. While it stays armed and
+    // silent through a visit, the visitor has not walked anywhere.
     private val motion = object : TriggerEventListener() {
         override fun onTrigger(event: TriggerEvent?) {
             motionArmed = false
@@ -147,6 +165,7 @@ class MosqueObservationService : Service() {
             val current = token ?: return
             val plan = MosqueSilenceMonitor.plan(this@MosqueObservationService, current)
             if (plan == null) {
+                SilenceDiagnostics.record(this@MosqueObservationService, "mosque_service_idle", "reason" to "no_provider_plan")
                 cancelProvider()
                 watchMotion(false)
                 // Circles remain only until this currently eligible window ends. They may start a
@@ -156,7 +175,8 @@ class MosqueObservationService : Service() {
             }
             DetectionRecording.foreground(this@MosqueObservationService, current)
             updateProvider(plan)
-            watchMotion(plan.awaitsMotion)
+            if (callback != null) MosqueSilenceMonitor.serviceHeartbeat(this@MosqueObservationService)
+            watchMotion(plan.watchesMotion)
             registerGeofences(plan)
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(plan.state))
             handler.postDelayed(this, (plan.deadlineElapsed - SystemClock.elapsedRealtime()).coerceIn(1L, 30_000L))
@@ -174,29 +194,42 @@ class MosqueObservationService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             else startForeground(NOTIFICATION, notification(null))
             promoted = true
-        } catch (_: RuntimeException) {
+            SilenceDiagnostics.record(this, "mosque_service_foreground")
+        } catch (error: RuntimeException) {
+            SilenceDiagnostics.record(this, "mosque_service_foreground_failed", "error" to error.javaClass.simpleName)
             observationFailed(this)
             stopSelf()
         }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val incoming = intent?.getStringExtra(TOKEN)
+        var incoming = intent?.getStringExtra(TOKEN)
+        if (promoted && intent != null && flags and START_FLAG_REDELIVERY != 0 &&
+            MosqueSilenceMonitor.stillObserving(this, intent) &&
+            incoming?.let { MosqueSilenceMonitor.plan(this, it) } == null) {
+            incoming = synchronized(SilenceCoordinator.serial) {
+                AdaptiveMosqueMonitor.reconcile(this, canStart = true, burst = true)?.token
+            }
+        }
         if (!promoted || incoming == null || MosqueSilenceMonitor.plan(this, incoming) == null) {
+            SilenceDiagnostics.record(this, "mosque_service_start_ignored", "promoted" to promoted, "has_token" to (incoming != null))
             if (token?.let { MosqueSilenceMonitor.plan(this, it) } == null) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (token != incoming) {
             cancelProvider()
+            // A new observation has heard nothing from the sensor yet, and must be told when it is armed.
+            watchMotion(false)
             geofenceEnd = -1L
             geofenceRetryAt = 0L
             token = incoming
         }
         handler.removeCallbacks(tick)
         tick.run()
-        return START_NOT_STICKY
+        return START_REDELIVER_INTENT
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
+        SilenceDiagnostics.record(this, "mosque_service_destroyed")
         handler.removeCallbacks(tick)
         cancelProvider()
         watchMotion(false)
@@ -227,18 +260,27 @@ class MosqueObservationService : Service() {
             }
             callback = listener; requestIntervalMillis = checked.intervalMillis; generation = checked.generation; requestEnd = checked.providerEnd
             val request = LocationRequest.Builder(if (checked.highAccuracy) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY, checked.intervalMillis)
-                .setMinUpdateIntervalMillis(if (checked.highAccuracy) ARRIVAL_FIX_INTERVAL_MILLIS else 30_000L)
+                .setMinUpdateIntervalMillis(if (checked.highAccuracy) ARRIVAL_FIX_INTERVAL_MILLIS else checked.intervalMillis / 2)
                 .setMaxUpdateAgeMillis(0).setMaxUpdateDelayMillis(0).setDurationMillis(remaining)
                 .setWaitForAccurateLocation(checked.highAccuracy).build()
             try {
                 if (MosqueSilenceMonitor.plan(this, expected) == null) { cancelProvider(); return }
+                SilenceDiagnostics.record(this, "mosque_provider_requested", "generation" to checked.generation,
+                    "high_accuracy" to checked.highAccuracy, "interval_ms" to checked.intervalMillis, "duration_ms" to remaining)
                 fused.requestLocationUpdates(request, listener, Looper.getMainLooper()).addOnSuccessListener {
                     if (callback !== listener || MosqueSilenceMonitor.plan(this, expected)?.generation != checked.generation) fused.removeLocationUpdates(listener)
-                    else synchronized(SilenceCoordinator.serial) { AdaptiveMosqueMonitor.accepted(this, expected, checked.generation) }
+                    else synchronized(SilenceCoordinator.serial) {
+                        SilenceDiagnostics.record(this, "mosque_provider_accepted", "generation" to checked.generation)
+                        AdaptiveMosqueMonitor.accepted(this, expected, checked.generation)
+                    }
                 }.addOnFailureListener {
+                    SilenceDiagnostics.record(this, "mosque_provider_failed", "generation" to checked.generation, "error" to it.javaClass.simpleName)
                     if (callback === listener && token == expected) { providerFailed(expected); stopSelf() }
                 }
-            } catch (_: SecurityException) { providerFailed(expected); stopSelf() }
+            } catch (error: SecurityException) {
+                SilenceDiagnostics.record(this, "mosque_provider_failed", "generation" to checked.generation, "error" to error.javaClass.simpleName)
+                providerFailed(expected); stopSelf()
+            }
         }
     }
 
@@ -248,7 +290,10 @@ class MosqueObservationService : Service() {
     }
 
     private fun cancelProvider() {
-        callback?.let { runCatching { fused.removeLocationUpdates(it) } }
+        callback?.let {
+            SilenceDiagnostics.record(this, "mosque_provider_cancelled", "generation" to generation)
+            runCatching { fused.removeLocationUpdates(it) }
+        }
         callback = null; requestIntervalMillis = -1L; requestEnd = -1
     }
 
@@ -260,6 +305,7 @@ class MosqueObservationService : Service() {
             if (wanted) sensors.requestTriggerSensor(motion, sensor)
             else sensors.cancelTriggerSensor(motion, sensor).let { false }
         }.getOrDefault(false)
+        token?.let { MosqueSilenceMonitor.onMotionWatch(it, motionArmed) }
     }
 
     private fun deferGeofences() {
@@ -283,7 +329,7 @@ class MosqueObservationService : Service() {
                 Geofence.Builder().setRequestId("${checked.token}:$index")
                     .setCircularRegion(region.center.latitude, region.center.longitude, region.radius)
                     .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT or Geofence.GEOFENCE_TRANSITION_DWELL)
-                    .setLoiteringDelay(60_000).setNotificationResponsiveness(60_000)
+                    .setLoiteringDelay(60_000).setNotificationResponsiveness(30_000)
                     .setExpirationDuration(remaining).build()
             }
             val attempt = ++geofenceAttempt
@@ -297,7 +343,10 @@ class MosqueObservationService : Service() {
             try {
                 if (MosqueSilenceMonitor.plan(this, checked.token) == null) return
                 val pending = geofenceIntent(this, checked.token)
+                SilenceDiagnostics.record(this, "mosque_geofence_registration_requested", "count" to circles.size,
+                    "duration_ms" to remaining)
                 LocationServices.getGeofencingClient(this).addGeofences(request, pending).addOnSuccessListener {
+                    SilenceDiagnostics.record(this, "mosque_geofence_registered", "count" to circles.size)
                     // Acquisition may have finished while the registration was in flight. Idle circles
                     // are still useful until this same actual window ends.
                     synchronized(SilenceCoordinator.serial) {
@@ -307,9 +356,13 @@ class MosqueObservationService : Service() {
                             AdaptiveMosqueMonitor.setWakeCoverage(checked.token, checked.endElapsed)
                     }
                 }.addOnFailureListener {
+                    SilenceDiagnostics.record(this, "mosque_geofence_registration_failed", "error" to it.javaClass.simpleName)
                     if (instance === this && token == checked.token && geofenceAttempt == attempt) deferGeofences()
                 }
-            } catch (_: SecurityException) { deferGeofences() }
+            } catch (error: SecurityException) {
+                SilenceDiagnostics.record(this, "mosque_geofence_registration_failed", "error" to error.javaClass.simpleName)
+                deferGeofences()
+            }
         }
     }
 
@@ -326,8 +379,7 @@ class MosqueObservationService : Service() {
             else -> getString(R.string.mosque_status_checking)
         }
         val builder = NotificationCompat.Builder(this, CHANNEL)
-        .setColor(notificationAccent())
-        .setSmallIcon(R.drawable.mosque_silhouette).setContentTitle(getString(R.string.mosque_observing_title))
+        .setNotificationAppearance(this, R.drawable.mosque_silhouette).setContentTitle(getString(R.string.mosque_observing_title))
         .setContentText(actionState)
         .setContentIntent(PendingIntent.getActivity(this, 81_203, Intent(this, MosqueSettingsActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))

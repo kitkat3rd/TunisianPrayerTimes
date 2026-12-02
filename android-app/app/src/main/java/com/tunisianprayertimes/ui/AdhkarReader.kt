@@ -94,25 +94,25 @@ import kotlin.math.sign
     skipReminderLabel: String?, onSkipReminder: () -> Unit,
     onRaiseGoal: (goal: Int, permanent: Boolean) -> Unit,
     snackbar: SnackbarHostState,
+    onRestartAfterPrayer: (() -> Unit)? = null,
+    onTasbihOrder: (Boolean, Int) -> Unit = { _, _ -> },
 ) {
     val p = LocalAdhkarPalette.current
     val entry = state.findDhikr(session.itemId) ?: return
     val favourite = entry.id in state.favourites
     val count = session.counts[entry.id] ?: 0
     val target = state.target(session)
+    val grouped = state.usesGroupedTasbih(session, entry.id)
+    val ringCount = if (!grouped) count else if (count < 99) count / 3 else count - 99
+    val ringTarget = if (!grouped) target else if (count < 99) 33 else 1
     val sourceEntry = readerSourceEntry(entry, target)
     val complete = count >= target
     val skipped = entry.id in session.skippedIds
     val occurrence = session.occurrenceId?.let { state.occurrences[it] }
-    val liveRule = occurrence?.let { current -> state.reminders.any {
-        it.id == current.ruleId && it.enabled && it.revision == current.revision
-    } } == true
-    val open = if (session.occurrenceId == null) true else occurrence != null && liveRule &&
-        now in occurrence.startMillis until occurrence.endMillis &&
-        occurrence.status != DhikrOccurrenceStatus.SKIPPED && occurrence.status != DhikrOccurrenceStatus.REPLACED &&
-        occurrence.status != DhikrOccurrenceStatus.DONE
+    val open = state.canCountIn(session, now)
     var textSettings by remember { mutableStateOf(false) }
     var wordings by remember { mutableStateOf(false) }
+    var pendingTasbihOrder by rememberSaveable(session.id, entry.id, count) { mutableStateOf<Boolean?>(null) }
     var showExplanation by remember(session.itemId) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
@@ -240,7 +240,7 @@ import kotlin.math.sign
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(readerTitle(entry), Modifier.semantics { heading() },
                             fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                            color = AdhkarHeading, maxLines = 1)
+                            color = AdhkarHeading, maxLines = 2)
                         session.category?.let { category ->
                             Text(collectionTitle(category), color = p.muted, fontSize = 12.sp)
                         }
@@ -265,11 +265,24 @@ import kotlin.math.sign
                                     text = { Text("حذف التذكير", color = MaterialTheme.colorScheme.error) },
                                     onClick = { menu = false; onDeleteReminder() },
                                     modifier = Modifier.testTag("adhkar_reader_delete_reminder"))
-                            } else DropdownMenuItem(leadingIcon = { DhikrIcon(R.drawable.ic_adhkar_bell, tint = p.primary, modifier = Modifier.size(20.dp)) },
-                                text = { Text(reminderActionLabel) },
-                                onClick = { menu = false; onReminder() },
-                                modifier = Modifier.testTag("adhkar_reader_reminder"))
-                            HorizontalDivider(color = AdhkarBorder)
+                                HorizontalDivider(color = AdhkarBorder)
+                            } else if (session.isManualAfterPrayerReading) {
+                                if (onRestartAfterPrayer != null &&
+                                    (currentIndex != 0 || session.counts.values.any { it > 0 } || session.skippedIds.isNotEmpty())) {
+                                    DropdownMenuItem(
+                                        leadingIcon = { DhikrIcon(R.drawable.ic_adhkar_undo, modifier = Modifier.size(20.dp)) },
+                                        text = { Text("القراءة من البداية") },
+                                        onClick = { menu = false; closingDue = true; onRestartAfterPrayer() },
+                                    )
+                                    HorizontalDivider(color = AdhkarBorder)
+                                }
+                            } else {
+                                DropdownMenuItem(leadingIcon = { DhikrIcon(R.drawable.ic_adhkar_bell, tint = p.primary, modifier = Modifier.size(20.dp)) },
+                                    text = { Text(reminderActionLabel) },
+                                    onClick = { menu = false; onReminder() },
+                                    modifier = Modifier.testTag("adhkar_reader_reminder"))
+                                HorizontalDivider(color = AdhkarBorder)
+                            }
                             DropdownMenuItem(
                                 leadingIcon = {
                                     DhikrIcon(if (favourite) R.drawable.ic_adhkar_heart_filled else R.drawable.ic_adhkar_heart,
@@ -354,6 +367,8 @@ import kotlin.math.sign
                             DhikrPage(neighbour, readerSourceEntry(neighbour, neighbourTarget), neighbourCount,
                                 complete = neighbourCount >= neighbourTarget, skipped = neighbour.id in session.skippedIds,
                                 textSize = state.textSize,
+                                orderEnabled = open,
+                                grouped = state.usesGroupedTasbih(session, neighbour.id),
                                 scroll = rememberScrollState(), scrollEnabled = false,
                                 modifier = Modifier.graphicsLayer {
                                     translationX = swipe.offset.floatValue - side * paneWidth.floatValue
@@ -364,6 +379,13 @@ import kotlin.math.sign
                             scrollEnabled = !swipe.dragging,
                             modifier = Modifier.graphicsLayer { translationX = swipe.offset.floatValue },
                             live = true,
+                            orderEnabled = open,
+                            grouped = grouped,
+                            onTasbihOrder = { together ->
+                                if (together != grouped) {
+                                    if (count in 1..98) pendingTasbihOrder = together else onTasbihOrder(together, count)
+                                }
+                            },
                             activateLabel = when {
                                 !canCount && !canAdvanceOnTap -> null
                                 canAdvanceOnTap -> "الانتقال إلى الذكر التالي"
@@ -372,6 +394,7 @@ import kotlin.math.sign
                             },
                             onActivate = ::activateDhikr,
                             sourceCountDescription = when {
+                                grouped -> "تُقال الأذكار الثلاثة معًا 33 مرة، ثم يُقال التهليل مرة واحدة فتتمّ المائة."
                                 entry.steps.isNotEmpty() -> "تُحسب الصيغ الأربع ذكرًا واحدًا: التسبيح 33، والتحميد 33، والتكبير 33، ثم التهليل مرة واحدة."
                                 entry.custom -> "العدد الافتراضي: " + latinNumber(entry.defaultCount)
                                 occurrence != null || (reminder != null && reminder.collection == null) -> "هدف التذكير: " + latinNumber(target) + ". يمكنك تغييره دون تعديل عدد التكرار الافتراضي للذكر."
@@ -397,16 +420,16 @@ import kotlin.math.sign
                                 contentDescription = if (canAdvanceOnTap) "الانتقال إلى الذكر التالي"
                                     else if (entry.steps.isNotEmpty()) "احتساب تكرار واحد للصيغة الحالية"
                                     else "احتساب قراءة واحدة لهذا الذكر"
-                                stateDescription = latinNumber(count) + " من " + latinNumber(target)
+                                stateDescription = latinNumber(ringCount) + " من " + latinNumber(ringTarget)
                                 liveRegion = LiveRegionMode.Polite
                             },
                             contentAlignment = Alignment.Center) {
-                            CounterRing(progress = (count.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f),
+                            CounterRing(progress = (ringCount.toFloat() / ringTarget.coerceAtLeast(1)).coerceIn(0f, 1f),
                                 color = p.primary, track = AdhkarRingTrack)
                             Column(Modifier.padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(latinNumber(count), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = p.forest)
+                                Text(latinNumber(ringCount), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = p.forest)
                             }
-                            Text("من " + latinNumber(target), Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+                            Text("من " + latinNumber(ringTarget), Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
                                 fontSize = 13.sp, color = p.muted)
                         }
                         CounterButton(icon = R.drawable.ic_adhkar_undo, description = "تراجع", enabled = canUndo,
@@ -448,6 +471,16 @@ import kotlin.math.sign
             // This dialog covers the page and its snackbars: messages raised while reading show here.
             SnackbarHost(snackbar, Modifier.fillMaxSize().wrapContentSize(Alignment.BottomCenter)
                 .navigationBarsPadding().padding(16.dp))
+        }
+        pendingTasbihOrder?.let { together ->
+            AlertDialog(onDismissRequest = { pendingTasbihOrder = null },
+                title = { Text("تغيير طريقة العدّ؟") },
+                text = { Text("سيبدأ عدّ هذا الذكر من الصفر.") },
+                confirmButton = { TextButton(onClick = {
+                    pendingTasbihOrder = null
+                    onTasbihOrder(together, count)
+                }) { Text("ابدأ من الصفر") } },
+                dismissButton = { TextButton(onClick = { pendingTasbihOrder = null }) { Text("إلغاء") } })
         }
         if (wordings) AppModalBottomSheet(onDismissRequest = { wordings = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.background) {
@@ -505,7 +538,7 @@ import kotlin.math.sign
             onDismiss = { raisingGoal = false })
         if (closingCard && closing != null) DhikrClosingCard(closing,
             readingTitle = reminder?.let { reminderTitle(it, state) }?.ifBlank { null } ?: entry.title,
-            onDone = { closingCard = false; onDismiss() }, onStay = { closingCard = false })
+            onDismiss = { closingCard = false })
     }
 }
 
@@ -523,6 +556,7 @@ private fun DhikrPage(
     showExplanation: Boolean = false, onToggleExplanation: () -> Unit = {},
     explanationRequester: BringIntoViewRequester? = null,
     onWordings: () -> Unit = {},
+    grouped: Boolean = false, orderEnabled: Boolean = true, onTasbihOrder: (Boolean) -> Unit = {},
 ) {
     val p = LocalAdhkarPalette.current
     // The compact citation stays beside the reading; the full source details are part of الشرح.
@@ -537,7 +571,7 @@ private fun DhikrPage(
     Column(modifier.fillMaxSize().background(p.background).then(activatePage).verticalScroll(scroll, enabled = scrollEnabled)
         .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(if (entry.id == DhikrCatalog.SALAH_HUNDRED_ID) 12.dp else 28.dp))
         // A Qur'an passage is typed as the mushaf prints it.
         val mushaf = if (entry.custom) null else MushafPassages.text(entry.id)
         if (entry.steps.isEmpty() && mushaf != null) {
@@ -553,27 +587,48 @@ private fun DhikrPage(
                 style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.ContentOrRtl),
                 modifier = Modifier.fillMaxWidth().then(activate).testTag("adhkar_reader_text"))
         } else {
+            if (entry.id == DhikrCatalog.SALAH_HUNDRED_ID) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth()) {
+                    listOf(true to "الأذكار معًا", false to "كلّ ذكر وحده").forEach { (together, label) ->
+                        FilterChip(selected = together == grouped, onClick = { onTasbihOrder(together) },
+                            enabled = orderEnabled, label = { Text(label) }, shape = RoundedCornerShape(50),
+                            leadingIcon = if (together == grouped) ({
+                                DhikrIcon(R.drawable.ic_adhkar_check, modifier = Modifier.size(16.dp))
+                            }) else null)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            val steps = entry.readingSteps(grouped)
+            val repetitions = if (grouped) count.coerceAtMost(99) / 3 + (count - 99).coerceAtLeast(0) else count
             var completedBefore = 0
             Column(Modifier.fillMaxWidth().then(activate).testTag("adhkar_reader_text"),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                entry.steps.forEach { step ->
-                    val stepCount = (count - completedBefore).coerceIn(0, step.repetitions)
-                    val activeStep = count in completedBefore until (completedBefore + step.repetitions)
+                steps.forEach { step ->
+                    val stepCount = (repetitions - completedBefore).coerceIn(0, step.repetitions)
+                    val activeStep = repetitions in completedBefore until (completedBefore + step.repetitions)
+                    completedBefore += step.repetitions
+                    if (grouped && !activeStep && !(complete && step == steps.last())) return@forEach
                     Surface(shape = RoundedCornerShape(18.dp),
                         color = if (activeStep) AdhkarTintedSurface else AdhkarSurface,
                         border = BorderStroke(1.dp, if (activeStep) p.primary else AdhkarBorder),
                         modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(step.text, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont,
+                            if (grouped && step == steps.last())
+                                Text("ختام المائة", color = p.primary, fontSize = 13.sp)
+                            // Wrap between the three invocations so «والله أكبر» stays together.
+                            val phrase = if (grouped && step == steps.first()) step.text
+                                .split(" وَ").joinToString(" وَ") { it.replace(' ', '\u00A0') } else step.text
+                            Text(phrase, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont,
                                 fontSize = if (activeStep) textSize.sp else 18.sp,
                                 lineHeight = if (activeStep) (textSize * 1.7f).sp else 30.sp,
-                                color = p.forest, textAlign = TextAlign.Right)
-                            Text((if (activeStep) "الآن · " else "") + step.label + " · " +
+                                color = p.forest, textAlign = if (grouped && step == steps.first()) TextAlign.Center else TextAlign.Right)
+                            if (!grouped) Text((if (activeStep) "الآن · " else "") + step.label + " · " +
                                 latinNumber(stepCount) + " من " + latinNumber(step.repetitions),
                                 color = if (activeStep) p.primary else p.muted, fontSize = 13.sp)
                         }
                     }
-                    completedBefore += step.repetitions
                 }
             }
         }

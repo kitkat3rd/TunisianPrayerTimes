@@ -37,7 +37,7 @@ class AdhkarClosingCardTest {
         restoration.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 AdhkarTheme {
-                    DhikrClosingCard(DhikrClosingKind.SALAWAT, "الصلاة على النبي ﷺ", {}, {}, date.value)
+                    DhikrClosingCard(DhikrClosingKind.SALAWAT, "الصلاة على النبي ﷺ", {}, date.value)
                 }
             }
         }
@@ -57,14 +57,13 @@ class AdhkarClosingCardTest {
         if (benefit.quran) compose.onNodeWithContentDescription(benefit.text).assertExists()
         else compose.onNodeWithText(benefit.text).assertExists()
         compose.onNodeWithText(benefit.reference).assertExists()
-        compose.onNodeWithTag("adhkar_closing_done").assertIsDisplayed()
-        compose.onNodeWithTag("adhkar_closing_stay").assertIsDisplayed()
+        compose.onNodeWithTag("adhkar_closing_done").assertIsDisplayed().assertTextEquals("إغلاق")
     }
 
     @Test fun weekdaySalawatCardNeverSelectsFridaysBenefit() {
         compose.setContent {
             AdhkarTheme {
-                DhikrClosingCard(DhikrClosingKind.SALAWAT, "الصلاة على النبي ﷺ", {}, {}, LocalDate.of(2026, 11, 7))
+                DhikrClosingCard(DhikrClosingKind.SALAWAT, "الصلاة على النبي ﷺ", {}, LocalDate.of(2026, 11, 7))
             }
         }
         val heading = compose.onNodeWithTag("adhkar_closing_reward_heading")
@@ -78,7 +77,7 @@ class AdhkarClosingCardTest {
         val reward = DhikrClosingTexts.rewardFor(date.toEpochDay(), 5)
         compose.setContent {
             AdhkarTheme {
-                DhikrClosingCard(DhikrClosingKind.REMINDER, "الاستغفار", {}, {}, date)
+                DhikrClosingCard(DhikrClosingKind.REMINDER, "الاستغفار", {}, date)
             }
         }
         compose.onNodeWithTag("adhkar_closing_reward_heading").assertTextEquals(

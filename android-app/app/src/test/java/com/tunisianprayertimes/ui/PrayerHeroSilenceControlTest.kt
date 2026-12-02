@@ -10,14 +10,18 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -45,8 +49,9 @@ class PrayerHeroSilenceControlTest {
     @get:Rule val compose = createComposeRule()
 
     private val context: Application get() = ApplicationProvider.getApplicationContext()
-    private val silenceLabel get() = context.getString(R.string.manual_silence_action_duration, formatCountdownRemaining(30 * 60_000L, 0L))
+    private val silenceLabel get() = context.getString(R.string.manual_silence_action_indefinite)
     private val unsilenceLabel get() = context.getString(R.string.manual_silence_action_stop)
+    private val buttonRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
 
     @Before
     fun setup() {
@@ -54,60 +59,53 @@ class PrayerHeroSilenceControlTest {
     }
 
     @Test
-    fun visibleActionNamesTheSelectedDurationAndUpdatesWhenSilenced() {
+    fun singleActionStartsAndEndsManualSilence() {
         var silenced by mutableStateOf(false)
         val changes = mutableListOf<Boolean>()
         compose.setContent {
             PrayerHeroSilenceControl(
-                silenced, if (silenced) unsilenceLabel else silenceLabel,
-                onClick = { silenced = !silenced; changes += silenced }, onChooseDuration = {},
+                silenced = silenced,
+                onClick = {
+                    silenced = !silenced
+                    changes += silenced
+                },
             )
         }
         val control = compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON)
-        control.assert(hasText(silenceLabel)).performClick()
-        control.assert(hasText(unsilenceLabel)).performClick()
+        control.assert(buttonRole).assertContentDescriptionEquals(silenceLabel).performClick()
+        control.assertContentDescriptionEquals(unsilenceLabel).performClick()
         assertEquals(listOf(true, false), changes)
     }
 
     @Test
-    fun choosingADurationDoesNotStartSilencing() {
-        var starts = 0
-        var choices = 0
-        compose.setContent { PrayerHeroSilenceControl(false, silenceLabel, { starts++ }, { choices++ }) }
-        compose.onNodeWithTag(TestTags.HERO_SILENCE_DURATION)
-            .assert(hasText(context.getString(R.string.manual_silence_change_duration)))
-            .assertContentDescriptionEquals(context.getString(R.string.manual_silence_choose_end)).performClick()
-        assertEquals(1, choices)
-        assertEquals(0, starts)
-        compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
-            .assert(hasText(silenceLabel))
+    fun longPressExplainsTheActionWithoutChangingTheSilenceState() {
+        var calls = 0
+        compose.setContent { HeroPreview(silenced = false, onManualSilenceClick = { calls++ }) }
+        compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON).performTouchInput { longClick() }
+        compose.onNodeWithText(silenceLabel).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, calls) }
     }
 
     @Test
-    fun activeSessionHasOneEndActionAndNoDurationEditor() {
-        compose.setContent { PrayerHeroSilenceControl(true, unsilenceLabel, {}, {}) }
-        compose.onNodeWithText(unsilenceLabel).assertIsDisplayed()
-        compose.onNodeWithTag(TestTags.HERO_SILENCE_DURATION).assertDoesNotExist()
-    }
-
-    @Test
-    fun defaultWidthActionAndVisibleDurationOptionFitOnOneRowInReadingOrder() {
+    fun heroHasOneTextlessActionBesideThePrayerHeading() {
         var silenced by mutableStateOf(false)
         compose.setContent { HeroPreview(silenced = silenced) }
         val action = compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON)
-        val actionBounds = action.assertIsDisplayed().assert(hasText(silenceLabel)).fetchSemanticsNode().boundsInRoot
+        val actionBounds = action.assertIsDisplayed().assertContentDescriptionEquals(silenceLabel).fetchSemanticsNode().boundsInRoot
         val timeBounds = compose.onNodeWithText("12:30", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val optionBounds = compose.onNodeWithTag(TestTags.HERO_SILENCE_DURATION).fetchSemanticsNode().boundsInRoot
         assertSkylineFillsCard()
-        assertTrue("Time is above the manual action", timeBounds.bottom <= actionBounds.top)
-        assertTrue("Primary action is first in RTL", actionBounds.left >= optionBounds.right)
-        assertTrue("Actions share a row", actionBounds.top < optionBounds.bottom && optionBounds.top < actionBounds.bottom)
+        assertTrue("The crescent sits to the left of the time", actionBounds.right <= timeBounds.left)
+        assertTrue("The crescent and time share a row", actionBounds.top < timeBounds.bottom && timeBounds.top < actionBounds.bottom)
+        compose.onNodeWithText(silenceLabel).assertDoesNotExist()
+        compose.onAllNodes(buttonRole).assertCountEquals(1)
+        compose.onAllNodesWithText("الصلاة القادمة", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("next_prayer_summary").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         compose.savePrayerHeroPreview("normal")
 
         compose.runOnIdle { silenced = true }
-        action.assert(hasText(unsilenceLabel))
+        action.assertContentDescriptionEquals(unsilenceLabel)
+        compose.onNodeWithText(unsilenceLabel).assertDoesNotExist()
+        compose.onAllNodes(buttonRole).assertCountEquals(1)
         compose.savePrayerHeroPreview("silenced")
     }
 
@@ -132,35 +130,30 @@ class PrayerHeroSilenceControlTest {
             .assert(hasText(gregorianDateLabel(prayerDay.minusDays(1)), substring = true))
             .assert(hasText(gregorianDateLabel(prayerDay), substring = true))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
-        compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON).assert(hasText(silenceLabel))
+        compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON).assertContentDescriptionEquals(silenceLabel)
     }
 
     @Test
-    fun pendingActionDisablesStartingAndChangingTheDuration() {
+    fun pendingActionDisablesTheButton() {
         var calls = 0
-        compose.setContent { PrayerHeroSilenceControl(false, silenceLabel, { calls++ }, { calls++ }, enabled = false) }
+        compose.setContent { PrayerHeroSilenceControl(false, onClick = { calls++ }, enabled = false) }
         compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON).assertIsNotEnabled().performClick()
-        compose.onNodeWithTag(TestTags.HERO_SILENCE_DURATION).assertIsNotEnabled().performClick()
         assertEquals(0, calls)
     }
 
     @Test
-    fun narrowRtlHeroWithLargeTextKeepsBothActionsReadableAndTappable() {
+    fun narrowRtlHeroWithLargeTextKeepsTheActionReadableAndTappable() {
         compose.setContent { HeroPreview(width = 254.dp, fontScale = 2f, silenced = false) }
         assertSkylineFillsCard()
         val control = compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON).assertIsDisplayed()
-        val options = compose.onNodeWithTag(TestTags.HERO_SILENCE_DURATION).assertIsDisplayed()
-        control.assert(hasText(silenceLabel))
-        options.assert(hasText(context.getString(R.string.manual_silence_change_duration)))
-        assertTrue("The duration editor flows below the primary action at narrow widths",
-            control.fetchSemanticsNode().boundsInRoot.bottom <= options.fetchSemanticsNode().boundsInRoot.top)
+        control.assertContentDescriptionEquals(silenceLabel)
         val card = compose.onNodeWithTag(TestTags.STATUS_CARD).fetchSemanticsNode().boundsInRoot
+        val bounds = control.fetchSemanticsNode().boundsInRoot
+        val heading = compose.onNodeWithTag("next_prayer_summary").fetchSemanticsNode().boundsInRoot
         val density = context.resources.displayMetrics.density
-        for (node in listOf(control, options)) {
-            val bounds = node.fetchSemanticsNode().boundsInRoot
-            assertTrue(card.contains(bounds.topLeft) && card.contains(bounds.bottomRight))
-            assertTrue(bounds.height >= 48 * density - 1 && bounds.width >= 48 * density - 1)
-        }
+        assertTrue(card.contains(bounds.topLeft) && card.contains(bounds.bottomRight))
+        assertTrue(bounds.height >= 48 * density - 1 && bounds.width >= 48 * density - 1)
+        assertTrue("The control moves below the heading on a narrow card at large text size", heading.bottom <= bounds.top)
         compose.savePrayerHeroPreview("large-text")
     }
 
@@ -173,7 +166,8 @@ class PrayerHeroSilenceControlTest {
     @Test
     fun browsingAnotherDateIdentifiesTheCountdownAsLive() {
         compose.setContent { HeroPreview(silenced = false, browsingAnotherDate = true) }
-        compose.onNodeWithText(context.getString(R.string.next_prayer_countdown_live_title)).assertIsDisplayed()
+        val remaining = formatCountdownRemaining(90 * 60_000L, 0L)
+        compose.onNodeWithText(context.getString(R.string.next_prayer_countdown_live_remaining, remaining)).assertIsDisplayed()
         compose.onNodeWithText("12:30", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -196,6 +190,7 @@ class PrayerHeroSilenceControlTest {
         countdown: NextPrayerCountdownInfo = NextPrayerCountdownInfo(
             Prayer.DHUHR, Instant.ofEpochMilli(now).plusSeconds(90 * 60L), Instant.ofEpochMilli(now).atZone(phoneZone).toLocalDate(), phoneZone,
         ),
+        onManualSilenceClick: () -> Unit = {},
     ) {
         PrayerHeroPreviewFrame(width, fontScale) {
             NextPrayerHeroCard(
@@ -213,9 +208,7 @@ class PrayerHeroSilenceControlTest {
                 configuredMode = AutomaticSilenceMode.TIME_ONLY,
                 setupIssues = emptyList(),
                 onRepairSilence = {},
-                manualActionLabel = if (silenced) unsilenceLabel else silenceLabel,
-                onChooseManualDuration = {},
-                onManualSilenceClick = {},
+                onManualSilenceClick = onManualSilenceClick,
             )
         }
     }

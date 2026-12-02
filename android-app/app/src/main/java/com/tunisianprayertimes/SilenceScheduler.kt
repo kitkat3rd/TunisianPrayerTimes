@@ -41,6 +41,7 @@ object SilenceScheduler {
     private const val ACTION_RESCHEDULE = "com.tunisianprayertimes.ACTION_RESCHEDULE"
     internal const val EXTRA_PRAYER = "extra_prayer"
     internal const val EXTRA_PRAYER_DAY = "extra_prayer_day"
+    internal const val EXTRA_TRIGGER_AT = "extra_silence_trigger_at"
 
     /** Four day slots per prayer and action (100–163), so the four scanned prayer days never share a code. */
     private const val SLOT_CODE_BASE = 100
@@ -208,7 +209,11 @@ object SilenceScheduler {
         now: Calendar = Calendar.getInstance().apply { timeInMillis = SilenceScheduler.now().toEpochMilli() },
         allowDelegationBridge: Boolean = true,
     ) {
-        if (!PrefsManager.isEnabled(context) || MosqueSilenceSettings.mode(context) == null) {
+        val enabled = PrefsManager.isEnabled(context)
+        val mode = MosqueSilenceSettings.mode(context)
+        SilenceDiagnostics.record(context, "schedule_start", "enabled" to enabled, "mode" to mode,
+            "evaluated_at_ms" to now.timeInMillis, "allow_delegation_bridge" to allowDelegationBridge)
+        if (!enabled || mode == null) {
             com.tunisianprayertimes.mosque.MosqueMetrics.scheduled(context, emptyList(), now.timeInMillis)
             cancelAll(context)
             return
@@ -232,13 +237,22 @@ object SilenceScheduler {
             armed += occurrence
             val start = window.start.toEpochMilli()
             val end = window.end.toEpochMilli()
+            if (nowMillis < end) SilenceDiagnostics.record(context, "scheduled_window", "prayer" to window.prayer,
+                "day" to window.prayerDay.toString(), "adhan_ms" to window.adhan.toEpochMilli(),
+                "observation_start_ms" to MosquePeriods.earlyStart(window).takeIf { MosqueSilenceSettings.combined(context) },
+                "start_ms" to start, "end_ms" to end,
+                "dismissed" to isDismissed(context, window.prayer, window.prayerDay, window))
             if (MosqueSilenceSettings.combined(context) && !isDismissed(context, window.prayer, window.prayerDay, window)) {
                 val early = MosquePeriods.earlyStart(window)
                 if (early > nowMillis && early < start) {
                     val alarms = context.getSystemService(AlarmManager::class.java)
-                    if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
-                        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, early,
-                            createPendingIntent(context, ACTION_MOSQUE_OBSERVE, window.prayer, window.prayerDay))
+                    if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+                        armPrayerAlarm(context, ACTION_MOSQUE_OBSERVE, window.prayer, window.prayerDay, early, "exact_idle") {
+                            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, early, it)
+                        }
+                    } else {
+                        recordUnarmed(context, ACTION_MOSQUE_OBSERVE, window.prayer, window.prayerDay, early)
+                    }
                 } else cancelPrayerAlarm(context, ACTION_MOSQUE_OBSERVE, window.prayer, window.prayerDay)
             } else cancelPrayerAlarm(context, ACTION_MOSQUE_OBSERVE, window.prayer, window.prayerDay)
             scheduleDelegationCheckIfNeeded(context, nowMillis, window)
@@ -288,6 +302,7 @@ object SilenceScheduler {
                 }
             } else {
                 Log.d(TAG, "Not in a window, but silence is on and the next window is imminent; keeping silence")
+                SilenceDiagnostics.record(context, "silence_kept", "reason" to "delegation_bridge")
             }
         }
 
@@ -297,6 +312,7 @@ object SilenceScheduler {
 
     @Synchronized
     fun cancelAll(context: Context) {
+        SilenceDiagnostics.record(context, "schedule_cancel_all")
         ActivePrayerDates.clearAll(context)
         com.tunisianprayertimes.mosque.MosqueMetrics.scheduled(context, emptyList(), now().toEpochMilli())
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -329,10 +345,13 @@ object SilenceScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
             Log.w(TAG, "Cannot schedule exact alarms - permission not granted, skipping $action for ${prayer.name}")
+            recordUnarmed(context, action, prayer, day, triggerAtMillis)
             return
         }
         val showIntent = MainActivityPendingIntents.silenceAlarmClock(context)
-        alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent), createPendingIntent(context, action, prayer, day))
+        armPrayerAlarm(context, action, prayer, day, triggerAtMillis, "alarm_clock") {
+            alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent), it)
+        }
     }
 
     /**
@@ -346,17 +365,16 @@ object SilenceScheduler {
             cancelPrayerAlarm(context, ACTION_DELEGATION_CHECK, window.prayer, window.prayerDay)
             return
         }
+        val triggerAtMillis = maxOf(adhan - TimeUnit.MINUTES.toMillis(DELEGATION_CHECK_LEAD_MINUTES), nowMillis)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
             Log.w(TAG, "Cannot schedule exact alarms - permission not granted, skipping location check for ${window.prayer}")
+            recordUnarmed(context, ACTION_DELEGATION_CHECK, window.prayer, window.prayerDay, triggerAtMillis)
             return
         }
-        val triggerAtMillis = maxOf(adhan - TimeUnit.MINUTES.toMillis(DELEGATION_CHECK_LEAD_MINUTES), nowMillis)
-        alarmManager.setExactAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            triggerAtMillis,
-            createPendingIntent(context, ACTION_DELEGATION_CHECK, window.prayer, window.prayerDay),
-        )
+        armPrayerAlarm(context, ACTION_DELEGATION_CHECK, window.prayer, window.prayerDay, triggerAtMillis, "exact_idle") {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, it)
+        }
     }
 
     /** 00:01 of D+1 in the place's zone, armed even when a day has no times (6.9). */
@@ -372,6 +390,8 @@ object SilenceScheduler {
             AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent),
             createReschedulePendingIntent(context, MIDNIGHT_RESCHEDULE_REQUEST_CODE),
         )
+        SilenceDiagnostics.record(context, "alarm_armed", "action" to ACTION_RESCHEDULE, "trigger_at_ms" to triggerAtMillis,
+            "method" to "alarm_clock", "request_code" to MIDNIGHT_RESCHEDULE_REQUEST_CODE)
     }
 
     private fun createReschedulePendingIntent(context: Context, requestCode: Int): PendingIntent {
@@ -394,6 +414,7 @@ object SilenceScheduler {
         val pendingIntent = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) ?: return
         (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pendingIntent)
         pendingIntent.cancel()
+        SilenceDiagnostics.record(context, "alarm_cancelled", "action" to action, "request_code" to requestCode)
     }
 
     private fun slot(day: LocalDate): Int = Math.floorMod(day.toEpochDay(), DAY_SLOTS.toLong()).toInt()
@@ -407,11 +428,30 @@ object SilenceScheduler {
         else -> error("no request code for $action")
     }
 
-    private fun createPendingIntent(context: Context, action: String, prayer: Prayer, day: LocalDate): PendingIntent {
+    private fun recordUnarmed(context: Context, action: String, prayer: Prayer, day: LocalDate, trigger: Long) {
+        SilenceDiagnostics.record(context, "alarm_not_armed", "action" to action, "prayer" to prayer,
+            "day" to day.toString(), "trigger_at_ms" to trigger, "reason" to "missing_exact_alarm_access")
+    }
+
+    private inline fun armPrayerAlarm(context: Context, action: String, prayer: Prayer, day: LocalDate,
+        trigger: Long, method: String, arm: (PendingIntent) -> Unit) {
+        val fields = arrayOf("action" to action, "prayer" to prayer, "day" to day.toString(),
+            "trigger_at_ms" to trigger, "method" to method, "request_code" to requestCode(action, prayer, slot(day)))
+        try {
+            arm(createPendingIntent(context, action, prayer, day, trigger))
+        } catch (error: RuntimeException) {
+            SilenceDiagnostics.record(context, "alarm_arm_failed", *fields, "error" to error.javaClass.simpleName)
+            throw error
+        }
+        SilenceDiagnostics.record(context, "alarm_armed", *fields)
+    }
+
+    private fun createPendingIntent(context: Context, action: String, prayer: Prayer, day: LocalDate, trigger: Long): PendingIntent {
         val intent = Intent(context, SilenceReceiver::class.java).apply {
             this.action = action
             putExtra(EXTRA_PRAYER, prayer.name)
             putExtra(EXTRA_PRAYER_DAY, day.toEpochDay())
+            putExtra(EXTRA_TRIGGER_AT, trigger)
         }
         return PendingIntent.getBroadcast(
             context,

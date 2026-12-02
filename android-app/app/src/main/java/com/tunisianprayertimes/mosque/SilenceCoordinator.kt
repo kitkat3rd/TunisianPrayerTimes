@@ -12,6 +12,7 @@ import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.SilenceModeController
+import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
 import java.util.UUID
@@ -113,6 +114,14 @@ object SilenceCoordinator {
             !prefs(context).getBoolean(key(owner, "blocked"), false) && ruleReady(context, owner)
     }
 
+    internal fun mosqueRuleStillActive(context: Context): Boolean {
+        if (!requested(context, SilenceOwner.MOSQUE)) return false
+        if (Build.VERSION.SDK_INT < 35) return true
+        val id = prefs(context).getString(key(SilenceOwner.MOSQUE, "id"), null) ?: return false
+        return runCatching { notifications(context).getAutomaticZenRuleState(id) == Condition.STATE_TRUE }
+            .getOrDefault(false)
+    }
+
     internal fun canRequest(context: Context, owner: SilenceOwner): Boolean = synchronized(serial) {
         !prefs(context).getBoolean(key(owner, "blocked"), false) && ruleReady(context, owner)
     }
@@ -126,11 +135,18 @@ object SilenceCoordinator {
 
     /** Journal first. FALSE is retryable after a failed Binder call. Unchanged TRUE never resets snooze. */
     internal fun set(context: Context, owner: SilenceOwner, desired: Boolean, pauseReason: AutomaticSilencePause? = null): Boolean = synchronized(serial) {
-        if (Build.VERSION.SDK_INT < 29 || !MosqueSilenceSettings.usesOwnedRules(context)) return@synchronized false
+        fun diagnostic(event: String, vararg fields: Pair<String, Any?>) =
+            SilenceDiagnostics.record(context, event, "owner" to owner, "desired" to desired, *fields)
+        if (owner == SilenceOwner.MOSQUE && !desired) MosqueVisitCheckpoint.clear(context)
+        if (Build.VERSION.SDK_INT < 29 || !MosqueSilenceSettings.usesOwnedRules(context)) {
+            if (desired) diagnostic("dnd_rule_rejected", "reason" to "owned_rules_unavailable")
+            return@synchronized false
+        }
         // Keep observation and expiry running, but do not silence an escalating awake check.
         if (desired && (owner == SilenceOwner.PRAYER || owner == SilenceOwner.MOSQUE) &&
             SilenceModeController.isAutoSilencePausedForAwakeCheck) {
             if (owner == SilenceOwner.MOSQUE) MosqueMetrics.flag(context, "pause_awake_check")
+            diagnostic("dnd_rule_paused", "reason" to AutomaticSilencePause.AWAKE_CHECK)
             observeSilenceSound(context) { rulePaused(context, owner, AutomaticSilencePause.AWAKE_CHECK) }
             return@synchronized true
         }
@@ -140,13 +156,18 @@ object SilenceCoordinator {
         if (desired && !old && (owner == SilenceOwner.PRAYER || owner == SilenceOwner.MOSQUE) &&
             AndroidAutoConnection.isProjected(context)) {
             if (owner == SilenceOwner.MOSQUE) MosqueMetrics.flag(context, "pause_android_auto")
+            diagnostic("dnd_rule_paused", "reason" to AutomaticSilencePause.ANDROID_AUTO)
             observeSilenceSound(context) { rulePaused(context, owner, AutomaticSilencePause.ANDROID_AUTO) }
             return@synchronized true
         }
         observeSilenceSound(context) { if (pauseReason == null) clearRulePause(owner) }
-        if (desired && (state.getBoolean(key(owner, "blocked"), false) || !ruleReady(context, owner))) return@synchronized false
+        if (desired && (state.getBoolean(key(owner, "blocked"), false) || !ruleReady(context, owner))) {
+            diagnostic("dnd_rule_rejected", "reason" to "blocked_or_not_ready")
+            return@synchronized false
+        }
         if (desired && old) {
             if (owner == SilenceOwner.MOSQUE && !MosqueSilenceMonitor.canActivateLocked(context, alreadyRequested = true)) {
+                diagnostic("dnd_rule_rejected", "reason" to "presence_recheck_failed")
                 set(context, owner, false)
                 return@synchronized false
             }
@@ -155,24 +176,37 @@ object SilenceCoordinator {
         // A failed release remains pending, independently of the logical request.
         val pending = state.getBoolean(key(owner, "release_pending"), false)
         if (!desired && !old && !pending) return@synchronized true
+        diagnostic("dnd_rule_requested", "was_requested" to old, "cleanup_pending" to pending, "pause_reason" to pauseReason)
         check(state.edit().putBoolean(key(owner, "desired"), desired)
             .putBoolean(key(owner, "release_pending"), !desired).commit())
         try {
-            val id = state.getString(key(owner, "id"), null) ?: return@synchronized !desired
+            val id = state.getString(key(owner, "id"), null)
+            if (id == null) {
+                diagnostic("dnd_rule_unavailable", "reason" to "missing_ownership")
+                return@synchronized !desired
+            }
             val rule = notifications(context).getAutomaticZenRule(id)
             if (rule == null) {
+                diagnostic("dnd_rule_unavailable", "reason" to "missing_android_rule")
                 state.edit().putBoolean(key(owner, "release_pending"), false).commit()
                 return@synchronized !desired
             }
             val uri = state.getString(key(owner, "uri"), null)?.let(Uri::parse)
-            if (rule.conditionId != uri || rule.configurationActivity != component(context)) return@synchronized false
+            if (rule.conditionId != uri || rule.configurationActivity != component(context)) {
+                diagnostic("dnd_rule_rejected", "reason" to "ownership_mismatch")
+                return@synchronized false
+            }
             // The journal already says TRUE here. A first platform request still requires a scheduled window.
             if (desired && owner == SilenceOwner.MOSQUE && !MosqueSilenceMonitor.canActivateLocked(context, alreadyRequested = false)) {
+                diagnostic("dnd_rule_rejected", "reason" to "no_current_eligible_visit")
                 state.edit().putBoolean(key(owner, "desired"), false).commit()
                 return@synchronized false
             }
+            SilenceDiagnostics.expectAudioChange()
             notifications(context).setAutomaticZenRuleState(id, Condition(requireNotNull(uri), context.getString(owner.title),
                 if (desired) Condition.STATE_TRUE else Condition.STATE_FALSE))
+            diagnostic("dnd_rule_write_returned")
+            SilenceDiagnostics.audioState(context, "dnd_rule_write_returned")
             observeSilenceSound(context) {
                 if (!desired && old && pauseReason != null) rulePaused(context, owner, pauseReason)
                 ruleWritten(context, owner, desired)
@@ -184,6 +218,7 @@ object SilenceCoordinator {
             if (!desired && owner != SilenceOwner.WAKE) state.edit().putBoolean(key(owner, "blocked"), false).commit()
             true
         } catch (failure: Exception) {
+            diagnostic("dnd_rule_write_failed", "error" to failure.javaClass.simpleName)
             // The Binder result may be unknown. Withdraw logical authority and retain cleanup
             // rather than reporting a confirmed app contribution that was never established.
             state.edit().putBoolean(key(owner, "desired"), false)
@@ -225,7 +260,12 @@ object SilenceCoordinator {
     }
     fun setWake(context: Context, enabled: Boolean) = synchronized(serial) { set(context, SilenceOwner.WAKE, enabled) }
     fun stopAutomaticForUser(context: Context): Boolean = synchronized(serial) {
-        SilenceScheduler.dismissCurrentWindows(context, SilenceScheduler.currentSilenceWindowPrayer(context))
+        val prayer = SilenceScheduler.currentSilenceWindowPrayer(context)
+        // Ending manual silence during early observation must not block the upcoming prayer.
+        if (prayer == null && MosqueSilenceSettings.combined(context) && !autoActive(context)) {
+            return@synchronized false
+        }
+        SilenceScheduler.dismissCurrentWindows(context, prayer)
         releaseAuto(context)
     }
     fun switchMode(context: Context, mode: AutomaticSilenceMode): Boolean = synchronized(serial) {
@@ -240,6 +280,8 @@ object SilenceCoordinator {
         val state = prefs(context)
         val owner = SilenceOwner.entries.firstOrNull { state.getString(key(it, "id"), null) == id } ?: return@synchronized
         val requested = state.getBoolean(key(owner, "desired"), false)
+        SilenceDiagnostics.record(context, "dnd_rule_status", "owner" to owner, "status" to status, "requested" to requested)
+        SilenceDiagnostics.audioState(context, "dnd_rule_status")
         if (owner == SilenceOwner.MOSQUE && status in 1..5) MosqueMetrics.flag(context, "android_status_$status")
         observeSilenceSound(context) { ruleStatus(context, owner, status) }
         // API 30 status values: enabled=1, disabled=2, removed=3; API 35 adds activated=4,
@@ -259,8 +301,7 @@ object SilenceCoordinator {
     fun recover(context: Context) = synchronized(serial) {
         if (!MosqueSilenceSettings.usesOwnedRules(context)) return@synchronized
         for (owner in SilenceOwner.entries) if (prefs(context).getBoolean(key(owner, "release_pending"), false)) set(context, owner, false)
-        // Process/boot recovery never restores old confirmed presence. A fresh, legal in-window
-        // user recheck is required after a lost active episode.
+        // A surviving mosque rule can stay on briefly while an allowed trigger rechecks the visit.
         MosqueSilenceMonitor.recoverLocked(context)
     }
 }

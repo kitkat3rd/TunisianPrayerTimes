@@ -100,8 +100,9 @@ internal object DetectionRecording {
         baseline?.cancel()
         baseline = null
         session?.let { id ->
-            SilenceWalkSensors.detach(c, id)
-            SilenceTraceStore.stop(c, id)
+            // The rule release reaches Android's ringer a moment later, so the recorder stays on for a
+            // few more seconds and closes the report with the settled state rather than a stale one.
+            SilenceWalkSensors.finish(c, id)
         }
         session = null
         sawVisit = false

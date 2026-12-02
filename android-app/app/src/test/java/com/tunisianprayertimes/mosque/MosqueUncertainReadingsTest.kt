@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.mosque
 
 import com.tunisianprayertimes.mosque.presence.AdaptiveObservation
+import com.tunisianprayertimes.mosque.presence.AdaptiveVisitDetector
 import com.tunisianprayertimes.mosque.presence.GeoPoint
 import com.tunisianprayertimes.mosque.presence.PresenceFix
 import com.tunisianprayertimes.mosque.presence.SilenceArea
@@ -30,6 +31,8 @@ class MosqueUncertainReadingsTest {
     /** One reading a second, offered to the engine the way the location service would deliver them. */
     private inner class Visit(private val area: SilenceArea, private val opens: Int = 0) {
         val samples = mutableListOf<Sample>()
+        /** One step a second while the visitor walks, which the replay turns into the motion sensor firing. */
+        private val steps = mutableListOf<Long>()
         var crossed = 0
             private set
         var leaving = 0
@@ -45,6 +48,7 @@ class MosqueUncertainReadingsTest {
             var x = from
             while (x < to) {
                 if (x >= 0 && crossed == 0) crossed = seconds
+                steps += seconds * 1_000L + 500
                 samples += Sample(x, jitter(seconds), accuracy)
                 x += 1.2
             }
@@ -60,18 +64,26 @@ class MosqueUncertainReadingsTest {
         fun walkOut(from: Double) = apply {
             leaving = seconds
             var x = from
-            while (x > -60) { x -= 1.2; samples += Sample(x, jitter(seconds), 5.0) }
+            while (x > -60) {
+                x -= 1.2
+                steps += seconds * 1_000L + 500
+                samples += Sample(x, jitter(seconds), 5.0)
+            }
         }
 
-        fun replay(coarseBalanced: Boolean = false, geofences: List<Pair<Long, Int>> = emptyList()): WalkReplay {
+        /** With [motionSensor] the phone has one, and it fires after eight steps in eight seconds while armed. */
+        fun replay(coarseBalanced: Boolean = false, geofences: List<Pair<Long, Int>> = emptyList(),
+            motionSensor: Boolean = false): WalkReplay {
             val shape = area.polygons.single()
             val fixes = samples.mapIndexed { second, s ->
                 val position = point(s.x, s.y)
                 val distance = shape.boundaryDistance(position)
                 RecordedWalk.Fix(second * 1_000L, position, s.accuracy, if (shape.contains(position)) -distance else distance)
             }
-            val walk = RecordedWalk(0, area, fixes, emptyList(), opens * 1_000L, Long.MAX_VALUE / 8, null, null)
-            return WalkReplay(walk, 27_000, geofences = geofences, coarseBalanced = coarseBalanced).run()
+            val walk = RecordedWalk(0, area, fixes, if (motionSensor) steps else emptyList(), opens * 1_000L,
+                Long.MAX_VALUE / 8, null, null)
+            val sensor = { engine: AdaptiveObservation, at: Long -> engine.motion(at); Unit }.takeIf { motionSensor }
+            return WalkReplay(walk, 27_000, sensor, geofences, coarseBalanced).run()
         }
     }
 
@@ -146,10 +158,12 @@ class MosqueUncertainReadingsTest {
 
     @Test fun aPhoneAlreadyIndoorsWhenMonitoringStartsIsFoundWithinAboutAMinute() {
         // Early for Friday prayer, or staying on between two prayers: nobody saw this visitor walk in. Beside a wall
-        // or in a small hall no reading is sure, but they keep landing well indoors, and that is enough.
-        for ((hall, seat, accuracy) in listOf(Triple(large, 36.0, 5.0), Triple(large, 36.0, 8.0), Triple(large, 33.0, 12.0),
-            Triple(large, 5.0, 5.0), Triple(large, 5.0, 8.0), Triple(small, 6.0, 5.0), Triple(small, 6.0, 12.0),
-            Triple(small, 4.0, 8.0))) for (coarse in listOf(false, true)) {
+        // or in a small hall no reading is sure, however good. During the hours of prayer it is enough that the
+        // phone's best guess stays inside the mosque.
+        for ((hall, seat, accuracy) in listOf(Triple(large, 36.0, 5.0), Triple(large, 36.0, 12.0), Triple(large, 36.0, 25.0),
+            Triple(large, 33.0, 18.0), Triple(large, 5.0, 8.0), Triple(large, 3.0, 12.0), Triple(large, 3.0, 18.0),
+            Triple(small, 6.0, 5.0), Triple(small, 6.0, 18.0), Triple(small, 6.0, 25.0), Triple(small, 4.0, 12.0)))
+            for (coarse in listOf(false, true)) {
             val visit = Visit(hall).readings(seat, 1_200, accuracy).walkOut(seat).readings(-60.0, 90)
             val replay = visit.replay(coarse)
             val name = "seated at $seat m, radius $accuracy m, coarse $coarse"
@@ -227,7 +241,87 @@ class MosqueUncertainReadingsTest {
         }
     }
 
-    @Test fun aReadingThatClaimsToBeAccurateIsBelieved() {
+    @Test fun aVisitorWhoseMotionSensorStaysSilentIsNotReleasedByReadingsThatJumpAcrossTheStreet() {
+        // The sensor fired on the walk in, so it works on this phone. Seated, it has been silent since. Readings
+        // that then stand 15 m beyond the wall, sure of it to 5 m, describe a walk nobody made.
+        for (coarse in listOf(false, true)) {
+            val visit = Visit(large).walkIn(15.0).readings(15.0, 300).readings(-15.0, 150, 5.0).readings(15.0, 180).walkOut(15.0)
+                .readings(-60.0, 90)
+            val replay = visit.replay(coarse, motionSensor = true)
+            assertSilentThroughout("coarse $coarse", visit, replay)
+            assertEquals(replay.describe(), 2, replay.changes.size)
+        }
+    }
+
+    @Test fun theSilenceOfTheMotionSensorHoldsAReleaseForThreeMinutesAndNoLonger() {
+        // The same readings, kept up for ten minutes. A sensor can miss a walk, so after three minutes they win.
+        val visit = Visit(large).walkIn(15.0).readings(15.0, 300).readings(-15.0, 600, 5.0)
+        val replay = visit.replay(motionSensor = true)
+        val jumped = (visit.samples.size - 600) * 1_000L
+        assertEquals(replay.describe(), 2, replay.changes.size)
+        val released = replay.changes.last().at - jumped
+        assertTrue("released $released ms after the readings jumped (${replay.describe()})", released in 180_000L..215_000L)
+    }
+
+    @Test fun motionEvidenceCountsOnlyFromASensorThatHasBeenHeardAndIsArmed() {
+        fun seated(): AdaptiveObservation {
+            val observation = AdaptiveObservation(listOf(large), 0)
+            observation.period(true, 0)
+            observation.start(0)
+            for (at in listOf(1_000L, 9_000L, 17_000L, 47_000L)) {
+                assertTrue(observation.observe(PresenceFix(point(20.0, 0.0), 5.0, at), at))
+            }
+            assertTrue(observation.desired)
+            return observation
+        }
+        /** Thirty metres beyond the wall from 60 s on, a reading every two seconds. Returns when silence ended. */
+        fun AdaptiveObservation.releasedAt(during: (Long) -> Unit = {}): Long? {
+            for (at in 60_000L..300_000L step 2_000L) {
+                during(at)
+                assertTrue(observe(PresenceFix(point(-30.0, 0.0), 5.0, at), at))
+                if (!desired) return at
+            }
+            return null
+        }
+        // No sensor, or one that has never fired here: twenty seconds standing clear end the visit, as ever.
+        assertEquals(80_000L, seated().releasedAt())
+        assertEquals(80_000L, seated().also { it.motionWatched(true, 48_000) }.releasedAt())
+        // Heard earlier, armed since before the last reading indoors, and silent: three minutes.
+        val still = seated().also { it.motion(48_000); it.motionWatched(true, 49_000) }
+        assertTrue(still.observe(PresenceFix(point(20.0, 0.0), 5.0, 50_000), 50_000))
+        assertEquals(240_000L, still.releasedAt())
+        // It fires while the readings stand outside: the visitor is walking, and the readings are believed.
+        val walking = seated().also { it.motion(48_000); it.motionWatched(true, 49_000) }
+        assertTrue(walking.observe(PresenceFix(point(20.0, 0.0), 5.0, 50_000), 50_000))
+        assertEquals(90_000L, walking.releasedAt { at -> if (at == 90_000L) walking.motion(at) })
+        // Armed only after the last reading indoors: it was not listening when the visitor could have left.
+        val late = seated().also { it.motion(48_000) }
+        assertEquals(80_000L, late.releasedAt { at -> if (at == 60_000L) late.motionWatched(true, at) })
+    }
+
+    @Test fun aWalkOutThatTheReadingsFollowNeedsNoWordFromTheMotionSensor() {
+        // Heard earlier, armed and silent now, as a sensor that misses this walk would be. The readings cross the
+        // wall step by step, and that is seen, not inferred.
+        val observation = AdaptiveObservation(listOf(large), 0)
+        observation.period(true, 0)
+        observation.start(0)
+        observation.motion(500)
+        observation.motionWatched(true, 600)
+        var at = 1_000L
+        fun reading(x: Double) {
+            assertTrue(observation.observe(PresenceFix(point(x, 0.0), 5.0, at), at))
+            at += 2_000L
+        }
+        repeat(30) { reading(15.0) }
+        assertTrue(observation.desired)
+        var x = 15.0
+        while (x > -20 && observation.desired) { x -= 2.4; reading(x) }
+        assertFalse(observation.desired)
+        assertEquals(AdaptiveVisitDetector.Departure.WALKED_OUT, observation.detector.departureOnLastFix)
+        assertTrue("released $x m from the wall", x > -15)
+    }
+
+    @Test fun aReadingThatClaimsToBeAccurateIsBelievedOnAPhoneWithoutAMotionSensor() {
         // Fifteen metres beyond the wall and sure of it to 5 m. Nothing in the readings tells this from the truth.
         val visit = Visit(large).walkIn(15.0).readings(15.0, 300).readings(-15.0, 180, 5.0).readings(15.0, 180).walkOut(15.0)
         val replay = visit.replay()

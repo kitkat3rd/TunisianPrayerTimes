@@ -44,6 +44,7 @@ class SilenceGuardService : Service() {
                 } catch (e: Exception) {
                     pendingStarts--
                     Log.w(TAG, "Failed to start foreground service", e)
+                    SilenceDiagnostics.record(context, "silence_guard_start_failed", "error" to e.javaClass.simpleName)
                 }
             }
         }
@@ -80,6 +81,7 @@ class SilenceGuardService : Service() {
             startForeground(NOTIFICATION_ID, buildNotification())
         }
         Log.d(TAG, "Guard service started")
+        SilenceDiagnostics.record(this, "silence_guard_started")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -93,6 +95,11 @@ class SilenceGuardService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        SilenceDiagnostics.record(this, "silence_guard_stopped")
+        super.onDestroy()
+    }
 
     private fun createChannel() {
         val channel = NotificationChannel(
@@ -108,8 +115,7 @@ class SilenceGuardService : Service() {
 
     private fun buildNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setColor(notificationAccent())
-            .setSmallIcon(R.drawable.mosque_silhouette)
+            .setNotificationAppearance(this, R.drawable.mosque_silhouette)
             .setContentTitle(getString(R.string.guard_notification_title))
             .setContentText(getString(R.string.guard_notification_text))
             .setContentIntent(MainActivityPendingIntents.silenceGuard(this))

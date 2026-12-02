@@ -64,7 +64,7 @@ internal object PrayerReminderAccess {
             }
         }
         if (DeathReminder.notificationsRequested(context)) {
-            notifications(R.string.access_death_reminder, listOf(DeathReminder.CHANNEL_ID to R.string.access_death_reminder))
+            notifications(R.string.advise_me, listOf(DeathReminder.CHANNEL_ID to R.string.advise_me))
         }
         if (HifzReminder.hasConfiguredNotification(context)) {
             notifications(R.string.access_hifz_reminder, listOf(HifzReminder.CHANNEL_ID to R.string.access_hifz_reminder))

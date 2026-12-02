@@ -59,6 +59,9 @@
     <string name="mosque_location_settings">تشغيل موقع الهاتف</string>
     <string name="mosque_app_settings">إعدادات التطبيق والبطارية</string>
     <string name="mosque_battery_guidance_title">متابعة المسجد في الخلفية</string>
+    <string name="mosque_background_autostart">التشغيل التلقائي في الخلفية</string>
+    <string name="mosque_background_autostart_help">فعّل «%1$s» في قائمة شاومي حتى تبدأ متابعة المسجد عند موعد الصلاة وبعد تحديث التطبيق.</string>
+    <string name="mosque_android_permissions_ready">أذونات أندرويد المطلوبة مكتملة.</string>
     <string name="mosque_battery_guidance_body">لتستمرّ متابعة المسجد عند إغلاق الشاشة، اختر «السماح بالنشاط في الخلفية» أو «بلا قيود» في إعدادات بطارية التطبيق إن وُجد هذا الخيار.\n\nفي بعض الهواتف، ستجده ضمن «البطارية» ثم «إدارة بطارية التطبيقات»، حتى لو سبق أن سمحت للتطبيق بالعمل في الخلفية.</string>
     <string name="mosque_interruption_title">توقّفت متابعة موقع المسجد</string>
     <string name="mosque_interruption_during_search">توقّفت المتابعة قبل تأكيد وصولك.</string>

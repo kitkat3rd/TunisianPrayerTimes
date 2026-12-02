@@ -21,6 +21,8 @@ internal fun mosqueWakeCircles(areas: List<SilenceArea>): List<MosqueWakeCircle>
                 val (east, north) = project(vertex, center)
                 hypot(east, north)
             }
-            MosqueWakeCircle(center, maxOf(100.0, outerRadius + 30.0).toFloat())
+            // Give an ordinary walking approach about two minutes of lead even at the
+            // farthest corner. Only the much smaller polygon can establish presence.
+            MosqueWakeCircle(center, maxOf(220.0, outerRadius + 180.0).toFloat())
         }
     }

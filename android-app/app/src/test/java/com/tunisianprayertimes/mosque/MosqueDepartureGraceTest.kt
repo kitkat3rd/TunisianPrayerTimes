@@ -57,6 +57,10 @@ abstract class MosqueGraceFixture {
     private var acceptedGeneration: Long? = null
 
     @Before fun prepareMosque() {
+        // Saving the first area legitimately rechecks an active prayer. Set the test
+        // clock before setup, so the machine's current prayer cannot create a second visit.
+        wall = Instant.parse("2026-06-01T00:00:00Z")
+        SilenceScheduler.clock = { wall }
         SharedAndroid.init(context)
         PrefsManager.markFirstLaunchDone(context)
         PrefsManager.setEnabled(context, true)

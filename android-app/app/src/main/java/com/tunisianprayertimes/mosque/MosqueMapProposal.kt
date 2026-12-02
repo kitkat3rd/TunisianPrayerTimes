@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.BuildConfig
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.mosque.presence.GeoPoint
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import kotlin.math.cos
@@ -53,6 +54,7 @@ private fun shapes(g: JSONObject?): List<SilencePolygon> {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MapProposalForm(
     initialKind: String,
@@ -124,7 +126,7 @@ internal fun MapProposalForm(
         }
         if (reference.isNotEmpty()) Text(stringResource(R.string.mr_compare))
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(
             !full,
             { full = false },
@@ -330,42 +332,44 @@ internal fun ReportPreview(data: JSONObject) {
                 if (question == "window_v1") R.array.mr_survey_answers else R.array.mr_answers
             )
         val codes = if (question == "window_v1") surveyAnswers else outcomes
-        Text(
-            labels.getOrNull(codes.indexOf(f.optString("answer")))
-                ?: stringResource(R.string.mr_field)
-        )
-        if (f.has("detail")) {
-            val detail = f.getString("detail")
-            val display =
-                when {
-                    detail in places ->
-                        stringArrayResource(R.array.mr_places)[places.indexOf(detail)]
-                    detail in durations ->
-                        stringArrayResource(R.array.mr_durations)[durations.indexOf(detail)]
-                    detail == "yes" -> "نعم"
-                    else -> "لا"
-                }
-            Text(display)
-        }
-        prayerLabels[f.optString("prayer")]?.let { Text(it) }
-        f.optJSONObject("technical")?.let { technical ->
-            Text(stringResource(R.string.mr_technical))
-            if (technical.has("started")) Text("بدأ رصد الموقع")
-            if (technical.has("activation_ok")) Text("قَبِل أندرويد طلب الكتم")
-            if (technical.has("activation_failed")) Text("تعذّر تفعيل الكتم")
-            if (technical.has("release_overdue")) Text("تأخّرت استعادة الصوت")
-            if (technical.has("field_entry")) Text("سُجّل الدخول")
-            if (technical.has("field_exit")) Text("سُجّل الخروج")
-            if (technical.has("field_pass")) Text("سُجّل المرور بجانب المسجد")
-            var expanded by rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { expanded = !expanded }) {
-                Text(stringResource(R.string.mr_values))
-            }
-            if (expanded)
-                for (k in technical.keys().asSequence().sorted()) Text(
-                    k + " · " + technical.getInt(k),
-                    style = MaterialTheme.typography.bodySmall,
+        PrayerSettingsGroup {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    labels.getOrNull(codes.indexOf(f.optString("answer")))
+                        ?: stringResource(R.string.mr_field),
+                    style = MaterialTheme.typography.titleMedium,
                 )
+                if (f.has("detail")) {
+                    val detail = f.getString("detail")
+                    val display =
+                        when {
+                            detail in places ->
+                                stringArrayResource(R.array.mr_places)[places.indexOf(detail)]
+                            detail in durations ->
+                                stringArrayResource(R.array.mr_durations)[durations.indexOf(detail)]
+                            detail == "yes" -> "نعم"
+                            else -> "لا"
+                        }
+                    Text(display)
+                }
+                prayerLabels[f.optString("prayer")]?.let { Text(it) }
+                f.optJSONObject("technical")?.let { technical ->
+                    Text(stringResource(R.string.mr_technical))
+                    if (technical.has("started")) Text("بدأ رصد الموقع")
+                    if (technical.has("activation_ok")) Text("قَبِل أندرويد طلب الكتم")
+                    if (technical.has("activation_failed")) Text("تعذّر تفعيل الكتم")
+                    if (technical.has("release_overdue")) Text("تأخّرت استعادة الصوت")
+                    var expanded by rememberSaveable { mutableStateOf(false) }
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(stringResource(R.string.mr_values))
+                    }
+                    if (expanded)
+                        for (k in technical.keys().asSequence().sorted()) Text(
+                            k + " · " + technical.getInt(k),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                }
+            }
         }
     } else {
         val c = LocalContext.current

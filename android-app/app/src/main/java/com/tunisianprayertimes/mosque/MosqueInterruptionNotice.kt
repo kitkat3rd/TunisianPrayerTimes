@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.mosque
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceAccessSettings
 import com.tunisianprayertimes.ui.AppInfoButton
+import com.tunisianprayertimes.ui.PrayerSettingsDivider
 import com.tunisianprayertimes.ui.PrayerSettingsLink
 import com.tunisianprayertimes.ui.gregorianDateLabel
 import com.tunisianprayertimes.wake.displayName
@@ -109,8 +112,31 @@ internal fun MosqueBatteryGuidanceNotice(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun MosqueBackgroundBatteryLink() {
+internal fun rememberMosqueAutostartPage(): Intent? {
     val context = LocalContext.current
+    return remember(context) { SilenceAccessSettings.backgroundAutostartPage(context) }
+}
+
+@Composable
+internal fun MosqueBackgroundSettingsLinks(autostart: Intent? = rememberMosqueAutostartPage()) {
+    val context = LocalContext.current
+    if (autostart != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PrayerSettingsLink(
+                title = stringResource(R.string.mosque_background_autostart),
+                onClick = {
+                    acknowledgeBatteryGuidance(context)
+                    SilenceAccessSettings.openAppSettingsPage(context, autostart)
+                },
+                modifier = Modifier.weight(1f),
+            )
+            AppInfoButton(
+                title = stringResource(R.string.mosque_background_autostart),
+                text = stringResource(R.string.mosque_background_autostart_help, stringResource(R.string.app_name)),
+            )
+        }
+        PrayerSettingsDivider()
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         PrayerSettingsLink(
             title = stringResource(R.string.mosque_interruption_battery_action),
@@ -147,6 +173,6 @@ private fun MosqueBatteryNoticeCard(
             if (occasion.isNotEmpty()) Text(occasion, style = MaterialTheme.typography.labelMedium)
             if (message != null) Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(end = 8.dp))
         }
-        MosqueBackgroundBatteryLink()
+        MosqueBackgroundSettingsLinks()
     }
 }

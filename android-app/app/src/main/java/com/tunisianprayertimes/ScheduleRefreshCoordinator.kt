@@ -57,7 +57,7 @@ object ScheduleRefreshCoordinator {
             runCatching { com.tunisianprayertimes.fasting.FastingReminder.refresh(appContext) }
                 .onFailure { Log.w("ScheduleRefresh", "Could not restore the fasting reminder", it) }
             com.tunisianprayertimes.worship.WorshipReminder.refreshAll(appContext)
-            // «ذكر الموت» keeps out of prayer times: it moves with them too.
+            // «انصحني» keeps out of prayer times: it moves with them too.
             runCatching { com.tunisianprayertimes.remembrance.DeathReminder.refresh(appContext) }
                 .onFailure { Log.w("ScheduleRefresh", "Could not restore the remembrance reminder", it) }
             // The adhans come at the prayer times, whether or not the silence is on.
@@ -67,18 +67,23 @@ object ScheduleRefreshCoordinator {
 
         SilenceVerifyWorker.reconcileSchedule(appContext)
         if (!PrefsManager.isEnabled(appContext)) {
+            SilenceDiagnostics.record(appContext, "schedule_refresh_skipped", "reason" to RESULT_DISABLED)
             SilenceScheduler.cancelAll(appContext)
             SilenceGuardService.stop(appContext)
             return RESULT_DISABLED
         }
 
         if (!hasSilencePermissions(appContext)) {
+            SilenceDiagnostics.record(appContext, "schedule_refresh_skipped", "reason" to RESULT_PERMISSION_MISSING,
+                "dnd_access" to appContext.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted,
+                "exact_alarm_access" to hasExactAlarmPermission(appContext))
             SilenceScheduler.cancelAll(appContext)
             SilenceGuardService.stop(appContext)
             return RESULT_PERMISSION_MISSING
         }
 
         if (skipWhileManualSilence && PrefsManager.isManualSilenceActive(appContext)) {
+            SilenceDiagnostics.record(appContext, "schedule_refresh_skipped", "reason" to RESULT_MANUAL_ACTIVE)
             SilenceGuardService.stopIfNotNeeded(appContext)
             return RESULT_MANUAL_ACTIVE
         }

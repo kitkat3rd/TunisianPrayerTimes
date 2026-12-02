@@ -165,25 +165,34 @@ class AdaptiveApproachSamplingTest {
         assertTrue("a quarter of the time in the long run, in fact $late ms of the last half hour", late in 240_000L..540_000L)
     }
 
-    @Test fun aCentreIndoorsWithNoSignOfAWalkGetsOneShortCloserLook() {
+    @Test fun aCentreIndoorsWithNoSignOfAWalkGetsACloserLookAndIsAVisitOnlyIfItStaysIndoors() {
         val m = resting()
         // No reading of the last five minutes shows how the phone came to be two metres across the wall.
         m.fix(400_000, -2.0, 7.0)
         assertEquals(Sampling.PRECISE, m.sampling)
         assertEquals(430_000L, m.requestEnd)
         assertFalse(m.desired)
+        // Half a minute there is not yet a visit.
         for (at in 402_000L..428_000L step 2_000L) {
             m.fix(at, -2.0, 7.0)
             assertFalse(m.desired)
         }
         m.tick(430_000)
         assertEquals(Sampling.BALANCED, m.sampling)
-        for (at in 460_000L..1_000_000L step 30_000L) {
-            m.fix(at, -2.0, 7.0)
-            assertEquals("lingering at $at", Sampling.BALANCED, m.sampling)
-            assertFalse(m.desired)
+        m.fix(460_000, -2.0, 7.0)
+        assertFalse(m.desired)
+        // A minute and a half is: during the hours of prayer the phone's best guess has stayed inside the mosque.
+        m.fix(490_000, -2.0, 7.0)
+        assertEquals(AdaptiveVisitDetector.Arrival.INSIDE, m.detector.arrival)
+        assertTrue(m.desired)
+
+        // One centre back outside the wall in that time, and the count starts again.
+        val wavering = resting()
+        for (at in 400_000L..1_000_000L step 30_000L) {
+            wavering.fix(at, if (at % 120_000L == 40_000L) 2.0 else -2.0, 7.0)
+            assertFalse("wavering at $at", wavering.desired)
         }
-        assertNull(m.detector.arrival)
+        assertNull(wavering.detector.arrival)
     }
 
     @Test fun aCentreIndoorsMinutesAfterThePhoneWasSeenOutsideIsAWalkInThatFellBetweenTwoLooks() {

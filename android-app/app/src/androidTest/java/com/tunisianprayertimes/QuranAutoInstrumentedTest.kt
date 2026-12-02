@@ -2,17 +2,18 @@ package com.tunisianprayertimes
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
+import android.service.media.MediaBrowserService
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tunisianprayertimes.quran.audio.QuranAudioController
 import com.tunisianprayertimes.quran.audio.QuranAutoBrowse
-import com.tunisianprayertimes.quran.audio.QuranAutoBrowserService
 import com.tunisianprayertimes.quran.audio.QuranAutoStore
 import com.tunisianprayertimes.quran.assets.QuranAssets
 import java.util.concurrent.CountDownLatch
@@ -189,7 +190,7 @@ class QuranAutoInstrumentedTest {
         val connectionError = AtomicReference<String>()
         lateinit var browser: MediaBrowser
         instrumentation.runOnMainSync {
-            browser = MediaBrowser(context, ComponentName(context, QuranAutoBrowserService::class.java),
+            browser = MediaBrowser(context, findQuranAutoBrowser(context),
                 object : MediaBrowser.ConnectionCallback() {
                     override fun onConnected() { connected.countDown() }
                     override fun onConnectionFailed() { connectionError.set("connection failed"); connected.countDown() }
@@ -218,4 +219,10 @@ class QuranAutoInstrumentedTest {
         assertTrue("No children loaded for $parentId", loaded.await(15, TimeUnit.SECONDS))
         return items.get()
     }
+}
+
+internal fun findQuranAutoBrowser(context: Context): ComponentName {
+    val intent = Intent(MediaBrowserService.SERVICE_INTERFACE).setPackage(context.packageName)
+    val service = context.packageManager.queryIntentServices(intent, 0).single().serviceInfo
+    return ComponentName(service.packageName, service.name)
 }

@@ -19,7 +19,7 @@ import com.tunisianprayertimes.access.ReminderAccessChanges
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
 import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.postReminderIfAllowed
-import com.tunisianprayertimes.notificationAccent
+import com.tunisianprayertimes.setNotificationAppearance
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -142,8 +142,7 @@ internal enum class WorshipReminder(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val end = clock.format(windowEnd.atZone(ZoneId.systemDefault()))
         val reminder = NotificationCompat.Builder(context, channelId)
-            .setColor(context.notificationAccent())
-            .setSmallIcon(icon)
+            .setNotificationAppearance(context, icon)
             .setContentTitle(channelName)
             .setContentText(context.getString(message, end))
             .setContentIntent(open)

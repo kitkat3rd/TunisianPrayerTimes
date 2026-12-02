@@ -64,6 +64,7 @@ class PrayerTabSettingsSheetTest {
         place: PrayerPlace,
         access: PrayerSettingsAccess = PrayerSettingsAccess(true, true, false, false),
         fontScale: Float = 1f,
+        onOpenManualSilence: () -> Unit = {},
         onBackgroundTravelChange: (Boolean) -> Unit = {},
     ) {
         RuntimeEnvironment.setFontScale(fontScale)
@@ -83,6 +84,7 @@ class PrayerTabSettingsSheetTest {
                         onTimesChanged = {},
                         autoSilenceEnabled = true,
                         onAutoSilenceChange = {},
+                        onOpenManualSilence = onOpenManualSilence,
                         callEndVibrationEnabled = true,
                         onCallEndVibrationChange = {},
                         autoLocationEnabled = autoLocation,
@@ -99,6 +101,16 @@ class PrayerTabSettingsSheetTest {
     }
 
     private fun row(id: Int) = compose.onNodeWithText(context.getString(id))
+
+    @Test
+    fun manualSilenceOptionsAreReachableFromPrayerSettings() {
+        var opened = false
+        showSettings(tunis, onOpenManualSilence = { opened = true })
+
+        row(R.string.manual_silence_title).performScrollTo().assertIsDisplayed().performClick()
+
+        compose.runOnIdle { assertTrue(opened) }
+    }
 
     @Test
     fun appearanceChoicesFitAtLargeArabicTextAndSwitchTheLauncher() {

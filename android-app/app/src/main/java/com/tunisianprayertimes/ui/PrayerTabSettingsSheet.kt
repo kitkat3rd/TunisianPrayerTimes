@@ -117,6 +117,7 @@ internal fun PrayerTabSettingsSheet(
     onTimesChanged: () -> Unit,
     autoSilenceEnabled: Boolean,
     onAutoSilenceChange: (Boolean) -> Unit,
+    onOpenManualSilence: () -> Unit,
     callEndVibrationEnabled: Boolean,
     onCallEndVibrationChange: (Boolean) -> Unit,
     autoLocationEnabled: Boolean,
@@ -229,6 +230,11 @@ internal fun PrayerTabSettingsSheet(
                                 null -> null
                             },
                             onClick = { context.startActivity(Intent(context, MosqueSettingsActivity::class.java)) },
+                        )
+                        PrayerSettingsDivider()
+                        PrayerSettingsLink(
+                            title = stringResource(R.string.manual_silence_title),
+                            onClick = onOpenManualSilence,
                         )
                         PrayerSettingsDivider()
                         PrayerSettingsLink(title = stringResource(R.string.mr_feedback), onClick = {

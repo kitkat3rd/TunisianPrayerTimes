@@ -90,6 +90,7 @@ internal class WalkReplay(
     private val motionSensor: ((AdaptiveObservation, Long) -> Unit)? = null,
     private val geofences: List<Pair<Long, Int>> = emptyList(),
     private val coarseBalanced: Boolean = false,
+    private val visitBalancedIntervalMillis: Long = balancedIntervalMillis,
 ) {
     class Change(val at: Long, val silent: Boolean, val state: String)
 
@@ -174,15 +175,18 @@ internal class WalkReplay(
                     engine.period(active, clock)
                 }
                 engine.detector.pastScheduledEnd = active && clock >= walk.windowEnd
-                // Steps reach the app through the wake-up motion sensor only while it is armed.
+                // The service arms the wake-up motion sensor while the engine asks for it, and again half a
+                // minute after it has fired. Steps reach the app only while it is armed.
+                var armed = motionSensor != null && engine.watchesMotion && clock >= motionArmedAt
+                if (motionSensor != null) engine.motionWatched(armed, clock)
                 while (nextStep < walk.steps.size && walk.steps[nextStep] <= clock) {
                     val step = walk.steps[nextStep++]
                     stepWindow.addLast(step)
                     while (stepWindow.first() < step - 8_000) stepWindow.removeFirst()
-                    if (motionSensor != null && engine.sampling != Sampling.PRECISE && stepWindow.size >= 8 &&
-                        clock >= motionArmedAt) {
+                    if (motionSensor != null && armed && stepWindow.size >= 8) {
                         motionSensor.invoke(engine, clock)
-                        motionArmedAt = clock + 5_000
+                        motionArmedAt = clock + 30_000
+                        armed = false
                         settle(clock)
                     }
                 }
@@ -211,7 +215,7 @@ internal class WalkReplay(
             val interval = when (engine.sampling) {
                 Sampling.PARKED -> continue
                 Sampling.PRECISE -> 1_800L
-                Sampling.BALANCED -> balancedIntervalMillis
+                Sampling.BALANCED -> if (engine.detector.confirmedAreaId != null) visitBalancedIntervalMillis else balancedIntervalMillis
             }
             val due = if (firstOfRequest) fix.at >= requestedAt + 200 else fix.at - lastDelivered >= interval
             if (!due) continue

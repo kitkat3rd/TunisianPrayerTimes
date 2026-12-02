@@ -50,9 +50,6 @@ class MosqueMetricsTest {
         )
         store.clearMetrics()
         store.db.execSQL("DELETE FROM local")
-        assertTrue(
-            MosqueReportStore.permitted(c) || BuildConfig.MOSQUE_REPORT_CHANNEL == "production"
-        )
     }
 
     @Test
@@ -118,6 +115,9 @@ class MosqueMetricsTest {
 
     @Test
     fun defaultsAndExplicitChoice() {
+        assertTrue(PrefsManager.isFirstRunSilencePending(c))
+        assertFalse(MosqueReportStore.enabled(c))
+        PrefsManager.finishFirstRunSilenceOffer(c)
         assertEquals(
             BuildConfig.MOSQUE_REPORT_CHANNEL in setOf("dev", "beta"),
             MosqueReportStore.enabled(c),

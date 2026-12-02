@@ -16,7 +16,7 @@ import com.tunisianprayertimes.ui.DeathRemembranceNoticeCard
 import java.util.Locale
 
 /**
- * The reminder's notification opens the day's «ذكر الموت» here, as a card over whatever was on screen, so reading it
+ * The reminder's notification opens the day's advice here, as a card over whatever was on screen, so reading it
  * does not take the reader into the app. Its own task, left out of recents, so closing it returns to where they were.
  */
 class DeathRemembranceActivity : AppCompatActivity() {
@@ -60,11 +60,9 @@ class DeathRemembranceActivity : AppCompatActivity() {
         const val EXTRA_EPOCH_DAY = "com.tunisianprayertimes.remembrance.EPOCH_DAY"
 
         private fun readingFrom(intent: Intent): DeathRemembranceTexts.Remembrance? {
-            val readings = DeathRemembranceTexts.ALL
-            intent.getStringExtra(EXTRA_READING_ID)?.let { id -> return readings.find { it.id == id } }
-            // Older notifications carried only the date of their reading in the original 28-day rotation.
+            intent.getStringExtra(EXTRA_READING_ID)?.let { id -> return DeathRemembranceTexts.forId(id) }
             val day = intent.getLongExtra(EXTRA_EPOCH_DAY, Long.MIN_VALUE)
-            return if (day == Long.MIN_VALUE) null else readings[day.mod(28)]
+            return if (day == Long.MIN_VALUE) null else DeathRemembranceTexts.forOriginalDay(day)
         }
     }
 }

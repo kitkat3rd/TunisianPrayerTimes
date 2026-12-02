@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -17,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -144,12 +144,11 @@ private fun closingWords(kind: DhikrClosingKind, readingTitle: String): ClosingW
 
 /**
  * Shown over the reader once a reading is complete: a completion message, a dua, and a verse or
- * hadith on the reward of remembering Allah. Taps outside it do nothing, so quick counting cannot
- * dismiss it unread; back returns to the reading.
+ * hadith on the reward of remembering Allah. Dismissing it returns to the completed reading.
  */
 @Composable
 internal fun DhikrClosingCard(
-    kind: DhikrClosingKind, readingTitle: String, onDone: () -> Unit, onStay: () -> Unit,
+    kind: DhikrClosingKind, readingTitle: String, onDismiss: () -> Unit,
     date: LocalDate = LocalDate.now(),
 ) {
     val p = LocalAdhkarPalette.current
@@ -166,71 +165,75 @@ internal fun DhikrClosingCard(
     }
     val rewardIndex = rememberSaveable(kind, readingTitle, rewardDay) { rewards.indices.random() }
     val reward = rewards[rewardIndex]
-    // Someone counting without looking keeps tapping after the last count: the buttons act only once
-    // the card has gone untouched for a moment, every touch starting that moment over.
+    // Keep rapid counting taps from dismissing the card as it appears.
     var armed by remember { mutableStateOf(false) }
     var touches by remember { mutableIntStateOf(0) }
     LaunchedEffect(touches) { armed = false; delay(600); armed = true }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val morning = kind == DhikrClosingKind.MORNING
-    Dialog(onDismissRequest = onStay,
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
-        AnimatedVisibility(shown, enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = .94f)) {
-            Surface(shape = RoundedCornerShape(28.dp), color = AdhkarSurface,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 32.dp).widthIn(max = 440.dp).fillMaxWidth()
-                    .pointerInput(Unit) {
-                        // Watched before the buttons see it, and left to them.
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            if (!armed) touches++
-                        }
-                    }
-                    .testTag("adhkar_closing_card")) {
-                // Only the words scroll: on a small screen or with large text the buttons stay in view.
-                Column(Modifier.padding(horizontal = 22.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(64.dp).clip(CircleShape).background(if (morning) AdhkarSoftGold else AdhkarTintedSurface),
-                            contentAlignment = Alignment.Center) {
-                            DhikrIcon(words.icon, tint = if (morning) AdhkarGoldAccent else p.primary, modifier = Modifier.size(30.dp))
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(greeting.title, Modifier.semantics { heading() }, color = AdhkarHeading, fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(10.dp))
-                        Text(words.completion, color = p.forest, fontSize = 15.sp, lineHeight = 26.sp, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(4.dp))
-                        Text(greeting.dua, color = p.muted, fontSize = 14.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(20.dp))
-                        Surface(shape = RoundedCornerShape(20.dp), color = AdhkarTintedSurface.copy(alpha = .55f),
-                            border = BorderStroke(1.dp, AdhkarBorder), modifier = Modifier.fillMaxWidth().testTag("adhkar_closing_reward")) {
-                            Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(reward.heading ?: if (reward.theme == DhikrClosingTexts.ClosingTheme.PERSEVERANCE) "من فضل المداومة" else "من فضل الذكر",
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                                        .testTag("adhkar_closing_reward_heading").semantics { heading() },
-                                    color = p.primary, fontSize = if (reward.heading != null) 14.sp else 12.sp,
-                                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                                // A verse as the mushaf prints it; a hadith reads as running text.
-                                val mushaf = if (reward.quran) MushafPassages.text(reward.id) else null
-                                if (mushaf != null) MushafPassage(mushaf, reward.text, 17.sp, 34.sp, p.forest,
-                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                                else if (reward.quran) Text("﴿" + reward.text + "﴾", Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    fontFamily = AdhkarReadingFont, fontSize = 19.sp, lineHeight = 36.sp, color = p.forest, textAlign = TextAlign.Center)
-                                else Text(reward.text, Modifier.fillMaxWidth().padding(horizontal = 16.dp), fontFamily = AdhkarReadingFont, fontSize = 16.sp,
-                                    lineHeight = 31.sp, color = p.forest, textAlign = TextAlign.Right)
-                                Text(reward.reference, color = p.muted, fontSize = 12.sp)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().pointerInput(Unit) {
+                detectTapGestures {
+                    if (armed) latestDismiss() else touches++
+                }
+            })
+            AnimatedVisibility(shown, modifier = Modifier.padding(horizontal = 16.dp, vertical = 32.dp),
+                enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = .94f)) {
+                Surface(shape = RoundedCornerShape(28.dp), color = AdhkarSurface,
+                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                        .pointerInput(Unit) {
+                            // Watch the tap before the button sees it.
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (!armed) touches++
                             }
                         }
-                    }
-                    Spacer(Modifier.height(24.dp))
-                    Button(onClick = { if (armed) onDone() }, shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("adhkar_closing_done")) {
-                        Text("العودة إلى الأذكار", fontWeight = FontWeight.Bold)
-                    }
-                    TextButton(onClick = { if (armed) onStay() },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("adhkar_closing_stay")) {
-                        Text("متابعة القراءة", fontWeight = FontWeight.SemiBold)
+                        .testTag("adhkar_closing_card")) {
+                    // Only the words scroll: on a small screen or with large text the button stays in view.
+                    Column(Modifier.padding(horizontal = 22.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(64.dp).clip(CircleShape).background(if (morning) AdhkarSoftGold else AdhkarTintedSurface),
+                                contentAlignment = Alignment.Center) {
+                                DhikrIcon(words.icon, tint = if (morning) AdhkarGoldAccent else p.primary, modifier = Modifier.size(30.dp))
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            Text(greeting.title, Modifier.semantics { heading() }, color = AdhkarHeading, fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(10.dp))
+                            Text(words.completion, color = p.forest, fontSize = 15.sp, lineHeight = 26.sp, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(4.dp))
+                            Text(greeting.dua, color = p.muted, fontSize = 14.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(20.dp))
+                            Surface(shape = RoundedCornerShape(20.dp), color = AdhkarTintedSurface.copy(alpha = .55f),
+                                border = BorderStroke(1.dp, AdhkarBorder), modifier = Modifier.fillMaxWidth().testTag("adhkar_closing_reward")) {
+                                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(reward.heading ?: if (reward.theme == DhikrClosingTexts.ClosingTheme.PERSEVERANCE) "من فضل المداومة" else "من فضل الذكر",
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                            .testTag("adhkar_closing_reward_heading").semantics { heading() },
+                                        color = p.primary, fontSize = if (reward.heading != null) 14.sp else 12.sp,
+                                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                                    // A verse as the mushaf prints it; a hadith reads as running text.
+                                    val mushaf = if (reward.quran) MushafPassages.text(reward.id) else null
+                                    if (mushaf != null) MushafPassage(mushaf, reward.text, 17.sp, 34.sp, p.forest,
+                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                                    else if (reward.quran) Text("﴿" + reward.text + "﴾", Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        fontFamily = AdhkarReadingFont, fontSize = 19.sp, lineHeight = 36.sp, color = p.forest, textAlign = TextAlign.Center)
+                                    else Text(reward.text, Modifier.fillMaxWidth().padding(horizontal = 16.dp), fontFamily = AdhkarReadingFont, fontSize = 16.sp,
+                                        lineHeight = 31.sp, color = p.forest, textAlign = TextAlign.Right)
+                                    Text(reward.reference, color = p.muted, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                        Button(onClick = { if (armed) onDismiss() }, shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("adhkar_closing_done")) {
+                            Text("إغلاق", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

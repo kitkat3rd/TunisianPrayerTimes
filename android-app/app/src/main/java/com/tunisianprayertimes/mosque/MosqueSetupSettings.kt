@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import com.tunisianprayertimes.ui.PrayerSilencePalette
 @Composable
 internal fun MosqueSetupSettings(
     combined: Boolean,
+    autostart: Intent?,
     issues: List<Int>?,
     enrollmentFailed: Boolean,
     repairOwner: SilenceOwner?,
@@ -113,6 +115,7 @@ internal fun MosqueSetupSettings(
         PrayerSettingsGroup {
             SetupMessage(when {
                 repairOwner != null -> R.string.mosque_owned_rule_ready
+                autostart != null -> R.string.mosque_android_permissions_ready
                 combined -> R.string.mosque_setup_mosque_ready
                 else -> R.string.mosque_setup_time_ready
             })
@@ -127,7 +130,7 @@ internal fun MosqueSetupSettings(
     }.filter { row -> required.none { it.title == row.title } }
     if (showSystemShortcuts && system.isNotEmpty()) SetupGroup(R.string.mosque_setup_phone_settings, system)
     if (combined) {
-        PrayerSettingsGroup { MosqueBackgroundBatteryLink() }
+        PrayerSettingsGroup { MosqueBackgroundSettingsLinks(autostart) }
     }
 }
 

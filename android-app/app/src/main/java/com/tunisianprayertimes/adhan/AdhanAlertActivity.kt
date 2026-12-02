@@ -339,7 +339,7 @@ private fun AdhanPlaybackControls(volume: Float, onVolumeChange: (Float) -> Unit
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.ic_volume_off), contentDescription = null, modifier = Modifier.size(22.dp), tint = Ink)
+            Icon(painterResource(R.drawable.ic_volume_low), contentDescription = null, modifier = Modifier.size(22.dp), tint = Ink)
             Slider(
                 value = volume,
                 onValueChange = onVolumeChange,

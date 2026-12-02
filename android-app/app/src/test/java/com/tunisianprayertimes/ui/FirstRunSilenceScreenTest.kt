@@ -11,9 +11,12 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,13 +25,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.tunisianprayertimes.FirstRunPlaceChoice
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.mosque.MosqueReportStore
 import com.tunisianprayertimes.mosque.MosqueSettingsActivity
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
+import com.tunisianprayertimes.mosque.MosqueWalkSharing
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import com.tunisianprayertimes.place.PrayerPlace
 import org.junit.Assert.assertEquals
@@ -41,6 +48,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlarmManager
 
 @RunWith(RobolectricTestRunner::class)
@@ -66,12 +74,15 @@ class FirstRunSilenceScreenTest {
         PrefsManager.setPlaceProvisional(app, false)
     }
 
-    private fun show(): StateRestorationTester {
+    private fun show(fontScale: Float = 1f): StateRestorationTester {
         val restoration = StateRestorationTester(compose)
         val owner = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
         restoration.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
-                FirstRunSilenceScreen { finishes++ }
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides owner,
+                LocalDensity provides Density(LocalDensity.current.density, fontScale),
+            ) {
+                AndroidAppTheme { FirstRunSilenceScreen { finishes++ } }
             }
         }
         return restoration
@@ -90,6 +101,35 @@ class FirstRunSilenceScreenTest {
         assertFalse(PrefsManager.isAutomaticSilenceRequested(app))
         assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(app))
         assertEquals(AutomaticSilenceMode.TIME_ONLY, MosqueSilenceSettings.mode(app))
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun contributionDefaultsToOnAndSavesWhenContinuingWithoutSilence() {
+        show()
+        compose.onNodeWithTag("onboarding_contribution").assertIsOn().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.mr_share_walks)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.mr_effect)).assertIsDisplayed()
+        assertFalse(MosqueReportStore.permitted(app))
+        compose.onNodeWithTag("onboarding_silence_continue").performClick()
+        assertEquals(true, MosqueReportStore.savedParticipation(app))
+        assertTrue(MosqueReportStore.permitted(app))
+        assertEquals(0L, MosqueWalkSharing.since(app))
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ar-rTN-w360dp-h700dp-mdpi")
+    fun contributionCanBeTurnedOffAtLargeTextBeforeOpeningSetup() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        val restoration = show(fontScale = 2f)
+        compose.onNodeWithTag("onboarding_silence_continue").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("onboarding_contribution").assertIsDisplayed().assertIsOn().performClick().assertIsOff()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("onboarding_contribution").assertIsOff()
+        compose.onNodeWithTag("onboarding_silence_setup").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, launches.size)
+        assertEquals(false, MosqueReportStore.savedParticipation(app))
+        assertFalse(MosqueReportStore.permitted(app))
+        compose.onNodeWithTag("onboarding_silence_continue").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun cancelFromMosqueSetupReturnsToTheChosenModeWithoutEnabling() {

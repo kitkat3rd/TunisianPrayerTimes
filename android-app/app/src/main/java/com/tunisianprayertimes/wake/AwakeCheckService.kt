@@ -14,7 +14,7 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.RingtonePreset
 import com.tunisianprayertimes.SilenceModeController
-import com.tunisianprayertimes.notificationAccent
+import com.tunisianprayertimes.setNotificationAppearance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -240,8 +240,7 @@ class AwakeCheckService : Service() {
 
     private fun buildNotification(eventId: String, motivation: WakeMotivation? = _motivation.value): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setColor(notificationAccent())
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setNotificationAppearance(this, android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(getString(R.string.awake_check_title))
             .setContentText(getString(notificationPrompt))
             .apply {

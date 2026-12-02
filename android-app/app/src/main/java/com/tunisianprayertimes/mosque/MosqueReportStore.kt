@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.BuildConfig
+import com.tunisianprayertimes.PrefsManager
 import java.io.File
 import java.util.UUID
 import org.json.JSONObject
@@ -101,12 +102,15 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
                 }
         }
 
-        fun enabled(c: Context): Boolean =
+        fun savedParticipation(c: Context): Boolean? =
             when (get(c).value("participation")) {
                 "on" -> true
                 "off" -> false
-                else -> BuildConfig.MOSQUE_REPORT_CHANNEL in setOf("dev", "beta")
+                else -> null
             }
+
+        fun enabled(c: Context): Boolean = savedParticipation(c)
+            ?: (!PrefsManager.isFirstRunSilencePending(c) && BuildConfig.MOSQUE_REPORT_CHANNEL in setOf("dev", "beta"))
 
         fun permitted(c: Context) = enabled(c) && AnalyticsTracker.mosqueMetricsAllowed(c)
 
@@ -115,7 +119,7 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
                 put("schema", 1)
                 put("channel", BuildConfig.MOSQUE_REPORT_CHANNEL)
                 put("build", BuildConfig.VERSION_CODE)
-                put("detector", 3)
+                put("detector", 5)
                 put("catalogue", BuildConfig.MOSQUE_CATALOG_VERSION)
                 put("android_api_level", Build.VERSION.SDK_INT)
                 put(

@@ -95,6 +95,32 @@ class ReminderNotificationDeliveryTest {
         assertTrue(notifications.activeNotifications.isEmpty())
     }
 
+    @Test fun adviceReviewDeliversDifferentEntriesThirtyMinutesApart() {
+        val selectedAt = Instant.parse("2026-12-01T08:00:00Z")
+        lifePrefs.edit()
+            .putString("frequency", DeathReminder.Frequency.EVERY_30_MINUTES.key)
+            .putLong("review_last_at", selectedAt.toEpochMilli())
+            .commit()
+
+        val first = requireNotNull(DeathReminder.next(app, selectedAt))
+        assertEquals(selectedAt.plusSeconds(1800), first.at)
+        DeathReminder.refresh(app, first.at.minusSeconds(1))
+        assertTrue(notifications.activeNotifications.isEmpty())
+        DeathReminder.refresh(app, first.at)
+        val firstPost = notifications.activeNotifications.single()
+        val firstTitle = firstPost.notification.extras.getCharSequence(Notification.EXTRA_TITLE)
+
+        notifications.cancel(firstPost.id)
+        val second = requireNotNull(DeathReminder.next(app, first.at))
+        assertEquals(first.at.plusSeconds(1800), second.at)
+        DeathReminder.refresh(app, first.at.plusSeconds(1))
+        assertTrue(notifications.activeNotifications.isEmpty())
+        DeathReminder.refresh(app, second.at)
+        val secondTitle = notifications.activeNotifications.single().notification.extras.getCharSequence(Notification.EXTRA_TITLE)
+        assertTrue(firstTitle != secondTitle)
+        assertFalse(lifePrefs.contains("posted_day"))
+    }
+
     @Test fun addingSuhoorAheadOfTheEveArmsTheAlarmWithoutPostingTheReminderEarly() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         val eve = FastingReminder.eve(app, fastDay)

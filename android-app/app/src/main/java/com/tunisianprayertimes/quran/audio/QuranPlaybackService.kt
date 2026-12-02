@@ -41,7 +41,7 @@ import com.tunisianprayertimes.quran.quranAyah
 import com.tunisianprayertimes.quran.quranVerseLabel
 import com.tunisianprayertimes.wake.AwakeCheckService
 import com.tunisianprayertimes.wake.WakeAlarmQueueHolder
-import com.tunisianprayertimes.notificationAccent
+import com.tunisianprayertimes.setNotificationAppearance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1690,8 +1690,7 @@ class QuranPlaybackService : Service() {
         val points = current.playlist?.isPointListening == true
         val detail = listOfNotNull(reciter?.name, current.ayah?.let { "الآية $it" }, round).joinToString(" · ")
         return Notification.Builder(this, CHANNEL_ID)
-            .setColor(notificationAccent())
-            .setSmallIcon(R.drawable.ic_tab_quran)
+            .setNotificationAppearance(this, R.drawable.ic_tab_quran)
             .setContentTitle(surahTitle(current.surah))
             .setContentText(current.error ?: when {
                 current.notDownloaded -> getString(R.string.quran_auto_download_required)

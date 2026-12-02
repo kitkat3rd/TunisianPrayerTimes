@@ -3,29 +3,43 @@ package com.tunisianprayertimes
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import com.tunisianprayertimes.quran.audio.QuranAutoBrowserService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/**
- * The colours of the app's logo. Each has its own launcher entry in the manifest (an alias of [MainActivity]),
- * and only one entry is on: the one the user chose.
- */
+/** Each logo colour has a phone launcher alias and an Android Auto media browser entry. */
 internal enum class LauncherIcon(
     private val alias: String,
+    private val browserService: Class<out QuranAutoBrowserService>,
     @DrawableRes val foreground: Int,
     @StringRes val label: Int,
 ) {
-    Teal("LauncherTeal", R.drawable.ic_launcher_foreground, R.string.launcher_icon_teal),
-    Blue("LauncherBlue", R.drawable.ic_launcher_blue_foreground, R.string.launcher_icon_blue),
-    Rose("LauncherRose", R.drawable.ic_launcher_rose_foreground, R.string.launcher_icon_rose),
-    Lilac("LauncherLilac", R.drawable.ic_launcher_lilac_foreground, R.string.launcher_icon_lilac);
+    Teal(
+        "LauncherTeal", QuranAutoBrowserService::class.java,
+        R.drawable.ic_launcher_foreground, R.string.launcher_icon_teal,
+    ),
+    Blue(
+        "LauncherBlue", QuranAutoBrowserService.Blue::class.java,
+        R.drawable.ic_launcher_blue_foreground, R.string.launcher_icon_blue,
+    ),
+    Rose(
+        "LauncherRose", QuranAutoBrowserService.Rose::class.java,
+        R.drawable.ic_launcher_rose_foreground, R.string.launcher_icon_rose,
+    ),
+    Lilac(
+        "LauncherLilac", QuranAutoBrowserService.Lilac::class.java,
+        R.drawable.ic_launcher_lilac_foreground, R.string.launcher_icon_lilac,
+    );
 
     /** The package differs between builds (.dev); the class name does not. */
     fun component(context: Context) =
         ComponentName(context.packageName, MainActivity::class.java.name.replaceAfterLast('.', alias))
+
+    fun androidAutoComponent(context: Context) = ComponentName(context, browserService)
 
     companion object {
         private val revision = MutableStateFlow(0)
@@ -51,6 +65,35 @@ internal enum class LauncherIcon(
             // The long-press shortcuts belong to one launcher entry: move them to the new one.
             LauncherShortcuts.refresh(context)
             revision.update { it + 1 }
+            syncAndroidAutoIcon(context)
+        }
+
+        fun syncAndroidAutoIcon(context: Context) {
+            val packages = context.packageManager
+            val selected = current(context)
+            val updates = (listOf(selected) + (entries - selected)).mapNotNull { entry ->
+                val component = entry.androidAutoComponent(context)
+                val shouldBeEnabled = entry == selected
+                val enabled = when (packages.getComponentEnabledSetting(component)) {
+                    PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> entry == Teal
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+                    else -> false
+                }
+                val targetState = if (shouldBeEnabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                if (enabled == shouldBeEnabled) null else component to targetState
+            }
+            // Changing the browse endpoint during projection can disconnect the car's media client.
+            if (updates.isEmpty() || AndroidAutoConnection.isProjected(context)) return
+            if (Build.VERSION.SDK_INT >= 33) {
+                packages.setComponentEnabledSettings(updates.map { (component, state) ->
+                    PackageManager.ComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+                })
+            } else {
+                for ((component, state) in updates) {
+                    packages.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+                }
+            }
         }
     }
 }

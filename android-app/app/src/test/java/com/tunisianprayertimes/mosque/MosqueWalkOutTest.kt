@@ -69,14 +69,14 @@ class MosqueWalkOutTest : MosqueGraceFixture() {
         for (second in -180L..-158L step 2L) fix(second, inside = false)
         val resting = requireNotNull(plan())
         assertFalse(resting.highAccuracy)
-        assertTrue(resting.awaitsMotion)
+        assertTrue(resting.watchesMotion)
 
         MosqueSilenceMonitor.onMotion(context, "another window")
         assertFalse(requireNotNull(plan()).highAccuracy)
         MosqueSilenceMonitor.onMotion(context, token)
         val walking = requireNotNull(plan())
         assertTrue(walking.highAccuracy)
-        assertFalse(walking.awaitsMotion)
+        assertFalse("no visit yet, and precise readings already show any movement", walking.watchesMotion)
         assertTrue(walking.generation > resting.generation)
         assertFalse("motion alone never silences", requested())
     }

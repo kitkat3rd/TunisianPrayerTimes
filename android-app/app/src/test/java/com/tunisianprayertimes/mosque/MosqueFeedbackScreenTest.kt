@@ -29,6 +29,35 @@ class MosqueFeedbackScreenTest {
     @Config(qualifiers = "ar-rTN-w320dp-h740dp-xhdpi")
     fun enlargedArabicPhone() = checkScreen(1.5f)
 
+    @Test
+    @Config(qualifiers = "ar-rTN-w320dp-h740dp-xhdpi")
+    fun volunteerReviewsObservedEntryAndUnobservedExitAtLargeText() {
+        RuntimeEnvironment.setFontScale(1.8f)
+        val controller = Robolectric.buildActivity(MosqueFeedbackActivity::class.java).setup()
+        val activity = controller.get()
+        fun tap(label: Int) = compose.onNodeWithText(activity.getString(label)).performScrollTo().performClick()
+        try {
+            tap(R.string.mr_field)
+            tap(R.string.mr_field_enter)
+            val trial = requireNotNull(MosqueFieldTrial.read(activity))
+            MosqueFieldTrial.changed(activity, true, trial.getLong("start") + 12_000)
+            tap(R.string.mr_field_exit)
+            tap(R.string.mr_field_finish)
+            val band = activity.resources.getStringArray(R.array.mr_durations)[1]
+            compose.onNodeWithText(activity.getString(R.string.mr_activation_delay, band)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(activity.getString(R.string.mr_no_release)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(activity.getString(R.string.mr_send_result)).assertIsDisplayed()
+            compose.onNodeWithText(activity.getString(R.string.mr_return_trial)).performClick()
+            tap(R.string.mosque_cancel)
+            tap(R.string.mr_field_pass)
+            tap(R.string.mr_field_finish)
+            compose.onNodeWithText(activity.getString(R.string.mr_no_activation)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(activity.getString(R.string.mr_at_exit)).assertDoesNotExist()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     private fun checkScreen(scale: Float) {
         RuntimeEnvironment.setFontScale(scale)
         val controller = Robolectric.buildActivity(MosqueFeedbackActivity::class.java).setup()
@@ -65,7 +94,6 @@ class MosqueFeedbackScreenTest {
             compose.onNodeWithText(answer).assertIsDisplayed()
             compose
                 .onNodeWithText(activity.getString(R.string.mr_send))
-                .performScrollTo()
                 .assertIsDisplayed()
             capture("preview")
         } finally {

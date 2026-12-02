@@ -73,8 +73,7 @@ class TravelPlaceWorker(context: Context, params: WorkerParameters) : CoroutineW
                 NotificationChannel(PlaceResolution.LOCATION_CHANNEL, context.getString(R.string.location_channel_name), NotificationManager.IMPORTANCE_DEFAULT),
             )
             val notification = NotificationCompat.Builder(context, PlaceResolution.LOCATION_CHANNEL)
-                .setColor(context.notificationAccent())
-                .setSmallIcon(R.drawable.mosque_silhouette)
+                .setNotificationAppearance(context, R.drawable.mosque_silhouette)
                 .setContentTitle(context.getString(R.string.travel_zone_changed_title))
                 .setContentText(context.getString(R.string.travel_zone_changed_text))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(R.string.travel_zone_changed_text)))

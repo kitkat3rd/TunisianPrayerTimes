@@ -265,8 +265,6 @@ internal fun FastingCard(modifier: Modifier = Modifier, displayClock: () -> Inst
             Icon(painterResource(R.drawable.ic_adhkar_moon), null, Modifier.size(22.dp), tint = AppAccent)
             Text(stringResource(R.string.access_fasting_reminder), Modifier.weight(1f).semantics { heading() }, color = AppStrongAccent,
                 fontSize = 17.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
-            Icon(painterResource(R.drawable.ic_settings), null, Modifier.size(18.dp), tint = TextMuted)
-            ReminderSwitchDivider()
             Switch(
                 checked = state?.enabled ?: FastingReminder.isEnabled(context),
                 onCheckedChange = switch,

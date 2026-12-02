@@ -73,6 +73,8 @@ android {
     defaultConfig {
         applicationId = "com.tunisianprayertimes"
         minSdk = 26
+        // Only the isolated device-test build overrides this compile-time constant.
+        buildConfigField("boolean", "MOSQUE_DEVICE_TEST", "false")
         buildConfigField("String", "MOSQUE_CATALOG_VERSION", "\"" + catalogueDigest + "\"")
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

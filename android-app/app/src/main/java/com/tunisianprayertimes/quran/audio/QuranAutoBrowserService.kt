@@ -23,7 +23,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Public browsing endpoint. App commands remain on the non-exported playback service. */
-class QuranAutoBrowserService : MediaBrowserService() {
+open class QuranAutoBrowserService : MediaBrowserService() {
+    class Blue : QuranAutoBrowserService()
+    class Rose : QuranAutoBrowserService()
+    class Lilac : QuranAutoBrowserService()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bound = false
     private var playback: QuranPlaybackService.PlaybackBinder? = null

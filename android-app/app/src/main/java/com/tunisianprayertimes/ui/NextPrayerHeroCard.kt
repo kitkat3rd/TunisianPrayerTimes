@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,8 +94,6 @@ internal fun NextPrayerHeroCard(
     onRepairSilence: () -> Unit,
     silenceActionPending: Boolean,
     silenceActive: Boolean,
-    manualActionLabel: String,
-    onChooseManualDuration: () -> Unit,
     phoneZone: ZoneId = ZoneId.systemDefault(),
     browsingAnotherDate: Boolean = false,
     scheduleRevision: Int = 0,
@@ -119,54 +119,66 @@ internal fun NextPrayerHeroCard(
     val shade = if (isPhoneSilenced) Color(0xFF302536) else appearance.heroShade
     HeroCardSurface(
         modifier = Modifier.testTag(TestTags.STATUS_CARD),
-        crescentCenter = DpOffset(38.dp, 28.dp),
+        crescentCenter = DpOffset((-24).dp, 28.dp), // The button supplies the crescent.
         overlay = Brush.horizontalGradient(listOf(
             shade.copy(alpha = if (isPhoneSilenced) 0.22f else 0.06f),
             shade.copy(alpha = if (isPhoneSilenced) 0.52f else 0.35f),
         )),
     ) {
         Column {
-            Column(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
             ) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().absolutePadding(left = 48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
+                val controlBesideHeading = maxWidth >= 248.dp && LocalDensity.current.fontScale <= 1.3f
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 8.dp)
+                        .absolutePadding(left = if (controlBesideHeading) 56.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    val title = if (browsingAnotherDate) R.string.next_prayer_countdown_live_title else R.string.next_prayer_countdown_title
-                    Text(stringResource(title), color = Color.White,
-                        fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.semantics { heading() })
-                    if (LocalDensity.current.fontScale <= 1.3f) NextPrayerHeroVerse()
-                }
-                Column(Modifier.fillMaxWidth().testTag("next_prayer_summary").semantics(mergeDescendants = true) { }) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        Text(prayerName, color = Color.White, fontSize = if (clock == null) 18.sp else 29.sp,
-                            lineHeight = 35.sp, fontWeight = FontWeight.Bold)
-                        if (clock != null) {
-                            Text(clock.phoneClock, color = GoldLight, fontSize = 28.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
-                            if (clock.tomorrow) Text(stringResource(R.string.next_prayer_countdown_tomorrow),
-                                color = Color.White, fontSize = 14.sp)
+                    Column(
+                        Modifier.fillMaxWidth().testTag("next_prayer_summary").semantics(mergeDescendants = true) { heading() },
+                    ) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                            Text(prayerName, color = Color.White, fontSize = if (clock == null) 18.sp else 29.sp,
+                                lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+                            if (clock != null) {
+                                Text(clock.phoneClock, color = GoldLight, fontSize = 28.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+                                if (clock.tomorrow) Text(stringResource(R.string.next_prayer_countdown_tomorrow),
+                                    color = Color.White, fontSize = 14.sp)
+                            }
+                        }
+                        if (clock?.placeClock != null) {
+                            val clarification = if (clock.phoneDate != null && clock.placeDate != null) {
+                                stringResource(R.string.hero_prayer_clocks_with_dates,
+                                    gregorianDateLabel(clock.phoneDate), clock.placeClock, gregorianDateLabel(clock.placeDate))
+                            } else stringResource(R.string.hero_prayer_clocks, clock.placeClock)
+                            Text(clarification, color = Color.White, fontSize = 13.sp, lineHeight = 19.sp)
                         }
                     }
-                    if (clock?.placeClock != null) {
-                        val clarification = if (clock.phoneDate != null && clock.placeDate != null) {
-                            stringResource(R.string.hero_prayer_clocks_with_dates,
-                                gregorianDateLabel(clock.phoneDate), clock.placeClock, gregorianDateLabel(clock.placeDate))
-                        } else stringResource(R.string.hero_prayer_clocks, clock.placeClock)
-                        Text(clarification, color = Color.White, fontSize = 13.sp, lineHeight = 19.sp)
+                    if (countdown != null || !controlBesideHeading) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = if (controlBesideHeading) 0.dp else 48.dp)
+                                .absolutePadding(left = if (controlBesideHeading) 0.dp else 56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (countdown != null) {
+                                val remaining = formatCountdownRemaining(countdown.triggerAtMillis, currentTimeMillis)
+                                val label = if (browsingAnotherDate) R.string.next_prayer_countdown_live_remaining
+                                    else R.string.next_prayer_countdown_remaining
+                                Icon(painterResource(R.drawable.ic_adhkar_clock), null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Text(stringResource(label, remaining),
+                                    color = Color.White, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
                     }
                 }
-                if (countdown != null) {
-                    val remaining = formatCountdownRemaining(countdown.triggerAtMillis, currentTimeMillis)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Icon(painterResource(R.drawable.ic_adhkar_clock), null, tint = Color.White, modifier = Modifier.size(15.dp))
-                        Text(stringResource(R.string.next_prayer_countdown_remaining, remaining),
-                            color = Color.White, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
+                PrayerHeroSilenceControl(
+                    silenced = silenceActive,
+                    onClick = onManualSilenceClick,
+                    modifier = Modifier.align(if (controlBesideHeading) AbsoluteAlignment.TopLeft else AbsoluteAlignment.BottomLeft),
+                    enabled = !silenceActionPending,
+                )
             }
             Column(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
@@ -206,11 +218,7 @@ internal fun NextPrayerHeroCard(
                     Text(forecast, modifier = Modifier.testTag("prayer_silence_forecast"), color = Color.White,
                         fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                 }
-                PrayerHeroSilenceControl(
-                    silenced = silenceActive, actionLabel = manualActionLabel,
-                    onClick = onManualSilenceClick, onChooseDuration = onChooseManualDuration,
-                    enabled = !silenceActionPending,
-                )
+                NextPrayerHeroVerse(Modifier.fillMaxWidth().padding(top = 3.dp))
             }
         }
     }
@@ -290,11 +298,11 @@ private fun rememberPrayerSilenceForecast(
 }
 
 @Composable
-internal fun NextPrayerHeroVerse(modifier: Modifier = Modifier, color: Color = Color.White) {
+private fun NextPrayerHeroVerse(modifier: Modifier) {
     val verse = DisplayTexts.PRAYER_VERSES.first { it.id == "taha_13" }
     Text(
         text = "﴿ " + (MushafPassages.text(verse.id) ?: verse.text) + " ﴾",
         modifier = modifier.clearAndSetSemantics { contentDescription = verse.text },
-        fontFamily = QuranMushafFont, fontSize = 15.sp, lineHeight = 24.sp, color = color, textAlign = TextAlign.Center,
+        fontFamily = QuranMushafFont, fontSize = 15.sp, lineHeight = 24.sp, color = Color.White, textAlign = TextAlign.Center,
     )
 }

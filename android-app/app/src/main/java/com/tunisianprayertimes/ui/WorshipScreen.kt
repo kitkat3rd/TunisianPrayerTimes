@@ -90,7 +90,7 @@ internal fun WorshipPage(placeRevision: Int) {
         }
         VoluntaryPrayerTools(placeRevision = placeRevision)
         FastingCard()
-        DeathRemembranceCard()
+        AdviseMeCard()
     }
 }
 

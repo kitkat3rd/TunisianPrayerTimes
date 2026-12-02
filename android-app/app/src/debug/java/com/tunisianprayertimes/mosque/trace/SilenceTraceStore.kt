@@ -6,6 +6,8 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.database.sqlite.transaction
@@ -36,6 +38,13 @@ object SilenceTraceStore {
     @Volatile private var database: TraceDatabase? = null
     private val revision = MutableStateFlow(0L)
     val changes: StateFlow<Long> = revision.asStateFlow()
+    /**
+     * The walk that just ended. Its report stays open a few seconds longer so its last ringer state is
+     * read after Android has applied the rule release, which lands a moment after the request.
+     */
+    @Volatile private var closing: Long? = null
+    @Volatile private var finalizing: Runnable? = null
+    @Volatile private var finalizer: Handler? = null
 
     @Synchronized private fun store(context: Context): TraceDatabase =
         database ?: TraceDatabase(context.applicationContext) { revision.update { it + 1 } }
@@ -45,6 +54,10 @@ object SilenceTraceStore {
     internal fun closeForTest() {
         SilenceWalkReports.closeForTest()
         synchronized(this) {
+            // A delayed final sample belongs to this runtime; it must not run inside the next test.
+            finalizing?.let { finalizer?.removeCallbacks(it) }
+            finalizing = null
+            closing = null
             val db = database
             database = null
             db?.close()
@@ -52,17 +65,65 @@ object SilenceTraceStore {
     }
 
     @Suppress("UNUSED_PARAMETER")
-    fun activeId(context: Context): Long? = database?.active?.id
+    fun activeId(context: Context): Long? = database?.active?.id?.takeIf { it != closing }
 
     fun start(context: Context, elapsedMillis: Long = SystemClock.elapsedRealtime()): Long {
+        // A new walk must not be merged into the session whose final state is still settling.
+        finishClosing()
         // A delivered fix can be the first evidence of a return. Preserve its acquisition time.
         val at = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - elapsedMillis)
         return store(context).start(at, elapsedMillis)
     }
 
     fun stop(context: Context, sessionId: Long) {
+        synchronized(this) {
+            if (closing == sessionId) {
+                finalizing?.let { finalizer?.removeCallbacks(it) }
+                finalizing = null
+                closing = null
+            }
+        }
         val db = store(context)
         if (db.stop(sessionId, db.timelineTime())) SilenceWalkReports.closed(context, sessionId)
+    }
+
+    /**
+     * Ends the walk after [delayMillis], calling [capture] first. The mosque rule release reaches the
+     * ringer a moment after the request, so a state sampled while detaching is already out of date.
+     */
+    fun stopLater(context: Context, sessionId: Long, delayMillis: Long, capture: () -> Unit) {
+        val app = context.applicationContext
+        val task = object : Runnable {
+            override fun run() {
+                synchronized(this@SilenceTraceStore) {
+                    if (closing != sessionId) return
+                    closing = null
+                    finalizing = null
+                }
+                capture()
+                stop(app, sessionId)
+            }
+        }
+        synchronized(this) {
+            finalizing?.let { handler().removeCallbacks(it) }
+            closing = sessionId
+            finalizing = task
+        }
+        handler().postDelayed(task, delayMillis)
+    }
+
+    /** Ends a pending close now, e.g. when the next walk starts before its delay has passed. */
+    internal fun finishClosing() {
+        val task = synchronized(this) { finalizing } ?: return
+        handler().removeCallbacks(task)
+        task.run()
+    }
+
+    private fun handler(): Handler {
+        val looper = Looper.getMainLooper()
+        val current = finalizer
+        return if (current != null && current.looper === looper) current
+        else Handler(looper).also { finalizer = it }
     }
 
     fun sessions(context: Context): List<TraceSession> = store(context).sessions()

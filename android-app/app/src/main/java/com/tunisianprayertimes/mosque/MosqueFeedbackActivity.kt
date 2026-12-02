@@ -2,11 +2,16 @@ package com.tunisianprayertimes.mosque
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +21,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -25,6 +32,10 @@ import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import com.tunisianprayertimes.ui.AndroidAppTheme
+import com.tunisianprayertimes.ui.AppBackground
+import com.tunisianprayertimes.ui.AppSelectedFill
+import com.tunisianprayertimes.ui.PrayerSettingsDivider
+import com.tunisianprayertimes.ui.PrayerSilencePalette
 import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.ui.PrayerSettingsLink
 import com.tunisianprayertimes.ui.PrayerSettingsSwitch
@@ -57,6 +68,10 @@ class MosqueFeedbackActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
         setContent {
             AndroidAppTheme {
                 Surface(Modifier.fillMaxSize()) { FeedbackScreen(intent, ::finish) }
@@ -71,25 +86,9 @@ internal fun MosqueParticipationSettings() {
     var on by remember { mutableStateOf(MosqueReportStore.enabled(c)) }
     var sharingWalks by remember { mutableStateOf(MosqueWalkSharing.since(c) > 0L) }
     PrayerSettingsGroup {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PrayerSettingsSwitch(
-                title = stringResource(R.string.mr_participation),
-                checked = on,
-                modifier = Modifier.weight(1f),
-                summary =
-                    stringResource(
-                        if (AnalyticsTracker.mosqueMetricsAllowed(c)) R.string.mr_effect
-                        else R.string.mr_questions_only
-                    ),
-                onCheckedChange = {
-                    MosqueMetrics.setEnabled(c, it)
-                    on = it
-                },
-            )
-            com.tunisianprayertimes.ui.AppInfoButton(
-                stringResource(R.string.mr_data_info),
-                stringResource(R.string.mr_data_detail),
-            )
+        MosqueContributionSwitch(checked = on) {
+            MosqueMetrics.setEnabled(c, it)
+            on = it
         }
         PrayerSettingsSwitch(
             title = stringResource(R.string.mr_share_walks),
@@ -103,6 +102,28 @@ internal fun MosqueParticipationSettings() {
         PrayerSettingsLink(
             title = stringResource(R.string.mr_feedback),
             onClick = { c.startActivity(Intent(c, MosqueFeedbackActivity::class.java)) },
+        )
+    }
+}
+
+@Composable
+internal fun MosqueContributionSwitch(
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val metricsAllowed = AnalyticsTracker.mosqueMetricsAllowed(LocalContext.current)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        PrayerSettingsSwitch(
+            title = stringResource(R.string.mr_participation),
+            checked = checked,
+            modifier = modifier.weight(1f),
+            summary = stringResource(if (metricsAllowed) R.string.mr_effect else R.string.mr_questions_only),
+            onCheckedChange = onCheckedChange,
+        )
+        com.tunisianprayertimes.ui.AppInfoButton(
+            stringResource(R.string.mr_data_info),
+            stringResource(if (metricsAllowed) R.string.mr_data_detail else R.string.mr_questions_detail),
         )
     }
 }
@@ -207,155 +228,172 @@ private fun FeedbackScreen(intent: Intent, close: () -> Unit) {
             if (preview != null) preview = null
             else if (page == "home" || page == intent.getStringExtra("page")) close()
             else page = "home"
+            error = false
         }
     }
     BackHandler { back() }
+    val draft = preview
+    val data = remember(draft) { draft?.let(::JSONObject) }
+    val formState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val title = stringResource(when {
+        draft != null && page == "field" -> R.string.mr_field_result
+        draft != null -> R.string.mr_review
+        else -> when (page) {
+            "missing" -> R.string.mr_missing
+            "boundary" -> R.string.mr_boundary
+            "receipts" -> R.string.mr_receipts
+            "field" -> R.string.mr_field
+            "feedback", "survey", "custom" -> R.string.mr_result
+            else -> R.string.mr_feedback
+        }
+    })
     Column(
-        Modifier.fillMaxSize()
-            .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxSize().background(AppBackground).safeDrawingPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TextButton(onClick = back) { Text(stringResource(R.string.mosque_back)) }
-        val title =
-            when {
-                preview != null -> R.string.mr_review
-                else ->
-                    when (page) {
-                        "missing" -> R.string.mr_missing
-                        "boundary" -> R.string.mr_boundary
-                        "receipts" -> R.string.mr_receipts
-                        "field" -> R.string.mr_field
-                        "feedback",
-                        "survey",
-                        "custom" -> R.string.mr_result
-                        else -> R.string.mr_feedback
-                    }
+        Row(
+            Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = back, enabled = !busy) {
+                Icon(painterResource(R.drawable.ic_adhkar_back), stringResource(R.string.mosque_back))
             }
-        Text(
-            stringResource(title),
-            Modifier.semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        val draft = preview
-        val formState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        if (draft != null) {
-            val data = remember(draft) { JSONObject(draft) }
-            if (data.getJSONObject("fields").optString("question") == "custom_v1") {
-                val campaign = JSONObject(intent.getStringExtra("campaign")!!)
-                Text(campaign.getString("title"))
-                Text(
-                    campaign
-                        .getJSONArray("options")
-                        .getString(data.getJSONObject("fields").getInt("choice"))
-                )
-            } else ReportPreview(data)
-            if (error)
-                Text(stringResource(R.string.mr_error), color = MaterialTheme.colorScheme.error)
-            Button(
-                enabled = !busy,
-                onClick = {
-                    busy = true
-                    error = false
-                    scope.launch {
-                        val ok =
-                            withContext(Dispatchers.IO) {
-                                runCatching {
-                                        MosqueReportDelivery.submit(
-                                            c,
-                                            data.getString("kind"),
-                                            data.getJSONObject("fields"),
-                                            id,
-                                        )
-                                    }
-                                    .isSuccess
-                            }
-                        busy = false
-                        if (ok) {
-                            if (page == "survey" || page == "custom")
-                                MosqueMetrics.surveyCount(c, "survey_answered")
-                            if (page == "field") MosqueReportStore.get(c).put("volunteer_trial", "")
-                            formState.removeState(page)
-                            preview = null
-                            page = "receipts"
-                            id = UUID.randomUUID().toString()
-                        } else error = true
-                    }
-                },
+            Text(title, Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                color = PrayerSilencePalette.PrimaryText)
+        }
+        HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
+        formState.SaveableStateProvider(if (draft == null) page else "review-$page") {
+            Column(
+                Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.mr_send))
-            }
-            TextButton(enabled = !busy, onClick = { preview = null }) {
-                Text(stringResource(R.string.mr_edit))
-            }
-        } else
-            formState.SaveableStateProvider(page) {
-                fun review(kind: String, fields: JSONObject) {
-                    preview = JSONObject().put("kind", kind).put("fields", fields).toString()
-                }
-                when (page) {
-                    "custom" -> {
-                        val campaign = remember { JSONObject(intent.getStringExtra("campaign")!!) }
+                if (data != null) {
+                    if (data.getJSONObject("fields").optString("question") == "custom_v1") {
+                        val campaign = JSONObject(intent.getStringExtra("campaign")!!)
                         Text(campaign.getString("title"))
-                        var choice by rememberSaveable { mutableIntStateOf(-1) }
-                        val options = campaign.getJSONArray("options")
-                        val labels = List(options.length(), options::getString)
-                        PickReportOption(
-                            labels.indices.map(Int::toString),
-                            labels,
-                            choice.toString(),
-                        ) {
-                            choice = it.toInt()
+                        Text(
+                            campaign
+                                .getJSONArray("options")
+                                .getString(data.getJSONObject("fields").getInt("choice"))
+                        )
+                    } else if (data.getJSONObject("fields").optString("question") == "field_v1") {
+                        FieldTrialSummary(data.getJSONObject("fields").getJSONObject("technical"))
+                    } else ReportPreview(data)
+                } else {
+                    fun review(kind: String, fields: JSONObject) {
+                        error = false
+                        formState.removeState("review-$page")
+                        preview = JSONObject().put("kind", kind).put("fields", fields).toString()
+                    }
+                    when (page) {
+                        "custom" -> {
+                            val campaign = remember { JSONObject(intent.getStringExtra("campaign")!!) }
+                            Text(campaign.getString("title"))
+                            var choice by rememberSaveable { mutableIntStateOf(-1) }
+                            val options = campaign.getJSONArray("options")
+                            val labels = List(options.length(), options::getString)
+                            PickReportOption(
+                                labels.indices.map(Int::toString),
+                                labels,
+                                choice.toString(),
+                            ) {
+                                choice = it.toInt()
+                            }
+                            Button(
+                                enabled = choice >= 0,
+                                onClick = {
+                                    review(
+                                        "feedback",
+                                        JSONObject()
+                                            .put("question", "custom_v1")
+                                            .put("campaign", campaign.getString("id"))
+                                            .put("choice", choice),
+                                    )
+                                },
+                            ) {
+                                Text(stringResource(R.string.mr_review))
+                            }
                         }
-                        Button(
-                            enabled = choice >= 0,
-                            onClick = {
-                                review(
-                                    "feedback",
-                                    JSONObject()
-                                        .put("question", "custom_v1")
-                                        .put("campaign", campaign.getString("id"))
-                                        .put("choice", choice),
-                                )
-                            },
-                        ) {
-                            Text(stringResource(R.string.mr_review))
+                        "feedback",
+                        "survey" ->
+                            OutcomeForm(page == "survey", intent.getStringExtra("prayer")) {
+                                review("feedback", it)
+                            }
+                        "missing",
+                        "boundary" ->
+                            MapProposalForm(
+                                page,
+                                intent.getStringExtra("public_id"),
+                                intent.getStringExtra("geometry"),
+                                ::review,
+                            )
+                        "receipts" -> ReceiptList()
+                        "field" -> FieldReportForm { review("feedback", it) }
+                        else -> {
+                            PrayerSettingsGroup {
+                                PrayerSettingsLink(stringResource(R.string.mr_result), { page = "feedback" })
+                                PrayerSettingsDivider()
+                                PrayerSettingsLink(stringResource(R.string.mr_field), { page = "field" })
+                            }
+                            PrayerSettingsGroup {
+                                PrayerSettingsLink(stringResource(R.string.mr_missing), { page = "missing" })
+                                PrayerSettingsDivider()
+                                PrayerSettingsLink(stringResource(R.string.mr_boundary), { page = "boundary" })
+                            }
+                            PrayerSettingsGroup {
+                                PrayerSettingsLink(stringResource(R.string.mr_receipts), { page = "receipts" })
+                            }
                         }
                     }
-                    "feedback",
-                    "survey" ->
-                        OutcomeForm(page == "survey", intent.getStringExtra("prayer")) {
-                            review("feedback", it)
-                        }
-                    "missing",
-                    "boundary" ->
-                        MapProposalForm(
-                            page,
-                            intent.getStringExtra("public_id"),
-                            intent.getStringExtra("geometry"),
-                            ::review,
-                        )
-                    "receipts" -> ReceiptList()
-                    "field" -> FieldReportForm { review("feedback", it) }
-                    else ->
-                        listOf(
-                                "feedback" to R.string.mr_result,
-                                "missing" to R.string.mr_missing,
-                                "boundary" to R.string.mr_boundary,
-                                "field" to R.string.mr_field,
-                                "receipts" to R.string.mr_receipts,
-                            )
-                            .forEach { (route, label) ->
-                                OutlinedButton(
-                                    onClick = { page = route },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(stringResource(label))
-                                }
-                            }
                 }
             }
+        }
+        if (data != null) {
+            HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
+            Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                if (error)
+                    Text(stringResource(R.string.mr_error), color = MaterialTheme.colorScheme.error)
+                Button(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        error = false
+                        scope.launch {
+                            val ok =
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                            MosqueReportDelivery.submit(
+                                                c,
+                                                data.getString("kind"),
+                                                data.getJSONObject("fields"),
+                                                id,
+                                            )
+                                        }
+                                        .isSuccess
+                                }
+                            busy = false
+                            if (ok) {
+                                if (page == "survey" || page == "custom")
+                                    MosqueMetrics.surveyCount(c, "survey_answered")
+                                if (page == "field") MosqueReportStore.get(c).put("volunteer_trial", "")
+                                formState.removeState(page)
+                                preview = null
+                                page = "receipts"
+                                id = UUID.randomUUID().toString()
+                            } else error = true
+                        }
+                    },
+                ) {
+                    Text(stringResource(if (page == "field") R.string.mr_send_result else R.string.mr_send))
+                }
+                TextButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { preview = null; error = false }) {
+                    Text(stringResource(if (page == "field") R.string.mr_return_trial else R.string.mr_edit))
+                }
+            }
+        }
     }
 }
 
@@ -415,7 +453,8 @@ internal fun PickReportOption(
                     role = androidx.compose.ui.semantics.Role.RadioButton,
                     onClick = { action(code) },
                 )
-                .heightIn(min = 48.dp),
+                .background(if (selected == code) AppSelectedFill else PrayerSilencePalette.Surface, RoundedCornerShape(12.dp))
+                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RadioButton(selected == code, null)

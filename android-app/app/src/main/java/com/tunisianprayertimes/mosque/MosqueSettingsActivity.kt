@@ -49,6 +49,7 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.ScheduleRefreshCoordinator
 import com.tunisianprayertimes.SilenceStatus
 import com.tunisianprayertimes.SilenceAccessSettings
+import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.mosque.presence.*
 import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.AppInfoButton
@@ -210,6 +211,19 @@ private fun MosqueSettingsScreen(
         }
         exportPreview = null
     }
+    val exportSilenceLog = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { uri ->
+        if (uri != null) scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val segments = SilenceDiagnostics.snapshot(context)
+                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                        segments.forEach(output::write)
+                    } != null
+                }.getOrDefault(false)
+            }
+            Toast.makeText(context, if (saved) R.string.silence_log_saved else R.string.mosque_save_failed, Toast.LENGTH_LONG).show()
+        }
+    }
     fun settings(action: String, packageUri: Boolean = false) {
         runCatching { context.startActivity(Intent(action).apply { if (packageUri) data = Uri.parse("package:${context.packageName}") }) }
             .onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
@@ -292,6 +306,7 @@ private fun MosqueSettingsScreen(
     val current = snapshot?.takeIf { it.mode == displayedMode }
     val issues = current?.issues
     val combined = displayedMode == AutomaticSilenceMode.TIME_AND_MOSQUE
+    val autostart = if (combined && repairOwner == null) rememberMosqueAutostartPage() else null
     fun ownsCurrentChoice(chosen: AutomaticSilenceMode) =
         activationCommitted && PrefsManager.isEnabled(context) && MosqueSilenceSettings.mode(context) == chosen
 
@@ -472,6 +487,7 @@ private fun MosqueSettingsScreen(
                                 title = stringResource(R.string.mosque_readiness_title),
                                 summary = stringResource(when {
                                     issues == null -> R.string.mosque_setup_checking
+                                    issues.isEmpty() && autostart != null -> R.string.mosque_android_permissions_ready
                                     issues.isEmpty() -> R.string.mosque_requirements_ready
                                     else -> R.string.mosque_status_setup
                                 }),
@@ -479,7 +495,7 @@ private fun MosqueSettingsScreen(
                             )
                             if (combined) {
                                 PrayerSettingsDivider()
-                                MosqueBackgroundBatteryLink()
+                                MosqueBackgroundSettingsLinks(autostart)
                             }
                             PrayerSettingsDivider()
                             PrayerSettingsLink(
@@ -492,6 +508,12 @@ private fun MosqueSettingsScreen(
                                 onClick = ::showAreas,
                             )
                             SilenceWalkSettingsLink()
+                            PrayerSettingsDivider()
+                            PrayerSettingsLink(
+                                title = stringResource(R.string.silence_log_export),
+                                summary = stringResource(R.string.silence_log_export_summary),
+                                onClick = { exportSilenceLog.launch("silence-diagnostics.jsonl") },
+                            )
                         }
                         MosqueSilenceStatus(
                             mode = mode, enabled = enabled, issues = issues,
@@ -512,6 +534,7 @@ private fun MosqueSettingsScreen(
                         if (activationMode != null) OnboardingPrayerWindow()
                         MosqueSetupSettings(
                             combined = combined && repairOwner == null, issues = issues, enrollmentFailed = enrollmentFailed,
+                            autostart = autostart,
                             repairOwner = repairOwner,
                             onManageDisabledRule = current?.disabledRuleId?.let { id -> { SilenceAccessSettings.openDisabledRule(context, id) } },
                             onPrepareRules = {

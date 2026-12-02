@@ -72,6 +72,7 @@ class SilenceVerifyWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext
+        SilenceDiagnostics.record(app, "silence_verification_worker_started")
         if (!canVerifySilence(app) && !DelegationLocator.canUpdateTravelInBackground(app)) {
             reconcileSchedule(app)
             return Result.success()
@@ -84,6 +85,7 @@ class SilenceVerifyWorker(
             MosqueSilenceMonitor.reconcile(app)
         }
         SilenceScheduler.scheduleAll(app)
+        SilenceDiagnostics.record(app, "silence_verification_worker_finished")
         AnalyticsTracker.scheduleRefreshResult(
             context = app,
             source = "silence_worker",

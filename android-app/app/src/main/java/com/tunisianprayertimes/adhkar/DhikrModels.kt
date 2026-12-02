@@ -228,6 +228,8 @@ data class DhikrOccurrence(
     val dhikrId: String, val target: Int, val startMillis: Long, val endMillis: Long,
     val count: Int = 0, val status: DhikrOccurrenceStatus = DhikrOccurrenceStatus.OPEN,
     val snoozedUntilMillis: Long = 0,
+    /** A single post-prayer reminder can carry its count to another revision. */
+    val groupedTasbih: Boolean = false,
 )
 
 data class DhikrSession(
@@ -241,8 +243,12 @@ data class DhikrSession(
     val targetCountOverride: Int? = null,
     /** Stable occasion for a full collection reading; individual dhikr sessions leave this null. */
     val collectionPeriodKey: String? = null,
+    /** Order used for the post-prayer phrases already counted in this session. */
+    val groupedTasbih: Boolean = false,
 ) {
     val itemId: String get() = itemIds[index.coerceIn(0, itemIds.lastIndex)]
+    val isManualAfterPrayerReading: Boolean get() =
+        category == DhikrCategory.SALAH && collectionPeriodKey != null && occurrenceId == null
 }
 
 data class DhikrState(
@@ -263,7 +269,20 @@ data class DhikrState(
     val collectionOrders: Map<DhikrCategory, List<String>> = emptyMap(),
     /** The wording picked for an entry that has several; an entry absent here reads its own wording. */
     val variantChoices: Map<String, String> = emptyMap(),
+    val preferGroupedTasbih: Boolean = true,
 )
+
+internal fun DhikrState.usesGroupedTasbih(session: DhikrSession, itemId: String): Boolean =
+    itemId == DhikrCatalog.SALAH_HUNDRED_ID &&
+        (if ((session.counts[itemId] ?: 0) > 0) session.groupedTasbih else preferGroupedTasbih)
+
+internal fun DhikrState.canCountIn(session: DhikrSession, now: Long): Boolean {
+    val id = session.occurrenceId ?: return true
+    val occurrence = occurrences[id] ?: return false
+    return now in occurrence.startMillis until occurrence.endMillis &&
+        (occurrence.status == DhikrOccurrenceStatus.OPEN || occurrence.status == DhikrOccurrenceStatus.COMPLETED) &&
+        reminders.any { it.id == occurrence.ruleId && it.enabled && it.revision == occurrence.revision }
+}
 
 /**
  * The rule as saving it at [now] stores it. An edit starts a new revision that takes effect at

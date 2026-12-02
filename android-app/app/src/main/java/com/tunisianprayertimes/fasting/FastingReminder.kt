@@ -45,7 +45,7 @@ import com.tunisianprayertimes.ui.ltr
 import com.tunisianprayertimes.ui.suhoorWakeAccessReady
 import com.tunisianprayertimes.wake.PrayerWakeRepository
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
-import com.tunisianprayertimes.notificationAccent
+import com.tunisianprayertimes.setNotificationAppearance
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
@@ -447,8 +447,7 @@ object FastingReminder {
             else -> deadline
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setColor(context.notificationAccent())
-            .setSmallIcon(R.drawable.ic_adhkar_moon)
+            .setNotificationAppearance(context, R.drawable.ic_adhkar_moon)
             .setContentTitle(notificationTitle(eve))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

@@ -1,5 +1,7 @@
 package com.tunisianprayertimes.ui
 
+import android.content.ClipData
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -15,25 +17,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,9 +53,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -104,13 +115,39 @@ private fun rememberRemembranceSwitch(
     }
 }
 
-/** A verse as the mushaf prints it, a hadith as running text. */
+/** A verse as the mushaf prints it, or a tappable quotation. */
 @Composable
 private fun RemembranceText(item: DeathRemembranceTexts.Remembrance) {
-    val mushaf = if (item.quran) MushafPassages.text(item.id) else null
-    if (mushaf != null) {
-        MushafPassage(mushaf, QuranMushafText.plain(mushaf), 17.sp, 34.sp, AppStrongAccent, Modifier.fillMaxWidth())
-    } else if (!item.quran) {
+    if (item.quran) {
+        item.attribution?.let { Text(it, color = TextMuted, fontSize = 13.sp, lineHeight = 20.sp) }
+        MushafPassages.text(item.id)?.let { mushaf ->
+            MushafPassage(mushaf, QuranMushafText.plain(mushaf), 17.sp, 34.sp, AppStrongAccent, Modifier.fillMaxWidth())
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClickLabel = "نسخ النص") {
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("انصحني", item.text)))
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        Toast.makeText(context, "نُسخ النص.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).padding(end = 8.dp)) {
+                item.attribution?.let { Text(it, color = TextMuted, fontSize = 13.sp, lineHeight = 20.sp) }
+            }
+            Icon(painterResource(R.drawable.ic_quran_copy), contentDescription = null,
+                modifier = Modifier.size(18.dp), tint = AppAccent)
+        }
         Text(item.text, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont, fontSize = 16.sp, lineHeight = 31.sp,
             color = TextDark, textAlign = TextAlign.Start)
     }
@@ -175,12 +212,16 @@ private fun RemembranceDisclosure(label: String, expanded: Boolean, onClick: () 
 @Composable
 private fun RemembranceReading(item: DeathRemembranceTexts.Remembrance) {
     var reflectionExpanded by remember(item.id) { mutableStateOf(false) }
-    Text(item.headline, color = AppStrongAccent, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.fillMaxWidth().semantics { heading() })
-    Text(item.deed, color = AppStrongAccent, fontSize = 15.sp, lineHeight = 23.sp)
-    HorizontalDivider(color = Gold.copy(alpha = 0.18f))
-    RemembranceText(item)
-    RemembranceSource(item)
+    Text(item.title, color = AppStrongAccent, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.fillMaxWidth().semantics { heading(); liveRegion = LiveRegionMode.Polite })
+    Text(item.deed, color = TextDark, fontSize = 16.sp, lineHeight = 25.sp)
+    Column(
+        Modifier.fillMaxWidth().background(AppAccent.copy(alpha = 0.05f), RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        RemembranceText(item)
+        RemembranceSource(item)
+    }
     item.reflection?.let { reflection ->
         RemembranceDisclosure("سؤال للتأمل", reflectionExpanded, onClick = { reflectionExpanded = !reflectionExpanded })
         if (reflectionExpanded) {
@@ -191,7 +232,7 @@ private fun RemembranceReading(item: DeathRemembranceTexts.Remembrance) {
 }
 
 /**
- * The day's «ذكر الموت» opened from its notification, as a card over whatever was on screen rather than the app: the
+ * The day's advice opened from its notification, as a card over whatever was on screen rather than the app: the
  * same reading as the card in «عباداتي». A tap outside or «إغلاق» closes it; the reminder's choices stay in the app.
  */
 @Composable
@@ -242,12 +283,39 @@ internal fun DeathRemembranceNoticeCard(
     }
 }
 
-/**
- * The card of «ذكر الموت» in «عباداتي», always there: the day's verse or hadith with its source, the day's good deed
- * and optional reflection, and the reminder's switch. The text changes at midnight, the same as the day's notification.
- */
+/** Starts with the day's advice. Browsing never changes the reading chosen for a notification. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DeathRemembranceCard(modifier: Modifier = Modifier) {
+private fun AdviceBrowser(epochDay: Long) {
+    var offset by rememberSaveable { mutableIntStateOf(0) }
+    val item = DeathRemembranceTexts.forDay(epochDay + offset)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.padding(end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_adhkar_leaf), null, Modifier.size(22.dp), tint = AppAccent)
+            Text(stringResource(R.string.advise_me), color = AppStrongAccent, fontSize = 20.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+        }
+        OutlinedButton(
+            onClick = { offset = (offset + 1) % DeathRemembranceTexts.ALL.size },
+            border = BorderStroke(1.dp, AppAccent.copy(alpha = 0.4f)),
+        ) {
+            Text("نصيحة أخرى", color = AppAccent, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    RemembranceReading(item)
+}
+
+/** Advice reader and optional reminder controls in «عباداتي». */
+@Composable
+internal fun AdviseMeCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
@@ -268,7 +336,6 @@ internal fun DeathRemembranceCard(modifier: Modifier = Modifier) {
     }
     val switch = rememberRemembranceSwitch(access, onPlaceRequired = { placeRequired = true }) { revision++ }
     val today = remember(revision) { DeathReminder.today(context) }
-    val item = DeathReminder.remembranceFor(today)
     val enabled = remember(revision) { DeathReminder.isEnabled(context) }
 
     val shape = RoundedCornerShape(20.dp)
@@ -281,12 +348,7 @@ internal fun DeathRemembranceCard(modifier: Modifier = Modifier) {
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(R.drawable.ic_hourglass), null, Modifier.size(18.dp), tint = Color(0xFF846322))
-            Text("ذكر الموت", color = Color(0xFF76581D), fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.semantics { heading() })
-        }
-        RemembranceReading(item)
+        key(today) { AdviceBrowser(today.toEpochDay()) }
         HorizontalDivider(color = AppBorder)
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -302,9 +364,9 @@ internal fun DeathRemembranceCard(modifier: Modifier = Modifier) {
             }
             ReminderSwitchDivider()
             Switch(checked = enabled, onCheckedChange = switch,
-                modifier = Modifier.semantics { contentDescription = "تذكير ذكر الموت" })
+                modifier = Modifier.semantics { contentDescription = "إشعارات النصائح" })
         }
-        if (enabled) ReminderNotificationsWarning(access, "ذكر الموت")
+        if (enabled) ReminderNotificationsWarning(access, stringResource(R.string.advise_me))
     }
     if (sheet) DeathRemembranceSheet(
         access, onPlaceRequired = { placeRequired = true }, onDismiss = { sheet = false }, onChanged = { revision++ },
@@ -315,8 +377,8 @@ internal fun DeathRemembranceCard(modifier: Modifier = Modifier) {
     )
 }
 
-/** The reminder's choices: how often, a month's pause, and why remembering death is kept here. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Delivery frequency, pause and permission settings. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DeathRemembranceSheet(
     access: ReminderNotificationAccess,
@@ -336,7 +398,6 @@ private fun DeathRemembranceSheet(
     val enabled = remember(revision) { DeathReminder.isEnabled(context) }
     val frequency = remember(revision) { DeathReminder.frequency(context) }
     val pausedUntil = remember(revision) { DeathReminder.pausedUntil(context) }
-    var showReason by rememberSaveable { mutableStateOf(false) }
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -349,35 +410,25 @@ private fun DeathRemembranceSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("تذكير ذكر الموت", color = AppStrongAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                Text("إشعارات النصائح", color = AppStrongAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f).semantics { heading() })
                 AppInfoButton(
                     title = "موعد التذكير",
                     text = "يصلك التذكير دون صوت في وقت متغيّر من النهار، بعيدًا عن أوقات الصلاة وقراءتك للقرآن.",
                 )
                 Switch(checked = enabled, onCheckedChange = switch,
-                    modifier = Modifier.semantics { contentDescription = "تذكير ذكر الموت" })
+                    modifier = Modifier.semantics { contentDescription = "إشعارات النصائح" })
             }
             if (enabled) {
-                Text("تكرار التذكير", color = TextDark, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DeathReminder.Frequency.entries.forEach { choice ->
-                        FilterChip(
-                            selected = choice == frequency,
-                            onClick = { DeathReminder.setFrequency(context, choice); changed() },
-                            label = { Text(choice.label, fontSize = 14.sp) },
-                            leadingIcon = if (choice == frequency) {
-                                { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp)) }
-                            } else null,
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppAccent.copy(alpha = 0.12f)),
-                        )
-                    }
+                ReminderFrequencyPicker(frequency) { choice ->
+                    DeathReminder.setFrequency(context, choice)
+                    changed()
                 }
                 if (!PrefsManager.canUsePlaceForAutomation(context)) {
                     Text("أكّد مدينتك لتحديد ساعات النهار.", color = TextDark, fontSize = 13.sp)
                     TextButton(onClick = onPlaceRequired) { Text("اختيار المدينة") }
                 }
-                ReminderNotificationsWarning(access, "ذكر الموت")
+                ReminderNotificationsWarning(access, stringResource(R.string.advise_me))
                 if (pausedUntil != null) {
                     Text("متوقف حتى ${pausedUntil.dayMonth()}", color = TextDark, fontSize = 14.sp)
                     TextButton(onClick = { DeathReminder.resume(context); changed() }) {
@@ -395,14 +446,53 @@ private fun DeathRemembranceSheet(
                     ) { Text("أوقف التذكير شهرًا", color = AppAccent) }
                 }
             }
-            HorizontalDivider(color = Gold.copy(alpha = 0.18f))
-            RemembranceDisclosure("لماذا نذكر الموت؟", showReason) { showReason = !showReason }
-            if (showReason) {
-                Text(DeathRemembranceTexts.ANCHOR.text, fontFamily = AdhkarReadingFont, color = TextDark, fontSize = 15.sp,
-                    lineHeight = 28.sp)
-                RemembranceSource(DeathRemembranceTexts.ANCHOR)
-                Text("نتذكّر الموت لنراجع ما نقدّمه، ونرجع إلى الله، ونحفظ حقوق الناس، ونحسن العمل فيما بقي من أعمارنا.",
-                    color = TextDark, fontSize = 14.sp, lineHeight = 22.sp)
+        }
+    }
+}
+
+@Composable
+private fun ReminderFrequencyPicker(
+    frequency: DeathReminder.Frequency,
+    onFrequencyChange: (DeathReminder.Frequency) -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().border(1.dp, AppBorder, shape).clip(shape)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+                .semantics { stateDescription = if (expanded) "مفتوح" else "مطويّ" }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("تكرار التذكير", color = TextDark, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                if (!expanded) Text(frequency.label, color = AppAccent, fontSize = 16.sp)
+            }
+            Icon(painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
+                contentDescription = null, tint = AppAccent)
+        }
+        if (expanded) {
+            HorizontalDivider(color = AppBorder)
+            Column(Modifier.selectableGroup()) {
+                DeathReminder.Frequency.entries.forEach { choice ->
+                    val selected = choice == frequency
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .selectable(selected = selected, role = Role.RadioButton) {
+                                expanded = false
+                                if (!selected) onFrequencyChange(choice)
+                            }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(selected = selected, onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = AppAccent))
+                        Text(choice.label, color = TextDark, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
     }

@@ -485,6 +485,8 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
                             mutate({ repo.jumpToItem(id, itemId, index) })
                         },
                         onAdvance = { mutate({ repo.advanceAfterReading(id, session.itemId) }) },
+                        onRestartAfterPrayer = { mutate({ repo.restartAfterPrayerReading(id) }) },
+                        onTasbihOrder = { together, count -> mutate({ repo.setTasbihOrder(id, together, count) }) },
                         onSkip = { mutate({ repo.skipItem(id) }) },
                         onRemove = { mutate({ repo.removeItem(id) }) },
                         onFavourite = { mutate({ repo.toggleFavourite(session.itemId) }) },
@@ -743,18 +745,23 @@ private fun AdhkarTodayPage(
         }
         item { AdhkarPageTabs(selected = "today", onSelect = onPage) }
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdhkarHeroCard(
-                    category = DhikrCategory.MORNING,
-                    completed = completedCollection(DhikrCategory.MORNING),
-                    modifier = Modifier.weight(1f).testTag("adhkar_hero_morning"),
-                ) { onOpenCollection(DhikrCategory.MORNING) }
-                AdhkarHeroCard(
-                    category = DhikrCategory.EVENING,
-                    completed = completedCollection(DhikrCategory.EVENING),
-                    modifier = Modifier.weight(1f).testTag("adhkar_hero_evening"),
-                ) { onOpenCollection(DhikrCategory.EVENING) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AdhkarHeroCard(
+                        category = DhikrCategory.MORNING,
+                        completed = completedCollection(DhikrCategory.MORNING),
+                        modifier = Modifier.weight(1f).testTag("adhkar_hero_morning"),
+                    ) { onOpenCollection(DhikrCategory.MORNING) }
+                    AdhkarHeroCard(
+                        category = DhikrCategory.EVENING,
+                        completed = completedCollection(DhikrCategory.EVENING),
+                        modifier = Modifier.weight(1f).testTag("adhkar_hero_evening"),
+                    ) { onOpenCollection(DhikrCategory.EVENING) }
+                }
+                AfterPrayerAdhkarCard(modifier = Modifier.testTag("adhkar_hero_salah")) {
+                    onOpenCollection(DhikrCategory.SALAH)
+                }
             }
         }
         item {
@@ -837,7 +844,7 @@ private fun HomeReminderRow(
                 if (placeWarning != null) Text("بعد تغيير الموقع أو الطريقة: $placeWarning", color = MaterialTheme.colorScheme.error,
                     fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.testTag("${tagPrefix}_place_warning_" + slot.key))
             }
-            DhikrIcon(R.drawable.ic_adhkar_next, tint = p.muted, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
             AdhkarSwitch(saved?.enabled == true || pending, onCheckedChange = onToggle, enabled = !pending,
                 modifier = Modifier.testTag("${tagPrefix}_toggle_" + slot.key)
                     .semantics { contentDescription = "تذكير " + slot.title })
@@ -983,7 +990,7 @@ private fun AdhkarLibraryPage(
         items(results, key = { it.id }) { entry ->
             // The same side margins as everything above the list.
             Box(Modifier.padding(horizontal = 20.dp)) {
-                DhikrEntryCard(entry, { onOpenEntry(entry.id, category) }, displayCategory = category)
+                DhikrEntryCard(entry, { onOpenEntry(entry.id, category) }, category, state.preferGroupedTasbih)
             }
         }
     }
@@ -1017,17 +1024,18 @@ private fun CollectionCard(category: DhikrCategory, count: Int, modifier: Modifi
 }
 
 @Composable
-private fun DhikrEntryCard(entry: DhikrEntry, onClick: () -> Unit, displayCategory: DhikrCategory? = null) {
+private fun DhikrEntryCard(entry: DhikrEntry, onClick: () -> Unit, displayCategory: DhikrCategory?, groupedTasbih: Boolean) {
     val p = LocalAdhkarPalette.current
+    val steps = entry.readingSteps(groupedTasbih)
     AdhkarCard(Modifier.fillMaxWidth(), onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(entry.title, color = AdhkarHeading, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                DhikrPreview(entry.id, dhikrPreview(entry.text), p.muted, 12.sp, maxLines = 1)
-                Text(if (entry.steps.isNotEmpty()) collectionTitle(displayCategory ?: DhikrCategory.SALAH) +
-                        " · " + entry.steps.joinToString(" + ") { latinNumber(it.repetitions) }
+                DhikrPreview(entry.id, dhikrPreview(steps.firstOrNull()?.text ?: entry.text), p.muted, 12.sp, maxLines = 1)
+                Text(if (steps.isNotEmpty()) collectionTitle(displayCategory ?: DhikrCategory.SALAH) +
+                        " · " + steps.joinToString(" + ") { latinNumber(it.repetitions) }
                     else if (entry.custom) "ذكر أضفته · التكرار: " + latinNumber(entry.defaultCount)
                     else collectionTitle(displayCategory ?: entry.categories.firstOrNull() ?: DhikrCategory.DAILY) +
                         " · التكرار: " + latinNumber(entry.defaultCount),

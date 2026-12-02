@@ -21,7 +21,7 @@ class AdaptiveWakeCoverageTest {
         val m = begin()
         m.wakeCoverageUntil = m.observationEnd
         val region = m.wakeCircles.single()
-        assertEquals(181.3, region.radius.toDouble(), 0.2)
+        assertEquals(331.3, region.radius.toDouble(), 0.2)
         // 145 m from the wall but already inside the circle. No more fence crossings on this walk.
         for ((at, transition) in listOf(0L to 1, 60_000L to 4)) {
             assertTrue(m.geofence(at, transition))
@@ -40,9 +40,9 @@ class AdaptiveWakeCoverageTest {
     @Test fun parkRequiresTheWholeAccuracyDiskToBeOutsideEveryRegisteredCircle() {
         val m = begin()
         m.wakeCoverageUntil = m.observationEnd
-        assertTrue(m.observe(fix(1_000, 185), 1_000))
+        assertTrue(m.observe(fix(1_000, 335), 1_000))
         assertEquals(Sampling.BALANCED, m.sampling)
-        assertTrue(m.observe(fix(31_000, 200), 31_000))
+        assertTrue(m.observe(fix(31_000, 350), 31_000))
         assertEquals(Sampling.PARKED, m.sampling)
     }
 

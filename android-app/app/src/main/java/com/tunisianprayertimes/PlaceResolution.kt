@@ -256,8 +256,7 @@ object PlaceResolution {
         val text = if (zoneName != null) context.getString(R.string.location_changed_to_zone, where, zoneName)
         else context.getString(R.string.location_changed_to, where)
         val notification = NotificationCompat.Builder(context, LOCATION_CHANNEL)
-            .setColor(context.notificationAccent())
-            .setSmallIcon(R.drawable.mosque_silhouette)
+            .setNotificationAppearance(context, R.drawable.mosque_silhouette)
             .setContentTitle(text)
             .apply { if (askMethod) setContentText(context.getString(R.string.method_chooser_title)) }
             .setAutoCancel(true)

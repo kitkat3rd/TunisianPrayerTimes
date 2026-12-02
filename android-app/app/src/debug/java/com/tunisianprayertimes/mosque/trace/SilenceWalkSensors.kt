@@ -26,6 +26,8 @@ import java.time.format.DateTimeFormatter
 /** Additional route, motion and sound observations while the mosque location service is running. */
 internal class SilenceWalkSensors private constructor(private val context: Context, private val id: Long) {
     companion object {
+        /** The rule release reaches the ringer a moment after the request; read the final state once it settled. */
+        private const val FINAL_SAMPLE_MILLIS = 5_000L
         private val main = Handler(Looper.getMainLooper())
         private var current: SilenceWalkSensors? = null
 
@@ -54,6 +56,54 @@ internal class SilenceWalkSensors private constructor(private val context: Conte
         fun refreshStepPermission(context: Context) = onMain {
             val sensors = current ?: return@onMain
             if (sensors.context === context.applicationContext && sensors.isCurrent()) sensors.steps.start()
+        }
+
+        /**
+         * Detach the recorder, then close its report a few seconds later, once Android has applied the
+         * rule release to the ringer. Sampling while detaching records the state before that lands.
+         */
+        fun finish(context: Context, id: Long) {
+            val app = context.applicationContext
+            onMain {
+                val sensors = current
+                if (sensors != null && sensors.id == id && sensors.context === app) {
+                    current = null
+                    sensors.close()
+                }
+            }
+            SilenceTraceStore.stopLater(app, id, FINAL_SAMPLE_MILLIS) {
+                val state = soundState(app) ?: return@stopLater
+                val detail = audioDetail(app, state)
+                val previous = SilenceTraceStore.entries(app, id).lastOrNull { it.kind == "device_audio" }
+                if (previous?.detail != detail) {
+                    SilenceTraceStore.append(app, "device_audio", detail, sessionId = id)
+                }
+            }
+        }
+
+        private fun soundState(context: Context): Pair<Int, Int>? = try {
+            context.getSystemService(AudioManager::class.java).ringerMode to
+                context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
+        } catch (_: RuntimeException) {
+            null
+        }
+
+        private fun audioDetail(context: Context, state: Pair<Int, Int>): String {
+            val ringLabel = when (state.first) {
+                AudioManager.RINGER_MODE_NORMAL -> R.string.silence_walk_ringing
+                AudioManager.RINGER_MODE_VIBRATE -> R.string.silence_walk_vibrating
+                AudioManager.RINGER_MODE_SILENT -> R.string.silence_walk_silent
+                else -> R.string.silence_walk_unknown
+            }
+            val filterLabel = when (state.second) {
+                NotificationManager.INTERRUPTION_FILTER_ALL -> R.string.silence_walk_filter_off
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY -> R.string.silence_walk_filter_priority
+                NotificationManager.INTERRUPTION_FILTER_ALARMS -> R.string.silence_walk_filter_alarms
+                NotificationManager.INTERRUPTION_FILTER_NONE -> R.string.silence_walk_filter_none
+                else -> R.string.silence_walk_unknown
+            }
+            return context.getString(R.string.silence_walk_device_audio, context.getString(ringLabel),
+                context.getString(filterLabel))
         }
 
         private fun settings(context: Context) = context.getSharedPreferences("debug_silence_walk", Context.MODE_PRIVATE)
@@ -193,29 +243,15 @@ internal class SilenceWalkSensors private constructor(private val context: Conte
     }
 
     private fun captureSound() {
-        val state = try {
-            context.getSystemService(AudioManager::class.java).ringerMode to
-                context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
-        } catch (_: RuntimeException) {
+        val state = soundState(context)
+        if (state == null) {
             reportError(R.string.silence_walk_sensor_failed)
             return
         }
         if (state == lastSoundState) return
-        val ringLabel = when (state.first) {
-            AudioManager.RINGER_MODE_NORMAL -> R.string.silence_walk_ringing
-            AudioManager.RINGER_MODE_VIBRATE -> R.string.silence_walk_vibrating
-            AudioManager.RINGER_MODE_SILENT -> R.string.silence_walk_silent
-            else -> R.string.silence_walk_unknown
+        if (SilenceTraceStore.append(context, "device_audio", audioDetail(context, state), sessionId = id)) {
+            lastSoundState = state
         }
-        val filterLabel = when (state.second) {
-            NotificationManager.INTERRUPTION_FILTER_ALL -> R.string.silence_walk_filter_off
-            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> R.string.silence_walk_filter_priority
-            NotificationManager.INTERRUPTION_FILTER_ALARMS -> R.string.silence_walk_filter_alarms
-            NotificationManager.INTERRUPTION_FILTER_NONE -> R.string.silence_walk_filter_none
-            else -> R.string.silence_walk_unknown
-        }
-        val detail = context.getString(R.string.silence_walk_device_audio, context.getString(ringLabel), context.getString(filterLabel))
-        if (SilenceTraceStore.append(context, "device_audio", detail, sessionId = id)) lastSoundState = state
     }
 
     private fun removeLocationListener() {

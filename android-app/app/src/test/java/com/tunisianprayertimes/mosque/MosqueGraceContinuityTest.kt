@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import android.app.AlarmManager
 import android.app.Application
 import android.content.Intent
 import com.tunisianprayertimes.AndroidAutoConnection
@@ -8,7 +9,11 @@ import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.SilenceModeController
+import com.tunisianprayertimes.SilenceReceiver
 import com.tunisianprayertimes.SilenceScheduler
+import com.tunisianprayertimes.mosque.presence.PresenceState
+import com.tunisianprayertimes.mosque.presence.GeoPoint
+import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import com.tunisianprayertimes.silence.SilenceWindow
 import java.time.Duration
 import java.time.LocalDate
@@ -20,12 +25,124 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, shadows = [AvailablePlayServices::class],
     instrumentedPackages = ["com.google.android.gms.common"])
 class MosqueGraceContinuityTest : MosqueGraceFixture() {
+    @Test fun changingAnotherSavedAreaKeepsTheVisitorAndInvalidatesTheOldProvider() {
+        begin()
+        confirm()
+        val original = token
+        val other = SilencePolygon(listOf(GeoPoint(1.0, 1.0), GeoPoint(1.0, 1.001), GeoPoint(1.001, 1.001)))
+        PrivateSilenceAreaStore.save(context, AreaDraft("other", "Other hall", ""), listOf(other))
+        assertNull(MosqueSilenceMonitor.plan(context, original))
+        val kept = requireNotNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertEquals(PresenceState.VISIT_CONFIRMED, kept.state)
+        assertEquals(2, kept.areas.size)
+        assertTrue(requested())
+        PrivateSilenceAreaStore.setEnabled(context, "hall", false)
+        assertFalse(requested())
+        assertNull(MosqueSilenceMonitor.plan(context, kept.token))
+    }
+
+    @Test fun endingManualSilenceBeforeMaghribKeepsObservationThroughTheStartAlarm() {
+        PrefsManager.setConfig(context, Prayer.MAGHRIB,
+            PrayerSilenceConfig(delayMinutes = 3, endOffsetMinutes = 30))
+        begin(Prayer.MAGHRIB, secondsBeforeEnd = 34 * 60L)
+        assertFalse(MosqueSilenceMonitor.hasWindow(context))
+        fix(-34 * 60L, inside = false)
+        assertTrue(SilenceModeController.setManualSilent(context))
+        assertTrue(SilenceModeController.setManualNormal(context))
+        assertFalse(PrefsManager.isManualSilenceActive(context))
+
+        at(-27 * 60L)
+        assertEquals(window.start, wall)
+        SilenceReceiver().onReceive(context, Intent("com.tunisianprayertimes.ACTION_SILENCE")
+            .putExtra(SilenceScheduler.EXTRA_PRAYER, window.prayer.name)
+            .putExtra(SilenceScheduler.EXTRA_PRAYER_DAY, window.prayerDay.toEpochDay()))
+        assertEquals(token, requireNotNull(plan()).token)
+        assertFalse(requested())
+        fix(-27 * 60L + 1)
+        assertTrue(requested())
+    }
+
+    @Test fun aLocationRefreshMovingMaghribEarlierKeepsTheRunningObservation() {
+        Prayer.entries.forEach {
+            PrefsManager.setPrayerSilenceEnabled(context, it, it == Prayer.MAGHRIB)
+        }
+        PrefsManager.setDelegationId(context, 391) // El Omrane
+        PrefsManager.setConfig(context, Prayer.MAGHRIB,
+            PrayerSilenceConfig(delayMinutes = 3, endOffsetMinutes = 30))
+        val beforePrayer = -34 * 60L
+        begin(Prayer.MAGHRIB, secondsBeforeEnd = -beforePrayer)
+        fix(beforePrayer, inside = false)
+        SilenceScheduler.scheduleAll(context)
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
+        val startAction = "com.tunisianprayertimes.ACTION_SILENCE"
+        val startAlarm = alarms.scheduledAlarms.single {
+            it.triggerAtTime == window.start.toEpochMilli() && shadowOf(it.operation).savedIntent.action == startAction
+        }
+        val startOffset = Duration.between(window.end, window.start).seconds
+        at(startOffset)
+        SilenceReceiver().onReceive(context, Intent(shadowOf(startAlarm.operation).savedIntent))
+        val originalPlan = requireNotNull(plan())
+        assertTrue(originalPlan.highAccuracy)
+        assertFalse(requested())
+
+        // The prayer-start location refresh saved a place whose timetable is one minute earlier.
+        PrefsManager.setDelegationId(context, 389) // Cité El Khadra
+        val revised = requireNotNull(SilenceScheduler.windowOf(context, window.prayer, window.prayerDay))
+        assertEquals(window.start.minusSeconds(60), revised.start)
+        assertEquals(window.end.minusSeconds(60), revised.end)
+        SilenceScheduler.scheduleAll(context)
+
+        val continued = requireNotNull(plan()) { "The reschedule stopped the running Maghrib observation" }
+        assertEquals(token, continued.token)
+        assertEquals(originalPlan.generation, continued.generation)
+        assertEquals(originalPlan.endElapsed - 60_000, continued.endElapsed)
+        fix(startOffset + 1, inside = false)
+        assertFalse(requested())
+        fix(startOffset + 5)
+        assertTrue(requested())
+        fix(startOffset + 13)
+        fix(startOffset + 21)
+        assertEquals(PresenceState.VISIT_CONFIRMED, requireNotNull(plan()).state)
+    }
+
+    @Test fun aLocationRefreshMovingMaghribEarlierKeepsAnAlreadyConfirmedVisitSilent() {
+        PrefsManager.setDelegationId(context, 391) // El Omrane
+        PrefsManager.setConfig(context, Prayer.MAGHRIB, PrayerSilenceConfig(endOffsetMinutes = 30))
+        begin(Prayer.MAGHRIB, secondsBeforeEnd = 120)
+        fix(-120)
+        fix(-112)
+        fix(-104)
+        assertEquals(PresenceState.VISIT_CONFIRMED, requireNotNull(plan()).state)
+        assertTrue(requested())
+
+        // The last indoor fix still supports the visit but is too old to activate a fresh silence.
+        at(-65)
+        PrefsManager.setDelegationId(context, 389) // Cité El Khadra
+        SilenceScheduler.scheduleAll(context)
+
+        assertEquals(token, requireNotNull(plan()).token)
+        assertTrue(requested())
+    }
+
+    @Test fun endingManualSilenceDuringAnActiveMosqueSilenceDismissesThatPrayer() {
+        begin()
+        confirm()
+        assertTrue(SilenceModeController.setManualSilent(context))
+        assertTrue(SilenceModeController.setManualNormal(context))
+
+        assertFalse(PrefsManager.isManualSilenceActive(context))
+        assertFalse(requested())
+        assertTrue(SilenceScheduler.isDismissed(context, window.prayer, window.prayerDay))
+        assertNull(plan())
+    }
+
     @Test fun lateEndAlarmKeepsTheOriginalDeadline() {
         begin()
         confirm()

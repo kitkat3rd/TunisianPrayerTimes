@@ -32,9 +32,12 @@ internal object AndroidAutoConnection {
         // The projection host only signals that the state changed. Trust the provider query.
         ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action == ACTION_UPDATED) SilenceModeController.reconcileAndroidAutoSilence(app)
+                if (intent.action != ACTION_UPDATED) return
+                SilenceModeController.reconcileAndroidAutoSilence(app)
+                LauncherIcon.syncAndroidAutoIcon(app)
             }
         }, IntentFilter(ACTION_UPDATED), ContextCompat.RECEIVER_EXPORTED)
         SilenceModeController.reconcileAndroidAutoSilence(app)
+        LauncherIcon.syncAndroidAutoIcon(app)
     }
 }

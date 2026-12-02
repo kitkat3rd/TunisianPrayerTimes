@@ -29,7 +29,7 @@ import com.tunisianprayertimes.postReminderIfAllowed
 import com.tunisianprayertimes.fasting.FastingReminder
 import com.tunisianprayertimes.quran.QuranReading
 import com.tunisianprayertimes.quran.hifz.hifzOutsidePrayers
-import com.tunisianprayertimes.notificationAccent
+import com.tunisianprayertimes.setNotificationAppearance
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -43,10 +43,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * «ذكر الموت»: «أكثروا ذكر هاذم اللذات» (Tirmidhi 2307), with hope, worship, repentance and people's rights. The
- * card in «عباداتي» gives one text a day; this reminder, off by default, brings it now and then at a moment of the
- * day nobody expects, as death comes, but only in daylight and outside prayer times, without a sound. The Prophet ﷺ
- * spaced his exhortations so as not to weary (Bukhari 68): twice a week unless the reader asks for more or less.
+ * The optional «انصحني» reminder delivers the day's advice silently during daylight, outside prayer times.
+ * Its existing preference file, channel ID and alarm identities carry readers' choices across upgrades.
  */
 object DeathReminder {
     const val CHANNEL_ID = "death_remembrance"
@@ -60,14 +58,23 @@ object DeathReminder {
     private const val BEFORE_MAGHRIB_MINUTES = 45L
     /** A pause of a month, for whoever grieves or is anxious. */
     private const val PAUSE_DAYS = 30L
-    /** How far ahead a reminder day is looked for. */
-    private const val HORIZON_DAYS = 21
+    /** Look far enough to find a second monthly date if the first cannot be used. */
+    private const val HORIZON_DAYS = 62
     private const val NONE = Long.MIN_VALUE
+    private val REVIEW_INTERVAL = Duration.ofMinutes(30)
+    private const val REVIEW_LAST_AT = "review_last_at"
+    private const val REVIEW_INDEX = "review_index"
 
     enum class Frequency(internal val key: String, val label: String) {
+        // Temporary option for reviewing the advice entries.
+        EVERY_30_MINUTES("every_30_minutes", "كل 30 دقيقة"),
         DAILY("daily", "كل يوم"),
+        EVERY_OTHER_DAY("every_other_day", "كل يومين"),
+        THREE_TIMES("three_times", "ثلاث مرات في الأسبوع"),
         TWICE("twice", "مرتين في الأسبوع"),
         WEEKLY("weekly", "مرة في الأسبوع"),
+        FORTNIGHTLY("fortnightly", "كل أسبوعين"),
+        MONTHLY("monthly", "مرة في الشهر"),
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -90,6 +97,9 @@ object DeathReminder {
         if (enabled && !PrefsManager.hasConfirmedPlace(context)) return false
         val wasActive = notificationsRequested(context)
         val edit = prefs(context).edit().putBoolean("enabled", enabled).remove("paused_until_day")
+        if (enabled && !isEnabled(context) && frequency(context) == Frequency.EVERY_30_MINUTES) {
+            edit.putLong(REVIEW_LAST_AT, Instant.now().toEpochMilli())
+        }
         // The reader's own draw of days and minutes, so two phones do not ring together.
         if (enabled && !prefs(context).contains("salt")) edit.putLong("salt", Random().nextLong())
         edit.apply()
@@ -99,11 +109,17 @@ object DeathReminder {
         return true
     }
 
-    fun frequency(context: Context): Frequency =
-        Frequency.entries.firstOrNull { it.key == prefs(context).getString("frequency", null) } ?: Frequency.TWICE
+    fun frequency(context: Context): Frequency {
+        val key = prefs(context).getString("frequency", null)
+        return Frequency.entries.firstOrNull { it.key == key } ?: Frequency.TWICE
+    }
 
     fun setFrequency(context: Context, frequency: Frequency) {
-        prefs(context).edit().putString("frequency", frequency.key).apply()
+        val edit = prefs(context).edit().putString("frequency", frequency.key)
+        if (frequency == Frequency.EVERY_30_MINUTES && frequency(context) != frequency) {
+            edit.putLong(REVIEW_LAST_AT, Instant.now().toEpochMilli())
+        }
+        edit.apply()
         refreshLater(context)
     }
 
@@ -142,65 +158,92 @@ object DeathReminder {
 
     // ---- The days and the moment ----
 
-    /**
-     * Whether [day] gets a reminder: every day, or one or two days of its week drawn from the reader's [salt], the two
-     * never side by side within the week.
-     */
+    /** Weekly choices draw new days each Monday. Longer and alternate-day intervals keep a fixed phase. */
     internal fun chosenDay(day: LocalDate, frequency: Frequency, salt: Long): Boolean {
-        if (frequency == Frequency.DAILY) return true
+        when (frequency) {
+            Frequency.EVERY_30_MINUTES, Frequency.DAILY -> return true
+            Frequency.EVERY_OTHER_DAY -> return intervalDay(day, 2, salt)
+            Frequency.FORTNIGHTLY -> return intervalDay(day, 14, salt)
+            Frequency.MONTHLY -> return day.dayOfMonth == draw(salt, 0L, CADENCE_STREAM).nextInt(1, 29)
+            Frequency.THREE_TIMES, Frequency.TWICE, Frequency.WEEKLY -> Unit
+        }
         // Weeks from Monday: 1970-01-01, epoch day 0, was a Thursday.
         val week = Math.floorDiv(day.toEpochDay() + 3, 7L)
         val weekday = Math.floorMod(day.toEpochDay() + 3, 7L).toInt()
         val draw = draw(salt, week, WEEK_STREAM)
         val first = draw.nextInt(7)
-        if (frequency == Frequency.WEEKLY) return weekday == first
+        if (weekday == first) return true
+        if (frequency == Frequency.WEEKLY) return false
+        if (frequency == Frequency.THREE_TIMES) return weekday == (first + 2) % 7 || weekday == (first + 4) % 7
         val second = (first + 2 + draw.nextInt(4)) % 7
-        return weekday == first || weekday == second
+        return weekday == second
     }
 
-    /** One day's reminder: when it comes, and the end of the day's window, after which it no longer does. */
-    data class Moment(val day: LocalDate, val at: Instant, val windowEnd: Instant)
+    private fun intervalDay(day: LocalDate, intervalDays: Int, salt: Long): Boolean =
+        Math.floorMod(day.toEpochDay(), intervalDays.toLong()) ==
+            draw(salt, intervalDays.toLong(), CADENCE_STREAM).nextInt(intervalDays).toLong()
 
-    /** A minute of [day]'s daylight window drawn from [salt], moved out of any prayer; null when the day has none. */
-    private fun momentFor(context: Context, day: LocalDate, salt: Long): Moment? {
+    /** A reminder's scheduled time and the end of its daylight window. */
+    data class Moment(val day: LocalDate, val at: Instant, val windowEnd: Instant, val reviewIndex: Long? = null)
+
+    private fun daylightWindow(context: Context, day: LocalDate): Moment? {
         val prayers = PrayerTimesRepository.prayerDay(context, day) ?: return null
         val sunrise = prayers[TimeEvent.SUNRISE]?.at ?: return null
         val maghrib = prayers[TimeEvent.MAGHRIB]?.at ?: return null
-        val start = sunrise.plus(Duration.ofMinutes(AFTER_SUNRISE_MINUTES)).toEpochMilli()
-        val end = maghrib.minus(Duration.ofMinutes(BEFORE_MAGHRIB_MINUTES)).toEpochMilli()
+        val start = sunrise.plus(Duration.ofMinutes(AFTER_SUNRISE_MINUTES))
+        val end = maghrib.minus(Duration.ofMinutes(BEFORE_MAGHRIB_MINUTES))
         if (end <= start) return null
+        return Moment(day, start, end)
+    }
+
+    /** A minute of [day]'s daylight window drawn from [salt] and moved out of any prayer. */
+    private fun momentFor(context: Context, day: LocalDate, salt: Long): Moment? {
+        val window = daylightWindow(context, day) ?: return null
+        val start = window.at.toEpochMilli()
+        val end = window.windowEnd.toEpochMilli()
         val draw = draw(salt, day.toEpochDay(), MINUTE_STREAM)
         repeat(3) {
             val at = hifzOutsidePrayers(start + (draw.nextDouble() * (end - start)).toLong())
-            if (at < end) return Moment(day, Instant.ofEpochMilli(at), Instant.ofEpochMilli(end))
+            if (at < end) return window.copy(at = Instant.ofEpochMilli(at))
         }
         return null
     }
 
     private const val WEEK_STREAM = 0x5745454BL
     private const val MINUTE_STREAM = 0x4D494E55L
+    private const val CADENCE_STREAM = 0x43414445L
 
     /**
-     * The reader's draw for [index] (a week or a day): the same on every refresh, and unrelated from one index to the
+     * The reader's draw for [index]: the same on every refresh, and unrelated from one index to the
      * next. Seeds side by side make java.util.Random's first numbers nearly equal; SplittableRandom mixes each output.
      */
     private fun draw(salt: Long, index: Long, stream: Long) =
         SplittableRandom(salt xor (index * -7046029254386353131L) xor (stream * 0x2545F4914F6CDD1DL))
 
-    /** The two Eids are days of joy: no reminder of death on them, nor on a day that may be one abroad or unannounced. */
+    /** The two Eids are days of joy: no scheduled advice on them, nor on a day that may be one abroad or unannounced. */
     private fun eid(context: Context, day: LocalDate): Boolean =
         FastingDays.mayBeEid(day, abroad = PrayerTimesRepository.place(context) !is PrayerPlace.Inm)
 
-    /** The next day's reminder whose window is not over and that was not shown yet. */
+    /** The next eligible reminder whose window is still open. */
     fun next(context: Context, now: Instant = Instant.now()): Moment? {
         if (!isEnabled(context) || !PrefsManager.canUsePlaceForAutomation(context)) return null
         val frequency = frequency(context)
         val salt = salt(context)
-        val today = today(context, now)
-        val posted = prefs(context).getLong("posted_day", NONE)
-        val pausedUntil = pausedUntilDay(context)
-        return generateSequence(today) { it.plusDays(1) }.take(HORIZON_DAYS)
-            .filter { it.toEpochDay() >= pausedUntil && it.toEpochDay() != posted }
+        val firstEligibleDay = maxOf(today(context, now).toEpochDay(), pausedUntilDay(context))
+        val days = generateSequence(LocalDate.ofEpochDay(firstEligibleDay)) { it.plusDays(1) }.take(HORIZON_DAYS)
+        val prefs = prefs(context)
+        if (frequency == Frequency.EVERY_30_MINUTES) {
+            val due = Instant.ofEpochMilli(prefs.getLong(REVIEW_LAST_AT, 0L)).plus(REVIEW_INTERVAL)
+            return days.filterNot { eid(context, it) }
+                .mapNotNull { daylightWindow(context, it) }
+                .map { window ->
+                    window.copy(at = maxOf(window.at, due), reviewIndex = prefs.getLong(REVIEW_INDEX, window.day.toEpochDay()))
+                }
+                .firstOrNull { it.windowEnd > maxOf(now, it.at) }
+        }
+        val posted = prefs.getLong("posted_day", NONE)
+        return days
+            .filter { it.toEpochDay() != posted }
             .filter { chosenDay(it, frequency, salt) && !eid(context, it) }
             .mapNotNull { momentFor(context, it, salt) }
             .firstOrNull { it.windowEnd > now }
@@ -208,12 +251,17 @@ object DeathReminder {
 
     // ---- The notification ----
 
-    private fun channel(context: Context): NotificationManager? {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return null
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "ذكر الموت", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "تذكير هادئ في النهار بالآخرة وبخطوة في العبادة أو الإحسان"
-        })
-        return manager
+    private fun updateChannel(context: Context, remindersEnabled: Boolean) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val existing = manager.getNotificationChannel(CHANNEL_ID)
+        if (existing == null && !remindersEnabled) return
+        val name = context.getString(R.string.advise_me)
+        val description = "نصيحة من القرآن أو السنّة وخطوة للعمل بها"
+        if (existing != null && existing.name == name && existing.description == description) return
+        val channel = existing ?: NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
+        channel.name = name
+        channel.description = description
+        manager.createNotificationChannel(channel)
     }
 
     private fun cancelNotification(context: Context) {
@@ -223,9 +271,9 @@ object DeathReminder {
     /** A tap opens the reading that supplied this headline and deed, even if the rotation later changes. */
     private fun post(context: Context, moment: Moment, now: Instant): Boolean {
         if (!PrefsManager.canUsePlaceForAutomation(context)) return false
-        val manager = channel(context) ?: return false
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         // Text ends on a word: a phone in another language lays it out left to right.
-        val item = remembranceFor(moment.day)
+        val item = DeathRemembranceTexts.forDay(moment.reviewIndex ?: moment.day.toEpochDay())
         val deed = item.deed.trimEnd('.')
         val open = PendingIntent.getActivity(
             context, NOTIFICATION_ID,
@@ -236,9 +284,9 @@ object DeathReminder {
         )
         val endOfDay = moment.day.plusDays(1).atStartOfDay(zone(context)).toInstant()
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setColor(context.notificationAccent())
-            .setSmallIcon(R.drawable.ic_hourglass)
-            .setContentTitle(item.headline)
+            .setNotificationAppearance(context, R.drawable.ic_adhkar_leaf)
+            .setSubText(context.getString(R.string.advise_me))
+            .setContentTitle(item.title)
             .setContentText(deed)
             .setStyle(NotificationCompat.BigTextStyle().bigText(deed))
             .setContentIntent(open)
@@ -266,7 +314,7 @@ object DeathReminder {
     )
 
     /**
-     * Posts the day's reminder once its moment has come, unless a prayer is going on or the Qur'an is being read (then
+     * Posts the reminder once its moment has come, unless a prayer is going on or the Qur'an is being read (then
      * it waits for their end, within the day's window), and arms one alarm for what comes next.
      */
     fun refresh(context: Context, now: Instant = Instant.now()) {
@@ -280,6 +328,7 @@ object DeathReminder {
         alarms.cancel(exact)
         alarms.cancel(backup)
         val canRemind = isEnabled(app) && PrefsManager.canUsePlaceForAutomation(app)
+        updateChannel(app, canRemind)
         runCatching {
             val work = WorkManager.getInstance(app)
             if (canRemind) {
@@ -294,7 +343,8 @@ object DeathReminder {
             return
         }
         val today = today(app, now)
-        if (prefs(app).getLong("posted_day", NONE) == today.toEpochDay() && eid(app, today)) {
+        val lastReview = Instant.ofEpochMilli(prefs(app).getLong(REVIEW_LAST_AT, 0L))
+        if ((prefs(app).getLong("posted_day", NONE) == today.toEpochDay() || today(app, lastReview) == today) && eid(app, today)) {
             cancelNotification(app)
         }
         var next = next(app, now) ?: return
@@ -302,23 +352,24 @@ object DeathReminder {
             val nowMs = now.toEpochMilli()
             // Held by a prayer or by the Qur'an being read: the reminder waits, still within the day's window.
             val free = hifzOutsidePrayers(maxOf(nowMs, QuranReading.holdsUntil(app, nowMs) ?: nowMs))
-            when {
-                FastingReminder.placeElsewhere(app, now) -> skip(app, next.day)
+            next = when {
+                FastingReminder.placeElsewhere(app, now) -> finish(app, next, next.windowEnd) ?: return
                 free <= nowMs -> {
                     if (post(app, next, now)) {
-                        skip(app, next.day)
+                        finish(app, next, now, delivered = true) ?: return
                     } else {
-                        // A permission/settings change can still retry today. Arm a future day so a
-                        // blocked reminder never schedules its elapsed alarm in an immediate loop.
-                        next = next(app, next.windowEnd) ?: return
+                        // Keep the reminder eligible if access changes, but avoid rearming an elapsed alarm.
+                        val retry = now.plus(REVIEW_INTERVAL)
+                        if (next.reviewIndex != null && retry < next.windowEnd) next.copy(at = retry)
+                        else next(app, next.windowEnd) ?: return
                     }
                 }
                 else -> {
-                    next = next.copy(at = Instant.ofEpochMilli(free))
-                    if (next.at >= next.windowEnd) skip(app, next.day)
+                    val freeAt = Instant.ofEpochMilli(free)
+                    if (freeAt < next.windowEnd) next.copy(at = freeAt)
+                    else finish(app, next, next.windowEnd) ?: return
                 }
             }
-            if (prefs(app).getLong("posted_day", NONE) == next.day.toEpochDay()) next = next(app, now) ?: return
         }
         val at = next.at.toEpochMilli()
         if (DhikrReminderScheduler.exactAlarmsEnabled(app)) {
@@ -327,9 +378,17 @@ object DeathReminder {
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, backup)
     }
 
-    /** [day] is done: shown, or let go for a traveller whose times are another place's. */
-    private fun skip(context: Context, day: LocalDate) {
-        prefs(context).edit().putLong("posted_day", day.toEpochDay()).apply()
+    private fun finish(context: Context, moment: Moment, at: Instant, delivered: Boolean = false): Moment? {
+        val edit = prefs(context).edit()
+        val reviewIndex = moment.reviewIndex
+        if (reviewIndex == null) {
+            edit.putLong("posted_day", moment.day.toEpochDay())
+        } else {
+            edit.putLong(REVIEW_LAST_AT, at.toEpochMilli())
+            if (delivered) edit.putLong(REVIEW_INDEX, reviewIndex + 1)
+        }
+        edit.apply()
+        return next(context, at)
     }
 
     internal fun onAction(context: Context, action: String?) {

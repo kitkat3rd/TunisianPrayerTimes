@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -36,8 +37,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.adhkar.DhikrCategory
@@ -45,8 +46,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The two scenes (1350 x 1165 PNGs, about 6 MB each decoded at full size), decoded once per process off the main thread,
- * at the largest halving that still covers the card: painterResource decoded both on the main thread at each visit.
+ * The reading cards share their decoded artwork across tab visits. Large scenes are sampled
+ * off the main thread at the largest halving that still covers the card.
  */
 internal object AdhkarScenes {
     private val sceneWidths = HashMap<Int, Int>()
@@ -88,6 +89,46 @@ internal object AdhkarScenes {
     fun cardWidthPx(context: Context): Int = context.resources.displayMetrics.widthPixels / 2
 }
 
+@Composable
+private fun AdhkarScene(@DrawableRes scene: Int, width: Dp, fallback: Color, modifier: Modifier,
+                        alignment: Alignment = Alignment.Center) {
+    val context = LocalContext.current
+    val widthPx = with(LocalDensity.current) { width.roundToPx() }
+    val bitmap by produceState(AdhkarScenes.cached(scene, widthPx), scene, widthPx) {
+        value = AdhkarScenes.cached(scene, widthPx)
+            ?: withContext(Dispatchers.IO) { AdhkarScenes.load(context, scene, widthPx) }
+    }
+    bitmap?.let {
+        Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Crop,
+            alignment = alignment, modifier = modifier)
+    } ?: Box(modifier.background(fallback))
+}
+
+@Composable
+internal fun AfterPrayerAdhkarCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val ink = Color(0xFF123F35)
+    val shape = RoundedCornerShape(24.dp)
+    BoxWithConstraints(modifier.fillMaxWidth().clip(shape).clickable(
+        role = Role.Button, onClickLabel = "قراءة أذكار بعد الصلاة", onClick = onClick,
+    ), contentAlignment = Alignment.CenterStart) {
+        AdhkarScene(R.drawable.adhkar_after_prayer_scene, maxWidth, Color(0xFFD9D8B7),
+            Modifier.matchParentSize(), alignment = BiasAbsoluteAlignment(horizontalBias = -.4f, verticalBias = 0f))
+        Column(
+            Modifier.fillMaxWidth(.65f).heightIn(min = (maxWidth / 3).coerceIn(100.dp, 150.dp))
+                .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        ) {
+            Text("أذكار الصلاة", color = ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.background(ink, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("اقرأ الآن", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                DhikrIcon(R.drawable.ic_adhkar_next, tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
 /** Reading entry point: its completion badge describes reading, never reminder activation. */
 @Composable
 internal fun AdhkarHeroCard(
@@ -105,10 +146,10 @@ internal fun AdhkarHeroCard(
         // Match the scene artwork's proportions, with room for the live text on narrow screens.
         val cardHeight = (maxWidth * (1165f / 1350f)).coerceAtLeast(134.dp)
         val cardWidth = maxWidth
+        val compact = cardWidth < 150.dp && LocalDensity.current.fontScale > 1.3f
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(cardHeight)
                 .clip(shape)
                 .clickable(
                     onClickLabel = if (completed) "افتح $title، اكتملت القراءة لهذه الفترة" else "ابدأ قراءة $title",
@@ -116,31 +157,21 @@ internal fun AdhkarHeroCard(
                     onClick = onClick,
                 ),
         ) {
-            val context = LocalContext.current
             val scene = if (morning) R.drawable.adhkar_morning_scene else R.drawable.adhkar_evening_scene
-            val widthPx = with(LocalDensity.current) { cardWidth.roundToPx() }
-            val bitmap by produceState(AdhkarScenes.cached(scene, widthPx), scene, widthPx) {
-                if (value == null) value = withContext(Dispatchers.IO) { AdhkarScenes.load(context, scene, widthPx) }
-            }
-            // Until the scene is ready (a first visit before the warm-up), its average colour holds its place.
-            bitmap?.let {
-                Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } ?: Box(Modifier.fillMaxSize().background(if (morning) Color(0xFFDCC889) else Color(0xFF0A4259)))
+            AdhkarScene(scene, cardWidth, if (morning) Color(0xFFDCC889) else Color(0xFF0A4259), Modifier.matchParentSize())
 
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 5.dp),
+                Modifier.fillMaxWidth().heightIn(min = cardHeight).padding(horizontal = if (compact) 4.dp else 8.dp, vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(if (compact) 64.dp else 52.dp))
                 Text(
                     title,
                     color = ink,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(5.dp))
                 Row(
@@ -148,16 +179,17 @@ internal fun AdhkarHeroCard(
                         .clip(RoundedCornerShape(50))
                         .background(if (morning) Color(0xFF936800).copy(alpha = .91f) else Color(0xFF07433F).copy(alpha = .82f))
                         .border(1.dp, Color.White.copy(alpha = if (morning) .7f else .65f), RoundedCornerShape(50))
-                        .padding(horizontal = 11.dp, vertical = 4.dp),
+                        .padding(horizontal = if (compact) 6.dp else 11.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     Text(
                         if (completed) "عرض الورد" else "ابدأ القراءة",
+                        modifier = Modifier.weight(1f, fill = false),
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.width(4.dp))
                     DhikrIcon(R.drawable.ic_adhkar_next, tint = Color.White, modifier = Modifier.size(13.dp))

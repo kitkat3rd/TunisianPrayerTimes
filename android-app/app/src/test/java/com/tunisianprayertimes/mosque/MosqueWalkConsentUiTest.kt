@@ -2,16 +2,19 @@ package com.tunisianprayertimes.mosque
 
 import android.app.Application
 import android.content.Context
+import android.telephony.TelephonyManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.R
@@ -20,7 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -34,16 +37,26 @@ class MosqueWalkConsentUiTest {
     @Test fun enlargedArabicTextShowsSharingChoice() = verifySharingChoice(1.5f)
 
     private fun verifySharingChoice(scale: Float) {
-        RuntimeEnvironment.setFontScale(scale)
+        val c = ApplicationProvider.getApplicationContext<Context>()
+        shadowOf(c.getSystemService(TelephonyManager::class.java)).setSimCountryIso("tn")
         compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalDensity provides Density(LocalDensity.current.density, scale),
+            ) {
                 TunisianPrayerTimesTheme {
                     Column(Modifier.verticalScroll(rememberScrollState())) { MosqueParticipationSettings() }
                 }
             }
         }
-        val c = ApplicationProvider.getApplicationContext<Context>()
-        for (label in listOf(R.string.mr_share_walks, R.string.mr_walk_consequence, R.string.mr_feedback)) {
+        val labels = listOf(
+            R.string.mr_participation,
+            R.string.mr_effect,
+            R.string.mr_share_walks,
+            R.string.mr_walk_consequence,
+            R.string.mr_feedback,
+        )
+        for (label in labels) {
             compose.onNodeWithText(c.getString(label), useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         }
     }

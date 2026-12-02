@@ -58,12 +58,21 @@ object SilenceModeController {
         previousFilter: Int,
         previousRinger: Int
     ) {
-        audioManager.ringerMode = previousRinger                       // (1)
-        notificationManager.setInterruptionFilter(previousFilter)      // (2)
+        SilenceDiagnostics.record(context, "legacy_audio_restore_requested", "owner" to owner,
+            "ringer_mode" to previousRinger, "interruption_filter" to previousFilter)
+        SilenceDiagnostics.expectAudioChange()
         try {
-            Thread.sleep(150)                                          // Wait synchronously for OS to process filter
-        } catch (e: InterruptedException) { }
-        audioManager.ringerMode = previousRinger                       // (3)
+            audioManager.ringerMode = previousRinger                   // (1)
+            notificationManager.setInterruptionFilter(previousFilter)  // (2)
+            try {
+                Thread.sleep(150)                                      // Wait synchronously for OS to process filter
+            } catch (e: InterruptedException) { }
+            audioManager.ringerMode = previousRinger                   // (3)
+        } catch (error: RuntimeException) {
+            SilenceDiagnostics.record(context, "legacy_audio_restore_failed", "owner" to owner, "error" to error.javaClass.simpleName)
+            throw error
+        }
+        SilenceDiagnostics.audioState(context, "legacy_audio_restore")
         observeSilenceSound(context) { restored(context, owner) }
     }
 
@@ -76,7 +85,10 @@ object SilenceModeController {
             if (MosqueSilenceSettings.usesOwnedRules(context)) SilenceCoordinator.releaseAuto(context)
             return false
         }
-        if (isAutoSilencePausedForAwakeCheck) return true
+        if (isAutoSilencePausedForAwakeCheck) {
+            SilenceDiagnostics.record(context, "automatic_silence_paused", "reason" to AutomaticSilencePause.AWAKE_CHECK, "prayer" to prayer)
+            return true
+        }
         if (MosqueSilenceSettings.combined(context)) {
             MosqueSilenceMonitor.reconcile(context)
             return SilenceCoordinator.autoActive(context)
@@ -87,7 +99,10 @@ object SilenceModeController {
             return false
         }
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (!notificationManager.isNotificationPolicyAccessGranted) return false
+        if (!notificationManager.isNotificationPolicyAccessGranted) {
+            SilenceDiagnostics.record(context, "legacy_silence_rejected", "owner" to SilenceOwner.PRAYER, "reason" to "missing_dnd_access")
+            return false
+        }
 
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val isNewSilenceSession = !PrefsManager.isAutoSilenceActive(context) && !PrefsManager.isManualSilenceActive(context)
@@ -95,6 +110,7 @@ object SilenceModeController {
             PrefsManager.clearCallReceivedDuringSilence(context)
         }
         if (PrefsManager.isManualSilenceActive(context)) {
+            SilenceDiagnostics.record(context, "legacy_auto_silence_deferred_to_manual", "prayer" to prayer)
             notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
             audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
             SilenceGuardService.stopIfNotNeeded(context)
@@ -118,9 +134,19 @@ object SilenceModeController {
             )
         }
 
-        notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
-        audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
         if (isNewSilenceSession) {
+            SilenceDiagnostics.record(context, "legacy_silence_requested", "owner" to SilenceOwner.PRAYER, "prayer" to prayer)
+            SilenceDiagnostics.expectAudioChange()
+        }
+        try {
+            notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+            audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
+        } catch (error: RuntimeException) {
+            SilenceDiagnostics.record(context, "legacy_silence_failed", "owner" to SilenceOwner.PRAYER, "error" to error.javaClass.simpleName)
+            throw error
+        }
+        if (isNewSilenceSession) {
+            SilenceDiagnostics.audioState(context, "legacy_auto_silence")
             observeSilenceSound(context) { requested(context, SilenceOwner.PRAYER, prayer) }
             AnalyticsTracker.phoneSilenced(context, source = "auto_prayer", prayer = prayer)
         }
@@ -142,6 +168,7 @@ object SilenceModeController {
 
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (WakeAlarmScheduler.isSilenceUntilAlarmActive(context)) {
+            SilenceDiagnostics.record(context, "legacy_silence_transferred_to_wake", "previous_owner" to SilenceOwner.PRAYER)
             // A pending silence-until-alarm keeps the phone silenced and restores the state from
             // before the window when its alarm rings.
             NapSilenceController.takeOverSilence(
@@ -177,6 +204,7 @@ object SilenceModeController {
     private fun pauseLegacyAutoSilenceForAndroidAuto(context: Context) {
         // A skipped window can end after the head unit disconnects; its end has no DND to restore.
         observeSilenceSound(context) { legacyPause(context, AutomaticSilencePause.ANDROID_AUTO) }
+        SilenceDiagnostics.record(context, "automatic_silence_paused", "reason" to AutomaticSilencePause.ANDROID_AUTO)
         PrefsManager.markAutoSilenceSkippedForAndroidAuto(context)
         disableAutoSilence(context)
     }
@@ -202,6 +230,7 @@ object SilenceModeController {
     internal fun resumeAutoSilenceAfterAwakeCheck(context: Context) {
         if (!isAutoSilencePausedForAwakeCheck) return
         isAutoSilencePausedForAwakeCheck = false
+        SilenceDiagnostics.record(context, "automatic_silence_resumed", "reason" to "awake_check_ended")
         if (!PrefsManager.isEnabled(context)) return
         if (MosqueSilenceSettings.combined(context)) {
             // Revalidate the live visit, including expiry/departure, rather than replaying old presence.
@@ -249,6 +278,8 @@ object SilenceModeController {
         // DND access can be revoked after the check. Keep the previous owner's timer and
         // saved ringer state until both Android calls have accepted the change.
         var filterApplied = false
+        SilenceDiagnostics.record(context, "legacy_silence_requested", "owner" to SilenceOwner.MANUAL)
+        SilenceDiagnostics.expectAudioChange()
         try {
             notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
             filterApplied = true
@@ -263,8 +294,10 @@ object SilenceModeController {
                 }
             }
             observeSilenceSound(context) { manualWriteFailed(context) }
+            SilenceDiagnostics.record(context, "legacy_silence_failed", "owner" to SilenceOwner.MANUAL, "error" to denied.javaClass.simpleName)
             return false
         }
+        SilenceDiagnostics.audioState(context, "legacy_manual_silence")
 
         PrefsManager.clearAutoSilenceState(context)
         PrefsManager.clearManualSilenceEndsAt(context)
@@ -303,6 +336,7 @@ object SilenceModeController {
             // A pending silence-until-alarm keeps the phone silenced and restores the state from
             // before the manual silence when its alarm rings.
             if (PrefsManager.isManualSilenceActive(context)) {
+                SilenceDiagnostics.record(context, "legacy_silence_transferred_to_wake", "previous_owner" to SilenceOwner.MANUAL)
                 NapSilenceController.takeOverSilence(
                     context,
                     PrefsManager.getManualSilencePreviousRingerMode(context),

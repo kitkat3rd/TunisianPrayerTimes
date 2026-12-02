@@ -1,12 +1,24 @@
 package com.tunisianprayertimes.mosque
 
 import android.app.Application
+import android.content.Intent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.R
@@ -28,6 +40,37 @@ import org.robolectric.annotation.Config
 class MosqueInterruptionNoticeTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test @Config(qualifiers = "ar-rTN-w320dp-h640dp-mdpi")
+    fun backgroundAutostartOpensDirectlyAtPhoneWidth() = verifyAutostartLink(1f)
+
+    @Test @Config(qualifiers = "ar-rTN-w320dp-h640dp-mdpi")
+    fun enlargedArabicKeepsBothBackgroundSettingsActionsAccessible() = verifyAutostartLink(1.7f)
+
+    private fun verifyAutostartLink(scale: Float) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val page = Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter")
+        val title = app.getString(R.string.mosque_background_autostart)
+        val help = app.getString(R.string.mosque_background_autostart_help, app.getString(R.string.app_name))
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalDensity provides Density(LocalDensity.current.density, scale),
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { MosqueBackgroundSettingsLinks(page) }
+            }
+        }
+        compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.mosque_interruption_battery_action)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(help).assertDoesNotExist()
+        compose.onNodeWithContentDescription(app.getString(R.string.info_about_topic, title)).performScrollTo().performClick()
+        compose.onNodeWithText(help).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.prayer_control_close)).performClick()
+        compose.onNodeWithText(title).performClick()
+        val opened = shadowOf(app).nextStartedActivity
+        assertEquals(page.action, opened.action)
+        assertEquals(page.`package`, opened.`package`)
+    }
+
     @Test fun existingMosqueUsersCanDismissBatteryGuidanceAndStillReviewItInSetup() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val eligible = mutableStateOf(false)
@@ -37,7 +80,7 @@ class MosqueInterruptionNoticeTest {
         val detail = app.getString(R.string.mosque_battery_guidance_body)
         val batterySettings = app.getString(R.string.mosque_interruption_battery_action)
         compose.setContent {
-            if (inSetup.value) MosqueBackgroundBatteryLink()
+            if (inSetup.value) MosqueBackgroundSettingsLinks()
             else if (rememberMosqueBatteryGuidance(eligible.value)) MosqueBatteryGuidanceNotice()
         }
         compose.onNodeWithText(batterySettings).assertDoesNotExist()

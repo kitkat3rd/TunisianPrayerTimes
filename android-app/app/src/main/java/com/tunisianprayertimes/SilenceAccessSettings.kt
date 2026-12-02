@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -16,6 +17,12 @@ internal object SilenceAccessSettings {
     internal const val DND_ACCESS_DETAIL = "android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS"
     // Android's per-app power page is optional. The public app-details screen also leads to Battery.
     internal const val APP_BATTERY_DETAIL = "android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL"
+
+    fun backgroundAutostartPage(context: Context): Intent? {
+        val intent = Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter")
+        val flags = PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY
+        return intent.takeIf { context.packageManager.resolveActivity(it, flags)?.activityInfo?.exported == true }
+    }
 
     fun openDnd(context: Context) = open(
         context,

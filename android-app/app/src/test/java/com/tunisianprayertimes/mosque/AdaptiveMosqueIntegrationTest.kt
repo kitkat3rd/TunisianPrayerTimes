@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.AndroidAtomicFileShadow
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.SilenceReceiver
 import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
@@ -23,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -78,6 +80,12 @@ class AdaptiveMosqueIntegrationTest {
         val intent = shadowOf(armed.operation).savedIntent
         SilenceScheduler.clock = { Instant.ofEpochMilli(early) }
         SilenceReceiver().onReceive(c, Intent(intent))
+        val earlyEvents = SilenceDiagnostics.snapshot(c).asSequence()
+            .flatMap { it.toString(Charsets.UTF_8).lineSequence() }.filter(String::isNotBlank).map(::JSONObject)
+            .filter { it.optString("action") == SilenceScheduler.ACTION_MOSQUE_OBSERVE &&
+                it.optLong("trigger_at_ms") == early }
+            .map { it.getString("event") }.toList()
+        assertEquals(listOf("alarm_armed", "alarm_received"), earlyEvents)
         assertFalse(SilenceCoordinator.requested(c, SilenceOwner.MOSQUE))
         assertTrue(MosqueSilenceMonitor.canObserve(c))
         assertFalse(MosqueSilenceMonitor.hasWindow(c))

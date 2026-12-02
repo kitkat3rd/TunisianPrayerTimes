@@ -6,6 +6,5 @@
     <string name="access_adhkar_vibrating">تذكيرات الأذكار مع اهتزاز</string>
     <string name="access_adhkar_quiet">تذكيرات الأذكار دون اهتزاز</string>
     <string name="access_fasting_reminder">تذكير الصيام</string>
-    <string name="access_death_reminder">تذكير بقِصَر الحياة</string>
     <string name="access_hifz_reminder">تذكير بمراجعة القرآن</string>
 </resources>

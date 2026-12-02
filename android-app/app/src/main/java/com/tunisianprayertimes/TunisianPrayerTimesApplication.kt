@@ -31,20 +31,24 @@ open class TunisianPrayerTimesApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        SilenceDiagnostics.record(this, "process_started", "version" to BuildConfig.VERSION_NAME,
+            "sdk" to android.os.Build.VERSION.SDK_INT)
+        SilenceDiagnostics.observeAudio(this)
         // Preferences, official Ramadan/Eid dates and the prayer-time and location loaders,
         // started the same way as in the TV app.
         SharedAndroid.init(this)
         PrefsManager.migrateRamadanIshaSettings(this)
         // A background grant may have changed outside the app. WorkManager retains the cadence across restarts.
         if (PrefsManager.isBackgroundTravelEnabled(this)) SilenceVerifyWorker.reconcileSchedule(this)
-        // Cleanup only: a process start never acquires mosque location or revives stored presence.
+        // Revalidate surviving rules. A scoped service start obtains any new location evidence.
         SilenceCoordinator.recover(this)
         com.tunisianprayertimes.mosque.MosqueMetrics.resume(this)
         AndroidAutoConnection.observe(this)
         val locationSwitch = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
                 if (MosqueSilenceSettings.combined(context)) {
-                    // A switch change can release DND or authorize schedule fallback, but cannot start a location service.
+                    SilenceDiagnostics.record(context, "location_mode_changed")
+                    // Reevaluate fallback immediately; a scoped prayer alarm can restart the provider.
                     MosqueSilenceMonitor.reconcile(context)
                 }
             }

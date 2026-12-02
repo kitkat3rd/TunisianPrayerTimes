@@ -338,7 +338,8 @@ import org.json.JSONObject
                             Text(collection?.let(::reminderCollectionTitle) ?: selectedEntry?.title ?: "اختر ذكرًا",
                                 color = if (collection == null && selectedEntry == null) p.primary else AdhkarHeading,
                                 fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (collection == null && selectedEntry != null) DhikrPreview(selectedEntry.id, dhikrPreview(selectedEntry.text),
+                            if (collection == null && selectedEntry != null) DhikrPreview(selectedEntry.id,
+                                dhikrPreview(selectedEntry.readingSteps(repoState.preferGroupedTasbih).firstOrNull()?.text ?: selectedEntry.text),
                                 p.muted, 12.sp, maxLines = 2, lineHeight = 22.sp)
                             else if (collection != null || selectedId.isNotEmpty()) {
                                 Text(collection?.let { collectionSubtitle(repoState, it) } ?: "الذكر المحفوظ لم يعد موجودًا.",
@@ -354,7 +355,8 @@ import org.json.JSONObject
                             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("الهدف اليومي: " + latinNumber(steppedEntry.defaultCount),
                                     color = AdhkarHeading, fontWeight = FontWeight.Bold)
-                                Text(steppedEntry.steps.joinToString(" · ") { it.label + " " + latinNumber(it.repetitions) },
+                                Text(steppedEntry.readingSteps(repoState.preferGroupedTasbih)
+                                    .joinToString(" · ") { it.label + " " + latinNumber(it.repetitions) },
                                     color = p.muted, fontSize = 12.sp, textAlign = TextAlign.Center)
                             }
                             HorizontalDivider(color = AdhkarBorder)

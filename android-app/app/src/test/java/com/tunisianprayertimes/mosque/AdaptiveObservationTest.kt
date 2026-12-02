@@ -5,6 +5,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdaptiveObservationTest {
+    @Test fun anEnabledButSilentProviderCanRecoverOutdoorsWithoutAnotherAlarm() {
+        val monitor = AdaptiveObservation(areas(), 0)
+        monitor.period(true, 0)
+        monitor.start(0, forceBurst = true)
+        monitor.accepted(monitor.generation, 0)
+        monitor.tick(45_000)
+        monitor.accepted(monitor.generation, 45_000)
+        monitor.tick(90_000)
+        assertTrue(monitor.fallback)
+        assertEquals(AdaptiveObservation.Sampling.BALANCED, monitor.sampling)
+        val waiting = monitor.generation
+        monitor.accepted(waiting, 90_000)
+        monitor.tick(240_000)
+        assertEquals(waiting, monitor.generation)
+
+        monitor.observe(fix(241_000, x = 700.0), 241_000)
+        monitor.accepted(monitor.generation, 241_000)
+        assertTrue(monitor.desired)
+        monitor.observe(fix(251_000, x = 700.0), 251_000)
+        monitor.observe(fix(261_000, x = 700.0), 261_000)
+        assertFalse(monitor.fallback)
+        assertFalse(monitor.desired)
+    }
+
     private val rows = requireNotNull(javaClass.getResourceAsStream("/mosque-adaptive-megrine.txt"))
         .bufferedReader().useLines { lines -> lines.map { it.split(' ') }.toList() }.groupBy { it.first() }
     private fun point(x: Double, y: Double) = GeoPoint(36.76868 - y / 110_972.0, 10.22545 + x / 89_273.0)
@@ -17,6 +41,9 @@ class AdaptiveObservationTest {
         // walkers stop beside it without going in. Silence lasts until they move away, or 45 seconds from
         // reaching the wall: the last reading that may still find them silent.
         val besideTheWall = mapOf("adjacent" to 70, "door" to 81, "jitter" to 71, "gap" to 80, "frontage" to 62)
+        // A phone already indoors when monitoring starts, its best guess 14 m inside the mosque with a 25 m radius.
+        // Four such readings 20 seconds apart are a visit, unless the mosque asks for stronger evidence.
+        val foundIndoors = mapOf("indoorUnclear" to 72)
         for (strict in listOf(false, true)) {
             val expected = mapOf("precise" to 60, "coarse" to null, "adjacent" to null, "inside" to 60, "door" to null,
                 "jitter" to null, "shifted" to null, "opposite" to null,
@@ -36,7 +63,8 @@ class AdaptiveObservationTest {
                     if (machine.desired) on += t
                 }
                 val lifted = besideTheWall[name].takeUnless { strict }
-                assertEquals("$name strict=$strict", if (lifted != null) 60 else first, on.firstOrNull())
+                val found = foundIndoors[name].takeUnless { strict }
+                assertEquals("$name strict=$strict", found ?: if (lifted != null) 60 else first, on.firstOrNull())
                 if (lifted != null) {
                     assertEquals("$name is silenced until", lifted, on.last())
                     assertNull("$name is never taken for a visit", machine.detector.arrival)

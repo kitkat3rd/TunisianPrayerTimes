@@ -69,6 +69,9 @@ val DhikrEntry.currentVariant: DhikrVariant? get() = variants.firstOrNull { it.t
 fun DhikrEntry.countForCollection(category: DhikrCategory?): Int =
     category?.let(collectionCountOverrides::get) ?: defaultCount
 
+fun DhikrEntry.readingSteps(groupedTasbih: Boolean): List<DhikrStep> =
+    if (groupedTasbih && id == DhikrCatalog.SALAH_HUNDRED_ID) DhikrCatalog.salahHundredTogetherSteps else steps
+
 fun DhikrEntry.referenceForCollection(category: DhikrCategory?): String =
     category?.let(collectionReferences::get) ?: reference
 
@@ -86,6 +89,10 @@ object DhikrCatalog {
         DhikrStep("التحميد", "الْحَمْدُ لِلَّهِ", 33),
         DhikrStep("التكبير", "اللَّهُ أَكْبَرُ", 33),
         DhikrStep("التهليل", "لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ", 1),
+    )
+    val salahHundredTogetherSteps = listOf(
+        DhikrStep("الأذكار معًا", salahHundredSteps.take(3).joinToString(" وَ") { it.text }, 33),
+        salahHundredSteps.last(),
     )
 
     private val baseEntries: List<DhikrEntry> = listOf(
@@ -121,6 +128,8 @@ object DhikrCatalog {
             defaultCount = salahHundredSteps.sumOf(DhikrStep::repetitions),
             categories = setOf(DhikrCategory.SALAH),
             steps = salahHundredSteps,
+            sourceLinks = listOf(DhikrSourceLink("ابن باز • جمع التسبيح والتحميد والتكبير",
+                "https://binbaz.org.sa/fatwas/5208/حكم-افراد-التسبيح-والتحميد-والتكبير-وجمعها")),
         ),
         DhikrEntry(
             id = SALAWAT_ID,

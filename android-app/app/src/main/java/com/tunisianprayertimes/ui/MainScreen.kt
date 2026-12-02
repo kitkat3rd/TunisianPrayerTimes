@@ -599,7 +599,7 @@ fun MainScreen(
     val selectedManualMinutes = (manualDurationHours.toIntOrNull() ?: 0) * 60 + (manualDurationMinutes.toIntOrNull() ?: 0)
     var autoSilenceActive by remember { mutableStateOf(PrefsManager.isAutoSilenceActive(context)) }
     var manualSilenceActive by remember { mutableStateOf(PrefsManager.isManualSilenceActive(context)) }
-    // The hero and manual card share a pending action, so their writes cannot overlap.
+    // The hero and manual silence sheet share a pending action, so their writes cannot overlap.
     var silenceActionPending by remember { mutableStateOf(false) }
     var manualSilenceIssue by rememberSaveable { mutableStateOf<ManualSilenceIssue?>(null) }
     var phoneSilenced by remember { mutableStateOf(SilenceStatus.isPhoneSilenced(context)) }
@@ -629,8 +629,7 @@ fun MainScreen(
         manualSilenceEndsAtMillis = PrefsManager.getManualSilenceEndsAtMillis(context)
     }
 
-    fun toggleManualSilence() {
-        val mode = manualSilenceMode
+    fun toggleManualSilence(mode: ManualSilenceMode) {
         if (!manualSilenceActive && !autoSilenceActive && mode == ManualSilenceMode.UNTIL_PRAYER &&
             !PrefsManager.hasConfirmedPlace(context)
         ) {
@@ -1237,14 +1236,7 @@ fun MainScreen(
                                 else context.startActivity(MosqueSettingsActivity.setupIntent(context))
                             },
                             silenceActionPending = silenceActionPending,
-                            manualActionLabel = manualSilenceActionLabel(
-                                active = (manualSilenceActive || autoSilenceActive) && hasDnd,
-                                mode = manualSilenceMode, targetPrayer = namedManualPrayer,
-                                minutes = selectedManualMinutes,
-                                exact = hasAlarm,
-                            ),
-                            onManualSilenceClick = ::toggleManualSilence,
-                            onChooseManualDuration = { manualOptionsOpen = true },
+                            onManualSilenceClick = { toggleManualSilence(ManualSilenceMode.UNTIL_STOPPED) },
                         )
 
                         PrayerSettingsCard(
@@ -1273,10 +1265,6 @@ fun MainScreen(
                             },
                         )
 
-                        if (LocalDensity.current.fontScale > 1.3f) {
-                            NextPrayerHeroVerse(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                color = LocalAppAppearance.current.strongAccent)
-                        }
                         if (manualOptionsOpen) ManualSilenceOptionsSheet(
                             hasDnd = hasDnd,
                             hasExactAlarm = hasAlarm,
@@ -1330,7 +1318,7 @@ fun MainScreen(
                             },
                             onClick = {
                                 manualOptionsOpen = false
-                                toggleManualSilence()
+                                toggleManualSilence(manualSilenceMode)
                             },
                         )
 
@@ -1366,6 +1354,10 @@ fun MainScreen(
                                 },
                                 autoSilenceEnabled = autoSilenceRequested,
                                 onAutoSilenceChange = ::changeAutoSilence,
+                                onOpenManualSilence = {
+                                    prayerTabSettingsPage = null
+                                    manualOptionsOpen = true
+                                },
                                 callEndVibrationEnabled = callEndVibrationEnabled,
                                 onCallEndVibrationChange = { enabled ->
                                     callEndVibrationEnabled = enabled
@@ -2191,8 +2183,6 @@ private fun TodayNextPrayerCard(
     configuredMode: AutomaticSilenceMode?,
     setupIssues: List<Int>?,
     onRepairSilence: () -> Unit,
-    manualActionLabel: String,
-    onChooseManualDuration: () -> Unit,
     silenceActionPending: Boolean,
     onManualSilenceClick: () -> Unit,
 ) {
@@ -2292,9 +2282,7 @@ private fun TodayNextPrayerCard(
         silenceActionPending = silenceActionPending,
         silenceActive = (manualSilenceActive || autoSilenceActive) && hasDnd,
         scheduleRevision = scheduleRevision,
-        manualActionLabel = manualActionLabel,
         onManualSilenceClick = onManualSilenceClick,
-        onChooseManualDuration = onChooseManualDuration,
     )
 }
 

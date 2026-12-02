@@ -44,6 +44,9 @@
 
     <queries>
         <provider android:authorities="androidx.car.app.connection" />
+        <intent>
+            <action android:name="miui.intent.action.OP_AUTO_START" />
+        </intent>
     </queries>
 
     <!-- Gyroscope Maze wake-up challenge uses the device orientation sensor.
@@ -94,6 +97,7 @@
         <!-- The launcher entries: one for each colour of the logo, and only one is on (LauncherIcon). -->
         <activity-alias
             android:name=".LauncherTeal"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:targetActivity=".MainActivity">
@@ -164,6 +168,7 @@
             <meta-data android:name="android.service.zen.automatic.ruleInstanceLimit" android:value="4" />
         </activity>
         <service android:name=".mosque.MosqueObservationService" android:exported="false" android:foregroundServiceType="location" />
+        <service android:name=".mosque.MosqueLocationSwitchJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <receiver android:name=".mosque.MosqueControlReceiver" android:exported="false" />
         <!-- AUTOMATIC_ZEN_RULE_STATUS_CHANGED is a protected system broadcast. -->
         <receiver android:name=".mosque.MosqueRuleStatusReceiver" android:exported="false">
@@ -285,7 +290,39 @@
 
         <service
             android:name=".quran.audio.QuranAutoBrowserService"
+            android:icon="@mipmap/ic_launcher"
             android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <!-- The selected color enables one media browser entry. All entries share the same playback service. -->
+        <service
+            android:name=".quran.audio.QuranAutoBrowserService$Blue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blue">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".quran.audio.QuranAutoBrowserService$Rose"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_rose">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".quran.audio.QuranAutoBrowserService$Lilac"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_lilac">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>

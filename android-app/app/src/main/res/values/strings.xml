@@ -62,7 +62,6 @@
     <string name="toast_auto_disabled">تم إيقاف الإسكات التلقائي</string>
     <string name="prayer_settings_title">مواقيت الصلاة</string>
     <string name="prayer_settings_subtitle">اضبط بداية الإسكات ومدته لكل صلاة.</string>
-    <string name="next_prayer_countdown_title">الصلاة القادمة</string>
     <string name="next_prayer_countdown_remaining">يتبقّى %1$s</string>
     <string name="next_prayer_countdown_at">عند %1$s</string>
     <string name="next_prayer_countdown_at_tomorrow">غدًا عند %1$s</string>
@@ -676,4 +675,5 @@
         <item quantity="many">⁦%d⁩ منبّهًا متقاربًا</item>
         <item quantity="other">عدد المنبّهات المتقاربة: ⁦%d⁩</item>
     </plurals>
+    <string name="advise_me">انصحني</string>
 </resources>

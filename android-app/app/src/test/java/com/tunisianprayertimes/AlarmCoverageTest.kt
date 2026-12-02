@@ -18,6 +18,8 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowNotificationManager
+import java.time.Instant
+import java.time.LocalDate
 import java.util.Calendar
 
 /**
@@ -164,131 +166,52 @@ class AlarmCoverageTest {
 
     // ==================== Inside prayer window ====================
 
-    @Test
-    fun scheduleAll_insidePrayerWindow_silencesPhone() {
-        PrefsManager.setEnabled(context, true)
-
-        // Find which prayer window (if any) we're currently inside
-        val now = Calendar.getInstance()
-        val delegationId = PrefsManager.getDelegationId(context)
-        val todayTimes = PrayerTimesRepository.loadDayPrayerTimes(
-            context, delegationId,
-            now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH)
-        ) ?: return
-
-        var insideAnyWindow = false
-        for (pt in todayTimes.allPrayers()) {
-            val config = PrefsManager.getConfig(context, pt.prayer)
-            val silenceTime = if (config.delayMode == DelayMode.FIXED_TIME && config.delayFixedHour >= 0 && config.delayFixedMinute >= 0) {
-                Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, config.delayFixedHour)
-                    set(Calendar.MINUTE, config.delayFixedMinute)
-                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                }
-            } else {
-                Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, pt.hour)
-                    set(Calendar.MINUTE, pt.minute)
-                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                    add(Calendar.MINUTE, config.delayMinutes)
-                }
-            }
-            val unsilenceTime = if (config.mode == SilenceMode.FIXED_TIME && config.fixedHour >= 0 && config.fixedMinute >= 0) {
-                Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, config.fixedHour)
-                    set(Calendar.MINUTE, config.fixedMinute)
-                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                }
-            } else {
-                (silenceTime.clone() as Calendar).apply { add(Calendar.MINUTE, config.afterMinutes) }
-            }
-
-            if (!now.before(silenceTime) && now.before(unsilenceTime)) {
-                insideAnyWindow = true
-                break
-            }
-        }
-
-        SilenceScheduler.scheduleAll(context)
-
-        if (insideAnyWindow) {
-            assertEquals(
-                "Phone should be silenced when inside a prayer window",
-                AudioManager.RINGER_MODE_SILENT,
-                audioManager.ringerMode
-            )
-        } else {
-            assertEquals(
-                "Phone should be normal when outside all prayer windows",
-                AudioManager.RINGER_MODE_NORMAL,
-                audioManager.ringerMode
-            )
+    private fun withConfiguredDhuhr(check: (Instant, LocalDate) -> Unit) {
+        val day = LocalDate.of(2026, 6, 1)
+        val originalClock = SilenceScheduler.clock
+        try {
+            PrefsManager.markFirstLaunchDone(context)
+            PrefsManager.setDelegationId(context, 391)
+            val start = day.atTime(13, 15).atZone(PrayerTimesRepository.place(context).zone).toInstant()
+            SilenceScheduler.clock = { start.minusSeconds(1) }
+            PrefsManager.setEnabled(context, true)
+            Prayer.entries.forEach { PrefsManager.setPrayerSilenceEnabled(context, it, it == Prayer.DHUHR) }
+            PrefsManager.setConfig(context, Prayer.DHUHR, PrayerSilenceConfig(delayMode = DelayMode.FIXED_TIME,
+                delayFixedHour = 13, delayFixedMinute = 15, afterMinutes = 20))
+            check(start, day)
+        } finally {
+            SilenceScheduler.clock = originalClock
         }
     }
 
     @Test
-    fun scheduleAll_insideWindow_schedulesOnlyUnsilenceForThatPrayer() {
-        PrefsManager.setEnabled(context, true)
+    fun scheduleAll_insidePrayerWindow_silencesPhone() = withConfiguredDhuhr { start, _ ->
+        SilenceScheduler.scheduleAll(context)
+        assertEquals(AudioManager.RINGER_MODE_NORMAL, audioManager.ringerMode)
 
-        val now = Calendar.getInstance()
-        val delegationId = PrefsManager.getDelegationId(context)
-        val todayTimes = PrayerTimesRepository.loadDayPrayerTimes(
-            context, delegationId,
-            now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH)
-        ) ?: return
+        SilenceScheduler.clock = { start.plusSeconds(1) }
+        SilenceScheduler.scheduleAll(context)
+        assertEquals(AudioManager.RINGER_MODE_SILENT, audioManager.ringerMode)
 
-        // Find a prayer where we are currently inside the window
-        val isFriday = now.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
-        val jomoaaH = PrefsManager.getJomoaaTimeHour(context)
-        val jomoaaM = PrefsManager.getJomoaaTimeMinute(context)
-        for (pt in todayTimes.scheduledPrayers(isFriday, jomoaaH, jomoaaM)) {
-            val config = PrefsManager.getConfig(context, pt.prayer)
-            val silenceTime = if (config.delayMode == DelayMode.FIXED_TIME && config.delayFixedHour >= 0 && config.delayFixedMinute >= 0) {
-                Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, config.delayFixedHour)
-                    set(Calendar.MINUTE, config.delayFixedMinute)
-                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                }
-            } else {
-                Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, pt.hour)
-                    set(Calendar.MINUTE, pt.minute)
-                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                    add(Calendar.MINUTE, config.delayMinutes)
-                }
-            }
-            val unsilenceTime = if (config.mode == SilenceMode.FIXED_TIME && config.fixedHour >= 0 && config.fixedMinute >= 0) {
-                Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, config.fixedHour)
-                    set(Calendar.MINUTE, config.fixedMinute)
-                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                    if (before(silenceTime)) add(Calendar.DAY_OF_YEAR, 1)
-                }
-            } else {
-                (silenceTime.clone() as Calendar).apply {
-                    add(Calendar.MINUTE, config.afterMinutes)
-                }
-            }
+        SilenceScheduler.clock = { start.plusSeconds(20 * 60L) }
+        SilenceScheduler.scheduleAll(context)
+        assertEquals(AudioManager.RINGER_MODE_NORMAL, audioManager.ringerMode)
+    }
 
-            if (!now.before(silenceTime) && now.before(unsilenceTime)) {
-                SilenceScheduler.scheduleAll(context)
-
-                // The unsilence alarm for this prayer should be scheduled
-                val alarmTriggerTimes = shadowAlarmManager.scheduledAlarms.map { it.triggerAtTime }
-                assertTrue(
-                    "Unsilence alarm for ${pt.prayer} should be scheduled (currently inside window)",
-                    alarmTriggerTimes.contains(unsilenceTime.timeInMillis)
-                )
-
-                // The silence alarm for this prayer should NOT be scheduled (we're past it)
-                assertFalse(
-                    "Silence alarm for ${pt.prayer} should NOT be scheduled (already past)",
-                    alarmTriggerTimes.contains(silenceTime.timeInMillis)
-                )
-                return
-            }
+    @Test
+    fun scheduleAll_insideWindow_schedulesOnlyUnsilenceForThatPrayer() = withConfiguredDhuhr { start, day ->
+        SilenceScheduler.clock = { start.plusSeconds(1) }
+        SilenceScheduler.scheduleAll(context)
+        val actions = shadowAlarmManager.scheduledAlarms.mapNotNull { alarm ->
+            val intent = Shadows.shadowOf(alarm.operation).savedIntent
+            val action = intent.action ?: return@mapNotNull null
+            if (intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER) == Prayer.DHUHR.name &&
+                intent.getLongExtra(SilenceScheduler.EXTRA_PRAYER_DAY, -1) == day.toEpochDay() &&
+                action in setOf("com.tunisianprayertimes.ACTION_SILENCE", "com.tunisianprayertimes.ACTION_UNSILENCE")) {
+                action to alarm.triggerAtTime
+            } else null
         }
-        // If we're not inside any window, the test is a no-op (time-dependent)
+        assertEquals(listOf("com.tunisianprayertimes.ACTION_UNSILENCE" to start.plusSeconds(20 * 60L).toEpochMilli()), actions)
     }
 
     // ==================== FixedTime delay mode in main loop ====================

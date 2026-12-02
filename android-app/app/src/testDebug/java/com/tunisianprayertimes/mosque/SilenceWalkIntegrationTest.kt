@@ -49,6 +49,7 @@ class SilenceWalkIntegrationTest : MosqueGraceFixture() {
 
         MosqueSilenceMonitor.environmentChanged(context)
         assertNull(SilenceTraceStore.activeId(context))
+        SilenceTraceStore.finishClosing()
         val entries = SilenceTraceStore.entries(context, sessionId)
         val expected = listOf("recording_started", "route", "rule_requested", "route", "rule_released", "recording_stopped")
         assertEquals(expected, entries.map { it.kind }.filter { it in expected })

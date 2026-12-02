@@ -22,53 +22,68 @@ class SilenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         Log.d(TAG, "Received action: $action")
+        val occurrencePrayer = intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER)?.let { name ->
+            Prayer.entries.firstOrNull { it.name == name }
+        }
+        val occurrenceDay = SilenceScheduler.prayerDayOf(intent)
+        val scheduledAt = intent.getLongExtra(SilenceScheduler.EXTRA_TRIGGER_AT, -1).takeIf { it >= 0 }
+        val receivedAt = SilenceScheduler.now().toEpochMilli()
+        SilenceDiagnostics.record(context, "alarm_received", "action" to action, "prayer" to occurrencePrayer,
+            "day" to occurrenceDay?.toString(), "trigger_at_ms" to scheduledAt,
+            "delay_ms" to scheduledAt?.let { receivedAt - it })
+        fun ignore(reason: String) = SilenceDiagnostics.record(context, "alarm_ignored",
+            "action" to action, "prayer" to occurrencePrayer, "day" to occurrenceDay?.toString(), "reason" to reason)
 
         when (action) {
             SilenceScheduler.ACTION_MOSQUE_OBSERVE -> {
-                if (!PrefsManager.isEnabled(context) || !MosqueSilenceSettings.combined(context)) return
-                val prayer = intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER)?.let { runCatching { Prayer.valueOf(it) }.getOrNull() } ?: return
-                val day = SilenceScheduler.prayerDayOf(intent) ?: return
-                val w = SilenceScheduler.windowOf(context, prayer, day) ?: return
+                if (!PrefsManager.isEnabled(context) || !MosqueSilenceSettings.combined(context)) return ignore("mosque_mode_disabled")
+                val prayer = occurrencePrayer ?: return ignore("missing_prayer")
+                val day = occurrenceDay ?: return ignore("missing_prayer_day")
+                val w = SilenceScheduler.windowOf(context, prayer, day) ?: return ignore("window_changed")
                 val now = SilenceScheduler.now()
-                if (SilenceScheduler.isDismissed(context, prayer, day) || now >= w.start ||
-                    now.toEpochMilli() < MosquePeriods.earlyStart(w)) return
+                if (SilenceScheduler.isDismissed(context, prayer, day)) return ignore("dismissed")
+                if (now >= w.start) return ignore("silence_window_already_started")
+                if (now.toEpochMilli() < MosquePeriods.earlyStart(w)) return ignore("before_observation_window")
                 val scope = MosquePeriods.from(listOf(w), now.toEpochMilli())
-                if (scope.observation != null) MosqueSilenceMonitor.reconcile(context, canStart = true) {
+                if (scope.observation == null) return ignore("outside_observation_window")
+                MosqueSilenceMonitor.reconcile(context, canStart = true) {
                     prayerAlarm(prayer.name, MosqueAlarm.OBSERVE)
                 }
             }
             "com.tunisianprayertimes.ACTION_SILENCE" -> {
-                if (!PrefsManager.isEnabled(context)) return
+                if (!PrefsManager.isEnabled(context)) return ignore("automatic_silence_disabled")
                 val prayerName = intent.getStringExtra("extra_prayer") ?: "UNKNOWN"
-                val prayer = runCatching { Prayer.valueOf(prayerName) }.getOrNull()
+                val prayer = occurrencePrayer
                 if (prayer != null && !PrefsManager.isPrayerSilenceEnabled(context, prayer)) {
                     Log.d(TAG, "Silence disabled for $prayerName, skipping")
-                    return
+                    return ignore("prayer_disabled")
                 }
                 // The alarm names its prayer day (6.9). A dismissal covers that occurrence only, and an alarm
                 // that no longer matches a window of the scan (the window moved, or a cancel came too late to
                 // retract an already dispatched broadcast) is obsolete: everything is armed again instead.
-                val prayerDay = SilenceScheduler.prayerDayOf(intent)
+                val prayerDay = occurrenceDay
                 if (prayerDay == null && prayer in EidSilenceWindows.prayers) {
                     // A pre-upgrade alarm has no date. Only the current planner may start an Eid silence.
+                    ignore("legacy_eid_alarm")
                     SilenceScheduler.scheduleAll(context)
                     return
                 }
                 val started = if (prayer != null && prayerDay != null) {
                     if (SilenceScheduler.isDismissed(context, prayer, prayerDay)) {
                         Log.d(TAG, "User dismissed $prayerName of $prayerDay, skipping")
-                        return
+                        return ignore("dismissed")
                     }
                     val window = SilenceScheduler.windowOf(context, prayer, prayerDay)
                     if (window == null || SilenceScheduler.now() !in window) {
                         Log.d(TAG, "Obsolete start of $prayerName of $prayerDay, rescheduling")
+                        ignore("obsolete_start")
                         SilenceScheduler.scheduleAll(context)
                         return
                     }
                     window
                 } else {
                     // An alarm armed before 6.9 carries no prayer day.
-                    if (PrefsManager.getAutoSilenceDismissedPrayer(context) == prayerName) return
+                    if (PrefsManager.getAutoSilenceDismissedPrayer(context) == prayerName) return ignore("legacy_dismissal")
                     null
                 }
                 Log.d(TAG, "Handling the silence window for $prayerName")
@@ -113,7 +128,7 @@ class SilenceReceiver : BroadcastReceiver() {
                     if (!SilenceScheduler.isOtherSilenceWindowActive(context,
                             runCatching { Prayer.valueOf(prayerName) }.getOrNull(), SilenceScheduler.prayerDayOf(intent))) {
                         SilenceCoordinator.releaseAuto(context)
-                    }
+                    } else ignore("another_window_active")
                     return
                 }
                 // Snapshot both flags once to avoid a race where manual silence
@@ -123,6 +138,7 @@ class SilenceReceiver : BroadcastReceiver() {
                 val autoActive = PrefsManager.isAutoSilenceActive(context)
                 if (manualActive) {
                     Log.d(TAG, "Manual silence is active, skipping auto unsilence")
+                    ignore("manual_silence_active")
                     PrefsManager.clearAutoSilenceState(context)
                     SilenceGuardService.stopIfNotNeeded(context)
                     return
@@ -133,7 +149,7 @@ class SilenceReceiver : BroadcastReceiver() {
                         // Overlapping windows, another occurrence of the same prayer included: the
                         // latest one's own end alarm ends the silence (6.9).
                         Log.d(TAG, "Another silence window is still active, keeping silence")
-                        return
+                        return ignore("another_window_active")
                     }
                     SilenceModeController.disableAutoSilence(context)
                 } else if (SilenceStatus.isPhoneSilenced(context) &&

@@ -54,6 +54,7 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         assertEquals(id, active())
 
         endAlarm()
+        SilenceTraceStore.finishClosing()
         assertNull(active())
         assertEquals(listOf(id), SilenceTraceStore.sessions(context).map { it.id })
         assertEquals("recording_stopped", events(id).last().kind)
@@ -84,6 +85,7 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         assertTrue(requested())
 
         fix(100, inside = false)
+        SilenceTraceStore.finishClosing()
         assertFalse(requested())
         assertNull(active())
         val rows = events(id)
@@ -129,6 +131,7 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         fix(-100, inside = false)
         fix(-90, inside = false)
         fix(-80, inside = false)
+        SilenceTraceStore.finishClosing()
         assertFalse(requested())
         assertNull(active())
         val finished = events(first)
@@ -197,6 +200,7 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         assertTrue(wall < window.end)
         assertFalse(requested())
         assertNull(active())
+        SilenceTraceStore.finishClosing()
         val rows = events(id)
         val exit = rows.single { it.kind == "mosque_visit_ended" }
         assertEquals(context.getString(R.string.trace_mosque_walked_out, "Hall"), exit.detail)
@@ -268,6 +272,7 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         val targets = setOf(MosquePrayerActions.key(window))
         repeat(2) { MosqueSilenceMonitor.skip(context, targets) }
         MosqueSilenceMonitor.reconcile(context, canStart = true)
+        SilenceTraceStore.finishClosing()
         assertNull(active())
         assertFalse(requested())
         val kinds = events(id).map { it.kind }
@@ -296,6 +301,7 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         assertNull(plan())
         assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
         assertNull(active())
+        SilenceTraceStore.finishClosing()
         assertEquals("recording_stopped", events(id).last().kind)
         MosqueSilenceMonitor.reconcile(context)
         assertEquals(listOf(id), SilenceTraceStore.sessions(context).map { it.id })

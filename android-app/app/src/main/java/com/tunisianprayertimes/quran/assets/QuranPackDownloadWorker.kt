@@ -12,7 +12,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.notificationAccent
+import com.tunisianprayertimes.setNotificationAppearance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -109,8 +109,7 @@ class QuranPackDownloadWorker(context: Context, params: WorkerParameters) : Coro
         val total = pack?.archive?.bytes ?: 0L
         val percent = if (total > 0L) (bytes * 100 / total).toInt().coerceIn(0, 100) else 0
         return Notification.Builder(applicationContext, CHANNEL_ID)
-            .setColor(applicationContext.notificationAccent())
-            .setSmallIcon(R.drawable.ic_tab_quran)
+            .setNotificationAppearance(applicationContext, R.drawable.ic_tab_quran)
             .setContentTitle(when (pack?.kind) {
                 QuranPack.Kind.Audio -> "تنزيل التلاوة"
                 QuranPack.Kind.Tafsir -> "تنزيل ${QuranPackLayout.tafsirTitles.getValue(requireNotNull(pack.tafsirBookId))}"

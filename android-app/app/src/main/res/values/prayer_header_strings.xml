@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="next_prayer_countdown_live_title">الصلاة القادمة من الآن</string>
+    <string name="next_prayer_countdown_live_remaining">يتبقّى من الآن %1$s</string>
     <!-- Prayer tab: location header -->
     <string name="location_header_from_gps">حسب موقعك الحالي</string>
     <string name="location_change_action">تغيير الموقع</string>
@@ -14,7 +14,7 @@
     <string name="hero_phone_silence_title">إسكات الهاتف</string>
     <string name="hero_phone_unsilence_title">إعادة الصوت</string>
     <string name="next_prayer_silence_window">إسكات %1$s من %2$s إلى %3$s</string>
-    <string name="next_prayer_silence_mosque_window">يمكن بدء إسكات %1$s في المسجد بين %2$s و%3$s</string>
+    <string name="next_prayer_silence_mosque_window">بدء إسكات %1$s في المسجد · &#x200E;%2$s–%3$s&#x200E;</string>
     <string name="hero_location_fallback">الموقع غير متاح. قد يسكت الهاتف حسب الوقت.</string>
     <string name="hero_location_unavailable">الموقع غير متاح.</string>
     <string name="hero_location_unavailable_status">%1$s · الموقع غير متاح</string>

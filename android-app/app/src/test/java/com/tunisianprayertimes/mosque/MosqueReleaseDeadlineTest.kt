@@ -5,6 +5,8 @@ import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
 import android.os.SystemClock
+import com.tunisianprayertimes.SilenceDiagnostics
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,5 +83,26 @@ class MosqueReleaseDeadlineTest : MosqueGraceFixture() {
         MosqueSilenceMonitor.stopLocked(context, needsRearm = false)
         assertEquals(listOf(false), requestedAtCancellation)
         alarms.beforeCancel = null
+
+        val entries = SilenceDiagnostics.snapshot(context).asSequence().flatMap { it.toString(Charsets.UTF_8).lineSequence() }
+            .filter(String::isNotBlank).map(::JSONObject).toList()
+        val observation = entries.single { it.getString("event") == "mosque_observation_context" }
+        val evidence = observation.getJSONObject("evidence")
+        val area = evidence.getJSONObject("boundaries").getJSONArray("features").getJSONObject(0)
+        assertEquals("hall", area.getString("id"))
+        val ring = area.getJSONObject("geometry").getJSONArray("coordinates").getJSONArray(0).getJSONArray(0)
+        assertEquals(5, ring.length())
+        assertEquals(0.001, ring.getJSONArray(2).getDouble(0), 0.0)
+        assertEquals(1, evidence.getJSONArray("wake_circles").length())
+        val fixes = entries.filter { it.getString("event") == "mosque_fix" }
+        assertEquals(3, fixes.size)
+        for (entry in fixes) {
+            assertEquals(observation.getString("observation_id"), entry.getString("observation_id"))
+            assertEquals(0.0005, entry.getDouble("latitude"), 0.0)
+            assertEquals(0.0005, entry.getDouble("longitude"), 0.0)
+            assertEquals(4.0, entry.getDouble("accuracy_m"), 0.0)
+        }
+        val writes = entries.filter { it.getString("event") == "dnd_rule_write_returned" && it.getString("owner") == "MOSQUE" }
+        assertEquals(listOf(true, false), writes.map { it.getBoolean("desired") })
     }
 }

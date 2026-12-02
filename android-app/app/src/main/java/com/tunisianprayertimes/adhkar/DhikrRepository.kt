@@ -330,16 +330,17 @@ class DhikrRepository(context: Context) {
             val legacy = if (rule.revision == 1) store.legacyCount(rule.id + "|" + window.date) else 0
             // An edit made during the day replaced that day's count with a new revision: what was
             // already read of the same dhikr still counts towards the later periods' goal.
-            val carried = if (existing != null || rule.collection != null) 0 else old.occurrences.values.filter {
+            val carried = if (existing != null || rule.collection != null) null else old.occurrences.values.filter {
                 it.ruleId == rule.id && it.date == window.date.toString() && it.dhikrId == rule.dhikrId &&
                     it.status == DhikrOccurrenceStatus.REPLACED
-            }.maxOfOrNull { it.count } ?: 0
-            val start = maxOf(legacy, carried)
+            }.maxByOrNull { it.count }
+            val start = maxOf(legacy, carried?.count ?: 0)
             val target = rule.targetOn(window.date)
             val occurrence = existing?.copy(startMillis = window.progressStartMillis, endMillis = window.progressEndMillis)
                 ?: DhikrOccurrence(window.progressKey, rule.id, rule.revision, window.date.toString(), rule.dhikrId,
                     target, window.progressStartMillis, window.progressEndMillis, start.coerceAtMost(target),
-                    if (start >= target) DhikrOccurrenceStatus.COMPLETED else DhikrOccurrenceStatus.OPEN)
+                    if (start >= target) DhikrOccurrenceStatus.COMPLETED else DhikrOccurrenceStatus.OPEN,
+                    groupedTasbih = carried?.let { it.count == start && it.groupedTasbih } == true)
             old.copy(occurrences = old.occurrences + (occurrence.id to occurrence))
         }
         return state.value.occurrences.getValue(window.progressKey)
@@ -495,10 +496,12 @@ class DhikrRepository(context: Context) {
             val session = base?.let { (existing ?: DhikrSession(itemIds = items, occurrenceId = occurrenceId)).copy(
                 itemIds = items, category = category,
                 counts = base.counts.filterKeys { it in items },
+                groupedTasbih = base.groupedTasbih,
                 skippedIds = base.skippedIds.intersect(items.toSet()),
                 index = items.indexOf(base.itemId).coerceAtLeast(0),
                 targetCountOverride = targetCountOverride, collectionPeriodKey = periodKey, updatedAtMillis = now) }
                 ?: DhikrSession(itemIds = items, category = category, occurrenceId = occurrenceId, counts = migratedCounts,
+                    groupedTasbih = occurrence?.groupedTasbih == true,
                     targetCountOverride = targetCountOverride, collectionPeriodKey = periodKey, updatedAtMillis = now)
             selected = session.id
             val sessions = if (occurrenceId == null) old.sessions else old.sessions.filterValues {
@@ -517,10 +520,24 @@ class DhikrRepository(context: Context) {
                     status = if (complete) DhikrOccurrenceStatus.COMPLETED else DhikrOccurrenceStatus.OPEN,
                 ))
             }
-            old.copy(sessions = sessions + (session.id to session), occurrences = occurrences, lastSessionId = session.id)
+            // Each prayer can have its own reading. Leaving midway resumes it, finishing it makes
+            // the next manual visit start at the first dhikr even if both prayers are on the same day.
+            val reading = if (session.isManualAfterPrayerReading && old.isComplete(session))
+                session.fromBeginning(now) else session
+            old.copy(sessions = sessions + (reading.id to reading), occurrences = occurrences, lastSessionId = reading.id)
         }
-        if (occurrenceId != null || collectionReading) DhikrReminderScheduler.refresh(app, nowMillis = now)
+        refreshReadingReminders(selected, now)
         return selected
+    }
+
+    private fun refreshReadingReminders(id: String, now: Long) {
+        val current = state.value
+        val reading = current.sessions[id] ?: return
+        if (reading.occurrenceId == null && reading.collectionPeriodKey == null) return
+        // The post-prayer card is manual. Its hundred-count dhikr can be read without rearming
+        // the phone's unrelated alarms on every tap. Honour any previously saved collection rule.
+        if (reading.isManualAfterPrayerReading && current.reminders.none { it.collection == DhikrCategory.SALAH }) return
+        DhikrReminderScheduler.refresh(app, nowMillis = now)
     }
     /** The period of [occurrenceId]'s day that is running at [now], else the next one, else the last. */
     private fun occurrenceWindow(known: DhikrState, occurrenceId: String?, now: Long): DhikrWindow? {
@@ -536,31 +553,63 @@ class DhikrRepository(context: Context) {
             old.copy(lastSessionId = id, sessions = old.sessions + (id to session.copy(updatedAtMillis = System.currentTimeMillis())))
         } ?: old
     }
+    fun restartAfterPrayerReading(id: String) = update { old ->
+        val reading = old.sessions[id]?.takeIf { it.isManualAfterPrayerReading } ?: return@update old
+        old.copy(sessions = old.sessions + (id to reading.fromBeginning(System.currentTimeMillis())), lastSessionId = id)
+    }
+
+    private fun DhikrSession.fromBeginning(now: Long) =
+        copy(index = 0, counts = emptyMap(), skippedIds = emptySet(), updatedAtMillis = now)
+
+    fun setTasbihOrder(sessionId: String, together: Boolean, expectedCount: Int, now: Long = System.currentTimeMillis()) {
+        update { old ->
+            val session = old.sessions[sessionId] ?: return@update old
+            val item = DhikrCatalog.SALAH_HUNDRED_ID
+            if (session.itemId != item || (session.counts[item] ?: 0) != expectedCount ||
+                !old.canCountIn(session, now)) return@update old
+            // Only at zero, 99 or 100 do both orders describe the same per-phrase progress.
+            // Between those points the reader confirms restarting this one item.
+            val restart = expectedCount in 1..98 && together != old.usesGroupedTasbih(session, item)
+            val updated = session.copy(groupedTasbih = together, updatedAtMillis = now,
+                counts = if (restart) session.counts - item else session.counts,
+                skippedIds = if (restart) session.skippedIds - item else session.skippedIds)
+            old.withReadingCount(updated).copy(preferGroupedTasbih = together)
+        }
+        refreshReadingReminders(sessionId, now)
+    }
+
     fun count(sessionId: String, delta: Int, now: Long = System.currentTimeMillis()) {
         if (delta != 1 && delta != -1) return
         update { old ->
             val session = old.sessions[sessionId] ?: return@update old
-            val occurrence = session.occurrenceId?.let { old.occurrences[it] }
-            if (session.occurrenceId != null && (occurrence == null || now !in occurrence.startMillis until occurrence.endMillis ||
-                    occurrence.status == DhikrOccurrenceStatus.SKIPPED || occurrence.status == DhikrOccurrenceStatus.REPLACED ||
-                    occurrence.status == DhikrOccurrenceStatus.DONE ||
-                    old.reminders.none { it.id == occurrence.ruleId && it.enabled && it.revision == occurrence.revision })) return@update old
+            if (!old.canCountIn(session, now)) return@update old
             val maximum = if (session.category != null || old.findDhikr(session.itemId)?.steps?.isNotEmpty() == true)
                 old.target(session) else Int.MAX_VALUE
-            val count = ((session.counts[session.itemId] ?: 0).toLong() + delta)
+            val before = session.counts[session.itemId] ?: 0
+            val grouped = old.usesGroupedTasbih(session, session.itemId)
+            // Counts stay in individual phrases. At 99 the last tap (or undo from 100) is the single tahlil.
+            val amount = if (grouped && (if (delta > 0) before < 99 else before <= 99)) 3 else 1
+            val count = (before.toLong() + delta * amount)
                 .coerceIn(0L, maximum.toLong()).toInt()
             val updated = session.copy(counts = session.counts + (session.itemId to count),
+                groupedTasbih = if (session.itemId == DhikrCatalog.SALAH_HUNDRED_ID) grouped else session.groupedTasbih,
                 skippedIds = if (delta > 0) session.skippedIds - session.itemId else session.skippedIds,
                 updatedAtMillis = now)
-            val occurrences = if (occurrence == null) old.occurrences else old.occurrences + (occurrence.id to occurrence.copy(
-                count = if (session.category != null) if (old.isComplete(updated)) occurrence.target else 0 else count,
-                status = if (session.category != null) {
-                    if (old.isComplete(updated)) DhikrOccurrenceStatus.COMPLETED else DhikrOccurrenceStatus.OPEN
-                } else if (count >= occurrence.target) DhikrOccurrenceStatus.COMPLETED else DhikrOccurrenceStatus.OPEN))
-            old.copy(sessions = old.sessions + (session.id to updated), occurrences = occurrences, lastSessionId = session.id)
+            old.withReadingCount(updated)
         }
-        if (state.value.sessions[sessionId]?.let { it.occurrenceId != null || it.collectionPeriodKey != null } == true)
-            DhikrReminderScheduler.refresh(app, nowMillis = now)
+        refreshReadingReminders(sessionId, now)
+    }
+
+    private fun DhikrState.withReadingCount(reading: DhikrSession): DhikrState {
+        val occurrence = reading.occurrenceId?.let(occurrences::get)
+        val updatedOccurrences = if (occurrence == null) occurrences else {
+            val count = if (reading.category == null) reading.counts[reading.itemId] ?: 0
+                else if (isComplete(reading)) occurrence.target else 0
+            occurrences + (occurrence.id to occurrence.copy(count = count,
+                groupedTasbih = reading.category == null && reading.groupedTasbih,
+                status = if (count >= occurrence.target) DhikrOccurrenceStatus.COMPLETED else DhikrOccurrenceStatus.OPEN))
+        }
+        return copy(sessions = sessions + (reading.id to reading), occurrences = updatedOccurrences, lastSessionId = reading.id)
     }
     /** Navigation is free and wraps around; completion is never a constraint. */
     fun move(sessionId: String, direction: Int) = update { old ->
@@ -625,8 +674,7 @@ class DhikrRepository(context: Context) {
             }
             old.copy(sessions = old.sessions + (sessionId to updated), occurrences = occurrences, lastSessionId = sessionId)
         }
-        if (state.value.sessions[sessionId]?.let { it.occurrenceId != null || it.collectionPeriodKey != null } == true)
-            DhikrReminderScheduler.refresh(app, nowMillis = now)
+        refreshReadingReminders(sessionId, now)
     }
     /**
      * Removes the current item from this reading list. A collection session also removes it
@@ -758,18 +806,19 @@ private fun DhikrState.toJson(): JSONObject = JSONObject()
     .put("collectionRemovals", collectionRemovals.toJson())
     .put("collectionOrders", collectionOrders.toOrderJson())
     .put("favourites", JSONArray(favourites.toList())).put("lastSessionId", lastSessionId ?: JSONObject.NULL)
-    .put("textSize", textSize).put("countHaptics", countHaptics)
+    .put("textSize", textSize).put("countHaptics", countHaptics).put("preferGroupedTasbih", preferGroupedTasbih)
     .put("variants", JSONObject(variantChoices))
     .put("occurrences", JSONArray(occurrences.values.map { o -> JSONObject()
         .put("id", o.id).put("ruleId", o.ruleId).put("revision", o.revision).put("date", o.date)
         .put("dhikrId", o.dhikrId).put("target", o.target).put("start", o.startMillis).put("end", o.endMillis)
-        .put("count", o.count).put("status", o.status.name).put("snooze", o.snoozedUntilMillis) }))
+        .put("count", o.count).put("status", o.status.name).put("snooze", o.snoozedUntilMillis)
+        .put("groupedTasbih", o.groupedTasbih) }))
     .put("sessions", JSONArray(sessions.values.map { s -> JSONObject()
         .put("id", s.id).put("items", JSONArray(s.itemIds)).put("counts", JSONObject(s.counts)).put("index", s.index)
         .put("category", s.category?.name ?: JSONObject.NULL).put("occurrenceId", s.occurrenceId ?: JSONObject.NULL)
         .put("updated", s.updatedAtMillis).put("skipped", JSONArray(s.skippedIds.toList()))
         .put("targetCountOverride", s.targetCountOverride ?: JSONObject.NULL)
-        .put("collectionPeriodKey", s.collectionPeriodKey ?: JSONObject.NULL) }))
+        .put("collectionPeriodKey", s.collectionPeriodKey ?: JSONObject.NULL).put("groupedTasbih", s.groupedTasbih) }))
 private fun dhikrStateFromJson(json: JSONObject): DhikrState {
     val customEntries = json.optJSONArray("custom")?.objects().orEmpty().mapNotNull { dhikrEntryFromJson(it) }
     val knownIds = (DhikrCatalog.entries.map { it.id } + customEntries.map { it.id }).toSet()
@@ -787,7 +836,7 @@ private fun dhikrStateFromJson(json: JSONObject): DhikrState {
     val occurrences = json.optJSONArray("occurrences")?.objects().orEmpty().mapNotNull { o -> runCatching {
         DhikrOccurrence(o.getString("id"), o.getString("ruleId"), o.optInt("revision", 1), o.getString("date"),
             o.getString("dhikrId"), o.getInt("target"), o.getLong("start"), o.getLong("end"), o.optInt("count"),
-            DhikrOccurrenceStatus.valueOf(o.getString("status")), o.optLong("snooze"))
+            DhikrOccurrenceStatus.valueOf(o.getString("status")), o.optLong("snooze"), o.optBoolean("groupedTasbih"))
     }.getOrNull() }.map { occurrence ->
         if (occurrence.ruleId in migratedDailyRuleIds && occurrence.dhikrId == "salah_tahlil")
             occurrence.copy(dhikrId = DhikrCatalog.DAILY_TAHLIL_ID) else occurrence
@@ -803,7 +852,8 @@ private fun dhikrStateFromJson(json: JSONObject): DhikrState {
             if (s.has("targetCountOverride") && !s.isNull("targetCountOverride"))
                 s.optInt("targetCountOverride").takeIf { it in 1..100_000 } else null,
             if (s.has("collectionPeriodKey") && !s.isNull("collectionPeriodKey"))
-                s.optString("collectionPeriodKey").takeIf { it.isNotBlank() } else null)
+                s.optString("collectionPeriodKey").takeIf { it.isNotBlank() } else null,
+            groupedTasbih = s.optBoolean("groupedTasbih"))
     }.getOrNull() }.associateBy { it.id }
     fun readMembership(key: String): Map<DhikrCategory, Set<String>> = json.optJSONObject(key)?.let { obj ->
         obj.keys().asSequence().mapNotNull { name ->
@@ -836,7 +886,8 @@ private fun dhikrStateFromJson(json: JSONObject): DhikrState {
         if (json.isNull("lastSessionId")) null else json.optString("lastSessionId").takeIf { it in sessions },
         json.optInt("textSize", 28).coerceIn(24, 40),
         json.optBoolean("countHaptics"), customEntries,
-        readMembership("collectionAdditions"), removals, collectionOrders, variantChoices)
+        readMembership("collectionAdditions"), removals, collectionOrders, variantChoices,
+        preferGroupedTasbih = json.optBoolean("preferGroupedTasbih", true))
 }
 /** The prayer at which a daily collection's occasion begins; null for collections that have none. */
 internal fun collectionOccasionStart(category: DhikrCategory): DhikrTimeKind? = when (category) {

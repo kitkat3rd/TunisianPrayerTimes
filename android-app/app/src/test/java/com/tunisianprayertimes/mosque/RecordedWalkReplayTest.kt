@@ -78,6 +78,7 @@ class RecordedWalkReplayTest {
             val parts = item.trim().split('@')
             parts[0].toIntOrNull()?.let { it to (parts.getOrNull(1)?.toLongOrNull() ?: 27L) * 1000 }
         }.orEmpty()
+        val visitInterval = System.getenv("MOSQUE_VISIT_INTERVAL_MS")?.toLongOrNull()?.takeIf { it > 0 }
         val summary = StringBuilder()
         for (coarse in listOf(false, true)) for (sensor in listOf(false, true)) {
             val silenced = Tally("silenced after the first reading inside")
@@ -101,7 +102,8 @@ class RecordedWalkReplayTest {
                 for (interval in intervals) {
                     // A recording that starts inside the wake circle sees it entered at once and dwelt in a minute on.
                     val replay = WalkReplay(walk, interval, motion.takeIf { sensor },
-                        geofences = listOf(14_000L to 1, 75_000L to 4), coarseBalanced = coarse).run()
+                        geofences = listOf(14_000L to 1, 75_000L to 4), coarseBalanced = coarse,
+                        visitBalancedIntervalMillis = visitInterval ?: interval).run()
                     val end = replay.stoppedAt ?: walk.end
                     out.append("   every %2d s: ".format(interval / 1000))
                     if (entered == null) {

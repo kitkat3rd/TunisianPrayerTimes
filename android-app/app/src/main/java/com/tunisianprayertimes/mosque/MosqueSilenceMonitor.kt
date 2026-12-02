@@ -8,23 +8,31 @@ import android.location.Location
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import com.tunisianprayertimes.BuildConfig
 import com.tunisianprayertimes.PrefsManager
+import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.mosque.presence.*
 
 internal fun Location.toMosqueFix(): PresenceFix {
     val mock = if (Build.VERSION.SDK_INT >= 31) isMock else @Suppress("DEPRECATION") isFromMockProvider
+    // Only the isolated route-test APK accepts mock positions from the fused provider.
+    // Ordinary debug and release builds keep Android's mock flag for the detector.
     return PresenceFix(GeoPoint(latitude, longitude), if (hasAccuracy()) accuracy.toDouble() else null,
-        elapsedRealtimeNanos / 1_000_000L, mock)
+        elapsedRealtimeNanos / 1_000_000L, mock && !BuildConfig.MOSQUE_DEVICE_TEST)
 }
 
 internal const val ARRIVAL_FIX_INTERVAL_MILLIS = 2_000L
 
 data class MosqueObservationPlan(val token: String, val endElapsed: Long, val deadlineElapsed: Long,
     val highAccuracy: Boolean, val state: PresenceState, val areas: List<SilenceArea>,
-    val generation: Long = 0, val providerEnd: Long = endElapsed, val awaitsMotion: Boolean = false) {
-    // Leaving is measured from readings a couple of seconds apart, exactly as arriving is.
-    internal val intervalMillis: Long get() = if (highAccuracy) ARRIVAL_FIX_INTERVAL_MILLIS else 60_000L
+    val generation: Long = 0, val providerEnd: Long = endElapsed, val watchesMotion: Boolean = false) {
+    // A confirmed visitor needs timely balanced updates to detect the start of a walk out.
+    internal val intervalMillis: Long get() = when {
+        highAccuracy -> ARRIVAL_FIX_INTERVAL_MILLIS
+        state == PresenceState.VISIT_CONFIRMED || state == PresenceState.EXITING -> 15_000L
+        else -> 60_000L
+    }
 }
 
 /** Production authority: actual planner intervals, never the future-prayer/45-minute bridge lookup. */
@@ -32,6 +40,9 @@ object MosqueSilenceMonitor {
     private var recoveryDone = false
     // Only a successful AlarmManager call in this process can establish this value.
     private var armedDeadline: Long? = null
+    private data class Recheck(val at: Long, val occurrences: Set<String>, val watchesService: Boolean,
+        val parkedToken: String?)
+    private var armedRecheck: Recheck? = null
     private fun prefs(context: Context) = context.getSharedPreferences("mosque_presence", Context.MODE_PRIVATE)
     private fun boot(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).toString()
 
@@ -63,7 +74,7 @@ object MosqueSilenceMonitor {
         prefs(context).getStringSet("dismissed_occurrences", emptySet()).orEmpty().contains(occurrence)
     }
 
-    /** May start only from a visible user action, exact user-requested prayer start, or GMS geofence. */
+    /** canStart identifies a visible action, a scoped exact alarm, or a platform-exempt broadcast. */
     internal fun reconcile(context: Context, canStart: Boolean = false, deliberate: Boolean = false,
         burst: Boolean = false, transition: Int? = null, trigger: (MosqueObservationDiagnostics.() -> Unit)? = null) {
         val app = context.applicationContext
@@ -89,16 +100,24 @@ object MosqueSilenceMonitor {
         AdaptiveMosqueMonitor.plan(context, token)
     }
 
-    /** The phone's motion sensor woke the service. It can only bring the next precise readings forward. */
+    /** The phone's motion sensor woke the service: the phone is being carried. */
     fun onMotion(context: Context, token: String) = synchronized(SilenceCoordinator.serial) {
         AdaptiveMosqueMonitor.motion(context, token)
+    }
+
+    /** The service armed or disarmed its motion sensor. Armed and silent, the phone is not being carried. */
+    fun onMotionWatch(token: String, armed: Boolean) = synchronized(SilenceCoordinator.serial) {
+        AdaptiveMosqueMonitor.motionWatch(token, armed)
     }
 
     internal fun stopLocked(context: Context, needsRearm: Boolean) {
         val released = SilenceCoordinator.set(context, SilenceOwner.MOSQUE, false)
         AdaptiveMosqueMonitor.stop(context, needsRearm)
+        cancelRecheck(context)
+        MosqueLocationSwitchJob.cancel(context)
         if (released) {
             deadlineManager(context).cancel(deadlineIntent(context))
+            armedDeadline?.let { SilenceDiagnostics.record(context, "mosque_deadline_cancelled", "deadline_elapsed_ms" to it) }
             armedDeadline = null
         }
         MosqueObservationService.cancelNative(context)
@@ -109,9 +128,8 @@ object MosqueSilenceMonitor {
         if (recoveryDone) return
         recoveryDone = true
         val state = prefs(context)
-        // No previous process can still be sampling. An accepted observation without its
-        // clean end is useful to the user, even if its prayer window ended before this launch.
-        MosqueObservationInterruptions.interrupted(context)
+        val interrupted = MosqueObservationInterruptions.wasObserving(context)
+        MosqueObservationInterruptions.recover(context)
         // Older versions journaled a boundary-only visit by its silence start. Its samples
         // cannot be reused, and an interrupted or paused visit still needs an explicit recheck.
         if (state.contains("coverage_start")) {
@@ -122,20 +140,37 @@ object MosqueSilenceMonitor {
             }
             edit.commit()
         }
-        SilenceCoordinator.set(context, SilenceOwner.MOSQUE, false)
+        val recoveringVisit = AdaptiveMosqueMonitor.recoverVisit(context)
+        // A restart while location is still off must not briefly withdraw schedule-only
+        // DND during its own nominal prayer. No saved location evidence is needed.
+        val sameBootWindow = state.getString("boot", null) == boot(context) &&
+            state.getLong("window_end", 0) > SilenceScheduler.now().toEpochMilli()
+        val recheckFallback = !recoveringVisit && sameBootWindow &&
+            SilenceCoordinator.requested(context, SilenceOwner.MOSQUE) &&
+            AdaptiveMosqueMonitor.periods(context).silence != null && MosqueReadiness.issues(context).let {
+                it.isNotEmpty() && it.all(MosqueReadiness::locationIssue)
+            }
+        SilenceDiagnostics.record(context, "mosque_recovery", "rechecking_visit" to recoveringVisit,
+            "rechecking_fallback" to recheckFallback)
+        if (recheckFallback) AdaptiveMosqueMonitor.reconcile(context)
+        else if (!recoveringVisit) SilenceCoordinator.set(context, SilenceOwner.MOSQUE, false)
         // A delivered GMS transition can itself cold-start this process. Preserve its finite, same-boot
         // registration until the receiver validates the actual current window; otherwise every cold
         // arrival would lose its legitimate start route in Application.onCreate.
         if (!MosqueSilenceSettings.combined(context) || !PrefsManager.isEnabled(context) ||
-            state.getString("boot", null) != boot(context) || state.getLong("window_end", 0) <= System.currentTimeMillis())
+            !sameBootWindow)
             MosqueObservationService.removeSavedGeofences(context)
-        else MosqueObservationService.removeSavedGeofences(context, includeCurrent = false)
+        else {
+            MosqueObservationService.removeSavedGeofences(context, includeCurrent = false)
+            if (recoveringVisit || interrupted) requestRecheck(context)
+        }
     }
 
     fun environmentChanged(context: Context, failed: Boolean = false) {
         synchronized(SilenceCoordinator.serial) {
-            if (failed) AdaptiveMosqueMonitor.failedStart(context, serviceLost = false)
-            stopLocked(context, needsRearm = false)
+            SilenceDiagnostics.record(context, "mosque_environment_changed", "start_failed" to failed)
+            if (failed) AdaptiveMosqueMonitor.observationLost(context, serviceLost = false)
+            else stopLocked(context, needsRearm = false)
         }
         // No implicit location start after edits/settings changes; the screen offers an explicit recheck.
     }
@@ -153,11 +188,108 @@ object MosqueSilenceMonitor {
     }
 
     private fun deadlineManager(context: Context) = context.getSystemService(AlarmManager::class.java)
+
+    // Both an alarm and a redelivered service intent may arrive after an edit or dismissal.
+    // A scope includes the early/nominal distinction and both clock bounds survive process loss.
+    internal fun stampObservation(context: Context, intent: Intent): Intent {
+        val scope = AdaptiveMosqueMonitor.periods(context).observation ?: return intent
+        val remaining = scope.activeEnd - SilenceScheduler.now().toEpochMilli()
+        return intent.putStringArrayListExtra("scope", ArrayList(scope.occurrences))
+            .putExtra("until_elapsed", SystemClock.elapsedRealtime() + remaining)
+            .putExtra("until_wall", scope.activeEnd).putExtra("boot", boot(context))
+    }
+
+    internal fun stillObserving(context: Context, intent: Intent): Boolean {
+        if (intent.getStringExtra("boot") != boot(context) ||
+            SystemClock.elapsedRealtime() >= intent.getLongExtra("until_elapsed", 0) ||
+            SilenceScheduler.now().toEpochMilli() >= intent.getLongExtra("until_wall", 0)) return false
+        val scope = AdaptiveMosqueMonitor.periods(context).observation ?: return false
+        return intent.getStringArrayListExtra("scope")?.any { it in scope.occurrences } == true
+    }
+
+    private fun recheckIntent(context: Context) =
+        Intent(context, MosqueControlReceiver::class.java).setAction(MosqueControlReceiver.RECHECK)
+
+    internal fun cancelRecheck(context: Context) {
+        val pending = PendingIntent.getBroadcast(context, 81_203, recheckIntent(context),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        if (pending != null) deadlineManager(context).cancel(pending)
+        armedRecheck = null
+    }
+
+    internal fun observationAccepted(context: Context) {
+        if (armedRecheck?.watchesService == false) cancelRecheck(context)
+    }
+
+    internal fun serviceHeartbeat(context: Context) = synchronized(SilenceCoordinator.serial) {
+        val armed = armedRecheck
+        if (armed?.watchesService != true || armed.at <= SystemClock.elapsedRealtime() + 22_000)
+            requestRecheck(context, 45_000L, watchService = true)
+    }
+
+    internal fun parked(context: Context) {
+        val token = prefs(context).getString("geofence_token", null) ?: return
+        // MODE_CHANGED is registered-only. Recheck the switch even if Android removes
+        // the cached process. The check wakes only during the prayer observation period
+        // and leaves the location provider stopped when the registered circles are healthy.
+        requestRecheck(context, 120_000L, parkedToken = token)
+    }
+
+    internal fun requestRecheck(context: Context, delay: Long = 1_000L, watchService: Boolean = false,
+        parkedToken: String? = null) {
+        val scope = AdaptiveMosqueMonitor.periods(context).observation ?: return
+        if (scope.activeEnd - SilenceScheduler.now().toEpochMilli() <= delay) return
+        val now = SystemClock.elapsedRealtime()
+        val at = now + delay
+        val armed = armedRecheck
+        if (armed != null && armed.at > now && armed.occurrences == scope.occurrences) {
+            // A healthy service moves its safety wake forward before it fires. Never move
+            // a pending urgent recovery later. The DND release deadline is a separate alarm.
+            if (watchService && armed.parkedToken == null && (!armed.watchesService || armed.at > now + 22_000)) return
+            // Replace a settings-only check with a provider recovery on location loss.
+            if (!watchService && !armed.watchesService && armed.at <= at &&
+                (armed.parkedToken == null || armed.parkedToken == parkedToken)) return
+        }
+        val manager = deadlineManager(context)
+        if (Build.VERSION.SDK_INT >= 31 && !manager.canScheduleExactAlarms()) return
+        val intent = stampObservation(context, recheckIntent(context)).putExtra("service_watch", watchService)
+            .putExtra("parked_registration", parkedToken).putExtra("recheck_elapsed", at)
+        val pending = PendingIntent.getBroadcast(context, 81_203, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        try {
+            manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+            armedRecheck = Recheck(at, scope.occurrences, watchService, parkedToken)
+            SilenceDiagnostics.record(context, "mosque_recheck_armed", "delay_ms" to delay,
+                "service_watch" to watchService, "parked_settings" to (parkedToken != null))
+        } catch (error: RuntimeException) {
+            SilenceDiagnostics.record(context, "mosque_recheck_failed", "reason" to error.javaClass.simpleName)
+        }
+    }
+
+    internal fun recheckDelivered(context: Context, intent: Intent) {
+        synchronized(SilenceCoordinator.serial) {
+            if (!stillObserving(context, intent)) return
+            if (armedRecheck?.at == intent.getLongExtra("recheck_elapsed", 0)) armedRecheck = null
+            val parkedToken = intent.getStringExtra("parked_registration")
+            if (parkedToken != null && MosqueObservationService.validGeofenceToken(context, parkedToken) &&
+                MosqueReadiness.ready(context) && !SilenceCoordinator.requested(context, SilenceOwner.MOSQUE)) {
+                if (!MosqueObservationService.refreshRunning()) requestRecheck(context, 120_000L, parkedToken = parkedToken)
+                return
+            }
+        }
+        // Handler delays use uptime. A watch delivered after sleep must also advance
+        // the detector's elapsed-time deadlines and check the native request.
+        if (intent.getBooleanExtra("service_watch", false) && MosqueObservationService.refreshRunning()) return
+        reconcile(context, canStart = true, burst = true)
+    }
     private fun deadlineIntent(context: Context) = PendingIntent.getBroadcast(context, 81_201,
         Intent(context, MosqueControlReceiver::class.java).setAction(MosqueControlReceiver.DEADLINE),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     internal fun deadlineDelivered(context: Context) {
-        synchronized(SilenceCoordinator.serial) { armedDeadline = null }
+        synchronized(SilenceCoordinator.serial) {
+            SilenceDiagnostics.record(context, "mosque_deadline_received", "deadline_elapsed_ms" to armedDeadline)
+            armedDeadline = null
+        }
         reconcile(context)
     }
 
@@ -166,6 +298,8 @@ object MosqueSilenceMonitor {
         return try {
             if (Build.VERSION.SDK_INT >= 31 && !manager.canScheduleExactAlarms()) {
                 armedDeadline = null
+                SilenceDiagnostics.record(context, "mosque_deadline_failed", "deadline_elapsed_ms" to elapsed,
+                    "reason" to "missing_exact_alarm_access")
                 return false
             }
             // A live earlier wake can reevaluate the visit. Keep it in place while later fixes
@@ -174,9 +308,12 @@ object MosqueSilenceMonitor {
             if (armed != null && armed > SystemClock.elapsedRealtime() && armed <= elapsed) return true
             manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsed, deadlineIntent(context))
             armedDeadline = elapsed
+            SilenceDiagnostics.record(context, "mosque_deadline_armed", "deadline_elapsed_ms" to elapsed)
             true
-        } catch (_: RuntimeException) {
+        } catch (error: RuntimeException) {
             armedDeadline = null
+            SilenceDiagnostics.record(context, "mosque_deadline_failed", "deadline_elapsed_ms" to elapsed,
+                "reason" to error.javaClass.simpleName)
             false
         }
     }

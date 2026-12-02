@@ -1,6 +1,5 @@
 package com.tunisianprayertimes
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -189,7 +188,7 @@ class QuranAutoReviewInstrumentedTest {
         val connected = CountDownLatch(1)
         lateinit var browser: MediaBrowser
         instrumentation.runOnMainSync {
-            browser = MediaBrowser(context, ComponentName(context, QuranAutoBrowserService::class.java),
+            browser = MediaBrowser(context, findQuranAutoBrowser(context),
                 object : MediaBrowser.ConnectionCallback() { override fun onConnected() { connected.countDown() } }, null)
             browser.connect()
         }

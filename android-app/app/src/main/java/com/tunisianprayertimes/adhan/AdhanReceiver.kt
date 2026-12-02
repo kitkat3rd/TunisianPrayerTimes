@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.Log
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.PrefsManager
+import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.adhan.AdhanScheduler.occurrence
 import com.tunisianprayertimes.adhan.AdhanScheduler.putOccurrence
 import kotlin.concurrent.thread
@@ -23,6 +24,8 @@ class AdhanReceiver : BroadcastReceiver() {
         when (intent.action) {
             AdhanScheduler.ACTION_ADHAN -> {
                 val occurrence = intent.occurrence() ?: return
+                SilenceDiagnostics.record(app, "adhan_alarm_received", "prayer" to occurrence.prayer,
+                    "day" to occurrence.prayerDay.toString())
                 Log.d(TAG, "Adhan time of $occurrence")
                 // The warning has done its work: the adhan or its quiet notice takes its place.
                 AdhanPlaybackService.cancelWarning(app)

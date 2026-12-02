@@ -9,6 +9,7 @@ import android.database.MatrixCursor
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Looper
+import android.service.media.MediaBrowserService
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.mosque.SilenceCoordinator
 import com.tunisianprayertimes.mosque.SilenceOwner
@@ -112,6 +113,26 @@ class AndroidAutoSilenceTest {
         assertFalse(SilenceCoordinator.requested(context, SilenceOwner.PRAYER))
         assertFalse(SilenceCoordinator.requested(context, SilenceOwner.MOSQUE))
         assertTrue(SilenceCoordinator.requested(context, SilenceOwner.WAKE))
+    }
+
+    @Test
+    fun latestLogoChoiceIsAppliedWhenProjectionEnds() {
+        val browseIntent = Intent(MediaBrowserService.SERVICE_INTERFACE).setPackage(context.packageName)
+        connect()
+
+        LauncherIcon.choose(context, LauncherIcon.Blue)
+        LauncherIcon.choose(context, LauncherIcon.Lilac)
+
+        assertEquals(LauncherIcon.Lilac, LauncherIcon.current(context))
+        assertEquals(LauncherIcon.Teal.androidAutoComponent(context).className,
+            context.packageManager.queryIntentServices(browseIntent, 0).single().serviceInfo.name)
+
+        projection.state = 0
+        context.sendBroadcast(Intent(AndroidAutoConnection.ACTION_UPDATED))
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(LauncherIcon.Lilac.androidAutoComponent(context).className,
+            context.packageManager.queryIntentServices(browseIntent, 0).single().serviceInfo.name)
     }
 
     private fun connect() {

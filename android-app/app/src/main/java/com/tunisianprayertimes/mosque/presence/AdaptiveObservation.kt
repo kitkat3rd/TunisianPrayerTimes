@@ -4,7 +4,17 @@ package com.tunisianprayertimes.mosque.presence
 internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedAt: Long) {
     enum class Sampling { PARKED, BALANCED, PRECISE }
     val detector = AdaptiveVisitDetector(areas)
-    val wakeCircles = mosqueWakeCircles(areas)
+    var wakeCircles = mosqueWakeCircles(areas)
+        private set
+    fun replaceOtherAreas(areas: List<SilenceArea>, now: Long) {
+        detector.replaceOtherAreas(areas)
+        wakeCoverageUntil = 0L
+        wakeCircles = mosqueWakeCircles(areas)
+        recent.clear()
+        lastDistance = null
+        motionWatched(false, now)
+        burst(now, EXIT_PROBE_MILLIS)
+    }
     var wakeCoverageUntil = 0L
     var observationEnd = 0L
     var sampling = Sampling.PARKED
@@ -16,6 +26,7 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     var approachingOnLastFix = false
         private set
     private var unavailable = false
+    private var validFrom = openedAt
     private var eligiblePeriod = false
     private var requested = false
     private var diagnosticStart: Long? = null
@@ -32,6 +43,10 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     private var lastBoundaryCheck: Long? = null
     private var probingExit = false
     private var nextVisitProbe: Long? = null
+    private var lastCoarseProbePoint: GeoPoint? = null
+    // Measure a gradual outward course across several sparse fixes. A slow walker
+    // need not cover the whole eight metres between any adjacent pair of readings.
+    private val visitDistances = ArrayDeque<ApproachFix>()
     private companion object {
         const val EXIT_PROBE_MILLIS = 30_000L
         const val VISIT_PROBE_RETRY_MILLIS = 120_000L
@@ -62,6 +77,7 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     /** The latest reading accurate enough to place the phone. */
     private var seenAt = openedAt
     private var movingAway = false
+    private var returnCheckUntil = 0L
     /** Movement justifies precise readings until this time. */
     private var movingUntil = 0L
     private var movingAllowance = MOVING_ALLOWANCE_MILLIS
@@ -111,8 +127,8 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         follow(now, LEAVING_MILLIS)
     }
 
-    private fun park() {
-        change(Sampling.PARKED)
+    private fun clearSamplingEvidence(next: Sampling) {
+        change(next, force = next == Sampling.BALANCED)
         burstEnd = null; diagnosticStart = null; lastValid = null; retried = false
         checkedInterior = false
         recent.clear()
@@ -122,13 +138,22 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     fun locationDisabled(disabled: Boolean, now: Long) {
         if (unavailable == disabled) return
         unavailable = disabled
+        validFrom = now
         if (disabled) {
             wakeCoverageUntil = 0L
-            park()
+            clearSamplingEvidence(Sampling.PARKED)
             detector.reset()
+            lastDistance = null
+            returnCheckUntil = 0L
+            movingUntil = 0L
+            restSince = now
+            restReadings = 0
+            seenAt = now
+            motionHeard = false
+            stillSince = null
             fallback = eligiblePeriod
             recoveryStart = null; recoveryOutside = null
-        } else if (fallback) start(now, forceBurst = true)
+        } else start(now, forceBurst = true)
     }
 
     fun period(active: Boolean, now: Long) {
@@ -155,15 +180,37 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     fun accepted(request: Long, now: Long) {
         if (request != generation || sampling == Sampling.PARKED) return
         acceptedAt = now
-        if (diagnosticStart == null && lastValid == null) diagnosticStart = now
+        if (!fallback && diagnosticStart == null && lastValid == null) diagnosticStart = now
     }
 
     /** True while a wake-up from the phone's motion sensor would start precise readings. */
     val awaitsMotion get() = !unavailable && !fallback && sampling == Sampling.BALANCED &&
         if (detector.arrival != null) seenAt - restSince >= SETTLED_MILLIS else lastDistance?.let { it <= lastRadius + 100 } == true
 
-    /** The motion sensor felt the phone being carried. Location alone still decides arrival and departure. */
+    /**
+     * True while the motion sensor should be armed: whenever its wake-up would start precise readings, and
+     * throughout a visit, where its silence shows that the visitor has not walked.
+     */
+    val watchesMotion get() = awaitsMotion ||
+        !unavailable && !fallback && sampling != Sampling.PARKED && detector.arrival != null
+
+    /** The motion sensor has fired during this observation, so on this phone its silence means something. */
+    private var motionHeard = false
+    /** The motion sensor has been armed, and silent, since this time. */
+    private var stillSince: Long? = null
+
+    /** The service reports its motion sensor armed or not. */
+    fun motionWatched(armed: Boolean, now: Long) {
+        stillSince = if (armed) stillSince ?: now else null
+    }
+
+    /**
+     * The motion sensor felt the phone being carried. Location still decides arrival and departure. The sensor
+     * brings the next precise readings forward, and its silence can hold back a release that no walk explains.
+     */
     fun motion(now: Long): Boolean {
+        motionHeard = true
+        stillSince = null
         tick(now)
         if (!awaitsMotion) return false
         if (detector.arrival == null) return followOutside(now)
@@ -228,7 +275,8 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         if (sampling == Sampling.PARKED || unavailable) return false
         val at = fix.elapsedRealtimeMillis
         val present = detector.arrival != null
-        if (!detector.observe(fix, now, openedAt)) {
+        detector.stillSince = stillSince.takeIf { motionHeard }
+        if (!detector.observe(fix, now, validFrom)) {
             // A new but unusable measurement interrupts recovery. Old or mock callbacks add no evidence.
             val previous = recoveryOutside
             if (previous != null && !fix.isMock && at > previous.last && at <= now) recoveryOutside = null
@@ -255,11 +303,13 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         }
         val tentativeUntil = detector.tentativeUntil
         if (detector.arrival != null) {
-            sampleVisit(at, distance, radius, now, moving && settled, coarse)
+            returnCheckUntil = 0L
+            sampleVisit(fix, distance, radius, now, moving && settled, coarse)
         } else if (present && !fallback) {
-            // The visit just ended. Keep looking for half a minute, and no longer: a reading back at the
-            // visitor's place restores silence. Walking on is no approach, so the allowance for following
-            // movement starts again from nothing.
+            // Someone may come straight back through another door. Keep the existing
+            // short departure look, and watch a nearby return within the detector's
+            // two-minute correction window. Walking away does not extend the look.
+            returnCheckUntil = if (detector.pastScheduledEnd) now else now + 120_000L
             if (sampling == Sampling.PRECISE) burstEnd = now + EXIT_PROBE_MILLIS else burst(now, EXIT_PROBE_MILLIS)
             probingExit = false
             movingAllowance = 0L
@@ -270,11 +320,15 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
             // lengthened once it has less than 15 seconds left.
             if (sampling != Sampling.PRECISE) burst(now, duration = tentativeUntil - now)
             else if ((burstEnd ?: now) < minOf(tentativeUntil, now + 15_000)) burstEnd = tentativeUntil
+        } else if (!fallback && now < returnCheckUntil && distance <= 20.0) {
+            val until = minOf(now + EXIT_PROBE_MILLIS, returnCheckUntil)
+            if (sampling != Sampling.PRECISE) burst(now, until - now)
+            else if ((burstEnd ?: now) < until - 5_000) burstEnd = until
         } else if (!fallback) {
             if (near) sampleApproach(fix, distance, radius, now, moving, coarse)
             else if (wakeCoverageUntil > now && wakeCoverageUntil >= observationEnd - 1_000 &&
                 wakeCircles.size in 1..MAX_WAKE_CIRCLES && wakeCircles.none { it.overlaps(fix) }) {
-                park()
+                clearSamplingEvidence(Sampling.PARKED)
             } else {
                 // Inside a wake circle there may be no further transition before reaching the mosque.
                 // An unregistered or expiring circle cannot wake a parked observer either.
@@ -287,7 +341,12 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         return true
     }
 
-    private fun sampleVisit(at: Long, distance: Double, accuracy: Double, now: Long, leaving: Boolean, coarse: Boolean) {
+    private fun sampleVisit(fix: PresenceFix, distance: Double, accuracy: Double, now: Long, leaving: Boolean, coarse: Boolean) {
+        val at = fix.elapsedRealtimeMillis
+        while (visitDistances.isNotEmpty() && at - visitDistances.first().at > 90_000) visitDistances.removeFirst()
+        val outward = visitDistances.any { distance - it.distance >= 8.0 }
+        if (visitDistances.lastOrNull()?.let { at - it.at < 3_000 } != true)
+            visitDistances.addLast(ApproachFix(at, distance, accuracy))
         // A visitor who had settled and moves may be leaving. One still walking in needs no closer look.
         if (leaving) {
             followVisitor(now)
@@ -298,8 +357,24 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
             return
         }
         if (accuracy > 30) {
+            // A balanced network fix can move towards the door long before its uncertainty
+            // circle clears the building. Spend a short precise look on that movement.
+            // The coarse centre itself never proves a departure.
+            val alreadyChecked = nextVisitProbe?.let { now < it } == true &&
+                lastCoarseProbePoint?.let { fix.point.distanceFrom(it) < 8.0 } == true
+            if (!alreadyChecked && outward && distance >= -30 && sampling == Sampling.BALANCED &&
+                at - restSince >= SETTLED_MILLIS && afford(now, EXIT_PROBE_MILLIS)) {
+                movingUntil = now + EXIT_PROBE_MILLIS
+                lastCoarseProbePoint = fix.point
+                nextVisitProbe = now + VISIT_PROBE_RETRY_MILLIS
+                burst(now, EXIT_PROBE_MILLIS)
+                return
+            }
             // A few precise readings show whether the visitor is still indoors.
-            if (coarse || detector.clearlyAway) probeVisit(now)
+            if (coarse || detector.clearlyAway) {
+                if (nextVisitProbe?.let { now < it } != true) lastCoarseProbePoint = fix.point
+                probeVisit(now)
+            }
             return
         }
         if (detector.lastSupport == at && nextVisitProbe?.let { now >= it } == true) nextVisitProbe = null
@@ -332,8 +407,16 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         val singleStep = lastDistance?.let { it - distance > maxOf(6.0, accuracy + lastRadius) } == true
         val gradual = cumulativeApproach(fix.elapsedRealtimeMillis, distance, accuracy)
         approachingOnLastFix = singleStep || gradual
+        // A network fix cannot establish a walk. A substantial change towards a nearby
+        // wall is still a reason to ask the precise provider before the next routine look.
+        val coarseApproach = accuracy > 30 && accuracy <= 120 && distance <= 65 &&
+            lastDistance?.let { it > 0 && it - distance >= maxOf(8.0, accuracy / 5) } == true
         // Someone moving this close can reach the wall between two balanced readings.
-        if (moving && !movingAway && followOutside(now)) {
+        if (sampling == Sampling.BALANCED && coarseApproach && afford(now, EXIT_PROBE_MILLIS)) {
+            lastCoarseLook = now
+            movingUntil = now + EXIT_PROBE_MILLIS
+            burst(now, EXIT_PROBE_MILLIS)
+        } else if (moving && !movingAway && followOutside(now)) {
             if (entry) checkedInterior = true
         } else if (sampling != Sampling.BALANCED) {
             // A phone seen lying still for 20 seconds, clearly outside, has nothing more to tell a precise request.
@@ -388,6 +471,8 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     fun tick(now: Long) {
         detector.tick(now)
         if (detector.arrival == null) {
+            lastCoarseProbePoint = null
+            visitDistances.clear()
             lastBoundaryCheck = null
             nextVisitProbe = null
             probingExit = false
@@ -404,7 +489,9 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
             fallback = eligiblePeriod
             recoveryStart = null; recoveryOutside = null
             detector.reset()
-            park()
+            // While the phone is actually silent, a delayed background alarm must not
+            // hide the first usable fix from a provider that comes back on its own.
+            clearSamplingEvidence(if (fallback) Sampling.BALANCED else Sampling.PARKED)
         } else if (diag != null && now >= diag + 45_000 && !retried) {
             retried = true
             change(sampling, force = true)

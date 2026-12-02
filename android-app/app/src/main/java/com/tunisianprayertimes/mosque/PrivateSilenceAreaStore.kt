@@ -75,7 +75,7 @@ object PrivateSilenceAreaStore {
             write(context, current.areas.filterNot { it.geometry.id == area.geometry.id } + area)
             clearDraft(context, draft.key)
         }
-        MosqueSilenceMonitor.environmentChanged(context)
+        MosqueSilenceMonitor.reconcile(context, canStart = true)
     }
 
     internal fun applyCatalogueUpdate(context: Context, saved: SavedSilenceArea, publicRecord: Mosque) {
@@ -105,7 +105,7 @@ object PrivateSilenceAreaStore {
             val current = read(context); check(current.available)
             write(context, transform(current.areas))
         }
-        MosqueSilenceMonitor.environmentChanged(context)
+        MosqueSilenceMonitor.reconcile(context, canStart = true)
     }
     private fun write(context: Context, areas: List<SavedSilenceArea>) {
         val json = JSONObject().put("version", 1).put("areas", JSONArray().apply {
