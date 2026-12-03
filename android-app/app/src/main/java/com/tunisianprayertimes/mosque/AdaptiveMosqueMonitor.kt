@@ -50,7 +50,7 @@ internal object AdaptiveMosqueMonitor {
         var observedEnd: Long, var silenceStart: Long? = null,
         var held: HeldVisit? = null, var continuing: Boolean = false,
         var targets: List<SilenceWindow> = emptyList(), var journal: MosqueObservationInterruption? = null,
-        var checkpoint: MosqueVisitCheckpoint? = null, var decision: Decision? = null)
+        var checkpoint: MosqueVisitCheckpoint? = null, var decision: Decision? = null, var cutoffJobEnd: Long? = null)
     private data class Decision(val state: PresenceState, val sampling: AdaptiveObservation.Sampling,
         val desired: Boolean, val arrival: AdaptiveVisitDetector.Arrival?, val provisional: Boolean,
         val continuing: Boolean, val silenceStart: Long?)
@@ -222,7 +222,8 @@ internal object AdaptiveMosqueMonitor {
     }
 
     fun reconcile(c: Context, canStart: Boolean = false, deliberate: Boolean = false, burst: Boolean = false,
-        transition: Int? = null, evidenceFix: PresenceFix? = null, evidenceSession: Long? = null): MosqueObservationPlan? {
+        transition: Int? = null, evidenceFix: PresenceFix? = null, evidenceSession: Long? = null,
+        recoverUnavailable: Boolean = false): MosqueObservationPlan? {
         val now = SystemClock.elapsedRealtime()
         val instant = SilenceScheduler.now()
         val wall = instant.toEpochMilli()
@@ -316,7 +317,7 @@ internal object AdaptiveMosqueMonitor {
             return null
         }
         if (r == null) {
-            if (continuing && restarting == null || !canStart && !hardLoss) {
+            if (continuing && restarting == null || !canStart && !hardLoss && !recoverUnavailable) {
                 if (deferredStart != scope.start) {
                     deferredStart = scope.start
                     gate(if (continuing && restarting == null) "continuation_requires_existing_visit" else "waiting_for_authorized_start")
@@ -326,6 +327,7 @@ internal object AdaptiveMosqueMonitor {
             }
             deferredStart = null
             val engine = AdaptiveObservation(areas, now)
+            if (recoverUnavailable) engine.locationDisabled(true, now)
             r = Runtime(scope, areas, UUID.randomUUID().toString(), engine,
                 observationLog(enabledAreas, engine.wakeCircles), scope.activeEnd)
             current = r
@@ -401,16 +403,29 @@ internal object AdaptiveMosqueMonitor {
         val silenceEnd = periods.silence?.let { now + it.activeEnd - wall }
         val graceEnd = periods.continuationEnd?.let { now + it - wall }
         val deadline = listOfNotNull(scopeEnd, silenceEnd, graceEnd, engine.deadline, restarting?.until).min()
-        if ((restarting != null || engine.desired) && !MosqueSilenceMonitor.armDeadline(c, deadline)) {
-            MosqueMetrics.fault(c, "deadline_failed", wall)
-            MosqueSilenceMonitor.stopLocked(c, needsRearm = false)
-            return null
+        if (restarting != null || engine.desired) {
+            if (!MosqueSilenceMonitor.armDeadline(c, deadline)) {
+                MosqueMetrics.fault(c, "deadline_failed", wall)
+                MosqueSilenceMonitor.stopLocked(c, needsRearm = false)
+                return null
+            }
+            // Android can kill the process and remove all exact alarms on revocation.
+            // Keep an independent opportunity to withdraw an owned rule at this cutoff.
+            val ruleEnd = periods.silence?.activeEnd ?: periods.continuationEnd ?: scope.activeEnd
+            if (r.cutoffJobEnd != ruleEnd && MosqueLocationSwitchJob.armCutoff(c, ruleEnd)) r.cutoffJobEnd = ruleEnd
         }
         if (restarting == null && !SilenceCoordinator.set(c, SilenceOwner.MOSQUE, engine.desired) && engine.desired) {
             gate("dnd_rule_request_rejected")
             MosqueSilenceMonitor.stopLocked(c, needsRearm = true)
             return null
         }
+        if (r.cutoffJobEnd != null && !SilenceCoordinator.requested(c, SilenceOwner.MOSQUE)) {
+            MosqueLocationSwitchJob.cancelCutoff(c)
+            r.cutoffJobEnd = null
+        }
+        if (hardLoss && engine.fallback && engine.desired && periods.silence != null) {
+            MosqueSilenceMonitor.rememberUnavailableFallback(c, periods.silence)
+        } else if (!engine.fallback) MosqueSilenceMonitor.forgetUnavailableFallback(c)
         if (engine.desired && periods.silence != null) {
             for (window in periods.targets) {
                 if (instant in window && (window.prayer == Prayer.ISHA || window.prayer in EidSilenceWindows.prayers)) {
@@ -571,6 +586,7 @@ internal object AdaptiveMosqueMonitor {
         val wasProvisional = engine.detector.tentativeUntil != null
         val now = SystemClock.elapsedRealtime()
         val used = engine.observe(fix, now)
+        if (used && engine.fallback) MosqueSilenceMonitor.forgetUnavailableFallback(c)
         // The visitor may cross between two saved halls without a clean exit in between.
         // Keep the original prayer deadline when fresh evidence establishes the new hall.
         val nextArea = engine.detector.confirmedAreaId

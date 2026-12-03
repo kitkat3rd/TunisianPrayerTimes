@@ -30,9 +30,11 @@ internal fun HifzGradeChoices(
     notice: String? = null,
     explanation: String? = null,
     onHowItWorks: (() -> Unit)? = null,
+    menuDetails: MutableState<Boolean>? = null,
     onGrade: (HifzGrade) -> Unit,
 ) {
-    var infoOpen by rememberSaveable(pointId) { mutableStateOf(false) }
+    val details: MutableState<Boolean> = menuDetails ?: rememberSaveable(pointId) { mutableStateOf(false) }
+    var infoOpen by details
     val grades = outcomes.keys.toList()
     val sharedBack = outcomes.values.map { it?.back }.distinct().singleOrNull()
     fun detail(grade: HifzGrade): String = if (sharedBack != null) ""
@@ -40,7 +42,7 @@ internal fun HifzGradeChoices(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("هل تذكّرتها قبل أن تكشفها؟", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextDark)
-            IconButton(onClick = { infoOpen = true }, modifier = Modifier.size(48.dp).testTag("${tagPrefix}_info")) {
+            if (menuDetails == null) IconButton(onClick = { infoOpen = true }, modifier = Modifier.size(48.dp).testTag("${tagPrefix}_info")) {
                 Icon(painterResource(R.drawable.ic_adhkar_info), "شرح خيارات الإجابة", Modifier.size(20.dp), tint = AppStrongAccent)
             }
         }

@@ -52,7 +52,6 @@ import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.adhan.AdhanSettingsActivity
-import com.tunisianprayertimes.engine.EventStatus
 import com.tunisianprayertimes.engine.EventTime
 import com.tunisianprayertimes.place.PrayerPlace
 import java.time.DayOfWeek
@@ -123,10 +122,7 @@ internal fun timetableSilenceSummary(
     }
     val window = stringResource(label, start, end)
     if (!ready || ramadanNight == RamadanNight.ORDINARY) return window
-    return stringResource(
-        if (ramadanNight == RamadanNight.ESTIMATED) R.string.timetable_ramadan_estimated else R.string.timetable_ramadan,
-        window,
-    )
+    return stringResource(R.string.timetable_ramadan, window)
 }
 
 @Composable
@@ -192,7 +188,7 @@ internal fun CompactPrayerTimeRow(
         name = name,
         isNext = isNext,
         modifier = modifier.testTag("today_time_${prayer.name}"),
-        markers = { if (anchor != null) PrayerTimeMarkers(name, anchor, explainOnClick = onOpenEditor == null) },
+        markers = { if (anchor != null) PrayerDayMarker(prayer.name, prayerDayOffset(anchor.minutes)) },
         onOpenEditor = onOpenEditor,
         silenceSummary = silenceSummary,
     ) {
@@ -212,7 +208,7 @@ internal fun CompactSunriseRow(event: EventTime?, date: LocalDate, phoneZone: Zo
         markers = {
             if (time != null) {
                 val dayOffset = (time.toLocalDate().toEpochDay() - date.toEpochDay()).toInt()
-                PrayerTimeMarkers(name, "SUNRISE", dayOffset, event.status == EventStatus.ESTIMATED, event.rule)
+                PrayerDayMarker("SUNRISE", dayOffset)
             }
         },
     ) {

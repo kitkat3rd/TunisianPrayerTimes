@@ -114,6 +114,16 @@ object SilenceCoordinator {
             !prefs(context).getBoolean(key(owner, "blocked"), false) && ruleReady(context, owner)
     }
 
+    /** Prepare the single Android write needed if revocation is about to kill this process. */
+    internal fun prepareMosqueWithdrawal(context: Context): (() -> Unit)? {
+        val state = prefs(context)
+        val id = state.getString(key(SilenceOwner.MOSQUE, "id"), null) ?: return null
+        val uri = state.getString(key(SilenceOwner.MOSQUE, "uri"), null) ?: return null
+        val inactive = Condition(Uri.parse(uri), context.getString(SilenceOwner.MOSQUE.title), Condition.STATE_FALSE)
+        val manager = notifications(context)
+        return { manager.setAutomaticZenRuleState(id, inactive) }
+    }
+
     internal fun mosqueRuleStillActive(context: Context): Boolean {
         if (!requested(context, SilenceOwner.MOSQUE)) return false
         if (Build.VERSION.SDK_INT < 35) return true

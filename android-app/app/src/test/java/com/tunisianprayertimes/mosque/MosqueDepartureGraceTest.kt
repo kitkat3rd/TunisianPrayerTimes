@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.location.LocationManager
+import android.os.Build
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
@@ -39,6 +40,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadows.ShadowAlarmManager
 
 /** The JVM has no installed Play Services APK. Fixes enter through the real monitor callback. */
 @Implements(value = GoogleApiAvailability::class, isInAndroidSdk = false)
@@ -66,6 +68,7 @@ abstract class MosqueGraceFixture {
         PrefsManager.setEnabled(context, true)
         val notifications = context.getSystemService(NotificationManager::class.java)
         shadowOf(notifications).setNotificationPolicyAccessGranted(true)
+        if (Build.VERSION.SDK_INT >= 31) ShadowAlarmManager.setCanScheduleExactAlarms(true)
         shadowOf(notifications).setNotificationsEnabled(true)
         notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
         shadowOf(context).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION,

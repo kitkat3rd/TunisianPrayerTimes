@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -903,23 +904,15 @@ internal fun HifzReviewCard(
     state.shown(point, audio)
     val contentScroll = rememberScrollState()
     LaunchedEffect(point?.id, state.revealed(point), state.training(point)) { contentScroll.scrollTo(0) }
-    // Asked first: in the review no undo could be seen, and the button sits beside the fold.
     var deleting by remember { mutableStateOf<HifzPoint?>(null) }
+    val gradeDetails = rememberSaveable(point?.id) { mutableStateOf(false) }
     // It scrolls its own middle, between the question and its buttons.
     QuranFloatingCard(modifier.widthIn(max = 560.dp).testTag("hifz_review_card"), scrolls = false) {
         Column(Modifier.heightIn(max = maxHeight).padding(start = 14.dp, end = 4.dp, bottom = 10.dp)) {
             // Quiet over the question, which is what the card asks.
-            HifzReviewTitle(state, queue, point, actions, fontSize = 13.sp, color = TextMuted, weight = FontWeight.Medium, stepSize = 36.dp) {
-                if (point != null && !state.atEnd(queue)) IconButton(onClick = { deleting = point }, modifier = Modifier.size(36.dp).testTag("hifz_review_delete")) {
-                    Icon(painterResource(R.drawable.ic_delete), "حذف الموضع", Modifier.size(18.dp), tint = AppStrongAccent)
-                }
-                // While grading, the info button beside the recall question includes the general help too.
-                if (point == null || !state.revealed(point) || state.training(point) || state.folded || state.stopping) {
-                    IconButton(onClick = { state.howItWorks = true }, modifier = Modifier.size(36.dp).testTag("hifz_how_it_works")) {
-                        Icon(painterResource(R.drawable.ic_adhkar_info), "كيف تعمل مراجعة اليوم؟", Modifier.size(18.dp), tint = AppStrongAccent)
-                    }
-                }
-                IconButton(onClick = state::toggleFold, modifier = Modifier.size(36.dp).testTag("hifz_review_fold")) {
+            HifzReviewTitle(state, queue, point, actions, fontSize = 13.sp, color = TextMuted, weight = FontWeight.Medium) {
+                HifzReviewCardMenu(state, queue, point, actions, onDelete = { deleting = it }, onGradeDetails = { gradeDetails.value = true })
+                IconButton(onClick = state::toggleFold, modifier = Modifier.testTag("hifz_review_fold")) {
                     Icon(
                         painterResource(if (state.folded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
                         if (state.folded) "عرض بطاقة المراجعة" else "طيّ البطاقة لرؤية الصفحة", Modifier.size(22.dp), tint = AppStrongAccent,
@@ -971,7 +964,7 @@ internal fun HifzReviewCard(
                 } else {
                     HifzReviewControls(
                         state, catalog, queue, point, audio, audioControls, actions, compact = true, freshAgain = freshAgain,
-                        tomorrow = tomorrow, fixes = fixes, protectedVerses = protectedVerses,
+                        tomorrow = tomorrow, fixes = fixes, protectedVerses = protectedVerses, menuGradeDetails = gradeDetails,
                     )
                     // The verse is on the page now; the card adds only what the page cannot show: where a look-alike
                     // parts from it, the words to mind. A look-alike's page opens on demand. Not in the drill: read at
@@ -1005,7 +998,43 @@ internal fun HifzReviewCard(
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("إلغاء") } },
         )
     }
+    if (point != null && state.training(point) && !state.stopping) HifzReviewNoteDialog(state, point, actions)
     if (state.howItWorks) HifzHowItWorksDialog { state.howItWorks = false }
+}
+
+@Composable
+private fun HifzReviewCardMenu(
+    state: HifzReviewState, queue: List<HifzPoint>, point: HifzPoint?, actions: HifzReviewActions,
+    onDelete: (HifzPoint) -> Unit, onGradeDetails: () -> Unit,
+) {
+    val current = point?.takeUnless { state.stopping }
+    val back = state.canStepBack(queue)
+    if (current == null && !back) return
+    var open by remember(current?.id, state.folded) { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("hifz_review_menu")) {
+            Icon(painterResource(R.drawable.ic_quran_more_vert), "خيارات المراجعة", Modifier.size(20.dp), tint = TextMuted)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            @Composable fun item(label: String, tag: String, onClick: () -> Unit) {
+                DropdownMenuItem(text = { Text(label) }, modifier = Modifier.testTag(tag), onClick = { open = false; onClick() })
+            }
+            if (current != null && state.training(current)) item(
+                if (current.key.isBlank()) "أضف ملاحظة" else "عدّل ملاحظتك", "hifz_review_note_edit",
+            ) { if (state.settled()) state.noteDraft = current.id to current.key }
+            if (current != null && state.revealed(current) && !state.answered(current) && !state.folded) {
+                item("شرح خيارات الإجابة", "hifz_review_grade_details", onGradeDetails)
+            }
+            if (back) item("الموضع السابق", "hifz_review_previous") { if (state.settled()) state.step(queue, actions, -1) }
+            if (state.count(queue) > 1 && state.canStepForward(queue)) {
+                item("الموضع التالي", "hifz_review_next_card") { if (state.settled()) state.step(queue, actions, 1) }
+            }
+            if (current != null) {
+                item("إنهاء المراجعة", "hifz_review_end") { state.requestEnd(queue, actions) }
+                item("حذف الموضع", "hifz_review_delete") { onDelete(current) }
+            }
+        }
+    }
 }
 
 /**
@@ -1052,9 +1081,7 @@ private fun HifzReviewTitle(
     fontSize: TextUnit = 18.sp,
     color: Color = AppStrongAccent,
     weight: FontWeight = FontWeight.SemiBold,
-    /** The arrows' size: smaller on the page's card. */
-    stepSize: Dp = 48.dp,
-    trailing: @Composable RowScope.() -> Unit = {},
+    cardActions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val atEnd = state.atEnd(queue)
     Column(Modifier.fillMaxWidth()) {
@@ -1070,22 +1097,25 @@ private fun HifzReviewTitle(
             Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             fontSize = fontSize, fontWeight = weight, color = color, maxLines = 2,
         )
+        if (cardActions != null) {
+            cardActions()
+            return@Row
+        }
         // Back to a card answered, read-only, or skipped; on past a card not shown yet. Not after «أظهر» before an answer.
         if (count > 1 && !state.stopping) {
             IconButton(
                 onClick = { if (state.settled()) state.step(queue, actions, -1) }, enabled = state.canStepBack(queue),
-                modifier = Modifier.size(stepSize).testTag("hifz_review_previous"),
+                modifier = Modifier.testTag("hifz_review_previous"),
             ) { Icon(painterResource(R.drawable.ic_adhkar_back), "الموضع السابق", Modifier.size(18.dp), tint = AppStrongAccent) }
             IconButton(
                 onClick = { if (state.settled()) state.step(queue, actions, 1) }, enabled = state.canStepForward(queue),
-                modifier = Modifier.size(stepSize).testTag("hifz_review_next_card"),
+                modifier = Modifier.testTag("hifz_review_next_card"),
             ) { Icon(painterResource(R.drawable.ic_adhkar_next), "الموضع التالي", Modifier.size(18.dp), tint = AppStrongAccent) }
         }
         if (!atEnd) TextButton(
             onClick = { state.requestEnd(queue, actions) }, contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier.testTag("hifz_review_end"),
         ) { Text("إنهاء") }
-        trailing()
       }
     }
 }
@@ -1106,14 +1136,19 @@ internal fun HifzReviewHeading(
 ) {
     Column {
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onPage && revealed) {
+            QuranHifzSquare(12.dp)
+            Spacer(Modifier.width(8.dp))
+        }
         if (revealed) Text(
             if (training) hifzPointName(catalog, point) else hifzPointTitle(catalog, point), Modifier.weight(1f, fill = false),
             fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
+            style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
         ) else Text(
             if (surahShown) hifzQuestion(catalog, point) else hifzQuestionAbout(catalog, point),
             Modifier.weight(1f, fill = false), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextDark,
         )
-        if (onPage) {
+        if (onPage && !revealed) {
             Spacer(Modifier.width(8.dp))
             QuranHifzSquare(12.dp)
         }
@@ -1169,6 +1204,11 @@ private fun HifzReviewNote(state: HifzReviewState, point: HifzPoint, actions: Hi
         onClick = { if (state.settled()) state.noteDraft = point.id to point.key },
         contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.testTag("hifz_review_note_edit"),
     ) { Text(if (point.key.isBlank()) "أضف ملاحظة" else "عدّل ملاحظتك", fontSize = 13.sp) }
+    HifzReviewNoteDialog(state, point, actions)
+}
+
+@Composable
+private fun HifzReviewNoteDialog(state: HifzReviewState, point: HifzPoint, actions: HifzReviewActions) {
     val draft = state.noteDraft?.takeIf { it.first == point.id } ?: return
     AlertDialog(
         onDismissRequest = { state.noteDraft = null },
@@ -1247,9 +1287,10 @@ private fun ColumnScope.HifzReviewControls(
     fixes: List<HifzFix>,
     /** The verses of questions still waiting: the cue never plays one. */
     protectedVerses: Set<QuranVerseReference> = emptySet(),
+    menuGradeDetails: MutableState<Boolean>? = null,
 ) {
     // A drill recited to its end has no strip: its replay and «التالي» below say it is over.
-    if (audio != null) HifzAudioStrip(audio, audioControls)
+    if (audio != null) HifzAudioStrip(audio, audioControls, reviewDrill = compact && state.drillRunning(point, audio))
     when {
         // The two side by side as tall as each other, the label of the first on two lines with large text.
         !state.revealed(point) -> Row(
@@ -1286,9 +1327,13 @@ private fun ColumnScope.HifzReviewControls(
                 else OutlinedButton(onClick = { state.drill(point, actions) }, modifier = drillModifier) { Text(label) }
             }
             // «انتهيت» at the last question: it leads to what was answered, which ends the review.
-            val nextLabel = if (state.index(queue) + 1 < state.count(queue)) "التالي" else "انتهيت"
+            val nextLabel = when {
+                state.index(queue) + 1 >= state.count(queue) -> "انتهيت"
+                compact -> "السؤال التالي"
+                else -> "التالي"
+            }
             val nextModifier = Modifier.fillMaxWidth().testTag("hifz_review_next")
-            if (drilled && !running) Button(
+            if (drilled && (!running || compact)) Button(
                 onClick = { if (state.settled()) state.next(queue, actions) },
                 colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = nextModifier,
             ) { Text(nextLabel) }
@@ -1297,14 +1342,15 @@ private fun ColumnScope.HifzReviewControls(
             val missed = state.missed(point)
             val wordsOpen = state.wordsOpen(point)
             val wordsAdded = state.wordsAdded(point)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val offerWords = missed && !wordsOpen && !point.passage && !wordsAdded
+            if (!compact || wordsAdded || offerWords) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (missed && wordsAdded) Text(
                     "أضفناها.", Modifier.align(Alignment.CenterVertically).testTag("hifz_review_words_added"),
                     fontSize = 12.sp, color = QuranHifzViolet,
-                ) else if (missed && !wordsOpen && !point.passage) TextButton(
+                ) else if (offerWords) TextButton(
                     onClick = { state.openWords(point) }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.testTag("hifz_review_new_words"),
                 ) { Text("أخطأت في كلمة أخرى؟", fontSize = 13.sp) }
-                HifzReviewNote(state, point, actions, editable = true)
+                if (!compact) HifzReviewNote(state, point, actions, editable = true)
             }
             if (missed && wordsOpen && !wordsAdded) HifzReviewWordPicker(
                 catalog, point, chosen = state.chosenWords(point), onChoose = { state.toggleWord(point, it) },
@@ -1333,6 +1379,7 @@ private fun ColumnScope.HifzReviewControls(
                 point.id, outcomes, assisted, compact,
                 notice = if (!assisted) null else if (state.hinted(point)) "استعنت بملاحظتك قبل أن تكشفها." else "رأيت منها شيئًا قبل أن تكشفها.",
                 onHowItWorks = { state.howItWorks = true },
+                menuDetails = menuGradeDetails,
             ) { grade ->
                 state.grade(queue, actions, grade, outcome = outcomes.getValue(grade).text(withBack = true, short = false))
             }

@@ -34,11 +34,31 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class MosqueInterruptionNoticeTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test @Config(qualifiers = "ar-rTN-w320dp-h640dp-mdpi")
+    fun onePlusInterruptionShowsTheModePathAndOpensTheBatteryMenu() {
+        ShadowBuild.setManufacturer("OnePlus")
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val notice = MosqueObservationInterruption("oneplus", Prayer.FAJR, LocalDate.of(2026, 11, 30), false)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalDensity provides Density(LocalDensity.current.density, 1.7f),
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { MosqueInterruptionNotice(notice) }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.mosque_oneplus_battery_summary))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.mosque_interruption_battery_action)).performClick()
+        assertEquals(Intent.ACTION_POWER_USAGE_SUMMARY, shadowOf(app).nextStartedActivity.action)
+    }
 
     @Test @Config(qualifiers = "ar-rTN-w320dp-h640dp-mdpi")
     fun backgroundAutostartOpensDirectlyAtPhoneWidth() = verifyAutostartLink(1f)

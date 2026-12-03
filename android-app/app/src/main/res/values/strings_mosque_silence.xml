@@ -67,6 +67,8 @@
     <string name="mosque_interruption_during_search">توقّفت المتابعة قبل تأكيد وصولك.</string>
     <string name="mosque_interruption_during_visit">تأكّد وصولك قبل توقّف المتابعة.</string>
     <string name="mosque_interruption_battery_action">مراجعة إعدادات البطارية</string>
+    <string name="mosque_oneplus_battery_summary">من إعدادات توفير الطاقة، افتح إدارة بطارية التطبيق واختر السماح بنشاط الخلفية.</string>
+    <string name="mosque_oneplus_battery_help">في إعدادات ون بلس، افتح البطارية، ثم إعدادات توفير الطاقة، ثم إدارة بطارية التطبيق. اختر «%1$s»، ثم «السماح بنشاط الخلفية» بدلًا من «الوضع الذكي» أو «تقييد النشاط في الخلفية».\n\nخيار «السماح بالاستخدام في الخلفية» في صفحة معلومات التطبيق منفصل عن هذا الوضع. إذا اختلف مسار القائمة، فابحث في الإعدادات عن «إدارة بطارية التطبيق».</string>
     <string name="mosque_interruption_dismiss">إخفاء التنبيه</string>
     <string name="mosque_location_accuracy_title">دقة رصد الوصول</string>
     <string name="mosque_provider_note">قد يتأخّر رصد وصولك إذا ضعفت الإشارة داخل المسجد. قد يساعد تفعيل دقة الموقع المحسّنة ومسح شبكات Wi-Fi، وكذلك الاتصال بالإنترنت عبر Wi-Fi أو بيانات الهاتف. يمكنك إسكات الهاتف يدويًا. لم يُختبر هذا الإصدار بعد في المسجد أو على جميع أنواع الهواتف.</string>

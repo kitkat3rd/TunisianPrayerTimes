@@ -41,9 +41,19 @@ internal object SilenceAccessSettings {
         open(context, intent, fallback = details.takeUnless { it.filterEquals(intent) })
     }
 
-    fun openAppBattery(context: Context) {
+    fun usesOnePlusBatteryManagement(manufacturer: String = Build.MANUFACTURER): Boolean =
+        manufacturer.equals("OnePlus", ignoreCase = true)
+
+    fun openAppBattery(context: Context, preferOnePlusManagement: Boolean = false) {
         val app = Uri.fromParts("package", context.packageName, null)
-        open(context, Intent(APP_BATTERY_DETAIL, app), Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+        val battery = Intent(APP_BATTERY_DETAIL, app)
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
+        if (preferOnePlusManagement) {
+            // OxygenOS exposes Battery, but its App battery management activity is system-only.
+            open(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), battery, details)
+        } else {
+            open(context, battery, details)
+        }
     }
 
     fun openRules(context: Context, owner: SilenceOwner) = open(context, MosqueSettingsActivity.setupIntent(context, owner))
@@ -58,7 +68,7 @@ internal object SilenceAccessSettings {
         }
     }
 
-    private fun open(context: Context, intent: Intent, fallback: Intent? = null) {
+    private fun open(context: Context, intent: Intent, fallback: Intent? = null, secondFallback: Intent? = null) {
         fun launch(target: Intent): Boolean {
             if (context !is Activity) target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             return try {
@@ -70,7 +80,9 @@ internal object SilenceAccessSettings {
                 false
             }
         }
-        if (!launch(intent) && fallback?.let(::launch) != true && !launch(Intent(Settings.ACTION_SETTINGS))) {
+        if (!launch(intent) && fallback?.let(::launch) != true &&
+            secondFallback?.let(::launch) != true && !launch(Intent(Settings.ACTION_SETTINGS))
+        ) {
             Toast.makeText(context, R.string.manual_settings_unavailable, Toast.LENGTH_LONG).show()
         }
     }

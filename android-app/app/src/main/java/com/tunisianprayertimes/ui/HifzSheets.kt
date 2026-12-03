@@ -2121,13 +2121,15 @@ internal class HifzAudioControls(
 
 /** What plays, with pause or play and a stop: the hifz sheets cover the player. */
 @Composable
-internal fun HifzAudioStrip(audio: HifzAudio, controls: HifzAudioControls, modifier: Modifier = Modifier) {
+internal fun HifzAudioStrip(audio: HifzAudio, controls: HifzAudioControls, modifier: Modifier = Modifier, reviewDrill: Boolean = false) {
+    val next = audio.nextRepetitionLabel?.takeIf { !audio.waiting && audio.playing }
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).border(1.dp, AppBorder, RoundedCornerShape(14.dp))
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)
+            .then(if (reviewDrill) Modifier.padding(horizontal = 10.dp, vertical = 4.dp) else Modifier.border(1.dp, AppBorder, RoundedCornerShape(14.dp)))
             .testTag("hifz_audio_strip"),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth().padding(start = if (reviewDrill) 2.dp else 12.dp, end = 4.dp, top = if (reviewDrill) 6.dp else 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(18.dp), tint = AppAccent)
@@ -2137,28 +2139,38 @@ internal fun HifzAudioStrip(audio: HifzAudio, controls: HifzAudioControls, modif
                 // Large text takes them to a second line rather than cut their end, where the verse's number is.
                 Text(
                     audio.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
-                    maxLines = if (audio.line.isEmpty()) 3 else 2, overflow = TextOverflow.Ellipsis,
+                    maxLines = if (reviewDrill) Int.MAX_VALUE else if (audio.line.isEmpty()) 3 else 2, overflow = TextOverflow.Ellipsis,
                 )
-                if (audio.line.isNotEmpty()) Text(audio.line, fontSize = 12.sp, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (audio.line.isNotEmpty()) Text(audio.line, fontSize = 12.sp, color = TextMuted, maxLines = if (reviewDrill) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             }
-            if (!audio.waiting) IconButton(onClick = if (audio.playing) controls.pause else controls.resume, modifier = Modifier.testTag("hifz_audio_toggle")) {
-                Icon(
-                    painterResource(if (audio.playing) R.drawable.ic_quran_pause else R.drawable.ic_play_arrow),
-                    if (audio.playing) "إيقاف مؤقّت" else "تشغيل", tint = AppStrongAccent,
-                )
+            if (!reviewDrill) HifzAudioTransport(audio, controls)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (next != null) Box(Modifier.weight(1f), contentAlignment = if (reviewDrill) Alignment.CenterStart else Alignment.Center) {
+                TextButton(
+                    onClick = controls.nextRepetition,
+                    modifier = (if (reviewDrill) Modifier else Modifier.fillMaxWidth()).testTag("hifz_audio_next_repetition"),
+                ) { Text(next, textAlign = TextAlign.Center) }
             }
-            // Pause and stop side by side as the player shows them: a word beside the pause glyph read as its label.
-            if (audio.waiting) TextButton(onClick = controls.stop, modifier = Modifier.testTag("hifz_audio_stop")) { Text("إلغاء") }
-            else if (audio.stoppable) IconButton(onClick = controls.stop, modifier = Modifier.testTag("hifz_audio_stop")) {
-                Icon(painterResource(R.drawable.ic_stop), "إيقاف الاستماع", tint = AppStrongAccent)
+            if (reviewDrill) {
+                if (next == null) Spacer(Modifier.weight(1f))
+                HifzAudioTransport(audio, controls)
             }
         }
-        if (!audio.waiting && audio.playing) audio.nextRepetitionLabel?.let { label ->
-            TextButton(
-                onClick = controls.nextRepetition,
-                modifier = Modifier.fillMaxWidth().testTag("hifz_audio_next_repetition"),
-            ) { Text(label, textAlign = TextAlign.Center) }
-        }
+    }
+}
+
+@Composable
+private fun HifzAudioTransport(audio: HifzAudio, controls: HifzAudioControls) {
+    if (!audio.waiting) IconButton(onClick = if (audio.playing) controls.pause else controls.resume, modifier = Modifier.testTag("hifz_audio_toggle")) {
+        Icon(
+            painterResource(if (audio.playing) R.drawable.ic_quran_pause else R.drawable.ic_play_arrow),
+            if (audio.playing) "إيقاف مؤقّت" else "تشغيل", tint = AppStrongAccent,
+        )
+    }
+    if (audio.waiting) TextButton(onClick = controls.stop, modifier = Modifier.testTag("hifz_audio_stop")) { Text("إلغاء") }
+    else if (audio.stoppable) IconButton(onClick = controls.stop, modifier = Modifier.testTag("hifz_audio_stop")) {
+        Icon(painterResource(R.drawable.ic_stop), "إيقاف الاستماع", tint = AppStrongAccent)
     }
 }
 

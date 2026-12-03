@@ -2518,7 +2518,7 @@ private fun PrayerSettingsCard(
                         } else null
                         CompactPrayerTimeRow(
                             prayer = prayer,
-                            name = prayerName(context, prayer, prayer in estimatedEids),
+                            name = prayerName(context, prayer),
                             anchor = anchor,
                             isNext = nextPrayer == prayer,
                             onOpenEditor = anchor?.let { { editorPrayer = prayer } },

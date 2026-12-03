@@ -513,6 +513,7 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
 
     val desired get() = requested
     val isUnavailable get() = unavailable
+    val waitingForProviderRecovery get() = fallback && recoveryStart == null && sampling == Sampling.BALANCED
     val requestEnd get() = listOfNotNull(burstEnd, diagnosticStart?.plus(90_000), recoveryStart?.plus(120_000)).minOrNull()
     val deadline get() = listOfNotNull(requestEnd, detector.tentativeUntil, detector.expiry,
         diagnosticStart?.takeUnless { retried }?.plus(45_000)).minOrNull()

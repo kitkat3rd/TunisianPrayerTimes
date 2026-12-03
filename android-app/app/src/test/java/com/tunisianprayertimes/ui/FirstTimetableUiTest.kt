@@ -143,7 +143,7 @@ class FirstTimetableUiTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun ramadanIshaStatusFitsTheArabicRowAndFollowsTheScheduledWindow() {
         val date = LocalDate.of(2026, 3, 18)
-        val anchor = anchors(date).getValue(Prayer.ISHA).copy(displayZone = ZoneId.of("Africa/Tunis"))
+        val anchor = anchors(date).getValue(Prayer.ISHA).copy(displayZone = ZoneId.of("Africa/Tunis"), estimated = true)
         val night = mutableStateOf(RamadanNight.ESTIMATED)
         val ready = mutableStateOf(true)
         val enabled = mutableStateOf(true)
@@ -163,10 +163,11 @@ class FirstTimetableUiTest {
             }
         }
         val range = context.getString(R.string.timetable_silence_window, prayerClockText(19 * 60), prayerClockText(20 * 60 + 30))
-        val estimate = context.getString(R.string.timetable_ramadan_estimated, range)
+        val ramadanWindow = context.getString(R.string.timetable_ramadan, range)
         for (size in listOf(1f, 2f)) {
             compose.runOnIdle { scale.value = size }
-            val summary = compose.onNodeWithText(estimate, useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("marker_estimated_ISHA", useUnmergedTree = true).assertDoesNotExist()
+            val summary = compose.onNodeWithText(ramadanWindow, useUnmergedTree = true).assertIsDisplayed()
             val layout = mutableListOf<TextLayoutResult>()
             summary.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
             val measured = layout.single()
@@ -181,7 +182,7 @@ class FirstTimetableUiTest {
             output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         }
         compose.runOnIdle { night.value = RamadanNight.CONFIRMED }
-        compose.onNodeWithText(context.getString(R.string.timetable_ramadan, range), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(ramadanWindow, useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { ready.value = false }
         compose.onAllNodes(hasText("رمضان", substring = true)).assertCountEquals(0)
         compose.runOnIdle { ready.value = true; enabled.value = false }
@@ -244,7 +245,6 @@ class FirstTimetableUiTest {
         RuntimeEnvironment.setFontScale(scale)
         val day = LocalDate.of(2027, 3, 11)
         val anchor = anchors(day).getValue(Prayer.AID_FITR).copy(displayZone = ZoneId.of("Africa/Tunis"))
-        val estimated = prayerName(context, anchor.prayer, estimatedEid = true)
         val name = prayerName(context, anchor.prayer)
         val switchText = context.getString(R.string.timetable_eid_silence_on_date, name)
         val datedLabel = context.getString(R.string.timetable_eid_estimated, gregorianDateLabel(day))
@@ -255,7 +255,7 @@ class FirstTimetableUiTest {
                 LocalLayoutDirection provides LayoutDirection.Rtl) {
                 TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
                     Column(Modifier.background(PrayerSilencePalette.Surface)) {
-                        CompactPrayerTimeRow(anchor.prayer, estimated, anchor, false, { open.value = true })
+                        CompactPrayerTimeRow(anchor.prayer, name, anchor, false, { open.value = true })
                         if (open.value) TimetablePrayerEditorSheet(onDismiss = { open.value = false }, otherDate = null) {
                             EidDateSilenceSwitch(name, day, chosen.value) { chosen.value = it }
                         }
@@ -264,7 +264,7 @@ class FirstTimetableUiTest {
             }
         }
         val row = compose.onNodeWithTag("today_time_AID_FITR").assertIsDisplayed()
-            .assert(hasText(estimated) and hasText("07:00", substring = true))
+            .assert(hasText(name) and hasText("07:00", substring = true))
         saveEidPreview("timetable-${(scale * 100).toInt()}", row.fetchSemanticsNode().boundsInWindow)
         row.performClick()
         val control = compose.onNodeWithTag("eid_date_silence").assertIsDisplayed()
@@ -338,7 +338,7 @@ class FirstTimetableUiTest {
     }
 
     @Test fun sunriseShowsPhoneClockAndExplainsItsDayOffset() {
-        val sunrise = EventTime(TimeEvent.SUNRISE, Instant.parse("2026-02-11T00:10:00Z"), EventStatus.COMPUTED)
+        val sunrise = EventTime(TimeEvent.SUNRISE, Instant.parse("2026-02-11T00:10:00Z"), EventStatus.ESTIMATED)
         compose.setContent {
             TunisianPrayerTimesTheme {
                 CompactSunriseRow(sunrise, LocalDate.parse("2026-02-11"), ZoneId.of("America/New_York"))
@@ -347,6 +347,7 @@ class FirstTimetableUiTest {
         compose.onNodeWithTag("today_time_SUNRISE")
             .assert(hasText(context.getString(R.string.adhkar_shuruk)) and hasText("19:10", substring = true))
         compose.onNodeWithTag("marker_day_SUNRISE", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("marker_estimated_SUNRISE", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun dismissingSetupKeepsTheCompactTimetableCohort() {

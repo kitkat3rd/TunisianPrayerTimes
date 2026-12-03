@@ -20,11 +20,47 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, shadows = [AvailablePlayServices::class],
     instrumentedPackages = ["com.google.android.gms.common"])
 class MosqueObservationInterruptionTest : MosqueGraceFixture() {
+    @Test @Config(sdk = [31])
+    fun anEarlyPermissionCheckKeepsTheRuleAndArmsTheActualCutoff() {
+        begin(secondsBeforeEnd = 180)
+        fix(-175)
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val early = requireNotNull(scheduler.getPendingJob(MosqueLocationSwitchJob.CUTOFF_ID))
+        assertTrue(early.minLatencyMillis < early.maxExecutionDelayMillis)
+        assertEquals(115_000L, early.maxExecutionDelayMillis)
+        assertEquals(window.end.toEpochMilli(), early.transientExtras.getLong("rule_cutoff"))
+        at(-55)
+        assertTrue(MosqueLocationSwitchJob.cutoff(context, Intent().putExtras(early.transientExtras)))
+        assertTrue(requested())
+        val final = requireNotNull(scheduler.getPendingJob(MosqueLocationSwitchJob.CUTOFF_ID))
+        assertEquals(55_000L, final.minLatencyMillis)
+        assertEquals(final.minLatencyMillis, final.maxExecutionDelayMillis)
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        at(0)
+        MosqueLocationSwitchJob.cutoff(context, Intent().putExtras(final.transientExtras))
+        assertFalse(requested())
+    }
+
+    @Test @Config(sdk = [31])
+    fun theIndependentCutoffJobWithdrawsAnOwnedRuleAfterExactAlarmAccessIsLost() {
+        begin()
+        confirm()
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val job = requireNotNull(scheduler.getPendingJob(MosqueLocationSwitchJob.CUTOFF_ID))
+        val window = Intent().putExtras(job.transientExtras)
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        MosqueLocationSwitchJob.cutoff(context, window)
+        assertFalse(requested())
+        assertNull(scheduler.getPendingJob(MosqueLocationSwitchJob.CUTOFF_ID))
+        assertFalse(MosqueLocationSwitchJob.cutoff(context, window))
+    }
+
     @Test fun locationSwitchJobRecoversAColdParkAndCannotRearmAfterDismissal() {
         begin(secondsBeforeEnd = 600)
         AdaptiveMosqueMonitor.setWakeCoverage(token, requireNotNull(plan()).endElapsed)
@@ -105,6 +141,35 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         .flatMap { it.toString(Charsets.UTF_8).lineSequence().filter(String::isNotBlank).toList() }
         .map(::JSONObject).count { it.optString("event") == "dnd_rule_write_returned" &&
             it.optString("owner") == "MOSQUE" && !it.optBoolean("desired") }
+
+    @Test fun restoringGpsWhileTheFallbackProcessIsDeadKeepsSilenceUntilFreshEvidence() {
+        begin(secondsBeforeEnd = 180)
+        val locations = shadowOf(context.getSystemService(LocationManager::class.java))
+        locations.setLocationEnabled(false)
+        MosqueSilenceMonitor.reconcile(context)
+        assertTrue(requested())
+        val before = releases()
+        locations.setLocationEnabled(true)
+        coldStart()
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+        assertEquals(before, releases())
+        token = requireNotNull(AdaptiveMosqueMonitor.reconcile(context, canStart = true)).token
+        for (second in -170L..-146L step 4) fix(second, inside = false)
+        assertFalse(requested())
+    }
+
+    @Test fun restoringGpsAfterTheNominalCutoffCannotReviveAColdFallback() {
+        begin(secondsBeforeEnd = 180)
+        val locations = shadowOf(context.getSystemService(LocationManager::class.java))
+        locations.setLocationEnabled(false)
+        MosqueSilenceMonitor.reconcile(context)
+        assertTrue(requested())
+        at(1)
+        locations.setLocationEnabled(true)
+        coldStart()
+        assertFalse(requested())
+        assertFalse(AdaptiveMosqueMonitor.fallbackRequested(context))
+    }
 
     @Test fun gpsLostDuringTheRestartCheckHandsTheOwnedRuleToFallbackWithoutAnAudibleGap() {
         restartDuringConfirmedVisit()

@@ -37,26 +37,27 @@ import kotlin.math.abs
  * civil date in the phone's clock, and «تقديري» for a time a rule set, which explains in one line which rule and why.
  */
 @Composable
-internal fun PrayerTimeMarkers(prayerName: String, anchor: PrayerTimelineAnchor, explainOnClick: Boolean = true) {
-    PrayerTimeMarkers(prayerName, anchor.prayer.name, prayerDayOffset(anchor.minutes), anchor.estimated, anchor.rule, explainOnClick)
-}
-
-@Composable
-internal fun PrayerTimeMarkers(prayerName: String, key: String, shift: Int, estimated: Boolean, rule: RuleName?, explainOnClick: Boolean = true) {
-    if (shift != 0) {
-        MarkerChip(stringResource(if (shift < 0) R.string.marker_before_midnight else R.string.marker_after_midnight), "marker_day_$key")
-    }
-    if (estimated) {
+internal fun PrayerTimeMarkers(prayerName: String, anchor: PrayerTimelineAnchor) {
+    val key = anchor.prayer.name
+    PrayerDayMarker(key, prayerDayOffset(anchor.minutes))
+    if (anchor.estimated) {
         var explain by remember { mutableStateOf(false) }
-        MarkerChip(stringResource(R.string.marker_estimated), "marker_estimated_$key", onClick = if (explainOnClick) ({ explain = true }) else null)
+        MarkerChip(stringResource(R.string.marker_estimated), "marker_estimated_$key", onClick = { explain = true })
         if (explain) {
             val context = LocalContext.current
             AlertDialog(
                 onDismissRequest = { explain = false },
                 confirmButton = { TextButton(onClick = { explain = false }) { Text(stringResource(R.string.marker_ok)) } },
-                text = { Text(estimatedExplanation(context, prayerName, rule), fontSize = 15.sp, lineHeight = 22.sp) },
+                text = { Text(estimatedExplanation(context, prayerName, anchor.rule), fontSize = 15.sp, lineHeight = 22.sp) },
             )
         }
+    }
+}
+
+@Composable
+internal fun PrayerDayMarker(key: String, shift: Int) {
+    if (shift != 0) {
+        MarkerChip(stringResource(if (shift < 0) R.string.marker_before_midnight else R.string.marker_after_midnight), "marker_day_$key")
     }
 }
 

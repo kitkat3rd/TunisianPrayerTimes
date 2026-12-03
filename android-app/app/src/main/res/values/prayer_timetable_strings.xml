@@ -8,7 +8,6 @@
     <string name="timetable_mosque_window">في المسجد ⁦%1$s – %2$s⁩</string>
     <string name="timetable_saved_window">الفترة المحفوظة ⁦%1$s – %2$s⁩</string>
     <string name="timetable_ramadan">%1$s · رمضان</string>
-    <string name="timetable_ramadan_estimated">%1$s · رمضان (تقديري)</string>
     <string name="prayer_isha_default_end">استعادة مدة العشاء الافتراضية</string>
     <string name="timetable_clock_offset">%1$s (UTC%2$s)</string>
     <string name="timetable_silence_disabled">الإسكات متوقّف لهذه الصلاة</string>

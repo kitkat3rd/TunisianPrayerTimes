@@ -13,6 +13,7 @@ import com.tunisianprayertimes.PrayerSilenceConfig
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceReceiver
 import com.tunisianprayertimes.SilenceScheduler
+import com.tunisianprayertimes.mosque.presence.PresenceState
 import com.tunisianprayertimes.mosque.trace.SilenceTraceStore
 import com.tunisianprayertimes.wake.displayName
 import java.time.Instant
@@ -293,12 +294,14 @@ class SilenceWalkDetectionLifecycleTest : MosqueGraceFixture() {
         assertTrue(SilenceTraceStore.sessions(context).isEmpty())
     }
 
-    @Test fun anUnsuccessfulSearchEndsWhenTheDetectorParks() {
+    @Test fun anUnsuccessfulSearchEndsWhileTheBalancedRequestWaitsForSignal() {
         begin(secondsBeforeEnd = 120)
         val id = requireNotNull(active())
         AdaptiveMosqueMonitor.accepted(context, token, requireNotNull(plan()).generation)
         at(-30)
-        assertNull(plan())
+        val recovery = requireNotNull(plan())
+        assertFalse(recovery.highAccuracy)
+        assertEquals(PresenceState.SCHEDULE_FALLBACK, recovery.state)
         assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
         assertNull(active())
         SilenceTraceStore.finishClosing()

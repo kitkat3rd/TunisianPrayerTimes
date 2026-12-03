@@ -48,7 +48,10 @@ private fun acknowledgeBatteryGuidance(context: Context) {
 
 internal fun reviewMosqueBatterySettings(context: Context) {
     acknowledgeBatteryGuidance(context)
-    SilenceAccessSettings.openAppBattery(context)
+    SilenceAccessSettings.openAppBattery(
+        context,
+        preferOnePlusManagement = SilenceAccessSettings.usesOnePlusBatteryManagement(),
+    )
 }
 
 @Composable
@@ -120,6 +123,7 @@ internal fun rememberMosqueAutostartPage(): Intent? {
 @Composable
 internal fun MosqueBackgroundSettingsLinks(autostart: Intent? = rememberMosqueAutostartPage()) {
     val context = LocalContext.current
+    val onePlus = SilenceAccessSettings.usesOnePlusBatteryManagement()
     if (autostart != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             PrayerSettingsLink(
@@ -142,10 +146,15 @@ internal fun MosqueBackgroundSettingsLinks(autostart: Intent? = rememberMosqueAu
             title = stringResource(R.string.mosque_interruption_battery_action),
             onClick = { reviewMosqueBatterySettings(context) },
             modifier = Modifier.weight(1f),
+            summary = if (onePlus) stringResource(R.string.mosque_oneplus_battery_summary) else null,
         )
         AppInfoButton(
             title = stringResource(R.string.mosque_battery_guidance_title),
-            text = stringResource(R.string.mosque_battery_guidance_body),
+            text = if (onePlus) {
+                stringResource(R.string.mosque_oneplus_battery_help, stringResource(R.string.app_name))
+            } else {
+                stringResource(R.string.mosque_battery_guidance_body)
+            },
         )
     }
 }

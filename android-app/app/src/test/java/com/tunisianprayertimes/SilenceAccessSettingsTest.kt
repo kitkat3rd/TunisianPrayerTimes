@@ -81,4 +81,28 @@ class SilenceAccessSettingsTest {
             intents.map { it.action })
         assertEquals(List(2) { "package:${context.packageName}" }, intents.map { it.dataString })
     }
+
+    @Test fun onePlusBatteryGuidanceOpensTheBatteryMenuFirst() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        SilenceAccessSettings.openAppBattery(app, preferOnePlusManagement = true)
+        assertEquals(Intent.ACTION_POWER_USAGE_SUMMARY, shadowOf(app).nextStartedActivity.action)
+    }
+
+    @Test fun blockedOnePlusMenuFallsBackToBatteryAndAppDetailsForTheSameInstallation() {
+        val intents = mutableListOf<Intent>()
+        val context = object : ContextWrapper(ApplicationProvider.getApplicationContext<Application>()) {
+            override fun startActivity(intent: Intent) {
+                intents.add(intent)
+                if (intents.size < 3) throw SecurityException()
+            }
+        }
+        SilenceAccessSettings.openAppBattery(context, preferOnePlusManagement = true)
+        assertEquals(
+            listOf(Intent.ACTION_POWER_USAGE_SUMMARY, SilenceAccessSettings.APP_BATTERY_DETAIL,
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS),
+            intents.map { it.action },
+        )
+        assertEquals(listOf(null, "package:${context.packageName}", "package:${context.packageName}"),
+            intents.map { it.dataString })
+    }
 }

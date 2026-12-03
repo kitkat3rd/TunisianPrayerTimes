@@ -34,7 +34,7 @@ internal object DetectionRecording {
         }
         if (periods != null) currentPeriods = periods
         val newPrayerStart = prayerStart && receivedStarts.addAll(periods?.silence?.occurrences.orEmpty())
-        if (engine.isUnavailable || engine.sampling == AdaptiveObservation.Sampling.PARKED) return
+        if (!collectingEvidence(engine)) return
         if (session == null) {
             // A departure can leave the monitor checking nearby locations in the same window.
             // Its ordinary ticks and outward fixes do not start another walk. A return fix,
@@ -66,12 +66,15 @@ internal object DetectionRecording {
     /** Called after the decision and Android rule write have been recorded. */
     fun settled(c: Context, token: String, engine: AdaptiveObservation) {
         if (this.token != token) return
-        val parked = engine.sampling == AdaptiveObservation.Sampling.PARKED || engine.isUnavailable
-        if (parked || sawVisit && engine.detector.arrival == null) {
+        val searching = collectingEvidence(engine)
+        if (!searching || sawVisit && engine.detector.arrival == null) {
             close(c)
-            waitingForReturn = !parked
+            waitingForReturn = searching
         }
     }
+
+    private fun collectingEvidence(engine: AdaptiveObservation) =
+        !engine.isUnavailable && engine.sampling != AdaptiveObservation.Sampling.PARKED && !engine.waitingForProviderRecovery
 
     fun foreground(c: Context, token: String) = synchronized(SilenceCoordinator.serial) {
         if (this.token == token && foregroundToken != token) {

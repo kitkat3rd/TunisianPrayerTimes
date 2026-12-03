@@ -60,6 +60,22 @@ object MosqueSilenceMonitor {
             state.edit().putString("boot", boot(context)).putLong("window_end", end).commit()
     }
 
+    internal fun rememberUnavailableFallback(context: Context, active: WindowCoverage) {
+        val state = prefs(context)
+        if (state.getStringSet("fallback_prayers", null) == active.occurrences &&
+            state.getLong("fallback_end_wall", 0) == active.activeEnd) return
+        val remaining = active.activeEnd - SilenceScheduler.now().toEpochMilli()
+        state.edit().putStringSet("fallback_prayers", active.occurrences)
+            .putLong("fallback_end_wall", active.activeEnd)
+            .putLong("fallback_end_elapsed", SystemClock.elapsedRealtime() + remaining).commit()
+    }
+
+    internal fun forgetUnavailableFallback(context: Context) {
+        val state = prefs(context)
+        if (state.contains("fallback_prayers")) state.edit().remove("fallback_prayers")
+            .remove("fallback_end_wall").remove("fallback_end_elapsed").commit()
+    }
+
     /** Stable prayer/day suppression survives the legacy place-change dismissal pruning. */
     fun recordDismissals(context: Context, occurrences: Collection<String>) = synchronized(SilenceCoordinator.serial) {
         MosqueMetrics.dismiss(context, occurrences)
@@ -112,10 +128,11 @@ object MosqueSilenceMonitor {
 
     internal fun stopLocked(context: Context, needsRearm: Boolean) {
         val released = SilenceCoordinator.set(context, SilenceOwner.MOSQUE, false)
+        forgetUnavailableFallback(context)
         AdaptiveMosqueMonitor.stop(context, needsRearm)
         cancelRecheck(context)
-        MosqueLocationSwitchJob.cancel(context)
         if (released) {
+            MosqueLocationSwitchJob.cancel(context)
             deadlineManager(context).cancel(deadlineIntent(context))
             armedDeadline?.let { SilenceDiagnostics.record(context, "mosque_deadline_cancelled", "deadline_elapsed_ms" to it) }
             armedDeadline = null
@@ -141,19 +158,25 @@ object MosqueSilenceMonitor {
             edit.commit()
         }
         val recoveringVisit = AdaptiveMosqueMonitor.recoverVisit(context)
-        // A restart while location is still off must not briefly withdraw schedule-only
-        // DND during its own nominal prayer. No saved location evidence is needed.
         val sameBootWindow = state.getString("boot", null) == boot(context) &&
             state.getLong("window_end", 0) > SilenceScheduler.now().toEpochMilli()
-        val recheckFallback = !recoveringVisit && sameBootWindow &&
-            SilenceCoordinator.requested(context, SilenceOwner.MOSQUE) &&
-            AdaptiveMosqueMonitor.periods(context).silence != null && MosqueReadiness.issues(context).let {
-                it.isNotEmpty() && it.all(MosqueReadiness::locationIssue)
+        val active = AdaptiveMosqueMonitor.periods(context).silence
+        val wasUnavailable = active != null && state.getStringSet("fallback_prayers", null).orEmpty().any { it in active.occurrences } &&
+            SilenceScheduler.now().toEpochMilli() < state.getLong("fallback_end_wall", 0) &&
+            SystemClock.elapsedRealtime() < state.getLong("fallback_end_elapsed", 0)
+        // A parked process can be cold-started by the very switch that restored GPS.
+        // Preserve only its owned nominal fallback while fresh positions establish where it is.
+        val recheckFallback = !recoveringVisit && sameBootWindow && active != null &&
+            SilenceCoordinator.mosqueRuleStillActive(context) && MosqueReadiness.issues(context).let {
+                it.all(MosqueReadiness::locationIssue) && (it.isNotEmpty() || wasUnavailable)
             }
         SilenceDiagnostics.record(context, "mosque_recovery", "rechecking_visit" to recoveringVisit,
             "rechecking_fallback" to recheckFallback)
-        if (recheckFallback) AdaptiveMosqueMonitor.reconcile(context)
-        else if (!recoveringVisit) SilenceCoordinator.set(context, SilenceOwner.MOSQUE, false)
+        if (recheckFallback) AdaptiveMosqueMonitor.reconcile(context, recoverUnavailable = wasUnavailable)
+        else {
+            forgetUnavailableFallback(context)
+            if (!recoveringVisit) SilenceCoordinator.set(context, SilenceOwner.MOSQUE, false)
+        }
         // A delivered GMS transition can itself cold-start this process. Preserve its finite, same-boot
         // registration until the receiver validates the actual current window; otherwise every cold
         // arrival would lose its legitimate start route in Application.onCreate.

@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.mosque
 
 import android.app.NotificationManager
+import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -80,6 +81,13 @@ class MosqueDeviceWindowTest {
         val window = requireNotNull(SilenceScheduler.windowOf(context, origin.prayer, origin.prayerDay))
         assertTrue("real schedule start ${window.start}, expected $start", Duration.between(start, window.start).abs().seconds < 60)
         assertEquals(duration.toLong(), Duration.between(window.start, window.end).toMinutes())
+        // Independent synthetic windows can reuse today's actual prayer and its early
+        // observation start. Disabling the previous case deliberately paused that window.
+        // Remove just that operator pause while the fixture is still disabled.
+        synchronized(SilenceCoordinator.serial) {
+            check(context.getSharedPreferences("mosque_presence", Context.MODE_PRIVATE).edit()
+                .remove("adaptive_blocked_start").remove("blocked_silence_start").commit())
+        }
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
         // Android terminates the instrumented process on completion. Wait for the

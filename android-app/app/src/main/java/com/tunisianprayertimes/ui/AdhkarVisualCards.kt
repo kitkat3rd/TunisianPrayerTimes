@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,11 +30,13 @@ import androidx.compose.ui.BiasAbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -91,7 +94,7 @@ internal object AdhkarScenes {
 
 @Composable
 private fun AdhkarScene(@DrawableRes scene: Int, width: Dp, fallback: Color, modifier: Modifier,
-                        alignment: Alignment = Alignment.Center) {
+                        alignment: Alignment = Alignment.Center, overlay: (@Composable BoxScope.() -> Unit)? = null) {
     val context = LocalContext.current
     val widthPx = with(LocalDensity.current) { width.roundToPx() }
     val bitmap by produceState(AdhkarScenes.cached(scene, widthPx), scene, widthPx) {
@@ -99,20 +102,36 @@ private fun AdhkarScene(@DrawableRes scene: Int, width: Dp, fallback: Color, mod
             ?: withContext(Dispatchers.IO) { AdhkarScenes.load(context, scene, widthPx) }
     }
     bitmap?.let {
-        Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Crop,
-            alignment = alignment, modifier = modifier)
+        Box(modifier) {
+            Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Crop,
+                alignment = alignment, modifier = Modifier.matchParentSize())
+            overlay?.invoke(this)
+        }
     } ?: Box(modifier.background(fallback))
 }
 
 @Composable
 internal fun AfterPrayerAdhkarCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val ink = Color(0xFF123F35)
+    val ink = appearanceColor(Color(0xFF123F35), AppStrongAccent)
+    val rugTint = appearanceColor(Color.Transparent, AppAccent.copy(alpha = .72f))
+    val sceneAlignment = BiasAbsoluteAlignment(horizontalBias = -.4f, verticalBias = 0f)
     val shape = RoundedCornerShape(24.dp)
     BoxWithConstraints(modifier.fillMaxWidth().clip(shape).clickable(
         role = Role.Button, onClickLabel = "قراءة أذكار بعد الصلاة", onClick = onClick,
     ), contentAlignment = Alignment.CenterStart) {
         AdhkarScene(R.drawable.adhkar_after_prayer_scene, maxWidth, Color(0xFFD9D8B7),
-            Modifier.matchParentSize(), alignment = BiasAbsoluteAlignment(horizontalBias = -.4f, verticalBias = 0f))
+            Modifier.matchParentSize(), alignment = sceneAlignment) {
+            if (rugTint != Color.Transparent) {
+                Image(
+                    painter = painterResource(R.drawable.adhkar_after_prayer_rug_field),
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    alignment = sceneAlignment,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = ColorFilter.tint(rugTint),
+                )
+            }
+        }
         Column(
             Modifier.fillMaxWidth(.65f).heightIn(min = (maxWidth / 3).coerceIn(100.dp, 150.dp))
                 .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
