@@ -273,12 +273,11 @@ private enum class MainDestination(val labelRes: Int, val iconRes: Int, val sele
 
 private enum class ManualSilenceIssue { Dnd, Rule }
 
-private enum class FirstRunStep { Place, Silence, QuranDownloads }
+private enum class FirstRunStep { Place, Silence }
 
 private fun pendingFirstRunStep(context: Context): FirstRunStep? = when {
     PrefsManager.isFirstLaunch(context) -> FirstRunStep.Place
     PrefsManager.isFirstRunSilencePending(context) -> FirstRunStep.Silence
-    PrefsManager.isFirstRunQuranDownloadsPending(context) -> FirstRunStep.QuranDownloads
     else -> null
 }
 
@@ -448,35 +447,25 @@ fun MainScreen(
     }
     // First-run setup belongs to ordinary Prayer entry. A notification can still open its own tab or city picker.
     var handledPickerSequence by rememberSaveable { mutableIntStateOf(-1) }
-    var deferOffersForPickerVisit by rememberSaveable { mutableStateOf(false) }
+    var deferSilenceOffer by rememberSaveable { mutableStateOf(false) }
     val directedPicker = requestedDestination == MainTabNavigation.DESTINATION_PRAYERS &&
         requestedPrayersAction == MainTabNavigation.PRAYERS_ACTION_CHOOSE_PLACE &&
         handledPickerSequence != requestedDestinationSequence
     LaunchedEffect(selectedDestination) {
-        if (selectedDestination != MainDestination.Today && !directedPicker) deferOffersForPickerVisit = false
+        if (selectedDestination != MainDestination.Today && !directedPicker) deferSilenceOffer = false
     }
     if (firstRunStep == FirstRunStep.Place && selectedDestination == MainDestination.Today) {
         OnboardingScreen(skipLocation = directedPicker, onFinish = ::refreshFirstRun)
         return
     }
-    if (selectedDestination == MainDestination.Today && !directedPicker && !deferOffersForPickerVisit) {
-        when (firstRunStep) {
-            FirstRunStep.Silence -> {
-                FirstRunSilenceScreen {
-                    PrefsManager.finishFirstRunSilenceOffer(context)
-                    refreshFirstRun()
-                }
-                return
-            }
-            FirstRunStep.QuranDownloads -> {
-                FirstRunQuranDownloadsScreen {
-                    PrefsManager.finishFirstRunQuranDownloads(context)
-                    refreshFirstRun()
-                }
-                return
-            }
-            else -> Unit
+    if (selectedDestination == MainDestination.Today && !directedPicker && !deferSilenceOffer &&
+        firstRunStep == FirstRunStep.Silence
+    ) {
+        FirstRunSilenceScreen {
+            PrefsManager.finishFirstRunSilenceOffer(context)
+            refreshFirstRun()
         }
+        return
     }
     val notificationManager = remember { context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager }
     val officialDateRecords by OfficialIslamicDates.updates.collectAsStateWithLifecycle()
@@ -917,7 +906,7 @@ fun MainScreen(
         // The travel notification opens the city picker (6.8).
         if (directedPicker) {
             locationPickerRequested = true
-            deferOffersForPickerVisit = true
+            deferSilenceOffer = true
             handledPickerSequence = requestedDestinationSequence
         }
         // The fasting notification opens its card's sheet, or the suhoor alarm's questions.

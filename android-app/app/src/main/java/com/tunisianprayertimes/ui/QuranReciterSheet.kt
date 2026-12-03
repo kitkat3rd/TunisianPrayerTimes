@@ -113,6 +113,7 @@ internal fun QuranReciterSheet(
 internal fun QuranDownloadsSheet(
     media: QuranMedia,
     mobileData: ActivityResultLauncher<IntentSenderRequest>,
+    onCancelPages: () -> Unit,
     onDeleted: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -129,6 +130,7 @@ internal fun QuranDownloadsSheet(
                             media = media,
                             onDownload = { allowMetered -> media.fetch(listOf(pages), allowMetered) },
                             onUseMobileData = { media.source?.confirmMobileData(listOf(pages), mobileData) },
+                            onCancel = onCancelPages,
                         )
                     }
                 }
@@ -139,6 +141,7 @@ internal fun QuranDownloadsSheet(
                         }, allowRemoval = true)
                     }
                 }
+                QuranRecitationDownloadPicker(media)
                 QuranAudioController.reciters.forEach { reciter ->
                     DownloadCard(reciter.name) {
                         QuranRecitationDownloadsSection(
@@ -247,9 +250,15 @@ internal fun QuranTafsirDownloadCard(
     )
 }
 
-/** The pages are not on the device: their size and one button, in the page's own place. */
+/** The download prompt and progress in the place of the missing pages. */
 @Composable
-internal fun QuranPagesEmptyState(media: QuranMedia, onDownload: () -> Unit, onUseMobileData: () -> Unit, modifier: Modifier = Modifier) {
+internal fun QuranPagesEmptyState(
+    media: QuranMedia,
+    onDownload: () -> Unit,
+    onUseMobileData: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     if (!media.pagesStateKnown || media.pagesReady) return
     val pages = media.pages ?: return
     val state = media.state(pages)
@@ -262,7 +271,13 @@ internal fun QuranPagesEmptyState(media: QuranMedia, onDownload: () -> Unit, onU
             Icon(painterResource(R.drawable.ic_tab_quran), null, Modifier.size(40.dp), tint = AppAccent)
             when (state.status) {
                 QuranPackStatus.Pending, QuranPackStatus.Downloading, QuranPackStatus.Transferring -> {
-                    Text("جارٍ تنزيل الصفحات · ${quranPercent(progress ?: 0f)}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                    val status = when (state.status) {
+                        QuranPackStatus.Pending -> "بانتظار بدء تنزيل الصفحات…"
+                        QuranPackStatus.Transferring -> "جارٍ تجهيز الصفحات…"
+                        else -> "جارٍ تنزيل الصفحات · ${quranPercent(progress ?: 0f)}"
+                    }
+                    Text(status, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                    Text(quranSize(pages.archive.bytes), fontSize = 13.sp, color = TextMuted)
                     LinearProgressIndicator(progress = { progress ?: 0f }, Modifier.fillMaxWidth(), color = AppAccent, trackColor = AppBorder)
                 }
                 QuranPackStatus.WaitingForWifi, QuranPackStatus.NeedsConfirmation -> {
@@ -283,6 +298,11 @@ internal fun QuranPagesEmptyState(media: QuranMedia, onDownload: () -> Unit, onU
                     Button(onClick = onDownload, colors = ButtonDefaults.buttonColors(containerColor = AppAccent), modifier = Modifier.testTag("quran_pages_download_button")) {
                         Text("نزّل الصفحات")
                     }
+                }
+            }
+            if (state.active) {
+                TextButton(onClick = onCancel, modifier = Modifier.testTag("quran_pages_cancel")) {
+                    Text("إلغاء التنزيل")
                 }
             }
         }

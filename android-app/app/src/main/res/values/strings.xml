@@ -292,7 +292,8 @@
     <string name="wake_editor_mode_relative">مرتبط بالصلاة</string>
     <string name="wake_editor_mode_fixed">وقت ثابت</string>
     <string name="wake_editor_mode_from_now">مؤقت لمرة واحدة</string>
-    <string name="wake_editor_mode_change">تغيير</string>
+    <string name="wake_editor_schedule_type">نوع وقت المنبه</string>
+    <string name="wake_editor_edit_main_time">تعديل وقت المنبه الرئيسي</string>
     <string name="wake_editor_mode_sheet_title">اختر نوع وقت المنبه</string>
     <string name="wake_editor_repeat_days_title">التكرار</string>
     <string name="wake_schedule_once">مرة واحدة</string>

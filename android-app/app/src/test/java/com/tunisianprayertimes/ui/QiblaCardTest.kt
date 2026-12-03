@@ -1,22 +1,28 @@
 package com.tunisianprayertimes.ui
 
 import android.app.Application
+import android.content.Intent
 import android.telephony.TelephonyManager
-import androidx.compose.ui.test.assertIsSelected
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.QiblaMethod
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.place.PrayerPlace
+import com.tunisianprayertimes.place.ZoneSource
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -24,13 +30,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.util.TimeZone
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 class QiblaCardTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val context: Application
         get() = ApplicationProvider.getApplicationContext()
@@ -68,6 +75,67 @@ class QiblaCardTest {
             compose.onAllNodesWithText(locationRequired).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText(locationRequired).assertExists()
+    }
+
+    @Test
+    fun changingToAnIneligibleSavedPlace_clearsThePreviousBearing() {
+        setNetworkCountry("tn")
+        val revision = mutableIntStateOf(TUNIS_DELEGATION_ID)
+        showCardForTunis { revision.intValue }
+        waitForBearing(113.0)
+
+        compose.runOnIdle {
+            PrefsManager.setPlace(context, paris, "Paris", fromGps = false)
+            revision.intValue = -1
+        }
+
+        assertNoBearing()
+    }
+
+    @Test
+    fun resumingInAnotherCountry_clearsTheSavedCityBearing() {
+        setNetworkCountry("tn")
+        showCardForTunis()
+        waitForBearing(113.0)
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        setNetworkCountry("fr")
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+
+        assertNoBearing()
+    }
+
+    @Test
+    fun networkCountryChanges_updateTheOpenCard() {
+        setNetworkCountry("tn")
+        showCardForTunis()
+        waitForBearing(113.0)
+
+        setNetworkCountry("fr")
+        context.sendBroadcast(Intent(TelephonyManager.ACTION_NETWORK_COUNTRY_CHANGED))
+        assertNoBearing()
+
+        setNetworkCountry("tn")
+        context.sendBroadcast(Intent(TelephonyManager.ACTION_NETWORK_COUNTRY_CHANGED))
+        waitForBearing(113.0)
+    }
+
+    @Test
+    fun timeZoneChanges_updateTheOpenCardWithoutAMobileNetwork() {
+        val originalZone = TimeZone.getDefault()
+        try {
+            setNetworkCountry("")
+            TimeZone.setDefault(TimeZone.getTimeZone("Africa/Tunis"))
+            showCardForTunis()
+            waitForBearing(113.0)
+
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"))
+            context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
+
+            assertNoBearing()
+        } finally {
+            TimeZone.setDefault(originalZone)
+        }
     }
 
     @Test
@@ -122,19 +190,15 @@ class QiblaCardTest {
     }
 
     /** The card reads the saved place (6.8): Tunis's delegation here. */
-    private fun showCardForTunis() {
+    private fun showCardForTunis(placeRevision: () -> Int = { TUNIS_DELEGATION_ID }) {
         PrefsManager.setDelegationId(context, TUNIS_DELEGATION_ID)
-        compose.setContent { QiblaCard(placeRevision = TUNIS_DELEGATION_ID) }
+        compose.setContent { QiblaCard(placeRevision = placeRevision()) }
     }
 
     @Test
     fun abroad_withoutLocationPermission_usesTheSelectedPlaceWhereThePhoneIs() {
         // Plan 6.8: the saved place stands in wherever the network country matches it, not only in Tunisia.
         setNetworkCountry("fr")
-        val paris = com.tunisianprayertimes.place.PrayerPlace.Coordinates(
-            latE5 = 4885660, lngE5 = 235220, zoneId = "Europe/Paris",
-            zoneSource = com.tunisianprayertimes.place.ZoneSource.CATALOGUE, countryCode = "FR",
-        )
         PrefsManager.setPlace(context, paris, "باريس", fromGps = false)
         val label = context.getString(R.string.qibla_location_selected, "باريس")
         compose.setContent { QiblaCard(placeRevision = -1) }
@@ -151,6 +215,11 @@ class QiblaCardTest {
         }
     }
 
+    private fun assertNoBearing() {
+        compose.onNodeWithTag(TestTags.QIBLA_BEARING_VALUE).assertTextEquals("\u200E--°")
+        compose.onNodeWithText(context.getString(R.string.qibla_location_required)).assertExists()
+    }
+
     private fun setNetworkCountry(countryIso: String) {
         val telephonyManager = context.getSystemService(TelephonyManager::class.java)
         Shadows.shadowOf(telephonyManager).setNetworkCountryIso(countryIso)
@@ -158,5 +227,9 @@ class QiblaCardTest {
 
     private companion object {
         const val TUNIS_DELEGATION_ID = 615
+        val paris = PrayerPlace.Coordinates(
+            latE5 = 4885660, lngE5 = 235220, zoneId = "Europe/Paris",
+            zoneSource = ZoneSource.CATALOGUE, countryCode = "FR",
+        )
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,7 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun FirstRunRecitationDownload(media: QuranMedia) {
+internal fun QuranRecitationDownloadPicker(media: QuranMedia) {
     val layout = media.layout
     val reciters = remember(layout) {
         QuranAudioController.reciters.filter { layout?.audioPacks(it.id)?.isNotEmpty() == true }
@@ -94,20 +95,20 @@ internal fun FirstRunRecitationDownload(media: QuranMedia) {
         }
     }
     val nameOf = { number: Int -> chapters?.getOrNull(number - 1)?.name ?: number.toString() }
-    val subtitle = if (reciter == null) stringResource(R.string.first_run_audio_description) else {
-        val scope = if (selectedSurah == 0) stringResource(R.string.first_run_audio_full)
-            else stringResource(R.string.first_run_audio_surah, nameOf(selectedSurah))
-        stringResource(R.string.first_run_audio_choice, scope, reciter.name)
+    val subtitle = if (reciter == null) stringResource(R.string.quran_offline_audio_description) else {
+        val scope = if (selectedSurah == 0) stringResource(R.string.quran_offline_audio_full)
+            else stringResource(R.string.quran_offline_audio_surah, nameOf(selectedSurah))
+        stringResource(R.string.quran_offline_audio_choice, scope, reciter.name)
     }
-    FirstRunLibraryItem(
-        title = stringResource(R.string.first_run_audio_title),
-        subtitle = subtitle,
-        icon = R.drawable.ic_quran_headphones,
-        modifier = Modifier.testTag("first_run_audio"),
+    DownloadCard(
+        title = stringResource(R.string.quran_offline_audio_title),
+        modifier = Modifier.testTag("quran_offline_audio"),
     ) {
+        Text(subtitle, color = TextMuted, style = MaterialTheme.typography.bodyMedium)
         if (reciter == null) {
-            FirstRunLibraryAction(stringResource(R.string.first_run_audio_choose), { pickerOpen = true },
-                Modifier.testTag("first_run_audio_choose"))
+            Button(onClick = { pickerOpen = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("quran_offline_audio_choose")) {
+                Text(stringResource(R.string.quran_offline_audio_choose))
+            }
         } else {
             val packs = remember(layout, reciter, selectedSurah) {
                 if (selectedSurah == 0) layout?.audioPacks(reciter.id).orEmpty()
@@ -116,13 +117,13 @@ internal fun FirstRunRecitationDownload(media: QuranMedia) {
             if (selectedSurah > 0) {
                 val companions = packs.firstOrNull()?.let { quranPackCompanions(it, selectedSurah, nameOf) }.orEmpty()
                 if (companions.isNotEmpty()) {
-                    Text(stringResource(R.string.first_run_audio_companions, companions),
+                    Text(stringResource(R.string.quran_offline_audio_companions, companions),
                         color = TextMuted, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (packs.isNotEmpty()) RecitationDownloadActions(media, packs, complete = selectedSurah == 0)
-            TextButton(onClick = { pickerOpen = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("first_run_audio_choose")) {
-                Text(stringResource(R.string.first_run_audio_change), color = AppStrongAccent)
+            TextButton(onClick = { pickerOpen = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("quran_offline_audio_choose")) {
+                Text(stringResource(R.string.quran_offline_audio_change), color = AppStrongAccent)
             }
         }
     }
@@ -150,7 +151,7 @@ private fun RecitationPicker(
 ) {
     var draftId by rememberSaveable { mutableStateOf<String?>(null) }
     val draft = reciters.firstOrNull { it.id == draftId }
-    val title = draft?.name ?: stringResource(R.string.first_run_audio_reciters)
+    val title = draft?.name ?: stringResource(R.string.quran_offline_audio_reciters)
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler(enabled = draft != null) { draftId = null }
@@ -167,8 +168,8 @@ private fun RecitationPicker(
                     ) {
                         if (draft != null) {
                             IconButton(onClick = { draftId = null },
-                                modifier = Modifier.size(48.dp).testTag("first_run_audio_picker_back")) {
-                                Icon(painterResource(R.drawable.ic_adhkar_back), stringResource(R.string.first_run_audio_back),
+                                modifier = Modifier.size(48.dp).testTag("quran_offline_audio_picker_back")) {
+                                Icon(painterResource(R.drawable.ic_adhkar_back), stringResource(R.string.quran_offline_audio_back),
                                     Modifier.size(24.dp), tint = Color.White)
                             }
                         }
@@ -178,18 +179,18 @@ private fun RecitationPicker(
                             val riwaya = draft?.riwaya ?: reciters.map { it.riwaya }.distinct().singleOrNull()
                             if (riwaya != null) Text(riwaya, style = MaterialTheme.typography.bodySmall, color = Color.White)
                         }
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).testTag("first_run_audio_picker_close")) {
-                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.first_run_audio_close),
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).testTag("quran_offline_audio_picker_close")) {
+                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.quran_offline_audio_close),
                                 Modifier.size(20.dp), tint = Color.White)
                         }
                     }
                     key(draft?.id) {
-                        val listModifier = Modifier.fillMaxWidth().weight(1f, fill = draft != null).testTag("first_run_audio_picker_list")
+                        val listModifier = Modifier.fillMaxWidth().weight(1f, fill = draft != null).testTag("quran_offline_audio_picker_list")
                         if (draft == null) {
                             LazyColumn(listModifier, contentPadding = PaddingValues(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(reciters, key = { it.id }) { voice ->
-                                    RecitationChoice(voice.name, "first_run_audio_reciter_${voice.id}", selectedId == voice.id,
+                                    RecitationChoice(voice.name, "quran_offline_audio_reciter_${voice.id}", selectedId == voice.id,
                                         { draftId = voice.id }, detail = media.reciterStatus(voice.id))
                                 }
                             }
@@ -231,7 +232,7 @@ private fun RecitationScopes(
     LazyColumn(modifier, state = listState, contentPadding = PaddingValues(12.dp)) {
         if (query.isBlank()) {
             item(key = "full") {
-                RecitationChoice(stringResource(R.string.first_run_audio_full), "first_run_audio_full", selectedSurah == 0,
+                RecitationChoice(stringResource(R.string.quran_offline_audio_full), "quran_offline_audio_full", selectedSurah == 0,
                     { onChoose(0) }, detail = media.reciterStatus(reciter.id), container = AppAccent.copy(alpha = 0.09f),
                     leading = { Icon(painterResource(R.drawable.ic_tab_quran), null, Modifier.size(26.dp), tint = AppStrongAccent) })
             }
@@ -240,17 +241,17 @@ private fun RecitationScopes(
             Column(Modifier.fillMaxWidth().padding(top = if (query.isBlank()) 16.dp else 0.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (query.isBlank()) {
-                    Text(stringResource(R.string.first_run_audio_single), Modifier.semantics { heading() },
+                    Text(stringResource(R.string.quran_offline_audio_single), Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppStrongAccent)
                 }
                 OutlinedTextField(
                     value = query, onValueChange = updateQuery, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("first_run_audio_search"),
-                    label = { Text(stringResource(R.string.first_run_audio_search)) },
+                    modifier = Modifier.fillMaxWidth().testTag("quran_offline_audio_search"),
+                    label = { Text(stringResource(R.string.quran_offline_audio_search)) },
                     leadingIcon = { Icon(painterResource(R.drawable.ic_adhkar_search), null, Modifier.size(20.dp), tint = AppStrongAccent) },
                     trailingIcon = if (query.isEmpty()) null else ({
                         IconButton(onClick = { updateQuery("") }) {
-                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.first_run_audio_clear),
+                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.quran_offline_audio_clear),
                                 Modifier.size(18.dp), tint = AppStrongAccent)
                         }
                     }),
@@ -268,11 +269,11 @@ private fun RecitationScopes(
         when {
             chapters == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = AppAccent) }
             matches.isEmpty() -> item {
-                Text(stringResource(R.string.first_run_audio_empty), Modifier.padding(12.dp),
+                Text(stringResource(R.string.quran_offline_audio_empty), Modifier.padding(12.dp),
                     color = TextMuted, style = MaterialTheme.typography.bodyMedium)
             }
             else -> items(matches, key = { it }) { number ->
-                RecitationChoice(stringResource(R.string.first_run_audio_surah, nameOf(number)), "first_run_audio_surah_$number",
+                RecitationChoice(stringResource(R.string.quran_offline_audio_surah, nameOf(number)), "quran_offline_audio_surah_$number",
                     selectedSurah == number, { onChoose(number) }, container = Color.Transparent, leading = {
                         Box(Modifier.widthIn(min = 34.dp).background(CardBg, RoundedCornerShape(8.dp)).padding(4.dp),
                             contentAlignment = Alignment.Center) {
@@ -316,7 +317,7 @@ private fun RecitationChoice(
 private fun RecitationDownloadActions(media: QuranMedia, packs: List<QuranPack>, complete: Boolean) {
     val missing = media.missing(packs)
     if (missing.isEmpty()) {
-        Text(stringResource(R.string.first_run_audio_available), color = AppStrongAccent, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.quran_offline_audio_available), color = AppStrongAccent, style = MaterialTheme.typography.bodyMedium)
         return
     }
     val summary = media.summary(missing)
@@ -325,18 +326,19 @@ private fun RecitationDownloadActions(media: QuranMedia, packs: List<QuranPack>,
         QuranPackStatus.NeedsConfirmation, QuranPackStatus.WaitingForWifi -> {
             val waiting = missing.filter { media.state(it).status == summary.status }
             val wifi = summary.status == QuranPackStatus.WaitingForWifi
-            if (wifi) Text(stringResource(R.string.first_quran_wait_wifi), color = TextMuted, style = MaterialTheme.typography.bodyMedium)
-            FirstRunLibraryAction(
-                stringResource(if (wifi) R.string.first_quran_use_mobile else R.string.first_quran_confirm_download,
-                    quranSize(waiting.sumOf { it.archive.bytes })),
-                { media.source?.confirmMobileData(waiting, launcher) },
-                Modifier.testTag("first_run_audio_confirm"),
-            )
+            if (wifi) Text(stringResource(R.string.quran_offline_audio_wait_wifi), color = TextMuted, style = MaterialTheme.typography.bodyMedium)
+            Button(
+                onClick = { media.source?.confirmMobileData(waiting, launcher) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("quran_offline_audio_confirm"),
+            ) {
+                Text(stringResource(if (wifi) R.string.quran_offline_audio_use_mobile else R.string.quran_offline_audio_confirm_download,
+                    quranSize(waiting.sumOf { it.archive.bytes })))
+            }
         }
         QuranPackStatus.Pending, QuranPackStatus.Downloading, QuranPackStatus.Transferring -> {
             val progress = media.progress(packs) ?: 0f
             Text(if (summary.status == QuranPackStatus.Transferring && missing.size == 1)
-                stringResource(R.string.first_run_audio_preparing) else stringResource(R.string.first_run_audio_progress, quranPercent(progress)),
+                stringResource(R.string.quran_offline_audio_preparing) else stringResource(R.string.quran_offline_audio_progress, quranPercent(progress)),
                 color = AppStrongAccent, style = MaterialTheme.typography.bodyMedium)
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = AppAccent)
         }
@@ -345,16 +347,20 @@ private fun RecitationDownloadActions(media: QuranMedia, packs: List<QuranPack>,
     }
     val fetchable = missing.filterNot { media.state(it).active }
     if (fetchable.isNotEmpty()) {
-        if (media.isMetered()) Text(stringResource(if (complete) R.string.first_run_audio_metered else R.string.first_quran_metered),
+        if (media.isMetered()) Text(stringResource(if (complete) R.string.quran_offline_audio_full_metered else R.string.quran_offline_audio_metered),
             color = TextMuted, style = MaterialTheme.typography.bodyMedium)
-        val label = if (summary?.status == QuranPackStatus.Failed) R.string.first_run_audio_retry else R.string.first_run_audio_download
-        FirstRunLibraryAction(stringResource(label, quranSize(fetchable.sumOf { it.archive.bytes })),
-            { media.fetch(fetchable, allowMetered = !complete) }, Modifier.testTag("first_run_audio_download"))
+        val label = if (summary?.status == QuranPackStatus.Failed) R.string.quran_offline_audio_retry else R.string.quran_offline_audio_download
+        Button(
+            onClick = { media.fetch(fetchable, allowMetered = !complete) },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("quran_offline_audio_download"),
+        ) {
+            Text(stringResource(label, quranSize(fetchable.sumOf { it.archive.bytes })))
+        }
     }
     val active = missing.filter { media.state(it).active }
     if (active.isNotEmpty()) {
         TextButton(onClick = { media.source?.cancel(active) }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.first_quran_stop_download), color = AppStrongAccent)
+            Text(stringResource(R.string.quran_offline_audio_stop_download), color = AppStrongAccent)
         }
     }
 }

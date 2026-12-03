@@ -521,10 +521,9 @@ private fun QuranReader(
     var typedRangeDraft by rememberSaveable { mutableStateOf<String?>(null) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val touchExploration = rememberTouchExploration()
-    // Every visit to the tab opens in focus mode: the page alone, tools one tap on the margin away. Not saved,
-    // so that leaving the tab forgets the tools shown; turning the phone or another app in between keeps them.
-    // Not with TalkBack, whose double tap lands on a verse rather than the margin: the tools stay at hand.
-    var focusChosen by remember { mutableStateOf(!touchExploration) }
+    // Keep the tools visible until the reader has used or dismissed the first reading hint.
+    // Returning readers can open in focus mode when TalkBack is off.
+    var focusChosen by remember { mutableStateOf(!touchExploration && prefs.getBoolean("hint_tap_seen", false)) }
     var navigatedSincePause by rememberSaveable { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<com.tunisianprayertimes.ui.QuranScrub?>(null) }
     var holdDelta by remember { mutableStateOf<Long?>(null) }
@@ -602,7 +601,6 @@ private fun QuranReader(
     val pagesInRows = remember { mutableStateMapOf<Int, Boolean>() }
     /** Until the page says, as the size and the book's presence say. */
     fun readsInRows(number: Int) = pagesInRows[number] ?: (fontsHere && textScale > 1.01f)
-    var pagesRequested by rememberSaveable { mutableStateOf(false) }
     val reciter = QuranAudioController.reciter(playback.reciterId)
     val surahName = { n: Int -> catalog?.surahs?.getOrNull(n - 1)?.name.orEmpty() }
     /**
@@ -631,7 +629,9 @@ private fun QuranReader(
     )
     // The review on the page has the whole screen: no header, no player, no bottom bar.
     // Through a State too: D8 lost reads of it in the reader's lambda (2026-10-20).
-    val focus by rememberUpdatedState(((zoomed || focusChosen) && panel == null) || reviewOnPage)
+    val focus by rememberUpdatedState(
+        ((zoomed || focusChosen) && panel == null && (pagesReady || media?.pagesStateKnown != true)) || reviewOnPage,
+    )
     val hifzPoints by HifzRepository.points.collectAsStateWithLifecycle()
     var hifzSettings by remember { mutableStateOf(HifzSettings.read(context)) }
     // Every verse a point asks: a forgotten passage is marked, and opens from, each of its verses.
@@ -1009,15 +1009,7 @@ private fun QuranReader(
             else -> panel = "hifz"
         }
     }
-    LaunchedEffect(media, pagesReady, media?.pagesStateKnown) {
-        // The first visit fetches the pages by itself, unless that would use mobile data.
-        val pagesPack = media?.pages ?: return@LaunchedEffect
-        if (media.pagesStateKnown && !pagesReady && !pagesRequested && media.state(pagesPack).status == QuranPackStatus.Missing &&
-            !withContext(Dispatchers.IO) { media.isMetered() }) {
-            pagesRequested = true
-            media.fetch(listOf(pagesPack), allowMetered = false)
-        }
-    }
+    LaunchedEffect(media, media?.pagesStateKnown) { media?.downloadPagesAutomatically(prefs) }
     LaunchedEffect(expanded, focus, tafsir.open) { onHideNavigation(expanded || focus || tafsir.open) }
 
     // The recording of the recited chapter, for the dock's verse-by-verse strip and the player's bubble.
@@ -2481,7 +2473,7 @@ private fun QuranReader(
         }
     }
 
-    BackHandler(enabled = pendingReveal != null || selection != null || chosenSurah != null || rangeFrom != null || expanded || found != null || focusChosen) {
+    BackHandler(enabled = pendingReveal != null || selection != null || chosenSurah != null || rangeFrom != null || expanded || found != null || (focusChosen && focus)) {
         when {
             pendingReveal != null -> pendingRevealDraft = null
             selection != null || chosenSurah != null -> selectionDraft = null
@@ -2900,6 +2892,7 @@ private fun QuranReader(
                     media,
                     onDownload = { media.fetch(listOfNotNull(media.pages), allowMetered = true) },
                     onUseMobileData = { media.source?.confirmMobileData(listOfNotNull(media.pages), mobileData) },
+                    onCancel = { media.cancelPageDownload(prefs) },
                     modifier = Modifier.align(Alignment.Center),
                 )
                 Column(
@@ -2997,7 +2990,7 @@ private fun QuranReader(
                         rangeFrom != null -> Unit
                         tafsir.open || ((selection != null || chosenSurah != null) && !expanded) -> Unit
                         // «مراجعة» gives the tap to the eraser.
-                        tapHint && catalog != null && !expanded && !reviewMode -> QuranHint("المس الآية لعرض خياراتها.") { hideHint("hint_tap_seen") }
+                        pagesReady && tapHint && catalog != null && !expanded && !reviewMode -> QuranHint("المس الآية لعرض خياراتها.") { hideHint("hint_tap_seen") }
                         stripHint && hasSession && showDock && !expanded -> QuranHint("اسحب شريط التلاوة لاختيار آية.") { hideHint("hint_strip_seen") }
                         // One message at a time: the hint waits for the snackbar, as after a mistake is saved.
                         focusChosen && focus && focusHint && snackbar.currentSnackbarData == null ->
@@ -3384,6 +3377,7 @@ private fun QuranReader(
         )
         currentPanel == "downloads" -> if (media != null) QuranDownloadsSheet(
             media = media, mobileData = mobileData,
+            onCancelPages = { media.cancelPageDownload(prefs) },
             onDeleted = { starter.cancel() },
             onDismiss = { panel = null },
         )

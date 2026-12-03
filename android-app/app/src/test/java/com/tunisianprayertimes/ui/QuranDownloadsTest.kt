@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.quran.assets.QuranDownloadProblem
 import com.tunisianprayertimes.quran.assets.QuranPack
 import com.tunisianprayertimes.quran.assets.QuranPackArchive
@@ -26,6 +28,7 @@ import com.tunisianprayertimes.quran.tafsir.TafsirCatalogStatus
 import com.tunisianprayertimes.quran.tafsir.tafsirFixtureRepository
 import com.tunisianprayertimes.quran.QuranVerseReference
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -155,7 +158,9 @@ class QuranDownloadsTest {
         val concise = requireNotNull(media.tafsir("muyassar"))
         media.states = mapOf(first.name to QuranPackState.Available, concise.name to QuranPackState.Available)
         val deletedReciters = mutableListOf<String>()
-        compose.setContent { QuranDownloadsSheet(media, rememberMobileDataLauncher(), { deletedReciters += it }, {}) }
+        compose.setContent { QuranDownloadsSheet(media, rememberMobileDataLauncher(), onCancelPages = {}, onDeleted = { deletedReciters += it }, onDismiss = {}) }
+        compose.onNodeWithTag("quran_offline_audio_choose").performScrollTo().assertIsDisplayed()
+        assertTrue(source.fetched.isEmpty())
         for (book in books) {
             val card = hasAnyAncestor(hasTestTag("quran_tafsir_card_${book.id}"))
             compose.onNode(card and hasText(book.title, substring = true)).performScrollTo().assertIsDisplayed()
@@ -193,20 +198,28 @@ class QuranDownloadsTest {
         assertTrue(media.pagesStateKnown)
         assertTrue(media.pagesReady)
         compose.setContent {
-            QuranPagesEmptyState(media, onDownload = {}, onUseMobileData = {})
-            QuranPagesDownloadBanner(media, onDownload = {}, onUseMobileData = {})
+            QuranPagesEmptyState(media, onDownload = {}, onUseMobileData = {}, onCancel = {})
+            QuranPagesDownloadBanner(media, onDownload = {}, onUseMobileData = {}, onCancel = {})
         }
         compose.onNodeWithTag("quran_pages_empty").assertDoesNotExist()
         compose.onNodeWithTag("quran_pages_download").assertDoesNotExist()
     }
 
     @Test
-    fun checkingTheDeviceDoesNotShowMissingPagesButAConfirmedMissingPackDoes() {
-        val media = media(FakeSource())
+    fun manualPageDownloadShowsTheSizeAndCanBeCancelled() {
+        val source = FakeSource()
+        val media = media(source, metered = true)
+        val prefs = ApplicationProvider.getApplicationContext<Application>()
+            .getSharedPreferences("quran_page_test", Context.MODE_PRIVATE)
         assertFalse(media.pagesStateKnown)
         compose.setContent {
-            QuranPagesEmptyState(media, onDownload = {}, onUseMobileData = {})
-            QuranPagesDownloadBanner(media, onDownload = {}, onUseMobileData = {})
+            QuranPagesEmptyState(
+                media,
+                onDownload = { media.fetch(listOf(pages), allowMetered = true) },
+                onUseMobileData = {},
+                onCancel = { media.cancelPageDownload(prefs) },
+            )
+            QuranPagesDownloadBanner(media, onDownload = {}, onUseMobileData = {}, onCancel = {})
         }
         compose.onNodeWithTag("quran_pages_empty").assertDoesNotExist()
         compose.onNodeWithTag("quran_pages_download").assertDoesNotExist()
@@ -214,6 +227,56 @@ class QuranDownloadsTest {
         assertTrue(media.pagesStateKnown)
         compose.onNodeWithTag("quran_pages_empty").assertIsDisplayed()
         compose.onNodeWithTag("quran_pages_download").assertIsDisplayed()
+        val emptyState = hasAnyAncestor(hasTestTag("quran_pages_empty"))
+        compose.onNode(emptyState and hasText(quranSize(pages.archive.bytes), substring = true)).assertIsDisplayed()
+        assertTrue(source.fetched.isEmpty())
+        compose.onNode(emptyState and hasTestTag("quran_pages_download_button")).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf(listOf(pages.name) to true), source.fetched)
+        compose.runOnIdle {
+            media.states = mapOf(pages.name to QuranPackState(QuranPackStatus.Downloading, 8_000_000L, pages.archive.bytes))
+        }
+        compose.onNode(emptyState and hasText(quranSize(pages.archive.bytes))).assertIsDisplayed()
+        compose.onNode(emptyState and hasTestTag("quran_pages_cancel")).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf(pages.name), source.cancelled)
+    }
+
+    @Test
+    fun automaticPageDownloadWaitsForKnownMissingPagesAndAnUnmeteredConnection() = runBlocking {
+        val prefs = ApplicationProvider.getApplicationContext<Application>()
+            .getSharedPreferences("quran_page_test", Context.MODE_PRIVATE)
+        val source = FakeSource()
+        val unmetered = media(source)
+        unmetered.downloadPagesAutomatically(prefs)
+        assertTrue(source.fetched.isEmpty())
+
+        source.states.value = mapOf(pages.name to QuranPackState.Missing)
+        media(source, metered = true).downloadPagesAutomatically(prefs)
+        assertTrue(source.fetched.isEmpty())
+
+        unmetered.states = source.states.value
+        unmetered.downloadPagesAutomatically(prefs)
+        assertEquals(listOf(listOf(pages.name) to false), source.fetched)
+        unmetered.states = mapOf(pages.name to QuranPackState(QuranPackStatus.Downloading))
+        unmetered.downloadPagesAutomatically(prefs)
+        assertEquals(1, source.fetched.size)
+    }
+
+    @Test
+    fun cancellingPageDownloadKeepsItManualOnTheNextVisit() = runBlocking {
+        val prefs = ApplicationProvider.getApplicationContext<Application>()
+            .getSharedPreferences("quran_page_test", Context.MODE_PRIVATE)
+        val source = FakeSource().apply {
+            states.value = mapOf(pages.name to QuranPackState(QuranPackStatus.Downloading))
+        }
+        media(source).cancelPageDownload(prefs)
+        source.states.value = mapOf(pages.name to QuranPackState.Missing)
+
+        val reopened = media(source)
+        reopened.downloadPagesAutomatically(prefs)
+        assertTrue(source.fetched.isEmpty())
+        assertEquals(listOf(pages.name), source.cancelled)
+        reopened.fetch(listOf(pages), allowMetered = true)
+        assertEquals(listOf(listOf(pages.name) to true), source.fetched)
     }
 
     @Test
@@ -315,7 +378,7 @@ class QuranDownloadsTest {
         val source = FakeSource().apply { states.value = mapOf(pages.name to QuranPackState.Missing) }
         val media = media(source)
         val downloads = mutableListOf<Boolean>()
-        compose.setContent { QuranPagesDownloadBanner(media, onDownload = { downloads += it }, onUseMobileData = {}) }
+        compose.setContent { QuranPagesDownloadBanner(media, onDownload = { downloads += it }, onUseMobileData = {}, onCancel = {}) }
 
         compose.onNodeWithText("صفحات المصحف غير محمّلة", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("quran_pages_download_button").performSemanticsAction(SemanticsActions.OnClick)

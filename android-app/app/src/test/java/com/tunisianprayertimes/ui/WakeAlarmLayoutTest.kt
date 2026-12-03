@@ -25,11 +25,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.google.android.material.timepicker.MaterialTimePicker
 import com.tunisianprayertimes.*
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
 import java.io.File
+import java.util.Calendar
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,10 +53,14 @@ class WakeAlarmLayoutTest {
     private lateinit var activity: AppCompatActivity
     private var playback by mutableStateOf(WakePlaybackOptions(wakeUpCheckEnabled = true))
 
-    private fun show(scale: Float, content: @Composable () -> Unit) {
+    private fun show(
+        scale: Float,
+        theme: Int = androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar,
+        content: @Composable () -> Unit,
+    ) {
         WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
         val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
-        controller.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        controller.get().setTheme(theme)
         activity = controller.setup().get()
         activity.setContent {
             CompositionLocalProvider(
@@ -150,6 +157,48 @@ class WakeAlarmLayoutTest {
     @Test fun fromNowEditorFitsLargeText() = editor(WakeMainAlarmMode.FROM_NOW)
     @Test fun fromNowEditorFitsNormalText() = editor(WakeMainAlarmMode.FROM_NOW, 1f)
     @Test fun fromNowEditorFitsMediumText() = editor(WakeMainAlarmMode.FROM_NOW, 1.3f)
+
+    @Test fun pendingExtraAlertHasASeparateMainTimeControl() {
+        val mainOccurrence = Calendar.getInstance().apply {
+            add(Calendar.MINUTE, -5)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val fixedTime = ClockTime(mainOccurrence.get(Calendar.HOUR_OF_DAY), mainOccurrence.get(Calendar.MINUTE))
+        val config = PrayerWakeConfig(
+            id = "pending-extra",
+            prayer = Prayer.FAJR,
+            enabled = true,
+            mainAlarm = WakeMainAlarmConfig(
+                mode = WakeMainAlarmMode.FIXED_TIME,
+                fixedTime = fixedTime,
+                oneOffTriggerAtMillis = mainOccurrence.timeInMillis,
+            ),
+            repeatMode = WakeRepeatMode.ONCE,
+            subAlarms = listOf(PrayerWakeSubAlarm("extra", 30, OffsetDirection.AFTER, playback)),
+        )
+        show(2f, theme = R.style.Theme_TunisianPrayerTimes) {
+            WakeEditorSheet(activity, 1, config, onDismissRequest = {}, onSave = {})
+        }
+        val mainTimeText = String.format(Locale.US, "%02d:%02d", fixedTime.hour, fixedTime.minute)
+        val extraTimeText = (mainOccurrence.clone() as Calendar).apply {
+            add(Calendar.MINUTE, 30)
+        }.let { String.format(Locale.US, "%02d:%02d", it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }
+        compose.onNodeWithText(activity.getString(R.string.wake_editor_hero_extra_title))
+            .assertTextContains(extraTimeText)
+            .assertHasNoClickAction()
+
+        compose.onNodeWithText(activity.getString(R.string.wake_editor_edit_main_time))
+            .performScrollTo()
+            .assertTextContains(mainTimeText)
+            .assertHasClickAction()
+            .performClick()
+        compose.runOnIdle {
+            val picker = activity.supportFragmentManager.findFragmentByTag("wake_main_time_pending-extra") as MaterialTimePicker
+            assertEquals(fixedTime.hour, picker.hour)
+            assertEquals(fixedTime.minute, picker.minute)
+        }
+    }
 
     @Test fun extraAlarmEditorFitsLargeTextWithSoundAndChallengeExpanded() {
         show(2f) {

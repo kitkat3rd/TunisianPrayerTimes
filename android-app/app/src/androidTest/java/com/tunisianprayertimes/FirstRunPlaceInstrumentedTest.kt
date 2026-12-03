@@ -82,17 +82,16 @@ class FirstRunPlaceInstrumentedTest {
                     }
                     PrefsManager.initializeFirstRun(cleanProfile)
                     check(PrefsManager.isFirstRunSilencePending(context))
-                    // A test APK installed as an update has different package dates even with cleared preferences.
-                    if (!PrefsManager.isFreshOnboarding(context)) {
-                        check(stores.getValue("prayer_silence_prefs").edit().putBoolean("first_run_quran_downloads_pending", true).commit())
-                    }
-                    check(PrefsManager.isFirstRunQuranDownloadsPending(context))
                     val afterCity = description.getAnnotation(AfterCitySelection::class.java)
                     if (afterCity != null) {
                         val tunis = PrayerPlace.Inm(615)
                         check(PrefsManager.completeFirstRun(context, FirstRunPlaceChoice.Browse(tunis, null)))
                         check(PrefsManager.confirmSuggestedPlace(context, tunis))
-                        if (afterCity.completedSilence) PrefsManager.declineFirstRunSilence(context)
+                        if (afterCity.completedSilence) {
+                            PrefsManager.declineFirstRunSilence(context)
+                            check(stores.getValue("prayer_silence_prefs").edit()
+                                .putBoolean("first_run_quran_downloads_pending", true).commit())
+                        }
                     }
                     DelegationLocator.locationProvider = object : DelegationLocationProvider {
                         override suspend fun findCurrentLocation(context: Context, permissionState: LocationPermissionState): Location? {
@@ -208,14 +207,8 @@ class FirstRunPlaceInstrumentedTest {
         assertTrue(PrefsManager.isPlaceProvisional(context))
         assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
         tapOnboardingAction("onboarding_silence_continue")
-        waitFor("onboarding_quran_downloads")
-        assertFalse(PrefsManager.isFirstRunSilencePending(context))
-        scenario.recreate()
-        waitFor("onboarding_quran_downloads")
-        assertTrue(PrefsManager.isFirstRunQuranDownloadsPending(context))
-        tapOnboardingAction("onboarding_quran_continue")
         waitFor(TestTags.LOCATION_PICKER)
-        assertFalse(PrefsManager.isFirstRunQuranDownloadsPending(context))
+        assertFalse(PrefsManager.isFirstRunSilencePending(context))
         scenario.recreate()
         waitFor(TestTags.LOCATION_PICKER)
         compose.onNodeWithTag("onboarding_silence").assertDoesNotExist()
@@ -271,11 +264,8 @@ class FirstRunPlaceInstrumentedTest {
                 assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
             }
             tapOnboardingAction("onboarding_silence_continue")
-            waitFor("onboarding_quran_downloads")
-            androidx.test.espresso.Espresso.pressBack()
             waitFor(TestTags.LOCATION_PICKER)
             assertFalse(PrefsManager.isFirstRunSilencePending(context))
-            assertFalse(PrefsManager.isFirstRunQuranDownloadsPending(context))
             assertEquals(0, locationReads.get())
             assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
         } finally {
@@ -287,7 +277,6 @@ class FirstRunPlaceInstrumentedTest {
     @Test fun editingASavedPrayerRuleAfterOptOutKeepsAutomaticSilencingOff() {
         waitFor("onboarding_silence")
         tapOnboardingAction("onboarding_silence_continue")
-        tapOnboardingAction("onboarding_quran_continue")
         waitFor("today_time_FAJR")
         compose.onNodeWithTag("today_time_FAJR").performScrollTo().performClick()
         val inclusion = compose.onNodeWithContentDescription(
@@ -330,11 +319,10 @@ class FirstRunPlaceInstrumentedTest {
 
     @CityPickerLink
     @AfterCitySelection(completedSilence = true)
-    @Test fun travelCityLinkDefersQuranDownloadsUntilTheNextPrayerVisit() {
+    @Test fun oldQuranOfferDoesNotReturnAfterACityPickerVisit() {
         leaveTravelPickerForAlarms()
-        assertTrue(PrefsManager.isFirstRunQuranDownloadsPending(context))
         compose.onNodeWithTag(TestTags.MAIN_TAB_TODAY).performClick()
-        waitFor("onboarding_quran_downloads")
+        waitFor(TestTags.LOCATION_PICKER)
         compose.onNodeWithTag("locality_search").assertDoesNotExist()
         assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
     }
@@ -370,7 +358,6 @@ class FirstRunPlaceInstrumentedTest {
         waitFor("onboarding_silence")
         assertTrue(PrefsManager.isPlaceProvisional(context))
         tapOnboardingAction("onboarding_silence_continue")
-        tapOnboardingAction("onboarding_quran_continue")
         waitFor(TestTags.LOCATION_PICKER)
         compose.onNodeWithTag("locality_search").assertDoesNotExist()
         selectRow("Paris", "city_row_2988507")

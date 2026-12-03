@@ -165,6 +165,7 @@ import com.tunisianprayertimes.wake.WhackAMoleGame
 import com.tunisianprayertimes.wake.WakeRingtoneCatalog
 import com.tunisianprayertimes.wake.WakeRingtonePreviewPlayer
 import com.tunisianprayertimes.wake.hasGyroscopeMazeTiltSensor
+import com.tunisianprayertimes.wake.hasFutureWakeTriggers
 import com.tunisianprayertimes.wake.rememberGyroscopeMazeSensorState
 import com.tunisianprayertimes.wake.wakeUpCheckChallengeFor
 import com.tunisianprayertimes.wake.wakeUpCheckChallengeForStep
@@ -372,8 +373,25 @@ fun WakeEditorSheet(
     }
     // Bumped by the hero once a shown ring time passes, so the next occurrence is computed.
     var previewRefreshTick by remember { mutableIntStateOf(0) }
-    val heroTimes = remember(delegationId, draftConfig, previewRefreshTick) {
-        computeWakeHeroTimes(context, delegationId, draftConfig)
+    val heroTimes = remember(delegationId, initialConfig, draftConfig, previewRefreshTick) {
+        val now = Calendar.getInstance()
+        val savedMainAlarm = initialConfig.mainAlarm
+        val previewConfig = if (
+            draftConfig.repeatMode == WakeRepeatMode.ONCE &&
+            initialConfig.repeatMode == WakeRepeatMode.ONCE &&
+            draftConfig.mainAlarm.mode == WakeMainAlarmMode.FIXED_TIME &&
+            savedMainAlarm.mode == WakeMainAlarmMode.FIXED_TIME &&
+            draftConfig.mainAlarm.fixedTime == savedMainAlarm.fixedTime &&
+            savedMainAlarm.oneOffTriggerAtMillis in 1L..now.timeInMillis
+        ) {
+            // The saved occurrence can still have an extra alert after its main alarm has rung.
+            draftConfig.copy(
+                mainAlarm = draftConfig.mainAlarm.copy(oneOffTriggerAtMillis = savedMainAlarm.oneOffTriggerAtMillis),
+            ).takeIf { it.hasFutureWakeTriggers(now.timeInMillis) } ?: draftConfig
+        } else {
+            draftConfig
+        }
+        computeWakeHeroTimes(context, delegationId, previewConfig, now)
     }
     val activeRecurringSilenceConflict = silenceWarning?.conflict?.takeIf {
         draftConfig.enabled &&
@@ -629,11 +647,23 @@ fun WakeEditorSheet(
                     }
                     val heroAnchorAtMillis = heroTimes.anchorAtMillis
                     val heroEffectivePrayer = heroTimes.anchorEffectivePrayer
+                    val heroEditsFixedTime = mode == WakeMainAlarmMode.FIXED_TIME && !heroTimes.anchorIsExtraAlarm
+                    val fixedTimeText = formatWakeEditorTime(fixedHour, fixedMinute)
+                    val editFixedTime = {
+                        showWakeTimePicker(
+                            activity = activity,
+                            tag = "wake_main_time_${initialConfig.id}",
+                            hour = fixedHour,
+                            minute = fixedMinute,
+                        ) { hour, minute ->
+                            fixedHour = hour
+                            fixedMinute = minute
+                        }
+                    }
                     WakeEditorHeroCard(
                         enabled = enabled,
                         timeText = when {
-                            mode == WakeMainAlarmMode.FIXED_TIME && !heroTimes.anchorIsExtraAlarm ->
-                                formatWakeEditorTime(fixedHour, fixedMinute)
+                            heroEditsFixedTime -> fixedTimeText
                             heroAnchorAtMillis != null -> formatWakeTimelineTime(heroAnchorAtMillis)
                             else -> "--:--"
                         },
@@ -646,7 +676,8 @@ fun WakeEditorSheet(
                             scheduledDays = effectiveScheduledDays,
                         ),
                         ringIconRes = when (mode) {
-                            WakeMainAlarmMode.FIXED_TIME -> R.drawable.ic_edit
+                            WakeMainAlarmMode.FIXED_TIME ->
+                                if (heroEditsFixedTime) R.drawable.ic_edit else R.drawable.ic_adhkar_bell
                             WakeMainAlarmMode.PRAYER_RELATIVE -> prayerHeroIconRes(heroEffectivePrayer ?: selectedPrayer)
                             WakeMainAlarmMode.FROM_NOW -> R.drawable.ic_hourglass
                         },
@@ -675,21 +706,7 @@ fun WakeEditorSheet(
                                     prayerDisplayName(context, effective),
                                 )
                             },
-                        onEditTime = if (mode == WakeMainAlarmMode.FIXED_TIME) {
-                            {
-                                showWakeTimePicker(
-                                    activity = activity,
-                                    tag = "wake_main_time_${initialConfig.id}",
-                                    hour = fixedHour,
-                                    minute = fixedMinute,
-                                ) { hour, minute ->
-                                    fixedHour = hour
-                                    fixedMinute = minute
-                                }
-                            }
-                        } else {
-                            null
-                        },
+                        onEditTime = editFixedTime.takeIf { heroEditsFixedTime },
                         onTriggerReached = { previewRefreshTick += 1 },
                     )
 
@@ -703,6 +720,16 @@ fun WakeEditorSheet(
                         WakeScheduleBuilder(
                             mode = mode,
                             onChangeModeClick = { modePickerVisible = true },
+                            fixedTimeControl = {
+                                if (heroTimes.anchorIsExtraAlarm) {
+                                    WakeScheduleFieldRow(
+                                        label = stringResource(R.string.wake_editor_edit_main_time),
+                                        value = fixedTimeText,
+                                        iconRes = R.drawable.ic_edit,
+                                        onClick = editFixedTime,
+                                    )
+                                }
+                            },
                             selectedPrayer = selectedPrayer,
                             onPrayerSelected = { prayer -> selectedPrayer = prayer },
                             offsetControls = {
@@ -914,6 +941,7 @@ private fun WakeEditorSectionCard(
 private fun WakeScheduleBuilder(
     mode: WakeMainAlarmMode,
     onChangeModeClick: () -> Unit,
+    fixedTimeControl: @Composable () -> Unit,
     selectedPrayer: Prayer,
     onPrayerSelected: (Prayer) -> Unit,
     offsetControls: @Composable () -> Unit,
@@ -928,9 +956,11 @@ private fun WakeScheduleBuilder(
     onSilenceUntilAlarmChange: (Boolean) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        WakeScheduleTypeRow(
-            mode = mode,
-            onChangeModeClick = onChangeModeClick,
+        WakeScheduleFieldRow(
+            label = stringResource(R.string.wake_editor_schedule_type),
+            value = wakeModeTitle(mode),
+            iconRes = R.drawable.ic_expand_more,
+            onClick = onChangeModeClick,
         )
 
         when (mode) {
@@ -942,8 +972,7 @@ private fun WakeScheduleBuilder(
                 )
             }
 
-            // The hero card above is the time control for this mode.
-            WakeMainAlarmMode.FIXED_TIME -> Unit
+            WakeMainAlarmMode.FIXED_TIME -> fixedTimeControl()
 
             WakeMainAlarmMode.FROM_NOW -> {
                 WakeFromNowModeControls(
@@ -968,9 +997,11 @@ private fun WakeScheduleBuilder(
 }
 
 @Composable
-private fun WakeScheduleTypeRow(
-    mode: WakeMainAlarmMode,
-    onChangeModeClick: () -> Unit,
+private fun WakeScheduleFieldRow(
+    label: String,
+    value: String,
+    @DrawableRes iconRes: Int,
+    onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(10.dp)
     Row(
@@ -978,25 +1009,30 @@ private fun WakeScheduleTypeRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
-            .clickable(role = Role.Button, onClick = onChangeModeClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .background(Color.White.copy(alpha = 0.72f))
             .border(BorderStroke(1.dp, Gold.copy(alpha = 0.20f)), shape)
-            .padding(start = 12.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = wakeModeTitle(mode),
+        Column(
             modifier = Modifier.weight(1f),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextDark,
-        )
-        Text(
-            text = stringResource(R.string.wake_editor_mode_change),
-            fontSize = 13.sp,
-            color = AppStrongAccent,
-            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(text = label, fontSize = 13.sp, color = AppStrongAccent)
+            Text(
+                text = value,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextDark,
+            )
+        }
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = AppStrongAccent,
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -1303,7 +1339,7 @@ private fun showWakeTimePicker(
     if (fragmentManager.isStateSaved || fragmentManager.findFragmentByTag(tag) != null) {
         return
     }
-    val picker = appTimePickerBuilder(activity)
+    val picker = appTimePickerBuilder(activity, lightSurface = true)
         .setTimeFormat(TimeFormat.CLOCK_24H)
         .setHour(hour)
         .setMinute(minute)
@@ -1555,10 +1591,8 @@ private val WakeHeroPausedOverlay = SolidColor(Color(0xFF3B4543).copy(alpha = 0.
 private val WakeHeroPausedArtwork = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.2f) })
 
 /**
- * The one place the editor shows the alarm time. It shares the Alarms tab hero's surface and
- * reading order; the gold ring shows what kind of time this is (a pencil when it's set directly)
- * and the pill shows the live countdown, so edits visibly change when it rings.
- * In fixed-time mode the whole card opens the time picker.
+ * Shows the next alert and its live countdown. The whole card opens the time picker when
+ * it displays the main alarm's configured fixed time.
  */
 @Composable
 private fun WakeEditorHeroCard(
@@ -3284,8 +3318,8 @@ private fun computeWakeHeroTimes(
     context: android.content.Context,
     delegationId: Int,
     config: PrayerWakeConfig,
+    now: Calendar,
 ): WakeHeroTimes {
-    val now = Calendar.getInstance()
     val prayerDays = loadWakePreviewPrayerDays(context, delegationId, now)
     val computeResult = WakeAlarmComputer.compute(now, config.copy(enabled = true), prayerDays)
     val mainTrigger = computeResult.mainAlarm

@@ -2,9 +2,11 @@ package com.tunisianprayertimes.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -14,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.telephony.TelephonyManager
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.Surface
@@ -59,8 +62,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,6 +100,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -239,39 +243,61 @@ fun QiblaCard(placeRevision: Int, askLocation: Boolean = false) {
     var locating by remember(locationAccess, resumed) { mutableStateOf(false) }
     var qiblaMethod by remember { mutableStateOf(PrefsManager.getQiblaMethod(context)) }
     var methodSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var phoneRegionRevision by remember(context) { mutableIntStateOf(0) }
 
     LifecycleResumeEffect(context) {
+        val regionChanges = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                phoneRegionRevision++
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            regionChanges,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    addAction(TelephonyManager.ACTION_NETWORK_COUNTRY_CHANGED)
+                }
+            },
+            // Telephony broadcasts can come from a privileged app outside the system UID.
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        phoneRegionRevision++
         locationAccess = locationPermissionState(context)
         if (locationAccess.hasAny) locationPermissionDeniedThisSession = false
         resumed = true
-        onPauseOrDispose { resumed = false }
+        onPauseOrDispose {
+            context.unregisterReceiver(regionChanges)
+            resumed = false
+        }
     }
     // The saved place stands in only where the phone probably is (6.8): elsewhere it would point the qibla the wrong way.
-    val savedPlace = remember(placeRevision) { PrayerTimesRepository.place(context) }
-    val phoneLikelyAtPlace = remember(savedPlace) { isPhoneLikelyAtPlace(context, savedPlace) }
-    val selectedDelegationId = (savedPlace as? PrayerPlace.Inm)?.delegationId
-    var delegationLookupFinished by remember(savedPlace, phoneLikelyAtPlace) {
-        mutableStateOf(!phoneLikelyAtPlace || selectedDelegationId == null)
+    val savedPlace = remember(context, placeRevision) { PrayerTimesRepository.place(context) }
+    val phoneLikelyAtPlace = remember(context, savedPlace, phoneRegionRevision) {
+        isPhoneLikelyAtPlace(context, savedPlace)
     }
-    val selectedDelegation by produceState<Delegation?>(
-        initialValue = null,
-        selectedDelegationId,
-        phoneLikelyAtPlace,
-    ) {
-        if (!phoneLikelyAtPlace || selectedDelegationId == null) return@produceState
-        value = withContext(Dispatchers.IO) {
+    val eligibleDelegationId = (savedPlace as? PrayerPlace.Inm)?.delegationId?.takeIf { phoneLikelyAtPlace }
+    // Reset the result in the same composition that stops using the old delegation.
+    var selectedDelegation by remember(context, eligibleDelegationId) { mutableStateOf<Delegation?>(null) }
+    var delegationLookupFinished by remember(context, eligibleDelegationId) {
+        mutableStateOf(eligibleDelegationId == null)
+    }
+    LaunchedEffect(context, eligibleDelegationId) {
+        if (eligibleDelegationId == null) return@LaunchedEffect
+        selectedDelegation = withContext(Dispatchers.IO) {
             runCatching { GouvernoratRepository.loadAll(context) }.getOrNull()
                 ?.asSequence()
                 ?.flatMap { gouvernorat -> gouvernorat.delegations.asSequence() }
                 ?.firstOrNull { delegation ->
-                    delegation.id == selectedDelegationId &&
+                    delegation.id == eligibleDelegationId &&
                         !(delegation.lat == 0.0 && delegation.lng == 0.0) &&
                         validCoordinates(delegation.lat, delegation.lng)
                 }
         }
         delegationLookupFinished = true
     }
-    val placeLocation = remember(savedPlace, phoneLikelyAtPlace) {
+    val placeLocation = remember(context, savedPlace, phoneLikelyAtPlace) {
         (savedPlace as? PrayerPlace.Coordinates)?.takeIf { phoneLikelyAtPlace }?.let { place ->
             QiblaLocationState(
                 latitude = place.point.latitude,
@@ -535,20 +561,21 @@ fun QiblaCard(placeRevision: Int, askLocation: Boolean = false) {
         compassState.trust == CompassTrust.Good &&
         !alignmentIsApproximate &&
         isExactVisibleQiblaDirection(visibleTurnDegrees)
+    val hasActiveLocation = activeLocation != null
     val rawDirectionText = qiblaDirectionText(
         compassState = compassState,
         turnDegrees = visibleTurnDegrees,
         // While the delegation is still loading, say the compass is starting rather than
         // flashing the "location needed" message for the status text's minimum display time.
-        hasLocation = activeLocation != null || !delegationLookupFinished,
+        hasLocation = hasActiveLocation || !delegationLookupFinished,
         locating = locating,
         nearKaabaDistanceMeters = nearKaabaDistanceMeters,
         magneticZone = magneticZone,
         alignmentIsApproximate = alignmentIsApproximate,
         stabilityStatus = qiblaStabilityStatus,
     )
-    var displayedDirectionText by remember { mutableStateOf<String?>(null) }
-    var directionTextShownAtMs by remember { mutableStateOf(0L) }
+    var displayedDirectionText by remember(hasActiveLocation) { mutableStateOf<String?>(null) }
+    var directionTextShownAtMs by remember(hasActiveLocation) { mutableStateOf(0L) }
     val rawBannerMessage = compassAccuracyMessage(compassState).takeIf { compassGuidanceAvailable }
         ?: locationPrecisionMessage(locationTooCoarse = locationTooCoarse && nearKaabaDistanceMeters == null)
         ?: magneticZoneMessage(magneticZone)
@@ -583,7 +610,7 @@ fun QiblaCard(placeRevision: Int, askLocation: Boolean = false) {
         }
     }
 
-    LaunchedEffect(rawDirectionText) {
+    LaunchedEffect(hasActiveLocation, rawDirectionText) {
         val now = SystemClock.elapsedRealtime()
         if (displayedDirectionText == null) {
             displayedDirectionText = rawDirectionText

@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.ui
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -95,6 +96,29 @@ internal class QuranMedia(
         /** Every file bundled: what a build without packs.json behaves like. */
         val Bundled = QuranMedia(null, null, emptySet())
     }
+}
+
+private const val PagesAutomaticDownloadStopped = "pages_automatic_download_stopped"
+
+/** The automatic request belongs to entry into the reader and uses only an unmetered connection. */
+internal suspend fun QuranMedia.downloadPagesAutomatically(prefs: SharedPreferences) {
+    val pack = pages ?: return
+    if (!pagesStateKnown || pagesReady || state(pack).status != QuranPackStatus.Missing ||
+        prefs.getBoolean(PagesAutomaticDownloadStopped, false)
+    ) return
+    val metered = withContext(Dispatchers.IO) { isMetered() }
+    // A user action or a delivery update can arrive while the network check is in flight.
+    if (!metered && !prefs.getBoolean(PagesAutomaticDownloadStopped, false) &&
+        state(pack).status == QuranPackStatus.Missing
+    ) {
+        fetch(listOf(pack), allowMetered = false)
+    }
+}
+
+internal fun QuranMedia.cancelPageDownload(prefs: SharedPreferences) {
+    val pack = pages ?: return
+    prefs.edit().putBoolean(PagesAutomaticDownloadStopped, true).apply()
+    source?.cancel(listOf(pack))
 }
 
 /** Null while the pack layout is read, the first time. */
@@ -295,6 +319,7 @@ internal fun QuranPagesDownloadBanner(
     media: QuranMedia,
     onDownload: (allowMetered: Boolean) -> Unit,
     onUseMobileData: () -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pages = media.pages ?: return
@@ -330,6 +355,11 @@ internal fun QuranPagesDownloadBanner(
                     Text("نزّل")
                 }
                 else -> Unit
+            }
+        }
+        if (state.active) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("quran_pages_cancel")) {
+                Text("إلغاء التنزيل")
             }
         }
         if (state.status == QuranPackStatus.Downloading || state.status == QuranPackStatus.Transferring) {

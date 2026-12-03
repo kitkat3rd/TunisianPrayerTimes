@@ -39,7 +39,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
-class FirstRunRecitationDownloadTest {
+class QuranRecitationDownloadPickerTest {
     @get:Rule
     val compose = createComposeRule()
 
@@ -86,7 +86,7 @@ class FirstRunRecitationDownloadTest {
     private fun show(states: Map<String, QuranPackState> = emptyMap()): QuranMedia {
         source.states.value += states
         val media = QuranMedia(QuranPackLayout("https://cdn.example/", packs), source, setOf(bundled.name), metered = { true })
-        compose.setContent { FirstRunRecitationDownload(media) }
+        compose.setContent { QuranRecitationDownloadPicker(media) }
         return media
     }
 
@@ -95,8 +95,8 @@ class FirstRunRecitationDownloadTest {
     }
 
     private fun openScopePicker(voice: String = reciter) {
-        click("first_run_audio_choose")
-        click("first_run_audio_reciter_$voice")
+        click("quran_offline_audio_choose")
+        click("quran_offline_audio_reciter_$voice")
     }
 
     private fun select(scopeTag: String) {
@@ -108,14 +108,14 @@ class FirstRunRecitationDownloadTest {
     @Test
     fun selectingAChapterShowsItsCompanionAndTheEntirePackSizeBeforeDownloading() {
         show()
-        select("first_run_audio_surah_2")
+        select("quran_offline_audio_surah_2")
         for (text in listOf("البقرة", "آل عمران", quranSize(pair.archive.bytes))) {
             compose.onAllNodesWithText(text, substring = true)[0].assertIsDisplayed()
         }
         assertTrue(source.fetched.isEmpty())
         assertTrue(source.confirmations.isEmpty())
 
-        click("first_run_audio_download")
+        click("quran_offline_audio_download")
         assertEquals(listOf(listOf(pair.name) to true), source.fetched)
     }
 
@@ -124,21 +124,21 @@ class FirstRunRecitationDownloadTest {
         QuranRepository.load(ApplicationProvider.getApplicationContext<Application>())
         show()
         openScopePicker()
-        val search = compose.onNodeWithTag("first_run_audio_search")
-        val list = compose.onNodeWithTag("first_run_audio_picker_list")
+        val search = compose.onNodeWithTag("quran_offline_audio_search")
+        val list = compose.onNodeWithTag("quran_offline_audio_picker_list")
         for ((query, number) in listOf("١١٤" to 114, "۱۱۳" to 113, "3" to 3, "الْبَقَرَة" to 2)) {
-            list.performScrollToNode(hasTestTag("first_run_audio_search"))
+            list.performScrollToNode(hasTestTag("quran_offline_audio_search"))
             search.performTextReplacement(query)
-            compose.onNodeWithTag("first_run_audio_full").assertDoesNotExist()
-            val tag = "first_run_audio_surah_$number"
+            compose.onNodeWithTag("quran_offline_audio_full").assertDoesNotExist()
+            val tag = "quran_offline_audio_surah_$number"
             list.performScrollToNode(hasTestTag(tag))
             compose.onNodeWithTag(tag).assertIsDisplayed()
-            compose.onNodeWithTag("first_run_audio_surah_1").assertDoesNotExist()
+            compose.onNodeWithTag("quran_offline_audio_surah_1").assertDoesNotExist()
         }
         search.performTextReplacement("")
-        compose.onNodeWithTag("first_run_audio_full").assertIsDisplayed()
+        compose.onNodeWithTag("quran_offline_audio_full").assertIsDisplayed()
         search.performTextReplacement("٢")
-        click("first_run_audio_surah_2")
+        click("quran_offline_audio_surah_2")
         compose.onAllNodesWithText("البقرة", substring = true)[0].assertIsDisplayed()
         assertTrue(source.fetched.isEmpty())
     }
@@ -146,16 +146,16 @@ class FirstRunRecitationDownloadTest {
     @Test
     fun returningToRecitersAndClosingTheDraftKeepsTheSelectedSurahAndVoice() {
         show()
-        select("first_run_audio_surah_2")
+        select("quran_offline_audio_surah_2")
         openScopePicker(requireNotNull(other.reciterId))
-        click("first_run_audio_picker_back")
-        compose.onNodeWithTag("first_run_audio_reciter_$reciter").assertIsDisplayed()
-        compose.onNodeWithTag("first_run_audio_full").assertDoesNotExist()
-        click("first_run_audio_picker_close")
+        click("quran_offline_audio_picker_back")
+        compose.onNodeWithTag("quran_offline_audio_reciter_$reciter").assertIsDisplayed()
+        compose.onNodeWithTag("quran_offline_audio_full").assertDoesNotExist()
+        click("quran_offline_audio_picker_close")
         compose.onAllNodesWithText("البقرة", substring = true)[0].assertIsDisplayed()
         compose.onAllNodesWithText("أيوب الركباوي", substring = true)[0].assertIsDisplayed()
         assertTrue(source.fetched.isEmpty())
-        click("first_run_audio_download")
+        click("quran_offline_audio_download")
         assertEquals(listOf(listOf(pair.name) to true), source.fetched)
     }
 
@@ -168,10 +168,10 @@ class FirstRunRecitationDownloadTest {
             requireNotNull(window.findViewTreeOnBackPressedDispatcherOwner()).onBackPressedDispatcher.onBackPressed()
         }
         pressDialogBack()
-        compose.onNodeWithTag("first_run_audio_reciter_$reciter").assertIsDisplayed()
+        compose.onNodeWithTag("quran_offline_audio_reciter_$reciter").assertIsDisplayed()
         pressDialogBack()
-        compose.onNodeWithTag("first_run_audio_picker_list").assertDoesNotExist()
-        compose.onNodeWithTag("first_run_audio_choose").assertIsDisplayed()
+        compose.onNodeWithTag("quran_offline_audio_picker_list").assertDoesNotExist()
+        compose.onNodeWithTag("quran_offline_audio_choose").assertIsDisplayed()
         assertTrue(source.fetched.isEmpty())
     }
 
@@ -182,21 +182,21 @@ class FirstRunRecitationDownloadTest {
         QuranRepository.load(ApplicationProvider.getApplicationContext<Application>())
         show()
         openScopePicker()
-        val list = compose.onNodeWithTag("first_run_audio_picker_list")
-        val close = compose.onNodeWithTag("first_run_audio_picker_close")
-        val back = compose.onNodeWithTag("first_run_audio_picker_back")
+        val list = compose.onNodeWithTag("quran_offline_audio_picker_list")
+        val close = compose.onNodeWithTag("quran_offline_audio_picker_close")
+        val back = compose.onNodeWithTag("quran_offline_audio_picker_back")
         val closeBeforeScroll = close.assertIsDisplayed().getUnclippedBoundsInRoot()
         val backBeforeScroll = back.assertIsDisplayed().getUnclippedBoundsInRoot()
-        list.performScrollToNode(hasTestTag("first_run_audio_surah_16"))
-        val row = compose.onNodeWithTag("first_run_audio_surah_16").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("quran_offline_audio_surah_16"))
+        val row = compose.onNodeWithTag("quran_offline_audio_surah_16").assertIsDisplayed()
         val rowBounds = row.getUnclippedBoundsInRoot()
         assertTrue(rowBounds.bottom - rowBounds.top >= 48.dp)
         assertTrue(closeBeforeScroll.bottom - closeBeforeScroll.top >= 48.dp)
         assertTrue(backBeforeScroll.bottom - backBeforeScroll.top >= 48.dp)
         assertEquals(closeBeforeScroll, close.assertIsDisplayed().getUnclippedBoundsInRoot())
         assertEquals(backBeforeScroll, back.assertIsDisplayed().getUnclippedBoundsInRoot())
-        click("first_run_audio_picker_close")
-        compose.onNodeWithTag("first_run_audio_picker_list").assertDoesNotExist()
+        click("quran_offline_audio_picker_close")
+        compose.onNodeWithTag("quran_offline_audio_picker_list").assertDoesNotExist()
         assertTrue(source.fetched.isEmpty())
     }
 
@@ -206,11 +206,11 @@ class FirstRunRecitationDownloadTest {
             underway.name to QuranPackState(QuranPackStatus.Downloading),
             waiting.name to QuranPackState(QuranPackStatus.WaitingForWifi),
         ))
-        select("first_run_audio_full")
+        select("quran_offline_audio_full")
         compose.onAllNodesWithText(quranSize(pair.archive.bytes + next.archive.bytes), substring = true)[0].assertIsDisplayed()
         assertTrue(source.fetched.isEmpty())
 
-        click("first_run_audio_download")
+        click("quran_offline_audio_download")
         assertEquals(listOf(listOf(pair.name, next.name) to false), source.fetched)
         assertTrue(source.confirmations.isEmpty())
     }
@@ -223,12 +223,12 @@ class FirstRunRecitationDownloadTest {
             underway.name to QuranPackState(QuranPackStatus.Downloading),
             waiting.name to QuranPackState(QuranPackStatus.WaitingForWifi),
         ))
-        select("first_run_audio_full")
-        click("first_run_audio_confirm")
+        select("quran_offline_audio_full")
+        click("quran_offline_audio_confirm")
         assertEquals(listOf(listOf(next.name)), source.confirmations)
 
         compose.runOnIdle { media.states += next.name to QuranPackState.Available }
-        click("first_run_audio_confirm")
+        click("quran_offline_audio_confirm")
         assertEquals(listOf(listOf(next.name), listOf(waiting.name)), source.confirmations)
         assertTrue(source.fetched.isEmpty())
     }
