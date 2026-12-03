@@ -414,10 +414,12 @@ internal fun PrayerSettingsSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
+    summaryAction: (@Composable () -> Unit)? = null,
 ) {
     PrayerSettingsRow(
         title = title,
         summary = summary,
+        summaryAction = summaryAction,
         modifier = modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
     ) {
         Switch(
@@ -436,6 +438,7 @@ private fun PrayerSettingsRow(
     title: String,
     summary: String?,
     modifier: Modifier,
+    summaryAction: (@Composable () -> Unit)? = null,
     control: @Composable () -> Unit,
 ) {
     Row(
@@ -447,7 +450,19 @@ private fun PrayerSettingsRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextDark)
             if (!summary.isNullOrBlank()) {
-                Text(summary, fontSize = 12.sp, color = LocalAppAppearance.current.secondaryText)
+                if (summaryAction == null) {
+                    Text(summary, fontSize = 12.sp, color = LocalAppAppearance.current.secondaryText)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            summary,
+                            modifier = Modifier.weight(1f, fill = false),
+                            fontSize = 12.sp,
+                            color = LocalAppAppearance.current.secondaryText,
+                        )
+                        summaryAction()
+                    }
+                }
             }
         }
         control()

@@ -42,7 +42,7 @@
     <string name="mr_nearby">مساجد قريبة من العلامة</string>
     <string name="mr_keep_missing">إرسال اقتراح مسجد جديد</string>
     <string name="mr_clear">مسح الرسم</string>
-    <string name="mr_invalid_shape">حدّد موقعًا أو حدودًا صالحة داخل تونس.</string>
+    <string name="mr_invalid_shape">حدّد موقعًا صالحًا أو صحّح الحدود.</string>
     <string name="mr_field">اختبار الوصول والمغادرة</string>
     <string name="mr_mark_crossing">سجّل عبورك</string>
     <string name="mr_field_notice">سجّل وقت عبورك للمقارنة مع قرار الكتم. راجع النتيجة قبل إرسالها.</string>

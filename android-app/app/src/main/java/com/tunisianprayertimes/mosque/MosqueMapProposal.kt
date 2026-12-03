@@ -127,10 +127,9 @@ internal fun MapProposalForm(
             }
             polygons.takeIf { parts ->
                 parts.isNotEmpty() &&
-                    parts.sumOf { p -> (listOf(p.exterior) + p.holes).sumOf { it.size + 1 } } <= 1500 &&
-                    parts.all { p -> (listOf(p.exterior) + p.holes).all { it.all(::inTunisiaEnvelope) } }
+                    parts.sumOf { p -> (listOf(p.exterior) + p.holes).sumOf { it.size + 1 } } <= 1500
             }?.let(::reportGeometry)
-        } else pin?.takeIf(::inTunisiaEnvelope)?.let {
+        } else pin?.takeIf(GeoPoint::isValid)?.let {
             JSONObject().put("type", "Point").put("coordinates", pair(it))
         }
     }
@@ -335,7 +334,6 @@ internal fun MapProposalForm(
                                 } else latest.lastOrNull()?.let { pinText = pair(it).toString() }
                             },
                             reference = reference,
-                            tunisiaOnly = true,
                         )
                     }
                     when (mapReady) {
@@ -456,11 +454,8 @@ private fun ProposalLocationButton(onLocate: (GeoPoint) -> Unit) {
         message = null
         scope.launch {
             val point = currentMapLocation(context)
-            when {
-                point == null -> message = R.string.mr_map_location_failed
-                !inTunisiaEnvelope(point) -> message = R.string.mr_map_location_outside_tunisia
-                else -> onLocate(point)
-            }
+            if (point == null) message = R.string.mr_map_location_failed
+            else onLocate(point)
             locating = false
         }
     }
@@ -564,8 +559,6 @@ internal fun CatalogueUpdateAction(area: SavedSilenceArea) {
             },
         )
 }
-
-internal fun inTunisiaEnvelope(p: GeoPoint) = p.longitude in 7.0..12.0 && p.latitude in 30.0..38.0
 
 @Composable
 internal fun ReportPreview(data: JSONObject) {

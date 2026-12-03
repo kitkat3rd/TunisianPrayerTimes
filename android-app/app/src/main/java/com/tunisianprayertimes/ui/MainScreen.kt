@@ -456,13 +456,7 @@ fun MainScreen(
         if (selectedDestination != MainDestination.Today && !directedPicker) deferOffersForPickerVisit = false
     }
     if (firstRunStep == FirstRunStep.Place && selectedDestination == MainDestination.Today) {
-        OnboardingScreen(pickerRequestId = requestedDestinationSequence.takeIf { directedPicker }) {
-            if (directedPicker) {
-                handledPickerSequence = requestedDestinationSequence
-                deferOffersForPickerVisit = true
-            }
-            refreshFirstRun()
-        }
+        OnboardingScreen(skipLocation = directedPicker, onFinish = ::refreshFirstRun)
         return
     }
     if (selectedDestination == MainDestination.Today && !directedPicker && !deferOffersForPickerVisit) {

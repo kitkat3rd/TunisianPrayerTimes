@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -554,59 +555,80 @@ import org.json.JSONObject
             pickerShownHere = true
             pickerTarget = "$timeDialogIndex|$end"
         }
-        // Only «تم», «إلغاء» and «حذف الفترة» close it: a stray tap outside must not undo the times just set.
-        AlertDialog(onDismissRequest = { cancelInterval() }, properties = DialogProperties(dismissOnClickOutside = false),
-            title = { Text(if (intervals.size == 1) "فترة التذكير" else "الفترة " + latinNumber(timeDialogIndex + 1)) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TimeEndpoint("من", selected.start, Modifier.weight(1f), ::clockMinute,
-                        onPickTime = { pickTime("start", "وقت البداية", selected.start) }) {
-                        replaceInterval(timeDialogIndex, selected.copy(start = it))
-                    }
-                    TimeEndpoint("إلى", selected.end, Modifier.weight(1f), ::clockMinute,
-                        onPickTime = { pickTime("end", "وقت النهاية", selected.end) }) {
-                        replaceInterval(timeDialogIndex, selected.copy(end = it))
-                    }
-                }
-                // What the choice comes to, and what is wrong with it, stay next to the two ends: seen without scrolling.
-                val selectedWindow = schedulePreview?.let { next ->
-                    DhikrReminderScheduler.resolveWindows(activity, edited, next.date, scheduleOnly = true)
-                        .firstOrNull { it.intervalIndex == timeDialogIndex }
-                }
-                if (selectedWindow != null) Text(formatDhikrWindow(selectedWindow),
-                    color = p.muted, fontSize = 12.sp, lineHeight = 22.sp)
-                // Reported whatever the dhikr and the goal, which this dialog cannot change.
-                if (periodProblem != null) Text(periodProblem.message, color = MaterialTheme.colorScheme.error,
-                    fontSize = 12.sp, lineHeight = 20.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().toggleable(selected.endNextDay == true, role = Role.Checkbox) {
-                        replaceInterval(timeDialogIndex, selected.copy(endNextDay = it))
-                    }) {
-                    Checkbox(selected.endNextDay == true, onCheckedChange = null, modifier = Modifier.padding(12.dp))
-                    Text("تنتهي في اليوم التالي", color = AdhkarHeading, fontSize = 13.sp)
-                }
-                if (selected.start.kind != DhikrTimeKind.FIXED) OffsetStepper("تقديم البداية أو تأخيرها", selected.start) {
-                    replaceInterval(timeDialogIndex, selected.copy(start = it))
-                }
-                if (selected.end.kind != DhikrTimeKind.FIXED) OffsetStepper("تقديم النهاية أو تأخيرها", selected.end) {
-                    replaceInterval(timeDialogIndex, selected.copy(end = it))
-                }
-            } },
-            confirmButton = { TextButton(onClick = {
+        // Back and Cancel restore the interval draft. A stray tap outside leaves it open.
+        ScrollableAppDialog(
+            title = if (intervals.size == 1) "فترة التذكير" else "الفترة " + latinNumber(timeDialogIndex + 1),
+            confirmLabel = "تم",
+            secondaryLabel = "إلغاء",
+            onDismissRequest = ::cancelInterval,
+            properties = DialogProperties(dismissOnClickOutside = false),
+            onConfirm = {
                 if (intervalDraft != intervalBackup) scheduleFollowsDhikr = false
                 intervalDraft = encodeIntervalDraft(chronological(intervals))
                 intervalBackup = null
                 timeDialogIndex = -1
-            }) { Text("تم") } },
-            dismissButton = { Row {
-                if (intervals.size > 1) TextButton(onClick = {
-                    intervalDraft = encodeIntervalDraft(intervals.filterIndexed { index, _ -> index != timeDialogIndex })
-                    intervalBackup = null
-                    timeDialogIndex = -1
-                    scheduleFollowsDhikr = false
-                }) { Text("حذف الفترة", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = { cancelInterval() }) { Text("إلغاء") }
-            } })
+            },
+        ) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stacked = maxWidth < 200.dp * LocalDensity.current.fontScale
+                FlowRow(
+                    maxItemsInEachRow = if (stacked) 1 else 2,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TimeEndpoint("من", "وقت البداية", selected.start, Modifier.weight(1f), ::clockMinute,
+                        onPickTime = { pickTime("start", "وقت البداية", selected.start) }) {
+                        replaceInterval(timeDialogIndex, selected.copy(start = it))
+                    }
+                    TimeEndpoint("إلى", "وقت النهاية", selected.end, Modifier.weight(1f), ::clockMinute,
+                        onPickTime = { pickTime("end", "وقت النهاية", selected.end) }) {
+                        replaceInterval(timeDialogIndex, selected.copy(end = it))
+                    }
+                }
+            }
+
+            val selectedWindow = schedulePreview?.let { next ->
+                DhikrReminderScheduler.resolveWindows(activity, edited, next.date, scheduleOnly = true)
+                    .firstOrNull { it.intervalIndex == timeDialogIndex }
+            }
+            if (selectedWindow != null) {
+                Text(formatDhikrWindow(selectedWindow), color = p.muted, fontSize = 12.sp, lineHeight = 22.sp)
+            }
+            // Reported whatever the dhikr and the goal, which this dialog cannot change.
+            if (periodProblem != null) {
+                Text(periodProblem.message, color = MaterialTheme.colorScheme.error,
+                    fontSize = 12.sp, lineHeight = 20.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(selected.endNextDay == true, role = Role.Checkbox) {
+                        replaceInterval(timeDialogIndex, selected.copy(endNextDay = it))
+                    },
+            ) {
+                Checkbox(selected.endNextDay == true, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+                Text("تنتهي في اليوم التالي", color = AdhkarHeading, fontSize = 13.sp)
+            }
+            if (selected.start.kind != DhikrTimeKind.FIXED) OffsetStepper("البداية", selected.start) {
+                replaceInterval(timeDialogIndex, selected.copy(start = it))
+            }
+            if (selected.end.kind != DhikrTimeKind.FIXED) OffsetStepper("النهاية", selected.end) {
+                replaceInterval(timeDialogIndex, selected.copy(end = it))
+            }
+            if (intervals.size > 1) {
+                TextButton(
+                    onClick = {
+                        intervalDraft = encodeIntervalDraft(intervals.filterIndexed { index, _ -> index != timeDialogIndex })
+                        intervalBackup = null
+                        timeDialogIndex = -1
+                        scheduleFollowsDhikr = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("حذف الفترة", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
     }
     if (selectingDhikr) {
         val focus = LocalFocusManager.current
@@ -1010,50 +1032,72 @@ private fun StepButton(icon: Int, description: String, enabled: Boolean = true, 
 }
 
 /** Earlier or later in five-minute steps: nothing signed to type, and no keyboard to cover the dialog. */
-@Composable private fun OffsetStepper(title: String, time: DhikrTime, onChange: (DhikrTime) -> Unit) {
+@Composable
+private fun OffsetStepper(endpoint: String, time: DhikrTime, onChange: (DhikrTime) -> Unit) {
     val p = LocalAdhkarPalette.current
     var choosing by remember { mutableStateOf(false) }
     val offset = time.offsetMinutes
     fun set(minutes: Int) = onChange(time.copy(offsetMinutes = minutes.coerceIn(-MAX_DHIKR_OFFSET_MINUTES, MAX_DHIKR_OFFSET_MINUTES)))
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, color = p.muted, fontSize = 12.sp)
-        // Named for what they do to the time: a «+» would make «قبل الفجر بـ 30 د» count down.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // The next multiple of five in each direction, so an older odd value steps cleanly too.
-            TextButton(onClick = { set(-(Math.floorDiv(-offset, 5) * 5 + 5)) }, enabled = offset > -MAX_DHIKR_OFFSET_MINUTES,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.semantics { contentDescription = "تقديم الوقت" }) { Text("تقديم", fontSize = 13.sp) }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                // Outlined and marked like a menu, because it is one: the usual offsets in one tap.
-                OutlinedButton(onClick = { choosing = true }, shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text(dhikrOffsetLabel(time) + " ▾", color = AdhkarHeading, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                        textAlign = TextAlign.Center)
-                }
-                DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
-                    listOf(-60, -45, -30, -15, 0, 15, 30, 45, 60, 90, 120).forEach { minutes ->
-                        DropdownMenuItem(text = { Text(dhikrOffsetLabel(time.copy(offsetMinutes = minutes))) },
-                            onClick = { set(minutes); choosing = false })
-                    }
+    Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("تقديم $endpoint أو تأخيرها", color = p.muted, fontSize = 12.sp)
+        Box {
+            OutlinedButton(
+                onClick = { choosing = true },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(dhikrOffsetLabel(time), Modifier.weight(1f, fill = false), color = AdhkarHeading,
+                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp, textAlign = TextAlign.Center)
+                Spacer(Modifier.width(6.dp))
+                DhikrIcon(R.drawable.ic_expand_more, tint = p.primary, modifier = Modifier.size(16.dp))
+            }
+            DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
+                listOf(-60, -45, -30, -15, 0, 15, 30, 45, 60, 90, 120).forEach { minutes ->
+                    DropdownMenuItem(text = { Text(dhikrOffsetLabel(time.copy(offsetMinutes = minutes))) },
+                        onClick = { set(minutes); choosing = false })
                 }
             }
-            TextButton(onClick = { set(Math.floorDiv(offset, 5) * 5 + 5) }, enabled = offset < MAX_DHIKR_OFFSET_MINUTES,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.semantics { contentDescription = "تأخير الوقت" }) { Text("تأخير", fontSize = 13.sp) }
+        }
+        // The next multiple of five in each direction, so an older odd value steps cleanly too.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(
+                onClick = { set(-(Math.floorDiv(-offset, 5) * 5 + 5)) },
+                enabled = offset > -MAX_DHIKR_OFFSET_MINUTES,
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "تقديم $endpoint" },
+            ) { Text("تقديم", fontSize = 13.sp) }
+            TextButton(
+                onClick = { set(Math.floorDiv(offset, 5) * 5 + 5) },
+                enabled = offset < MAX_DHIKR_OFFSET_MINUTES,
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "تأخير $endpoint" },
+            ) { Text("تأخير", fontSize = 13.sp) }
         }
     }
 }
 
 /** [clockMinute] gives the minute of the day a prayer-relative time falls at, for a clock time to start from. */
-@Composable private fun TimeEndpoint(label: String, value: DhikrTime, modifier: Modifier, clockMinute: (DhikrTime) -> Int?,
-    onPickTime: () -> Unit, onChange: (DhikrTime) -> Unit) {
+@Composable
+private fun TimeEndpoint(
+    label: String,
+    clockTitle: String,
+    value: DhikrTime,
+    modifier: Modifier,
+    clockMinute: (DhikrTime) -> Int?,
+    onPickTime: () -> Unit,
+    onChange: (DhikrTime) -> Unit,
+) {
     val p = LocalAdhkarPalette.current
     var choosing by remember { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val kindLabel = if (value.kind == DhikrTimeKind.FIXED) "وقت ثابت" else dhikrTimeLabel(value.copy(offsetMinutes = 0))
+    Column(modifier.semantics { isTraversalGroup = true }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, color = p.muted, fontSize = 12.sp)
         Box {
-            OutlinedButton(onClick = { choosing = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(if (value.kind == DhikrTimeKind.FIXED) "وقت ثابت" else dhikrTimeLabel(value.copy(offsetMinutes = 0)), fontSize = 14.sp)
+            OutlinedButton(
+                onClick = { choosing = true },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .semantics { contentDescription = "$clockTitle، $kindLabel" },
+            ) {
+                Text(kindLabel, fontSize = 14.sp, textAlign = TextAlign.Center)
             }
             DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
                 DhikrTimeKind.entries.forEach { kind ->
@@ -1061,9 +1105,8 @@ private fun StepButton(icon: Int, description: String, enabled: Boolean = true, 
                         onClick = {
                             onChange(when {
                                 kind == value.kind -> value
-                                // A clock time carries no adjustment and starts from where the prayer falls.
+                                // A clock time starts from where the prayer falls.
                                 kind == DhikrTimeKind.FIXED -> DhikrTime(kind, clockMinute(value) ?: value.minuteOfDay)
-                                // A prayer keeps the adjustment already set and no clock minute: it never reads one.
                                 else -> DhikrTime(kind, offsetMinutes = value.offsetMinutes)
                             })
                             choosing = false
@@ -1071,10 +1114,17 @@ private fun StepButton(icon: Int, description: String, enabled: Boolean = true, 
                 }
             }
         }
-        if (value.kind == DhikrTimeKind.FIXED) TextButton(onClick = onPickTime,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
-            DhikrIcon(R.drawable.ic_adhkar_clock, modifier = Modifier.size(17.dp))
-            Spacer(Modifier.width(8.dp)); Text(dhikrTimeLabel(value.copy(offsetMinutes = 0)))
+        if (value.kind == DhikrTimeKind.FIXED) {
+            val clock = dhikrTimeLabel(value.copy(offsetMinutes = 0))
+            TextButton(
+                onClick = onPickTime,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .semantics { contentDescription = "$clockTitle، $clock" },
+            ) {
+                DhikrIcon(R.drawable.ic_adhkar_clock, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(clock)
+            }
         }
     }
 }

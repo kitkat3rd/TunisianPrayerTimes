@@ -33,6 +33,7 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.AppBackground
+import com.tunisianprayertimes.ui.AppInfoButton
 import com.tunisianprayertimes.ui.AppSelectedFill
 import com.tunisianprayertimes.ui.PrayerSettingsDivider
 import com.tunisianprayertimes.ui.PrayerSilencePalette
@@ -113,19 +114,19 @@ internal fun MosqueContributionSwitch(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val metricsAllowed = AnalyticsTracker.mosqueMetricsAllowed(LocalContext.current)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        PrayerSettingsSwitch(
-            title = stringResource(R.string.mr_participation),
-            checked = checked,
-            modifier = modifier.weight(1f),
-            summary = stringResource(if (metricsAllowed) R.string.mr_effect else R.string.mr_questions_only),
-            onCheckedChange = onCheckedChange,
-        )
-        com.tunisianprayertimes.ui.AppInfoButton(
-            stringResource(R.string.mr_data_info),
-            stringResource(if (metricsAllowed) R.string.mr_data_detail else R.string.mr_questions_detail),
-        )
-    }
+    PrayerSettingsSwitch(
+        title = stringResource(R.string.mr_participation),
+        checked = checked,
+        modifier = modifier,
+        summary = stringResource(if (metricsAllowed) R.string.mr_effect else R.string.mr_questions_only),
+        onCheckedChange = onCheckedChange,
+        summaryAction = {
+            AppInfoButton(
+                stringResource(R.string.mr_data_info),
+                stringResource(if (metricsAllowed) R.string.mr_data_detail else R.string.mr_questions_detail),
+            )
+        },
+    )
 }
 
 internal val prayerLabels =

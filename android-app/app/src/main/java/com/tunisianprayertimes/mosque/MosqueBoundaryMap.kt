@@ -70,17 +70,15 @@ internal fun MosqueBoundaryMap(
     onStatus: (Boolean) -> Unit,
     onChange: (List<GeoPoint>) -> Unit,
     reference: List<SilencePolygon> = emptyList(),
-    tunisiaOnly: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Choose the starting neighborhood before accepting touches. An asynchronous camera
     // move after the first tap could put the next corner in a different neighborhood.
     val startAtPrayerPlace = remember(context, lifecycle) { focus.point == null && focus.outline.isEmpty() }
-    val initialCenter by produceState(if (startAtPrayerPlace) null else tunis, context, lifecycle, tunisiaOnly) {
+    val initialCenter by produceState(if (startAtPrayerPlace) null else tunis, context, lifecycle) {
         if (startAtPrayerPlace) value = withContext(Dispatchers.IO) {
-            runCatching { prayerPlaceMapCenter(context) }.getOrNull()
-                ?.takeIf { !tunisiaOnly || inTunisiaEnvelope(it) }?.latLng() ?: tunis
+            runCatching { prayerPlaceMapCenter(context) }.getOrNull()?.latLng() ?: tunis
         }
     }
     val center = initialCenter
@@ -414,6 +412,9 @@ private fun prayerPlaceMapCenter(context: Context): GeoPoint? {
     }
     return point?.takeIf { it.isValid() }
 }
+
+private fun inTunisiaEnvelope(point: GeoPoint) =
+    point.longitude in 7.0..12.0 && point.latitude in 30.0..38.0
 
 private fun mapOptions(context: Context, center: LatLng): MapLibreMapOptions {
     MapLibre.getInstance(context.applicationContext)

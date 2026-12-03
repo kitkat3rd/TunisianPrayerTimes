@@ -1537,8 +1537,13 @@ internal fun formatDhikrWindow(window: DhikrWindow): String {
     val end = Instant.ofEpochMilli(window.endMillis).atZone(zone)
     val day = DateTimeFormatter.ofPattern("EEEE d MMMM", calendarLocale)
     val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
-    return start.format(day) + " · " + bidiClock(start.format(clock)) + " – " +
-        (if (start.toLocalDate() == end.toLocalDate()) "" else end.format(day) + " ") + bidiClock(end.format(clock))
+    val startTime = bidiClock(start.format(clock))
+    val endTime = bidiClock(end.format(clock))
+    return if (start.toLocalDate() == end.toLocalDate()) {
+        "${start.format(day)}، من\u00A0$startTime إلى\u00A0$endTime"
+    } else {
+        "من ${start.format(day)}\u00A0$startTime إلى ${end.format(day)}\u00A0$endTime"
+    }
 }
 /** Same-day nudges show only the clock; later ones are prefixed with the day. */
 internal fun formatDhikrTime(millis: Long, now: Long = System.currentTimeMillis()): String {

@@ -1,14 +1,9 @@
 package com.tunisianprayertimes.ui
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,16 +33,14 @@ internal fun AppInfoButton(title: String, text: String, modifier: Modifier = Mod
     var open by rememberSaveable(title) { mutableStateOf(false) }
     AppInfoButton(title = title, onClick = { open = true }, modifier = modifier)
     if (open) {
-        AlertDialog(
+        ScrollableAppDialog(
+            title = title,
+            confirmLabel = stringResource(R.string.prayer_control_close),
+            onConfirm = { open = false },
             onDismissRequest = { open = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = AppStrongAccent,
-            textContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text(title) },
-            text = { Text(text, modifier = Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = {
-                TextButton(onClick = { open = false }) { Text(stringResource(R.string.prayer_control_close)) }
-            },
-        )
+            titleColor = AppStrongAccent,
+        ) {
+            Text(text)
+        }
     }
 }

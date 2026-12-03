@@ -258,7 +258,7 @@
     <string name="wake_fajr_suggestion_gentle_body">رنين تدريجي، وإيقاف بلمسة.</string>
     <string name="wake_fajr_suggestion_balanced_title">متوسط</string>
     <string name="wake_fajr_suggestion_balanced_body">إيقاف بلمسة، ثم تأكيد الاستيقاظ بعد %1$s.</string>
-    <string name="wake_fajr_suggestion_persistent_title">مُلِحّ</string>
+    <string name="wake_fajr_suggestion_persistent_title">شديد</string>
     <string name="wake_fajr_suggestion_persistent_body">مسألة حسابية لإيقافه، ثم تأكيد الاستيقاظ بعد %1$s.</string>
     <string name="wake_fajr_suggestion_strict_title">صارم</string>
     <string name="wake_fajr_suggestion_strict_body">تنبيه خفيف قبل الموعد بـ 10 دقائق، ومسألة صعبة لإيقاف المنبّه. يتكرر بعد 5 و10 و15 دقيقة، ثم يطلب تأكيد الاستيقاظ بعد %1$s.</string>

@@ -129,7 +129,7 @@ private fun closingWords(kind: DhikrClosingKind, readingTitle: String): ClosingW
             ClosingGreeting("بارك الله في وِردك", "جعل الله لك من ذكره أُنسًا، وأعانك على الاستمرار."),
             ClosingGreeting("أعانك الله على المداومة", "رزقك الله قلبًا محبًّا لذكره، وهمّةً في طاعته."),
         ))
-    DhikrClosingKind.SALAWAT -> ClosingWords(R.drawable.ic_adhkar_salawat,
+    DhikrClosingKind.SALAWAT -> ClosingWords(R.drawable.ic_adhkar_salawat_closing,
         "أتممت وِردك من الصلاة على النبي ﷺ بفضل الله.", 0, listOf(
             ClosingGreeting("تقبّل الله منك", "أعانك الله على الإكثار من الصلاة على نبيّه واتباع سنّته."),
         ))
@@ -171,6 +171,7 @@ internal fun DhikrClosingCard(
     LaunchedEffect(touches) { armed = false; delay(600); armed = true }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val morning = kind == DhikrClosingKind.MORNING
+    val iconSize = if (kind == DhikrClosingKind.SALAWAT) 42.dp else 30.dp
     val latestDismiss by rememberUpdatedState(onDismiss)
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
@@ -198,7 +199,7 @@ internal fun DhikrClosingCard(
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.size(64.dp).clip(CircleShape).background(if (morning) AdhkarSoftGold else AdhkarTintedSurface),
                                 contentAlignment = Alignment.Center) {
-                                DhikrIcon(words.icon, tint = if (morning) AdhkarGoldAccent else p.primary, modifier = Modifier.size(30.dp))
+                                DhikrIcon(words.icon, tint = if (morning) AdhkarGoldAccent else p.primary, modifier = Modifier.size(iconSize))
                             }
                             Spacer(Modifier.height(16.dp))
                             Text(greeting.title, Modifier.semantics { heading() }, color = AdhkarHeading, fontSize = 22.sp,

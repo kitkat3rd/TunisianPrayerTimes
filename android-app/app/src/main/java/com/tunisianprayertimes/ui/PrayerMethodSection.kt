@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -396,7 +397,7 @@ private fun Stepper(label: String, value: Int, range: IntRange, onValue: (Int) -
  * «مخصّصة»: the bounded editor of 6.11. Only matters of ijtihad, each inside the positions recognised bodies hold;
  * the astronomy stays the engine's. It starts from the current method; E19 checks the result wherever it is used.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CustomMethodSheet(base: PrayerMethod, mainlandFrance: Boolean, onSave: (PrayerMethod) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -427,54 +428,71 @@ private fun CustomMethodSheet(base: PrayerMethod, mainlandFrance: Boolean, onSav
     )
 
     AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("طريقة مخصّصة", modifier = Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                AppInfoButton(
-                    title = stringResource(R.string.prayer_method_angles_title),
-                    text = stringResource(R.string.prayer_method_angles_reference),
-                )
-            }
-            Text("الفجر", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.padding(top = 8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !fajrByMinutes, onClick = { fajrByMinutes = false }, label = { Text("بالزاوية") })
-                FilterChip(selected = fajrByMinutes, onClick = { fajrByMinutes = true }, label = { Text("قبل الشروق بدقائق") })
-            }
-            if (fajrByMinutes) Stepper("الدقائق", fajrMinutes, CustomMethodRanges.FAJR_MINUTES, { fajrMinutes = it })
-            else AngleStepper(fajrAngle, fajrAngles) { fajrAngle = it }
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding()) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().nestedScroll(rememberSheetScrollGuard(scroll)).verticalScroll(scroll)
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("طريقة مخصّصة", modifier = Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                    AppInfoButton(
+                        title = stringResource(R.string.prayer_method_angles_title),
+                        text = stringResource(R.string.prayer_method_angles_reference),
+                    )
+                }
+                Text("الفجر", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.padding(top = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !fajrByMinutes, onClick = { fajrByMinutes = false }, label = { Text("بالزاوية") })
+                    FilterChip(selected = fajrByMinutes, onClick = { fajrByMinutes = true }, label = { Text("قبل الشروق بدقائق") })
+                }
+                if (fajrByMinutes) Stepper("الدقائق", fajrMinutes, CustomMethodRanges.FAJR_MINUTES, { fajrMinutes = it })
+                else AngleStepper(fajrAngle, fajrAngles) { fajrAngle = it }
 
-            Text("العشاء", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.padding(top = 8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !ishaByMinutes, onClick = { ishaByMinutes = false }, label = { Text("بالزاوية") })
-                FilterChip(selected = ishaByMinutes, onClick = { ishaByMinutes = true }, label = { Text("بعد المغرب بدقائق") })
-            }
-            if (ishaByMinutes) Stepper("الدقائق", ishaMinutes, CustomMethodRanges.ISHA_MINUTES, { ishaMinutes = it })
-            else AngleStepper(ishaAngle, CustomMethodRanges.ISHA_ANGLES) { ishaAngle = it }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("العشاء ليس قبل", fontSize = 15.sp, color = TextDark, modifier = Modifier.weight(1f))
-                TextButton(onClick = {
-                    val t = ishaEarliest ?: LocalTime.of(19, 0)
-                    TimePickerDialog(context, { _, h, m -> ishaEarliest = LocalTime.of(h, m) }, t.hour, t.minute, true).show()
-                }) { Text(ishaEarliest?.let { String.format(Locale.US, "⁦%02d:%02d⁩", it.hour, it.minute) } ?: "بلا") }
-                if (ishaEarliest != null) TextButton(onClick = { ishaEarliest = null }) { Text("إلغاء") }
-            }
+                Text("العشاء", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.padding(top = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !ishaByMinutes, onClick = { ishaByMinutes = false }, label = { Text("بالزاوية") })
+                    FilterChip(selected = ishaByMinutes, onClick = { ishaByMinutes = true }, label = { Text("بعد المغرب بدقائق") })
+                }
+                if (ishaByMinutes) Stepper("الدقائق", ishaMinutes, CustomMethodRanges.ISHA_MINUTES, { ishaMinutes = it })
+                else AngleStepper(ishaAngle, CustomMethodRanges.ISHA_ANGLES) { ishaAngle = it }
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text("أبكر وقت للعشاء", fontSize = 15.sp, color = TextDark)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            val t = ishaEarliest ?: LocalTime.of(19, 0)
+                            TimePickerDialog(context, { _, h, m -> ishaEarliest = LocalTime.of(h, m) }, t.hour, t.minute, true).show()
+                        }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(ishaEarliest?.let { String.format(Locale.US, "⁦%02d:%02d⁩", it.hour, it.minute) } ?: "تحديد وقت")
+                        }
+                        if (ishaEarliest != null) {
+                            TextButton(onClick = { ishaEarliest = null }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text("إزالة الحدّ")
+                            }
+                        }
+                    }
+                }
 
-            Text("العصر", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.padding(top = 8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = asr == 1, onClick = { asr = 1 }, label = { Text("الجمهور (المثل)") })
-                FilterChip(selected = asr == 2, onClick = { asr = 2 }, label = { Text("الحنفية (المثلان)") })
+                Text("العصر", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.padding(top = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = asr == 1, onClick = { asr = 1 }, label = { Text("الجمهور (المثل)") })
+                    FilterChip(selected = asr == 2, onClick = { asr = 2 }, label = { Text("الحنفية (المثلان)") })
+                }
+                Stepper("الظهر بعد الزوال", dhuhr, CustomMethodRanges.DHUHR_MINUTES, { dhuhr = it })
+                Stepper("المغرب بعد الغروب", maghrib, CustomMethodRanges.MAGHRIB_MINUTES, { maghrib = it })
+                Stepper("الشروق", sunrise, CustomMethodRanges.SUNRISE_MINUTES, { sunrise = it }, signed = true)
             }
-            Stepper("الظهر بعد الزوال", dhuhr, CustomMethodRanges.DHUHR_MINUTES, { dhuhr = it })
-            Stepper("المغرب بعد الغروب", maghrib, CustomMethodRanges.MAGHRIB_MINUTES, { maghrib = it })
-            Stepper("الشروق", sunrise, CustomMethodRanges.SUNRISE_MINUTES, { sunrise = it }, signed = true)
-
+            HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
             val problems = CustomMethodRanges.problems(build(), mainlandFrance)
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("إلغاء") }
-                TextButton(onClick = { onSave(build()) }, enabled = problems.isEmpty()) { Text("حفظ") }
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("إلغاء") }
+                TextButton(
+                    onClick = { onSave(build()) }, enabled = problems.isEmpty(),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("حفظ") }
             }
         }
     }

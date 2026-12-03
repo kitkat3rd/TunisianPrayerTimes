@@ -40,7 +40,11 @@ private annotation class NeedsCoarseLocation
 
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
-private annotation class AfterCitySelection(val cityPickerLink: Boolean = false, val completedSilence: Boolean = false)
+private annotation class AfterCitySelection(val completedSilence: Boolean = false)
+
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+private annotation class CityPickerLink
 
 @RunWith(AndroidJUnit4::class)
 class FirstRunPlaceInstrumentedTest {
@@ -133,7 +137,7 @@ class FirstRunPlaceInstrumentedTest {
     private val launch = TestRule { base, description ->
         object : Statement() {
             override fun evaluate() {
-                scenario = if (description.getAnnotation(AfterCitySelection::class.java)?.cityPickerLink == true) {
+                scenario = if (description.getAnnotation(CityPickerLink::class.java) != null) {
                     // Cold start with the same destination/action as the travel notification.
                     val intent = Intent(context, MainActivity::class.java)
                         .setData(Uri.parse(MainActivityPendingIntents.CHOOSE_PLACE_URI))
@@ -166,12 +170,15 @@ class FirstRunPlaceInstrumentedTest {
     }
 
     private fun selectRow(query: String, tag: String) {
-        compose.onNodeWithTag("onboarding_location_pick").performClick()
+        val openButton = hasClickAction() and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER)) and
+            !hasContentDescription(context.getString(R.string.gps_auto_detect))
+        compose.onNodeWithTag(TestTags.LOCATION_PICKER).performScrollTo()
+        compose.onNode(openButton).performClick()
         compose.onNodeWithTag("locality_search").performTextInput(query)
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         waitFor(tag)
         compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
-        compose.waitUntil(30_000) { !PrefsManager.isFirstLaunch(context) }
+        compose.waitUntil(30_000) { PrefsManager.hasConfirmedPlace(context) }
     }
 
     private fun tunisFix() = Location("test").apply {
@@ -181,14 +188,15 @@ class FirstRunPlaceInstrumentedTest {
         accuracy = 30f
     }
 
-    @Test fun browseKeepsPlaceProvisionalAcrossRecreation() {
-        compose.onNodeWithTag("onboarding_browse").performClick()
-        compose.waitUntil(30_000) { !PrefsManager.isFirstLaunch(context) }
+    @NeedsCoarseLocation
+    @Test fun leavingLookupKeepsPlaceProvisionalAcrossRecreation() {
+        tapOnboardingAction("onboarding_choose_place_later")
+        fix.complete(tunisFix())
         waitFor("onboarding_silence")
         compose.onNodeWithTag("silence_method_time").assertIsSelected()
         scenario.recreate()
         waitFor("onboarding_silence")
-        compose.onNodeWithTag("onboarding_browse").assertDoesNotExist()
+        compose.onNodeWithTag("onboarding_place").assertDoesNotExist()
         assertTrue(PrefsManager.isPlaceProvisional(context))
 
         tapOnboardingAction("onboarding_silence_setup")
@@ -216,7 +224,7 @@ class FirstRunPlaceInstrumentedTest {
         assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
         assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
         assertFalse(PrefsManager.isAutoLocationUpdateEnabled(context))
-        assertEquals(0, locationReads.get())
+        assertTrue(locationReads.get() > 0)
         assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
     }
 
@@ -224,7 +232,7 @@ class FirstRunPlaceInstrumentedTest {
     @Test fun confirmedCityOpensUnfinishedSilenceOfferAndRoutesOnlyTheChosenSetup() {
         // This activity has no saved bundle; the place was confirmed by an earlier launch.
         waitFor("onboarding_silence")
-        compose.onNodeWithTag("onboarding_location_pick").assertDoesNotExist()
+        compose.onNodeWithTag("onboarding_place").assertDoesNotExist()
         compose.onNodeWithTag("silence_method_time").assertIsSelected()
         val modes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             AutomaticSilenceMode.entries
@@ -307,7 +315,8 @@ class FirstRunPlaceInstrumentedTest {
         compose.onNodeWithTag(TestTags.LOCATION_PICKER).assertDoesNotExist()
     }
 
-    @AfterCitySelection(cityPickerLink = true)
+    @CityPickerLink
+    @AfterCitySelection
     @Test fun travelCityLinkDefersTheSilenceOfferOnlyForThatPrayerVisit() {
         leaveTravelPickerForAlarms()
         assertTrue(PrefsManager.isFirstRunSilencePending(context))
@@ -319,7 +328,8 @@ class FirstRunPlaceInstrumentedTest {
         assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
     }
 
-    @AfterCitySelection(cityPickerLink = true, completedSilence = true)
+    @CityPickerLink
+    @AfterCitySelection(completedSilence = true)
     @Test fun travelCityLinkDefersQuranDownloadsUntilTheNextPrayerVisit() {
         leaveTravelPickerForAlarms()
         assertTrue(PrefsManager.isFirstRunQuranDownloadsPending(context))
@@ -329,42 +339,44 @@ class FirstRunPlaceInstrumentedTest {
         assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
     }
 
+    @CityPickerLink
     @NeedsCoarseLocation
-    @Test fun requestedGpsMatchSurvivesRotationUntilConfirmed() {
-        fix.complete(tunisFix())
-        compose.onNodeWithTag("onboarding_location_locate").performClick()
-        waitFor("onboarding_confirm_location")
+    @Test fun firstRunCityLinkOpensPickerWithoutStartingAGpsLookup() {
+        waitFor("locality_search")
+        assertTrue(PrefsManager.isPlaceProvisional(context))
+        assertEquals(0, locationReads.get())
+        assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
+        compose.onNodeWithTag("onboarding_silence").assertDoesNotExist()
+    }
+
+    @NeedsCoarseLocation
+    @Test fun automaticGpsLookupSurvivesRotationAndSavesWithoutConfirmation() {
+        waitFor("onboarding_choose_place_later")
         assertTrue(PrefsManager.isFirstLaunch(context))
-        assertFalse(PrefsManager.getLocationSelection(context).fromGps)
         scenario.recreate()
-        waitFor("onboarding_confirm_location")
-        compose.onNodeWithTag("onboarding_confirm_location").performClick()
-        compose.waitUntil(30_000) { !PrefsManager.isFirstLaunch(context) }
+        waitFor("onboarding_choose_place_later")
+        fix.complete(tunisFix())
+        waitFor("onboarding_silence")
+        compose.onNodeWithTag("onboarding_place").assertDoesNotExist()
         assertTrue(PrefsManager.getLocationSelection(context).fromGps)
         assertFalse(PrefsManager.isPlaceProvisional(context))
         assertFalse(PrefsManager.isAutoLocationUpdateEnabled(context))
+        assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
     }
 
     @NeedsCoarseLocation
-    @Test fun citySearchSupersedesPendingFix() {
-        compose.onNodeWithTag("onboarding_location_locate").performClick()
+    @Test fun unavailableFixContinuesAndCityCanBeChosenFromPrayerTab() {
+        fix.complete(null)
+        waitFor("onboarding_silence")
+        assertTrue(PrefsManager.isPlaceProvisional(context))
+        tapOnboardingAction("onboarding_silence_continue")
+        tapOnboardingAction("onboarding_quran_continue")
+        waitFor(TestTags.LOCATION_PICKER)
+        compose.onNodeWithTag("locality_search").assertDoesNotExist()
         selectRow("Paris", "city_row_2988507")
-        fix.complete(tunisFix())
-        compose.waitForIdle()
         val place = PrefsManager.getPlace(context) as PrayerPlace.Coordinates
         assertEquals(2988507L, place.catalogueId)
         assertFalse(PrefsManager.getLocationSelection(context).fromGps)
-    }
-
-    @NeedsCoarseLocation
-    @Test fun unavailableFixAllowsRetryAndManualLocalitySelection() {
-        fix.complete(null)
-        compose.onNodeWithTag("onboarding_location_locate").performClick()
-        val retry = context.getString(R.string.first_run_retry_location)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(retry).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(retry).assertIsEnabled()
-        selectRow("المرسى الشاطئ", "locality_row_osm:relation:7062337")
-        assertEquals("osm:relation:7062337", PrefsManager.getLocationSelection(context).localityId)
         assertFalse(PrefsManager.isPlaceProvisional(context))
     }
 }

@@ -285,7 +285,6 @@ object DeathReminder {
         val endOfDay = moment.day.plusDays(1).atStartOfDay(zone(context)).toInstant()
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setNotificationAppearance(context, R.drawable.ic_adhkar_leaf)
-            .setSubText(context.getString(R.string.advise_me))
             .setContentTitle(item.title)
             .setContentText(deed)
             .setStyle(NotificationCompat.BigTextStyle().bigText(deed))

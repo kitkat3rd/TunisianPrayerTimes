@@ -4,7 +4,6 @@
     <string name="mr_map_load_failed">تعذّر تحميل الخريطة.</string>
     <string name="mr_map_retry">إعادة المحاولة</string>
     <string name="mr_map_location_failed">تعذّر تحديد موقعك. حرّك الخريطة حتى تصل إلى المسجد.</string>
-    <string name="mr_map_location_outside_tunisia">موقعك الحالي خارج نطاق الخريطة المخصّصة للاقتراحات في تونس. حرّك الخريطة إلى المسجد الذي تقصده.</string>
     <string name="mr_outline_continue">متابعة الرسم</string>
     <string name="mr_outline_redraw">رسم حدود بديلة</string>
     <string name="mr_outline_restore">استعادة الحدود الأصلية</string>
