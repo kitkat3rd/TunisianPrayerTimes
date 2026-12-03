@@ -6,14 +6,21 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.tunisianprayertimes.GouvernoratRepository
+import com.tunisianprayertimes.LocalityRepository
+import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.mosque.presence.GeoPoint
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import okhttp3.OkHttpClient
@@ -41,6 +48,8 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
 import kotlin.math.hypot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Each instance requests a camera move, including repeat taps at the same location. */
 internal class BoundaryFocus(
@@ -61,10 +70,25 @@ internal fun MosqueBoundaryMap(
     onStatus: (Boolean) -> Unit,
     onChange: (List<GeoPoint>) -> Unit,
     reference: List<SilencePolygon> = emptyList(),
+    tunisiaOnly: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val view = remember(context, lifecycle) { BoundaryMapView(context) }
+    // Choose the starting neighborhood before accepting touches. An asynchronous camera
+    // move after the first tap could put the next corner in a different neighborhood.
+    val startAtPrayerPlace = remember(context, lifecycle) { focus.point == null && focus.outline.isEmpty() }
+    val initialCenter by produceState(if (startAtPrayerPlace) null else tunis, context, lifecycle, tunisiaOnly) {
+        if (startAtPrayerPlace) value = withContext(Dispatchers.IO) {
+            runCatching { prayerPlaceMapCenter(context) }.getOrNull()
+                ?.takeIf { !tunisiaOnly || inTunisiaEnvelope(it) }?.latLng() ?: tunis
+        }
+    }
+    val center = initialCenter
+    if (center == null) {
+        Box(modifier)
+        return
+    }
+    val view = remember(context, lifecycle, center) { BoundaryMapView(context, center) }
     DisposableEffect(view, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -88,7 +112,7 @@ internal fun MosqueBoundaryMap(
     }
 }
 
-private class BoundaryMapView(context: Context) : MapView(context, mapOptions(context)) {
+private class BoundaryMapView(context: Context, center: LatLng) : MapView(context, mapOptions(context, center)) {
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var map: MapLibreMap? = null
@@ -128,12 +152,15 @@ private class BoundaryMapView(context: Context) : MapView(context, mapOptions(co
             ready.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                 val boundary = GeoJsonSource("mosque-boundary")
                 style.addSource(boundary)
-                style.addLayer(FillLayer("mosque-fill", boundary.id).withProperties(
-                    fillColor("#15865B"), fillOpacity(0.24f),
-                ))
+                style.addLayer(FillLayer("mosque-fill", boundary.id)
+                    .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("area-fill")))
+                    .withProperties(fillColor("#15865B"), fillOpacity(0.24f)))
                 style.addLayer(LineLayer("mosque-edge", boundary.id)
                     .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("edge")))
                     .withProperties(lineColor("#086644"), lineWidth(3f)))
+                style.addLayer(LineLayer("mosque-closing-edge", boundary.id)
+                    .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("closing")))
+                    .withProperties(lineColor("#086644"), lineWidth(2f), lineDasharray(arrayOf(2f, 2f))))
                 style.addLayer(LineLayer("catalogue-reference", boundary.id)
                     .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("reference")))
                     .withProperties(lineColor("#97582e"), lineWidth(2f), lineDasharray(arrayOf(3f, 2f))))
@@ -185,11 +212,6 @@ private class BoundaryMapView(context: Context) : MapView(context, mapOptions(co
                 ready.uiSettings.isDoubleTapGesturesEnabled = mode == BoundaryEditMode.VIEW
                 ready.uiSettings.isQuickZoomGesturesEnabled = mode == BoundaryEditMode.VIEW
             }
-            if (mode == BoundaryEditMode.DRAW && this.mode == BoundaryEditMode.VIEW &&
-                ready != null && ready.cameraPosition.zoom < 17.5
-            ) {
-                ready.animateCamera(CameraUpdateFactory.zoomTo(17.5))
-            }
             this.reference = reference
             this.points = points
             this.fixedPolygons = fixedPolygons
@@ -214,7 +236,8 @@ private class BoundaryMapView(context: Context) : MapView(context, mapOptions(co
         val outline = target.outline.distinct()
         if (outline.size >= 2) {
             val bounds = LatLngBounds.Builder().includes(outline.map { it.latLng() }).build()
-            ready.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (48 * density).toInt()))
+            val padding = minOf((48 * density).toInt(), minOf(width, height) / 4)
+            ready.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding))
         } else {
             val point = outline.firstOrNull() ?: target.point ?: return
             ready.moveCamera(CameraUpdateFactory.newLatLngZoom(point.latLng(), 18.0))
@@ -223,7 +246,8 @@ private class BoundaryMapView(context: Context) : MapView(context, mapOptions(co
 
     private fun render() {
         val boundary = source ?: return
-        val outline = (dragPreview ?: points).map { it.mapPoint() }
+        val corners = dragPreview ?: points
+        val outline = corners.map { it.mapPoint() }
         val closed = mode != BoundaryEditMode.DRAW && outline.size >= 3
         val edge = if (closed) outline + outline.first() else outline
         val features = buildList {
@@ -238,11 +262,16 @@ private class BoundaryMapView(context: Context) : MapView(context, mapOptions(co
                     val open = ring.openOutline().map { it.mapPoint() }
                     open + open.first()
                 }
-                add(Feature.fromGeometry(Polygon.fromLngLats(rings)))
+                add(areaFill(rings))
                 rings.forEach { add(lineFeature(it, "edge")) }
             }
-            if (closed && crossing == null) add(Feature.fromGeometry(Polygon.fromLngLats(listOf(edge))))
+            if (crossing == null) {
+                boundaryPreviewFill(corners)?.let { add(it) }
+            }
             if (edge.size >= 2) add(lineFeature(edge, "edge"))
+            if (!closed && outline.size >= 3) {
+                add(lineFeature(listOf(outline.last(), outline.first()), "closing"))
+            }
             if (outline.size >= 3 && dragPreview == null) {
                 crossing?.let { (a, b) ->
                     for (index in listOf(a, b)) {
@@ -269,7 +298,8 @@ private class BoundaryMapView(context: Context) : MapView(context, mapOptions(co
     }
 
     private fun addCorner(latLng: LatLng): Boolean {
-        if (source == null || mode == BoundaryEditMode.VIEW || points.size >= PrivateSilenceAreaStore.MAX_VERTICES) return false
+        if (source == null || mode == BoundaryEditMode.VIEW) return false
+        if (points.size >= PrivateSilenceAreaStore.MAX_VERTICES) return false
         val point = GeoPoint(latLng.latitude, latLng.longitude)
         if (!point.isValid()) return false
         if (mode == BoundaryEditMode.DRAW || points.size < 3) {
@@ -295,6 +325,15 @@ private class BoundaryMapView(context: Context) : MapView(context, mapOptions(co
         render()
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return handled
+    }
+
     private fun dragCorner(event: MotionEvent): Boolean {
         val projection = map?.projection ?: return false
         val touch = PointF(event.x, event.y)
@@ -305,7 +344,7 @@ private class BoundaryMapView(context: Context) : MapView(context, mapOptions(co
             val corners = points.map { projection.toScreenLocation(it.latLng()) }
             val index = corners.indices.minByOrNull { distance(corners[it], touch) } ?: return false
             val corner = corners[index]
-            if (distance(corner, touch) > 18 * density) return false
+            if (distance(corner, touch) > 24 * density) return false
             cornerDrag = CornerDrag(index, touch, corner)
             consumingDrag = true
             return true
@@ -355,16 +394,47 @@ private val mapHttpClient by lazy {
     }.build()
 }
 
-private fun mapOptions(context: Context): MapLibreMapOptions {
+private fun prayerPlaceMapCenter(context: Context): GeoPoint? {
+    val point = when (val place = PrefsManager.getPlace(context)) {
+        is PrayerPlace.Coordinates -> GeoPoint(place.point.latitude, place.point.longitude)
+        is PrayerPlace.Inm -> {
+            val locality = PrefsManager.getLocalityId(context)?.let { id ->
+                LocalityRepository.loadAll(context).firstOrNull { it.id == id }
+            }
+            val latitude = locality?.lat
+            val longitude = locality?.lng
+            if (latitude != null && longitude != null && inTunisiaEnvelope(GeoPoint(latitude, longitude))) {
+                GeoPoint(latitude, longitude)
+            } else {
+                GouvernoratRepository.loadAll(context).asSequence().flatMap { it.delegations.asSequence() }
+                    .firstOrNull { it.id == place.delegationId }?.let { GeoPoint(it.lat, it.lng) }
+                    ?.takeIf(::inTunisiaEnvelope)
+            }
+        }
+    }
+    return point?.takeIf { it.isValid() }
+}
+
+private fun mapOptions(context: Context, center: LatLng): MapLibreMapOptions {
     MapLibre.getInstance(context.applicationContext)
     HttpRequestUtil.setOkHttpClient(mapHttpClient)
     return MapLibreMapOptions.createFromAttributes(context)
         .textureMode(true).logoEnabled(false).attributionEnabled(false)
-        .camera(CameraPosition.Builder().target(tunis).zoom(13.0).build())
+        .camera(CameraPosition.Builder().target(center).zoom(15.0).build())
 }
 
 private fun GeoPoint.latLng() = LatLng(latitude, longitude)
 private fun GeoPoint.mapPoint() = Point.fromLngLat(longitude, latitude)
+
+// Fill only the actual polygon. Reference and drawing lines share the same source.
+private fun areaFill(rings: List<List<Point>>) = Feature.fromGeometry(Polygon.fromLngLats(rings))
+    .apply { addStringProperty("kind", "area-fill") }
+
+internal fun boundaryPreviewFill(corners: List<GeoPoint>): Feature? {
+    if (corners.size < 3 || runCatching { SilencePolygon(corners) }.isFailure) return null
+    val ring = corners.openOutline().map { it.mapPoint() }
+    return areaFill(listOf(ring + ring.first()))
+}
 
 private fun lineFeature(points: List<Point>, kind: String) =
     Feature.fromGeometry(LineString.fromLngLats(points)).apply { addStringProperty("kind", kind) }

@@ -75,8 +75,8 @@ internal fun MosqueAreasSettings(
                     )
                 }
                 Button(
-                    onClick = onAdd,
-                    enabled = areas.available,
+                    onClick = if (hasDraft) onResumeDraft else onAdd,
+                    enabled = hasDraft || areas.available,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrayerSilencePalette.Interactive,
@@ -84,15 +84,15 @@ internal fun MosqueAreasSettings(
                     ),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.mosque_add_area))
+                    if (!hasDraft) {
+                        Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(stringResource(if (hasDraft) R.string.mosque_restore_draft else R.string.mosque_add_area))
                 }
-            }
-        }
-        if (hasDraft) {
-            PrayerSettingsGroup {
-                PrayerSettingsLink(title = stringResource(R.string.mosque_restore_draft), onClick = onResumeDraft)
+                if (hasDraft && areas.available) {
+                    TextButton(onClick = onAdd) { Text(stringResource(R.string.mosque_add_area)) }
+                }
             }
         }
         areas.areas.forEach { area ->

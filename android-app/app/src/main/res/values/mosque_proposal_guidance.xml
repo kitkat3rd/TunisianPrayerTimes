@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mr_proposal_send">إرسال الاقتراح</string>
+    <string name="mr_map_load_failed">تعذّر تحميل الخريطة.</string>
+    <string name="mr_map_retry">إعادة المحاولة</string>
+    <string name="mr_map_location_failed">تعذّر تحديد موقعك. حرّك الخريطة حتى تصل إلى المسجد.</string>
+    <string name="mr_map_location_outside_tunisia">موقعك الحالي خارج نطاق الخريطة المخصّصة للاقتراحات في تونس. حرّك الخريطة إلى المسجد الذي تقصده.</string>
+    <string name="mr_outline_continue">متابعة الرسم</string>
+    <string name="mr_outline_redraw">رسم حدود بديلة</string>
+    <string name="mr_outline_restore">استعادة الحدود الأصلية</string>
+    <string name="mr_proposal_review">مراجعة الاقتراح</string>
+    <string name="mr_proposal_draw">رسم حدود المسجد</string>
+    <string name="mr_proposal_options">خيارات الاقتراح</string>
+    <string name="mr_proposal_details">تفاصيل الاقتراح</string>
+    <string name="mr_proposal_done">تمّ</string>
+    <string name="mr_proposal_place_pin">اضغط على مبنى المسجد لوضع علامة عليه.</string>
+    <string name="mr_proposal_mark_part">اضغط على الجزء الذي تريد تصحيحه.</string>
+    <string name="mr_proposal_pin_ready">يمكنك نقل العلامة بالضغط على مكان آخر.</string>
+    <string name="mr_proposal_corner_count">عدد الزوايا %1$d. %2$s</string>
+    <string name="mr_proposal_outline_ready">أضف زاوية أخرى أو اختر «مراجعة الاقتراح».</string>
+    <string name="mr_nearby_question">هل تقصد أحد هذه المساجد؟</string>
+    <string name="mr_nearby_another_mosque">هذا مسجد آخر</string>
+    <string name="mr_nearby_failed">تعذّر تحميل قائمة المساجد القريبة.</string>
+</resources>

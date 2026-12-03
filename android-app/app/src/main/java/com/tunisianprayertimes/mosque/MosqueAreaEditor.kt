@@ -19,15 +19,25 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -53,14 +63,17 @@ internal fun AreaEditor(initial: AreaDraft, saved: List<SavedSilenceArea>, onClo
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    BackHandler(onBack = onClose) // Keep the recoverable draft; Cancel explicitly discards it.
-    var draft by remember { mutableStateOf(initial) }
-    var undo by remember { mutableStateOf(emptyList<String>()) }
+    var draft by remember(initial.key) { mutableStateOf(initial.forEditing()) }
+    var undo by remember(initial.key) { mutableStateOf(emptyList<Pair<String, BoundaryEditMode>>()) }
+    var menu by remember { mutableStateOf(false) }
     var manual by rememberSaveable(initial.key) { mutableStateOf(false) }
+    var returnToOutline by rememberSaveable(initial.key) { mutableStateOf(false) }
     var rectangle by remember { mutableStateOf(false) }
     var chooser by remember { mutableStateOf(false) }
     var testArrival by rememberSaveable(initial.key) { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
+    val nameFocus = remember { FocusRequester() }
+    var nameRequired by remember { mutableStateOf(false) }
     var locationFailed by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }
     var mapReady by remember { mutableStateOf<Boolean?>(null) }
@@ -75,6 +88,8 @@ internal fun AreaEditor(initial: AreaDraft, saved: List<SavedSilenceArea>, onClo
     val fixed = draft.fixedPolygons
     val polygons = fixed.ifEmpty { listOfNotNull(editablePolygon) }
     val mode = draft.mode
+    val naming = mode != BoundaryEditMode.DRAW
+    val mapMode = if (naming && fixed.isEmpty()) BoundaryEditMode.ADJUST else mode
     val crossing = remember(points, mode, finishAttempted) {
         points?.let { firstBoundaryCrossing(it, closed = mode != BoundaryEditMode.DRAW || finishAttempted) }
     }
@@ -88,32 +103,62 @@ internal fun AreaEditor(initial: AreaDraft, saved: List<SavedSilenceArea>, onClo
     }
     fun replaceCoordinates(text: String, nextMode: BoundaryEditMode = mode) {
         if (text == draft.coordinates && nextMode == mode) return
-        if (text != draft.coordinates) undo = (undo + draft.coordinates).takeLast(30)
+        if (text != draft.coordinates) undo = (undo + (draft.coordinates to mode)).takeLast(30)
         finishAttempted = false
         update(draft.copy(coordinates = text.take(32_000), mode = nextMode))
     }
     fun undoCoordinates() {
         finishAttempted = false
-        update(draft.copy(coordinates = undo.last()))
-        undo = undo.dropLast(1)
+        val previous = undo.lastOrNull()
+        if (previous != null) {
+            undo = undo.dropLast(1)
+            update(draft.copy(coordinates = previous.first, mode = previous.second))
+        } else if (mode == BoundaryEditMode.DRAW && !points.isNullOrEmpty()) {
+            // A recovered trace can still undo its last corner after the editor has been closed.
+            update(draft.copy(coordinates = coordinateText(points.dropLast(1))))
+        }
     }
     fun finishDrawing() {
         if (editablePolygon == null) {
             finishAttempted = true
         } else {
             finishAttempted = false
+            undo = emptyList()
+            if (manual) mapReady = null
+            manual = false
+            returnToOutline = true
+            focus = BoundaryFocus(draft.cataloguePin, editablePolygon.exterior)
             update(draft.copy(mode = BoundaryEditMode.ADJUST))
         }
     }
+    fun back() {
+        if (naming && returnToOutline && fixed.isEmpty()) {
+            returnToOutline = false
+            undo = emptyList()
+            nameRequired = false
+            update(draft.copy(mode = BoundaryEditMode.DRAW))
+        } else {
+            if (draft.id == null && draft.name.isBlank() && draft.coordinates.isBlank() &&
+                draft.cataloguePin == null && fixed.isEmpty() && draft.enabled) {
+                PrivateSilenceAreaStore.clearDraft(context, draft.key)
+            }
+            onClose()
+        }
+    }
+    BackHandler(onBack = ::back)
     fun locate() {
         if (locating) return
         locationFailed = false
         locating = true
+        val requestedFocus = focus
+        val requestedCoordinates = draft.coordinates
         scope.launch {
             val point = currentMapLocation(context)
             if (point != null) {
                 userLocation = point
-                focus = BoundaryFocus(point = point)
+                if (focus === requestedFocus && draft.coordinates == requestedCoordinates) {
+                    focus = BoundaryFocus(point = point)
+                }
             } else {
                 userLocation = null
                 locationFailed = true
@@ -128,151 +173,216 @@ internal fun AreaEditor(initial: AreaDraft, saved: List<SavedSilenceArea>, onClo
         }
     }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(bottom = 4.dp)) {
-        val nameField = @Composable {
-            OutlinedTextField(draft.name, onValueChange = { update(draft.copy(name = it.take(100))) },
-                label = { Text(stringResource(R.string.mosque_area_name)) },
-                modifier = Modifier.fillMaxWidth(), singleLine = true)
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onClose) { Text(stringResource(R.string.mosque_back)) }
-            Text(stringResource(R.string.mosque_editor_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = {
-                if (manual) {
-                    focus = BoundaryFocus(draft.cataloguePin, points.orEmpty() + fixed.flatMap { it.exterior })
-                    mapReady = null
-                }
-                manual = !manual
-            }) { Text(stringResource(when {
-                manual -> R.string.mosque_editor_map
-                fixed.isNotEmpty() -> R.string.mosque_editor_preview
-                else -> R.string.mosque_editor_coordinates
-            })) }
-        }
+    val canUndo = undo.isNotEmpty() || (mode == BoundaryEditMode.DRAW && !points.isNullOrEmpty())
+    val validationError = error ?: when {
+        crossing != null -> R.string.mosque_map_crossing
+        finishAttempted || (draft.coordinates.isNotBlank() && (points == null ||
+            mode != BoundaryEditMode.DRAW && editablePolygon == null)) -> R.string.mosque_geometry_error
+        else -> null
+    }
+
+    fun switchInput() {
+        menu = false
         if (manual) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (fixed.isNotEmpty()) Text(stringResource(R.string.mosque_complex_read_only))
-                nameField()
-                if (fixed.isEmpty()) {
-                    OutlinedTextField(draft.coordinates, onValueChange = { replaceCoordinates(it) },
-                        label = { Text(stringResource(R.string.mosque_coordinates)) },
-                        modifier = Modifier.fillMaxWidth(), minLines = 5, maxLines = 8,
-                        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
-                    Row {
-                        TextButton(onClick = { rectangle = true }) { Text(stringResource(R.string.mosque_rectangle)) }
-                        TextButton(enabled = undo.isNotEmpty(), onClick = ::undoCoordinates) {
-                            Text(stringResource(R.string.mosque_undo))
+            focus = BoundaryFocus(draft.cataloguePin, points.orEmpty() + fixed.flatMap { it.exterior })
+            mapReady = null
+        }
+        manual = !manual
+    }
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = ::back) {
+                Icon(painterResource(R.drawable.ic_adhkar_back), stringResource(R.string.mosque_back))
+            }
+            Text(
+                stringResource(if (naming) R.string.mosque_area_details_title else R.string.mosque_draw_area_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(painterResource(R.drawable.ic_quran_more_vert), stringResource(R.string.mosque_area_more))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (!manual && !naming && initial.id == null && points.isNullOrEmpty() && fixed.isEmpty()) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.mosque_choose_catalogue)) },
+                            onClick = { menu = false; chooser = true })
+                    }
+                    DropdownMenuItem(text = { Text(stringResource(when {
+                        manual -> R.string.mosque_editor_map
+                        fixed.isNotEmpty() -> R.string.mosque_editor_preview
+                        else -> R.string.mosque_editor_coordinates
+                    })) }, onClick = ::switchInput)
+                    if (fixed.isEmpty() && draft.coordinates.isNotBlank()) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.mosque_map_clear)) },
+                            onClick = { menu = false; replaceCoordinates("", BoundaryEditMode.DRAW) })
+                    }
+                    if (naming) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.mosque_area_use_for_silencing)) },
+                            trailingIcon = { Switch(checked = draft.enabled, onCheckedChange = null) },
+                            modifier = Modifier.semantics {
+                                role = Role.Switch
+                                toggleableState = ToggleableState(draft.enabled)
+                            },
+                            onClick = { menu = false; update(draft.copy(enabled = !draft.enabled)) })
+                    }
+                    if (naming && polygons.isNotEmpty()) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.mosque_test_arrival)) },
+                            onClick = { menu = false; testArrival = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.mr_boundary)) }, onClick = {
+                            menu = false
+                            context.startActivity(MosqueFeedbackActivity.mapIntent(context, draft.id, polygons))
+                        })
+                    }
+                    DropdownMenuItem(text = { Text(stringResource(R.string.mosque_discard_area_draft)) }, onClick = {
+                        menu = false
+                        PrivateSilenceAreaStore.clearDraft(context, draft.key)
+                        onClose()
+                    })
+                }
+            }
+        }
+
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val maxPanelHeight = maxHeight * if (naming) 0.62f else 0.44f
+            // MapLibre projects relative to the center of its viewport. Keep that viewport
+            // fixed while corners are placed, including when help wraps or actions appear.
+            val density = LocalDensity.current
+            val helpLine = with(density) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+            val actionLine = with(density) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
+            val drawingPanelHeight = (helpLine * 2 + maxOf(48.dp, actionLine * 2 + 16.dp) + 20.dp)
+                .coerceAtMost(maxPanelHeight)
+            Column(Modifier.fillMaxSize()) {
+                if (manual) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (fixed.isEmpty()) {
+                            OutlinedTextField(draft.coordinates, onValueChange = { replaceCoordinates(it) },
+                                label = { Text(stringResource(R.string.mosque_coordinates)) },
+                                modifier = Modifier.fillMaxWidth(), minLines = 5, maxLines = 8,
+                                textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
+                            TextButton(onClick = { rectangle = true }) { Text(stringResource(R.string.mosque_rectangle)) }
+                            if (editablePolygon != null) PolygonPreview(listOf(editablePolygon))
+                        } else {
+                            PolygonPreview(fixed)
                         }
-                        if (mode == BoundaryEditMode.DRAW) {
-                            TextButton(enabled = points.orEmpty().size >= 3, onClick = ::finishDrawing) {
-                                Text(stringResource(R.string.mosque_map_finish))
+                    }
+                } else {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        MosqueBoundaryMap(points.orEmpty(), fixed, crossing, draft.cataloguePin, userLocation, mapMode, focus,
+                            Modifier.fillMaxSize(), { mapReady = it },
+                            onChange = { replaceCoordinates(coordinateText(it)) })
+                        if (mapReady == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        if (mapReady == false) Surface(Modifier.align(Alignment.Center).padding(12.dp),
+                            shape = MaterialTheme.shapes.medium) {
+                            TextButton(onClick = ::switchInput) { Text(stringResource(R.string.mosque_map_unavailable)) }
+                        }
+                        if (!naming) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp),
+                            shape = MaterialTheme.shapes.large, tonalElevation = 2.dp) {
+                            IconButton(enabled = !locating, onClick = {
+                                if (hasMapLocation(context)) locate() else locationPermission.launch(
+                                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                                )
+                            }) {
+                                if (locating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else Icon(painterResource(R.drawable.ic_my_location), stringResource(R.string.mosque_map_locate))
+                            }
+                        }
+                        if (mapReady == true) Surface(
+                            Modifier.align(Alignment.BottomStart).padding(4.dp)
+                                .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                            shape = MaterialTheme.shapes.extraSmall,
+                        ) {
+                            Text(stringResource(R.string.mosque_map_attribution), Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+
+                val panelSize = if (!manual && !naming) Modifier.height(drawingPanelHeight)
+                    else Modifier.heightIn(max = maxPanelHeight)
+                Column(Modifier.fillMaxWidth().then(panelSize).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    if (naming) {
+                        if (!manual && validationError == null) {
+                            Text(stringResource(if (fixed.isEmpty()) R.string.mosque_map_adjust_help else R.string.mosque_complex_read_only),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedTextField(draft.name, onValueChange = {
+                            nameRequired = false
+                            update(draft.copy(name = it.take(100)))
+                        },
+                            label = { Text(stringResource(R.string.mosque_area_mosque_name)) },
+                            isError = nameRequired,
+                            supportingText = if (nameRequired) {
+                                { Text(stringResource(R.string.mosque_area_name_required)) }
+                            } else null,
+                            modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), singleLine = true)
+                        if (!draft.enabled) Text(stringResource(R.string.mosque_area_silencing_disabled),
+                            style = MaterialTheme.typography.bodySmall)
+                    } else if (!manual) {
+                        if (locationFailed) Text(stringResource(R.string.mosque_map_location_failed),
+                            style = MaterialTheme.typography.bodySmall)
+                        if (validationError == null) {
+                            val count = points.orEmpty().size
+                            val instruction = when (count) {
+                                0 -> stringResource(R.string.mosque_draw_first_corner)
+                                1 -> stringResource(R.string.mosque_draw_second_corner)
+                                2 -> stringResource(R.string.mosque_draw_third_corner)
+                                else -> stringResource(R.string.mosque_draw_more_corners, count)
+                            }
+                            Text(instruction, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    validationError?.let {
+                        Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (!naming && (canUndo || points.orEmpty().size >= 3)) {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (canUndo) TextButton(onClick = ::undoCoordinates, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.mosque_undo))
+                            }
+                            if (points.orEmpty().size >= 3) {
+                                Button(modifier = Modifier.weight(1f).heightIn(min = 48.dp), onClick = ::finishDrawing) {
+                                    Text(stringResource(if (draft.name.isBlank()) R.string.mosque_area_name_next
+                                        else R.string.mosque_area_review_change))
+                                }
                             }
                         }
                     }
                 }
-                if (polygons.isNotEmpty() && mode != BoundaryEditMode.DRAW) PolygonPreview(polygons)
-            }
-        } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (initial.id == null && points.isNullOrEmpty() && fixed.isEmpty()) {
-                    OutlinedButton(onClick = { chooser = true }) { Text(stringResource(R.string.mosque_choose_catalogue)) }
-                }
-                TextButton(enabled = !locating, onClick = {
-                    if (hasMapLocation(context)) locate() else locationPermission.launch(
-                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-                    )
-                }) { Text(stringResource(R.string.mosque_map_locate)) }
-                if (locating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                MosqueBoundaryMap(points.orEmpty(), fixed, crossing, draft.cataloguePin, userLocation, mode, focus,
-                    Modifier.fillMaxSize(), { mapReady = it }, onChange = { replaceCoordinates(coordinateText(it)) })
-                if (mapReady == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-                if (mapReady == false) Surface(Modifier.align(Alignment.Center).padding(16.dp), shape = MaterialTheme.shapes.medium) {
-                    Text(stringResource(R.string.mosque_map_unavailable), Modifier.padding(12.dp))
-                }
-                if (mapReady == true) Surface(
-                    Modifier.align(Alignment.BottomStart).padding(4.dp)
-                        .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    shape = MaterialTheme.shapes.extraSmall,
-                ) {
-                    Text(stringResource(R.string.mosque_map_attribution), Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                if (locationFailed) {
-                    Text(stringResource(R.string.mosque_map_location_failed), style = MaterialTheme.typography.bodySmall)
-                }
-                val help = when (mode) {
-                    BoundaryEditMode.DRAW -> R.string.mosque_map_draw_help
-                    BoundaryEditMode.ADJUST -> R.string.mosque_map_adjust_help
-                    BoundaryEditMode.VIEW -> R.string.mosque_complex_read_only.takeIf { fixed.isNotEmpty() }
-                }
-                if (help != null) Text(stringResource(help), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
-                if (fixed.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (mode == BoundaryEditMode.VIEW) {
-                        TextButton(enabled = mapReady == true, onClick = {
-                            val next = if (editablePolygon == null) BoundaryEditMode.DRAW else BoundaryEditMode.ADJUST
-                            update(draft.copy(mode = next))
-                        }) { Text(stringResource(if (editablePolygon != null) R.string.mosque_map_adjust else R.string.mosque_map_draw_begin)) }
-                    } else {
-                        if (mode == BoundaryEditMode.DRAW) {
-                            TextButton(enabled = points.orEmpty().size >= 3, onClick = ::finishDrawing) {
-                                Text(stringResource(R.string.mosque_map_finish))
-                            }
-                        }
-                        TextButton(enabled = undo.isNotEmpty(), onClick = ::undoCoordinates) {
-                            Text(stringResource(R.string.mosque_undo))
-                        }
-                        TextButton(enabled = !points.isNullOrEmpty(), onClick = {
-                            replaceCoordinates("", BoundaryEditMode.DRAW)
-                        }) { Text(stringResource(R.string.mosque_map_clear)) }
-                    }
-                }
-                nameField()
             }
         }
-        val validationError = error ?: when {
-            crossing != null -> R.string.mosque_map_crossing
-            finishAttempted || (mode != BoundaryEditMode.DRAW && draft.coordinates.isNotBlank() &&
-                (manual || points == null || points.size >= 3) && editablePolygon == null) -> R.string.mosque_geometry_error
-            else -> null
-        }
-        validationError?.let {
-            Text(stringResource(it), Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall)
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.mosque_area_enable), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(checked = draft.enabled, onCheckedChange = { update(draft.copy(enabled = it)) },
-                modifier = Modifier.semantics { contentDescription = context.getString(R.string.mosque_area_enable) })
-        }
-        if (polygons.isNotEmpty() && mode != BoundaryEditMode.DRAW) {
-            TextButton(onClick = { context.startActivity(MosqueFeedbackActivity.mapIntent(context, draft.id, polygons)) }) {
-                Text(stringResource(R.string.mr_boundary))
+
+        if (naming) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (canUndo) TextButton(onClick = ::undoCoordinates, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.mosque_undo))
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(modifier = Modifier.weight(1f),
-                enabled = polygons.isNotEmpty() && mode != BoundaryEditMode.DRAW && draft.name.isNotBlank(), onClick = {
-                runCatching { PrivateSilenceAreaStore.save(context, draft, polygons) }
-                    .onSuccess { onClose() }.onFailure { error = R.string.mosque_save_failed }
-            }) { Text(stringResource(R.string.mosque_area_save)) }
-            OutlinedButton(enabled = polygons.isNotEmpty() && mode != BoundaryEditMode.DRAW,
-                onClick = { testArrival = true }) { Text(stringResource(R.string.mosque_test_arrival)) }
-            TextButton(onClick = { PrivateSilenceAreaStore.clearDraft(context, draft.key); onClose() }) {
-                Text(stringResource(R.string.mosque_cancel))
-            }
+            Button(modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                enabled = polygons.isNotEmpty(), onClick = {
+                    if (draft.name.isBlank()) {
+                        nameRequired = true
+                        nameFocus.requestFocus()
+                    } else runCatching { PrivateSilenceAreaStore.save(context, draft, polygons) }
+                        .onSuccess { onClose() }.onFailure { error = R.string.mosque_save_failed }
+                }) { Text(stringResource(R.string.mosque_area_save_mosque)) }
         }
     }
     if (testArrival) MosqueArrivalTestDialog(polygons,
         stricter = saved.firstOrNull { it.geometry.id == draft.id }?.geometry?.requireStrongerEvidence == true,
         onDismiss = { testArrival = false })
-    if (chooser) CatalogueChooser(userLocation, onClose = { chooser = false }) { mosque, approved ->
+    if (chooser) CatalogueChooser(userLocation, onClose = { chooser = false }, onDrawMissing = { name ->
+        chooser = false
+        update(draft.copy(id = null, name = name.take(100), cataloguePin = null, catalogueBase = null,
+            mode = BoundaryEditMode.DRAW))
+    }) { mosque, approved ->
         chooser = false
         val id = "catalogue:${mosque.id}"
         val existing = saved.firstOrNull { it.geometry.id == id }
@@ -294,7 +404,12 @@ private data class CatalogueMosque(val mosque: Mosque, val polygons: List<Silenc
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CatalogueChooser(nearby: GeoPoint?, onClose: () -> Unit, onChoose: (Mosque, List<SilencePolygon>) -> Unit) {
+internal fun CatalogueChooser(
+    nearby: GeoPoint?,
+    onClose: () -> Unit,
+    onDrawMissing: ((String) -> Unit)? = null,
+    onChoose: (Mosque, List<SilencePolygon>) -> Unit,
+) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     val catalog by produceState<Result<List<CatalogueMosque>>?>(null, context) {
@@ -331,9 +446,11 @@ internal fun CatalogueChooser(nearby: GeoPoint?, onClose: () -> Unit, onChoose: 
                 label = { Text(stringResource(R.string.mosque_search_catalogue)) })
             if (query.isNotBlank() && catalog?.isSuccess == true && matches.isEmpty()) {
                 TextButton(onClick = {
-                    onClose()
-                    context.startActivity(android.content.Intent(context, MosqueFeedbackActivity::class.java).putExtra("page","missing"))
-                }) { Text(stringResource(R.string.mr_missing)) }
+                    if (onDrawMissing != null) onDrawMissing(query.trim()) else {
+                        onClose()
+                        context.startActivity(android.content.Intent(context, MosqueFeedbackActivity::class.java).putExtra("page","missing"))
+                    }
+                }) { Text(stringResource(if (onDrawMissing == null) R.string.mr_missing else R.string.mosque_outline_unlisted)) }
             }
             when {
                 catalog == null -> CircularProgressIndicator(Modifier.padding(16.dp))
@@ -436,7 +553,7 @@ internal fun hasMapLocation(context: Context) = listOf(
 ).any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
 
 @SuppressLint("MissingPermission")
-private suspend fun currentMapLocation(context: Context): GeoPoint? {
+internal suspend fun currentMapLocation(context: Context): GeoPoint? {
     if (!hasMapLocation(context)) return null
     val token = CancellationTokenSource()
     return withTimeoutOrNull(10_000L) {

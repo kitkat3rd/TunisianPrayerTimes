@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mosque_outline_unlisted">رسم حدود هذا المسجد على الخريطة</string>
+    <string name="mosque_draw_area_title">ارسم حدود المسجد</string>
+    <string name="mosque_area_details_title">تفاصيل المسجد</string>
+    <string name="mosque_area_name_next">تسمية المسجد</string>
+    <string name="mosque_area_review_change">مراجعة التعديل</string>
+    <string name="mosque_area_mosque_name">اسم المسجد</string>
+    <string name="mosque_area_save_mosque">حفظ المسجد</string>
+    <string name="mosque_area_use_for_silencing">استخدام هذا المسجد للإسكات وقت الصلاة</string>
+    <string name="mosque_area_silencing_disabled">هذا المسجد مستثنى من الإسكات وقت الصلاة.</string>
+    <string name="mosque_area_name_required">أدخل اسمًا لحفظ هذه المساحة.</string>
+    <string name="mosque_area_more">خيارات المساحة</string>
+    <string name="mosque_discard_area_draft">حذف المسودة</string>
+    <string name="mosque_draw_first_corner">اضغط على أول زاوية من زوايا المسجد.</string>
+    <string name="mosque_draw_second_corner">اضغط على الزاوية التالية على محيط المسجد.</string>
+    <string name="mosque_draw_third_corner">اضغط على الزاوية الثالثة لتتمكّن من إغلاق الحدود.</string>
+    <string name="mosque_draw_more_corners">عدد الزوايا: %1$d. اضغط لإضافة زاوية أخرى.</string>
+</resources>

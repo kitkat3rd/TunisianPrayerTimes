@@ -23,7 +23,7 @@
     <string name="mosque_phone_status_silent">الوضع الصامت مفعّل</string>
     <string name="mosque_phone_status_not_silent">الوضع الصامت غير مفعّل</string>
     <string name="mosque_phone_status_loading">جارٍ التحقق من وضع الصوت…</string>
-    <string name="mosque_saved_areas_empty">لا توجد مساحات محفوظة بعد</string>
+    <string name="mosque_saved_areas_empty">لم تحفظ أي مسجد بعد</string>
     <string name="mosque_saved_area_edit">تعديل مساحة «%1$s»</string>
     <string name="mosque_saved_area_delete">حذف مساحة «%1$s»</string>
     <string name="mosque_invalid_mode">الإعداد المحفوظ غير صالح. اختر إحدى الطريقتين لتفعيل الإسكات التلقائي.</string>
@@ -83,12 +83,12 @@
     <string name="mosque_status_no_match">لم يتأكّد وصولك إلى مسجد محفوظ.</string>
     <string name="mosque_status_other_dnd">قد يظل الهاتف صامتًا بسبب إعداد آخر حتى بعد انتهاء إسكات التطبيق.</string>
     <string name="mosque_recheck">إعادة الفحص الآن</string>
-    <string name="mosque_areas_title">مساحات المساجد المحفوظة</string>
-    <string name="mosque_areas_private">تُحفظ المساحات على هذا الهاتف فقط.</string>
+    <string name="mosque_areas_title">المساجد المحفوظة</string>
+    <string name="mosque_areas_private">تُحفظ حدود المسجد على هاتفك لاستخدامها في الإسكات وقت الصلاة.</string>
     <string name="mosque_area_privacy_title">خصوصية المساحات والموقع</string>
     <string name="mosque_invalid_records">توجد %1$s مساحة غير صالحة لم تُفعّل.</string>
     <string name="mosque_complex_read_only">حدود هذه المساحة للعرض فقط.</string>
-    <string name="mosque_add_area">إضافة مساحة مسجد</string>
+    <string name="mosque_add_area">إضافة مسجد</string>
     <string name="mosque_edit">تعديل</string>
     <string name="mosque_delete">حذف</string>
     <string name="mosque_delete_question">هل تريد حذف مساحة «%1$s»؟</string>

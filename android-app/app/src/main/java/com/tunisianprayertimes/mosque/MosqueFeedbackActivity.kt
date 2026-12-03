@@ -264,8 +264,10 @@ private fun FeedbackScreen(intent: Intent, close: () -> Unit) {
         }
         HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
         formState.SaveableStateProvider(if (draft == null) page else "review-$page") {
+            val mapEntry = data == null && (page == "missing" || page == "boundary")
+            val body = Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth()
             Column(
-                Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                if (mapEntry) body else body.verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (data != null) {
@@ -387,7 +389,11 @@ private fun FeedbackScreen(intent: Intent, close: () -> Unit) {
                         }
                     },
                 ) {
-                    Text(stringResource(if (page == "field") R.string.mr_send_result else R.string.mr_send))
+                    Text(stringResource(when (page) {
+                        "missing", "boundary" -> R.string.mr_proposal_send
+                        "field" -> R.string.mr_send_result
+                        else -> R.string.mr_send
+                    }))
                 }
                 TextButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { preview = null; error = false }) {
                     Text(stringResource(if (page == "field") R.string.mr_return_trial else R.string.mr_edit))

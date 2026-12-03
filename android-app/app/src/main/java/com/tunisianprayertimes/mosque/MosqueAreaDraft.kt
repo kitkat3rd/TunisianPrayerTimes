@@ -18,9 +18,16 @@ internal data class AreaDraft(
     val cataloguePin: GeoPoint? = null,
     val catalogueBase: String? = null,
 ) {
+    // Older empty and partially drawn drafts can have VIEW persisted as their mode.
+    fun forEditing(): AreaDraft =
+        if (mode == BoundaryEditMode.VIEW && fixedPolygons.isEmpty() &&
+            coordinates.lineSequence().count { it.isNotBlank() } < 3) copy(mode = BoundaryEditMode.DRAW)
+        else this
+
     fun withPolygons(polygons: List<SilencePolygon>): AreaDraft {
         val exterior = polygons.singleOrNull()?.takeIf { it.holes.isEmpty() }?.exterior
-        return copy(mode = BoundaryEditMode.VIEW, coordinates = exterior?.let(::coordinateText).orEmpty(),
+        return copy(mode = if (polygons.isEmpty()) BoundaryEditMode.DRAW else BoundaryEditMode.VIEW,
+            coordinates = exterior?.let(::coordinateText).orEmpty(),
             fixedPolygons = if (exterior == null) polygons else emptyList())
     }
 }

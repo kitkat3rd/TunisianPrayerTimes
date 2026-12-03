@@ -11,6 +11,35 @@ import org.junit.Test
 
 class MosqueAreaEditorTest {
     @Test
+    fun `green preview uses every corner including a fourth placed close to the first`() {
+        val corners = listOf(point(0, 0), point(120, 0), point(110, 75), point(0, 12))
+        assertNull(boundaryPreviewFill(corners.take(2)))
+        for (size in 3..4) {
+            val traced = corners.take(size)
+            val fill = checkNotNull(boundaryPreviewFill(traced))
+            assertEquals("area-fill", fill.getStringProperty("kind"))
+            val polygon = fill.geometry() as org.maplibre.geojson.Polygon
+            val vertices = polygon.coordinates().single().map { GeoPoint(it.latitude(), it.longitude()) }
+            assertEquals(traced + traced.first(), vertices)
+        }
+        assertNull(boundaryPreviewFill(listOf(corners[0], corners[2], corners[1], corners[3])))
+    }
+
+    @Test
+    fun `blank and unfinished legacy outlines open ready for the next corner`() {
+        val blank = AreaDraft(null, "", "")
+        val partial = blank.copy(coordinates = coordinateText(listOf(point(0, 0), point(40, 0))))
+        assertEquals(BoundaryEditMode.DRAW, blank.forEditing().mode)
+        assertEquals(partial.copy(mode = BoundaryEditMode.DRAW), partial.forEditing())
+        assertEquals(BoundaryEditMode.DRAW, blank.withPolygons(emptyList()).mode)
+
+        val reviewed = blank.withPolygons(listOf(SilencePolygon(rectangle(0, 0, 40, 40))))
+        assertEquals(BoundaryEditMode.VIEW, reviewed.forEditing().mode)
+        val adjusting = reviewed.copy(mode = BoundaryEditMode.ADJUST)
+        assertEquals(adjusting, adjusting.forEditing())
+    }
+
+    @Test
     fun `an open trace can continue past a provisional crossing at closure`() {
         val partial = listOf(point(0, 0), point(40, 0), point(40, 40), point(60, 40))
         assertNull(firstBoundaryCrossing(partial, closed = false))
