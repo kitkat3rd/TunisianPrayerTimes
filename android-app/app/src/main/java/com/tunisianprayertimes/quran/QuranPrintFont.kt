@@ -17,19 +17,21 @@ import org.json.JSONObject
  */
 class QuranFontPage internal constructor(
     val page: Int,
-    val width: Int,
-    val height: Int,
+    override val width: Int,
+    override val height: Int,
     val upm: Int,
     val unitsPerPixel: Int,
     /** Each printed line's baseline, in scan pixels: the words of [QuranFontUnit.line] sit on it. */
     val baselines: IntArray,
     /** In reading order: headings and basmalas before the lines under them. */
-    val units: List<QuranFontUnit>,
+    override val units: List<QuranFontUnit>,
     /** The frame and the margins. */
     val furniture: QuranFontDraw,
-) {
+) : QuranRowsPage {
     /** The text size, in scan pixels, at which a glyph is the print's own size. */
     val textSize: Float get() = upm.toFloat() / unitsPerPixel
+
+    override fun baseline(line: Int): Float? = baselines.getOrNull(line)?.toFloat()
 
     companion object {
         /**
@@ -51,24 +53,26 @@ enum class QuranUnitKind { Word, Rosette, Sajda, HizbRing, Heading, Basmala }
 
 /** One printed unit of a page and the glyphs that draw it. */
 class QuranFontUnit internal constructor(
-    val kind: QuranUnitKind,
-    val surah: Int,
+    override val kind: QuranUnitKind,
+    override val surah: Int,
     /** The verse; 0 for a basmala and a heading. */
-    val ayah: Int,
+    override val ayah: Int,
     /** The word's place among its verse's words, as index.json numbers them. */
     val token: Int,
     /** The printed line, from 0; -1 for a heading and its basmala. */
-    val line: Int,
+    override val line: Int,
     /** Its last letters touch the next word's on the print: the two stay on one line. */
-    val tied: Boolean,
-    val left: Int,
-    val top: Int,
-    val right: Int,
-    val bottom: Int,
+    override val tied: Boolean,
+    override val left: Int,
+    override val top: Int,
+    override val right: Int,
+    override val bottom: Int,
     val draw: QuranFontDraw,
     /** The word as the app's mushaf text writes it; empty for a ring or a heading. */
     val text: String,
-)
+) : QuranRowUnit {
+    override val drawn: Boolean get() = !draw.isEmpty
+}
 
 /**
  * Glyphs, each in one of the book's fonts ([fonts], an index into [QuranFontBook.fonts]) on its own origin (scan

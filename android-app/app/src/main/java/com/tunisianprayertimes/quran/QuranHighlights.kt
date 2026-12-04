@@ -1,19 +1,60 @@
 package com.tunisianprayertimes.quran
 
 import android.content.Context
+import com.tunisianprayertimes.quran.assets.QuranAssets
+import com.tunisianprayertimes.quran.assets.open
+import com.tunisianprayertimes.quran.vector.QuranVectorFiles
 import org.json.JSONObject
 
-/** Coordinates are relative to the original supplied scan, before fit/zoom/pan. */
+/**
+ * Coordinates are relative to the page as it is drawn, before fit/zoom/pan: the original supplied scan, or the vector
+ * page where the vector book is installed ([QuranHighlights.vector]).
+ */
 data class QuranHighlightRect(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 class QuranHighlights internal constructor(
     private val pages: Map<Int, Map<QuranVerseReference, List<QuranHighlightRect>>>,
     /** By page, each surah heading on it: the frame with the surah's name, not the basmala line under it. */
     private val headings: Map<Int, Map<Int, QuranHighlightRect>> = emptyMap(),
+    /** By page, the box of each verse's number on it, where the places know it (the vector book's): its ink. */
+    private val numbers: Map<Int, Map<QuranVerseReference, QuranHighlightRect>> = emptyMap(),
+    /** By page, the words whose ink touches the next word's, which stay on one row in large text (vector words' ids). */
+    private val tied: Map<Int, Set<String>> = emptyMap(),
+    /** The places are the vector book's, in the frame of its pages; else the scans'. */
+    val vector: Boolean = false,
 ) {
     fun rectangles(page: Int, surah: Int?, ayah: Int?): List<QuranHighlightRect> =
         if (surah == null || ayah == null) emptyList()
         else pages[page]?.get(QuranVerseReference(surah, ayah)).orEmpty()
+
+    /** The ink of [verse]'s number on [page] (with the sajda sign after it), where the places know it. */
+    fun numberBox(page: Int, verse: QuranVerseReference): QuranHighlightRect? = numbers[page]?.get(verse)
+
+    /** The vector words of [page] tied to the word after them ([tied]). */
+    fun tiedWords(page: Int): Set<String> = tied[page].orEmpty()
+
+    /** The verses on [page] with their rectangles. */
+    fun versesOn(page: Int): Map<QuranVerseReference, List<QuranHighlightRect>> = pages[page].orEmpty()
+
+    /**
+     * The same places in the frame of [crop], a part of the page (each coordinate from 0 to 1 of the page): the page
+     * drawn without its frame, its text filling the width. What lies outside the crop is cut at its edge.
+     */
+    fun cropped(crop: QuranHighlightRect): QuranHighlights {
+        val w = crop.right - crop.left
+        val h = crop.bottom - crop.top
+        fun QuranHighlightRect.inCrop() = QuranHighlightRect(
+            ((left - crop.left) / w).coerceIn(0f, 1f), ((top - crop.top) / h).coerceIn(0f, 1f),
+            ((right - crop.left) / w).coerceIn(0f, 1f), ((bottom - crop.top) / h).coerceIn(0f, 1f),
+        )
+        return QuranHighlights(
+            pages.mapValues { (_, verses) -> verses.mapValues { (_, rects) -> rects.map { it.inCrop() } } },
+            headings.mapValues { (_, hs) -> hs.mapValues { (_, r) -> r.inCrop() } },
+            numbers.mapValues { (_, ns) -> ns.mapValues { (_, r) -> r.inCrop() } },
+            tied,
+            vector,
+        )
+    }
 
     /**
      * The verse touched at a point of the original scan. A touch in the thin space between two
@@ -121,34 +162,48 @@ object QuranHighlightRepository {
     }
 
     private fun read(context: Context): QuranHighlights {
-        val source = JSONObject(context.assets.open("quran/highlights.json").bufferedReader().use { it.readText() })
+        // The vector book's own places where the whole book is installed, as its pages are then drawn from it.
+        val vector = QuranVectorFiles.complete(context)
+        fun text(path: String): String =
+            if (vector) checkNotNull(QuranAssets.resolve(context, "quran/vector/$path")) { "no $path" }.open(context).bufferedReader().use { it.readText() }
+            else context.assets.open("quran/$path").bufferedReader().use { it.readText() }
+        return parse(text("highlights.json"), text("headings.json"), vector)
+    }
+
+    /** The places from highlights.json and headings.json; [vector]: the vector book's. */
+    internal fun parse(highlightsJson: String, headingsJson: String, vector: Boolean): QuranHighlights {
+        fun rect(box: org.json.JSONArray) =
+            QuranHighlightRect(box.getDouble(0).toFloat(), box.getDouble(1).toFloat(), box.getDouble(2).toFloat(), box.getDouble(3).toFloat()).also {
+                require(it.left >= 0 && it.top >= 0 && it.right <= 1 && it.bottom <= 1 && it.left < it.right && it.top < it.bottom)
+            }
+        val source = JSONObject(highlightsJson)
         val pages = source.getJSONArray("pages")
+        val numbers = mutableMapOf<Int, MutableMap<QuranVerseReference, QuranHighlightRect>>()
+        val tied = mutableMapOf<Int, Set<String>>()
         val result = buildMap {
             for (i in 0 until pages.length()) {
                 val page = pages.getJSONObject(i)
+                val number = page.getInt("page")
                 val verses = page.getJSONArray("verses")
-                put(page.getInt("page"), buildMap {
+                page.optJSONArray("tied")?.let { ids -> tied[number] = List(ids.length()) { ids.getString(it) }.toSet() }
+                put(number, buildMap {
                     for (j in 0 until verses.length()) {
                         val verse = verses.getJSONObject(j)
                         val boxes = verse.getJSONArray("rects")
-                        val rects = List(boxes.length()) { k ->
-                            val rect = boxes.getJSONArray(k)
-                            QuranHighlightRect(rect.getDouble(0).toFloat(), rect.getDouble(1).toFloat(), rect.getDouble(2).toFloat(), rect.getDouble(3).toFloat()).also {
-                                require(it.left >= 0 && it.top >= 0 && it.right <= 1 && it.bottom <= 1 && it.left < it.right && it.top < it.bottom)
-                            }
-                        }
-                        put(QuranVerseReference(verse.getInt("surah"), verse.getInt("ayah")), rects)
+                        val reference = QuranVerseReference(verse.getInt("surah"), verse.getInt("ayah"))
+                        put(reference, List(boxes.length()) { k -> rect(boxes.getJSONArray(k)) })
+                        verse.optJSONArray("number")?.let { numbers.getOrPut(number) { mutableMapOf() }[reference] = rect(it) }
                     }
                 })
             }
         }
         require(result.keys == (1..603).toSet()) { "Incomplete Quran highlight pages" }
-        return QuranHighlights(result, readHeadings(context))
+        return QuranHighlights(result, readHeadings(headingsJson), numbers, tied, vector)
     }
 
-    /** headings.json, measured on the scans by scripts/mushaf_headings. */
-    private fun readHeadings(context: Context): Map<Int, Map<Int, QuranHighlightRect>> {
-        val list = JSONObject(context.assets.open("quran/headings.json").bufferedReader().use { it.readText() }).getJSONArray("headings")
+    /** headings.json: measured on the scans by scripts/mushaf_headings, or the vector book's. */
+    private fun readHeadings(json: String): Map<Int, Map<Int, QuranHighlightRect>> {
+        val list = JSONObject(json).getJSONArray("headings")
         val byPage = mutableMapOf<Int, MutableMap<Int, QuranHighlightRect>>()
         for (i in 0 until list.length()) {
             val heading = list.getJSONObject(i)

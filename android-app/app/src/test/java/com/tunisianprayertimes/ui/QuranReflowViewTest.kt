@@ -47,6 +47,7 @@ class QuranReflowViewTest {
     // The book's fonts are not among the test resources: the default typeface stands in. It draws none of the glyphs,
     // which neither the rows' layout nor their touch needs.
     private val art = QuranPageArt.Font(page, QuranBookArt(book, book.fonts.map { Typeface.DEFAULT }))
+    private val rowsArt = QuranFontRowsArt(art)
     private val falaq = (1..5).map { QuranVerseReference(113, it) }.toSet()
 
     // The view's own measures on this screen (mdpi: a dp is a pixel).
@@ -85,7 +86,7 @@ class QuranReflowViewTest {
         rule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 QuranReflowView(
-                    art = art, label = "603", active = true, magnification = magnification,
+                    art = rowsArt, label = "603", active = true, magnification = magnification,
                     highlightRects = emptyList(), foundRects = emptyList(), hifzRects = emptyList(), selectedRects = emptyList(),
                     bringIntoView = emptyList(), topInsetPx = { 0 }, bottomInsetPx = { 0 },
                     hiddenRects = around(page.units.filter { it.kind == QuranUnitKind.Word && QuranVerseReference(it.surah, it.ayah) in hidden }),

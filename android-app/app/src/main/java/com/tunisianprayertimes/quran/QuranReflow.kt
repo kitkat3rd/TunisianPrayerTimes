@@ -2,12 +2,49 @@ package com.tunisianprayertimes.quran
 
 /**
  * A page's words rewrapped into narrower lines for large text: whole words in reading order, each row filled from the
- * right and justified by its spaces, every word drawn from its glyphs in the page's font ([QuranFontPage]). Nothing is
- * ever cut: a word is one glyph, and two words whose ink touches on the print stay on one row.
+ * right and justified by its spaces, every word drawn as the page draws it: from its glyphs in the page's font
+ * ([QuranFontPage]), or from its drawings in the vector book. Nothing is ever cut: a word is one unit, and two words
+ * whose ink touches on the print stay on one row.
  *
- * Measures are in scan pixels, the page's own; the caller scales them to the screen.
+ * Measures are in the page's own frame ([QuranRowsPage]); the caller scales them to the screen.
  */
 internal class QuranReflow(val rows: List<QuranReflowRow>, val height: Float)
+
+/** A page as the rows take it: its units in its own frame, [width] by [height]. */
+interface QuranRowsPage {
+    val width: Int
+    val height: Int
+
+    /** In reading order: headings and basmalas before the lines under them. */
+    val units: List<QuranRowUnit>
+
+    /** Where the words of printed line [line] sit, down the frame; null for none. */
+    fun baseline(line: Int): Float?
+}
+
+/** One printed unit of a page, as the rows take it: its box in the page's frame. */
+interface QuranRowUnit {
+    val kind: QuranUnitKind
+    val surah: Int
+    /** The verse; 0 for a basmala and a heading. */
+    val ayah: Int
+    /** The printed line; -1 for a heading and its basmala. */
+    val line: Int
+    /** Its last letters touch the next word's on the print: the two stay on one row. */
+    val tied: Boolean
+    val left: Int
+    val top: Int
+    val right: Int
+    val bottom: Int
+    /** It has ink to draw: an empty unit takes no place in the rows. */
+    val drawn: Boolean
+}
+
+/**
+ * The rows' measures are given in a scan's pixels (1830 a page's width): one of them in [this] page's frame. The scan
+ * and its font page are 1, the vector page (2 pixels a page px, 6608 wide) about 3.6.
+ */
+internal val QuranRowsPage.scanPixel: Float get() = width / 1830f
 
 /** One row: its units from right to left, [baseline] down from the top of the layout. */
 internal class QuranReflowRow(val baseline: Float, val top: Float, val bottom: Float, val placed: List<QuranReflowPlaced>)
@@ -21,17 +58,18 @@ internal class QuranReflowPlaced(val unit: Int, val dx: Float, val dy: Float, va
 
 /**
  * [width]: the row's width; [gap]: the space between two words, as printed; [lineGap]: the space between rows beyond
- * their ink. A row is justified when its spaces need not grow past [maxStretch] times [gap]; otherwise, and on the
- * last row of a run (before a heading or at the page's end), its words keep [gap] and start at the right.
+ * their ink; both in a scan's pixels ([scanPixel]). A row is justified when its spaces need not grow past [maxStretch]
+ * times [gap]; otherwise, and on the last row of a run (before a heading or at the page's end), its words keep [gap]
+ * and start at the right.
  */
 internal fun quranReflow(
-    page: QuranFontPage,
+    page: QuranRowsPage,
     width: Float,
-    gap: Float = 18f,
-    lineGap: Float = 26f,
+    gap: Float = 18f * page.scanPixel,
+    lineGap: Float = 26f * page.scanPixel,
     maxStretch: Float = 3f,
 ): QuranReflow {
-    val units = page.units.withIndex().filter { (_, u) -> !u.draw.isEmpty }
+    val units = page.units.withIndex().filter { (_, u) -> u.drawn }
     // Clusters: a unit with the units tied to it, which never part. A rosette, and the sajda sign after it, end their
     // verse: they never start a row, staying with what precedes them on their printed line.
     val clusters = mutableListOf<MutableList<Int>>()
@@ -51,7 +89,7 @@ internal fun quranReflow(
     fun isBlock(c: List<Int>) = page.units[c.first()].kind.let { it == QuranUnitKind.Heading || it == QuranUnitKind.Basmala }
     fun baselineOf(i: Int): Float {
         val u = page.units[i]
-        return if (u.line >= 0 && u.line < page.baselines.size) page.baselines[u.line].toFloat() else u.bottom.toFloat()
+        return (if (u.line >= 0) page.baseline(u.line) else null) ?: u.bottom.toFloat()
     }
 
     val rows = mutableListOf<QuranReflowRow>()
@@ -126,20 +164,20 @@ internal fun quranReflow(
 }
 
 /** Where a placed unit's ink lies across its row: from its left edge to its right. */
-internal fun QuranReflowPlaced.span(page: QuranFontPage): ClosedFloatingPointRange<Float> {
+internal fun QuranReflowPlaced.span(page: QuranRowsPage): ClosedFloatingPointRange<Float> {
     val u = page.units[unit]
     val right = u.right + dx
     return right - (u.right - u.left) * scale..right
 }
 
 /** How far [x] across the row is from a placed unit's ink: 0 inside it. */
-internal fun QuranReflowPlaced.distanceTo(page: QuranFontPage, x: Float): Float =
+internal fun QuranReflowPlaced.distanceTo(page: QuranRowsPage, x: Float): Float =
     span(page).let { maxOf(it.start - x, 0f, x - it.endInclusive) }
 
-private fun QuranFontUnit.verse() = QuranVerseReference(surah, ayah)
+private fun QuranRowUnit.verse() = QuranVerseReference(surah, ayah)
 
 /** A verse's end, which «مراجعة» leaves in view: its number, a rosette, and the sajda sign after it. */
-private val QuranFontUnit.isNumber get() = kind == QuranUnitKind.Rosette || kind == QuranUnitKind.Sajda
+private val QuranRowUnit.isNumber get() = kind == QuranUnitKind.Rosette || kind == QuranUnitKind.Sajda
 
 /**
  * «مراجعة»: a cover on a row, from [left] to [right] across it, over side-by-side words of covered verses; [asked]: of
@@ -153,10 +191,10 @@ internal class QuranRowCover(val left: Float, val right: Float, val asked: Boole
  * end the verses are never covered.
  */
 internal fun QuranReflowRow.covers(
-    page: QuranFontPage,
+    page: QuranRowsPage,
     hidden: Set<QuranVerseReference>,
     asked: Set<QuranVerseReference>,
-    pad: Float = 8f,
+    pad: Float = 8f * page.scanPixel,
 ): List<QuranRowCover> {
     if (hidden.isEmpty()) return emptyList()
     fun covered(k: Int) = page.units[placed[k].unit].let { it.kind == QuranUnitKind.Word && it.verse() in hidden }
@@ -180,21 +218,21 @@ internal fun QuranReflowRow.covers(
 }
 
 /** The verses whose words a piece of the row from [left] to [right] goes over. */
-internal fun QuranReflowRow.versesUnder(page: QuranFontPage, left: Float, right: Float): Set<QuranVerseReference> =
+internal fun QuranReflowRow.versesUnder(page: QuranRowsPage, left: Float, right: Float): Set<QuranVerseReference> =
     placed.filter { p -> page.units[p.unit].kind == QuranUnitKind.Word && p.span(page).let { it.start < right && it.endInclusive > left } }
         .mapTo(HashSet()) { page.units[it.unit].verse() }
 
 /** The verse whose number is at [x] across the row, within [slop]: its rosette, or the sajda sign after it. */
-internal fun QuranReflowRow.numberAt(page: QuranFontPage, x: Float, slop: Float): QuranVerseReference? =
+internal fun QuranReflowRow.numberAt(page: QuranRowsPage, x: Float, slop: Float): QuranVerseReference? =
     placed.filter { page.units[it.unit].isNumber }.minByOrNull { it.distanceTo(page, x) }
         ?.takeIf { it.distanceTo(page, x) <= slop }?.let { page.units[it.unit].verse() }
 
 /** A verse's text within [reach] of [x] across the row: a word or a verse's number, where the eraser erases. */
-internal fun QuranReflowRow.hasTextNear(page: QuranFontPage, x: Float, reach: Float): Boolean =
+internal fun QuranReflowRow.hasTextNear(page: QuranRowsPage, x: Float, reach: Float): Boolean =
     placed.any { p -> page.units[p.unit].let { it.kind == QuranUnitKind.Word || it.isNumber } && p.distanceTo(page, x) <= reach }
 
 /** The rows holding a unit whose middle lies in one of [rects], each coordinate of the page from 0 to 1, in order. */
-internal fun QuranReflow.rowsIn(page: QuranFontPage, rects: List<QuranHighlightRect>): List<Int> =
+internal fun QuranReflow.rowsIn(page: QuranRowsPage, rects: List<QuranHighlightRect>): List<Int> =
     if (rects.isEmpty()) emptyList()
     else rows.indices.filter { r ->
         rows[r].placed.any { p ->
@@ -206,7 +244,7 @@ internal fun QuranReflow.rowsIn(page: QuranFontPage, rects: List<QuranHighlightR
     }
 
 /** The verses whose words each row holds, words of [hidden] verses left out: what a reader reads on it. */
-internal fun QuranReflow.rowVerses(page: QuranFontPage, hidden: Set<QuranVerseReference> = emptySet()): List<Set<QuranVerseReference>> =
+internal fun QuranReflow.rowVerses(page: QuranRowsPage, hidden: Set<QuranVerseReference> = emptySet()): List<Set<QuranVerseReference>> =
     rows.map { row ->
         row.placed.map { page.units[it.unit] }.filter { it.kind == QuranUnitKind.Word }.mapTo(HashSet()) { it.verse() } - hidden
     }

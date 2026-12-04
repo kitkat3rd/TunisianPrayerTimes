@@ -18,12 +18,21 @@ private val scans = object : LruCache<String, Pair<QuranAssetSource, QuranPageAr
         value.second.image.asAndroidBitmap().allocationByteCount
 }
 
-/** Memory only: the last page can be drawn in the first frame of a return to the Quran tab. */
-internal fun cachedQuranPageArt(assetPath: String): QuranPageArt? =
-    cachedQuranFontPage(assetPath) ?: scans.get(assetPath)?.second
+/**
+ * Memory only: the last page can be drawn in the first frame of a return to the Quran tab. Once the vector book is read,
+ * only its pages: a page of the book's type or a scan would show for a moment, then the vector page in its place.
+ * [frameless]: the vector page without its frame ([loadQuranVectorPage]).
+ */
+internal fun cachedQuranPageArt(assetPath: String, frameless: Boolean = false): QuranPageArt? =
+    cachedQuranVectorPage(assetPath, frameless)
+        ?: if (quranVectorBookRead()) null else cachedQuranFontPage(assetPath) ?: scans.get(assetPath)?.second
 
-/** IO thread. Recheck the asset's source so removing or replacing a pack invalidates its cached scan. */
-internal fun loadQuranPageArt(context: Context, assetPath: String): QuranPageArt? {
+/**
+ * IO thread. The page from the vector book, else in the book's type, else its scan. Recheck the asset's source so
+ * removing or replacing a pack invalidates its cached scan. [frameless]: the vector page without its frame.
+ */
+internal fun loadQuranPageArt(context: Context, assetPath: String, frameless: Boolean = false): QuranPageArt? {
+    loadQuranVectorPage(context, assetPath, frameless)?.let { return it }
     loadQuranFontPage(context, assetPath)?.let { return it }
     val source = QuranAssets.resolve(context, assetPath)
     if (source == null) {

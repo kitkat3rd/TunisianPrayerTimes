@@ -143,6 +143,14 @@ android {
         sourceSets.getByName("debug").assets.srcDir(file(folder))
     }
 
+    // The mushaf drawn from the vector book (VECTOR_BOOK_APP_PLAN_2026-12-03.md), for trying it on a phone before it has
+    // a pack of its own: -PquranVector=<folder holding quran/vector: shared.mv3s and pages/page_NNN.mvp3, each page
+    // named after its scan> bundles it into a debug build. The files are range-coded: stored as they are.
+    (project.findProperty("quranVector") as String?)?.let { folder ->
+        sourceSets.getByName("debug").assets.srcDir(file(folder))
+        androidResources.noCompress += listOf("mvp3", "mv3s")
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

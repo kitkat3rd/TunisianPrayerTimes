@@ -3,6 +3,7 @@ package com.tunisianprayertimes.ui
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -60,7 +62,10 @@ import com.tunisianprayertimes.quran.QuranFontDraw
 import com.tunisianprayertimes.quran.QuranFontPage
 import com.tunisianprayertimes.quran.QuranHighlightRect
 import com.tunisianprayertimes.quran.QuranReflowPlaced
+import com.tunisianprayertimes.quran.QuranRowsPage
 import com.tunisianprayertimes.quran.QuranRowsSeen
+import com.tunisianprayertimes.quran.scanPixel
+import com.tunisianprayertimes.quran.vector.VectorRowsPage
 import com.tunisianprayertimes.quran.QuranUnitKind
 import com.tunisianprayertimes.quran.QuranVerseReference
 import com.tunisianprayertimes.quran.assets.QuranAssetSource
@@ -75,18 +80,30 @@ import com.tunisianprayertimes.quran.rowVerses
 import com.tunisianprayertimes.quran.rowsIn
 import com.tunisianprayertimes.quran.span
 import com.tunisianprayertimes.quran.versesUnder
+import com.tunisianprayertimes.quran.vector.VectorBookArt
+import com.tunisianprayertimes.quran.vector.VectorPainter
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** What a mushaf page shows: the scan, or the page set in its own font ([QuranFontPage]). */
+/**
+ * What a mushaf page shows: the scan, the page set in its own font ([QuranFontPage]), or the printed page drawn from
+ * the vector book ([VectorPainter]).
+ */
 internal sealed interface QuranPageArt {
-    /** The scan's size in pixels: both have it, so a rectangle of the scan lands on either. */
+    /**
+     * The page's frame in pixels. The scan's size for the scan and the font page, so a rectangle of the scan lands on
+     * either; the vector page's own frame (its page px) for a vector page.
+     */
     val width: Int
     val height: Int
 
@@ -95,17 +112,11 @@ internal sealed interface QuranPageArt {
         override val height get() = image.height
     }
 
-    class Font(val page: QuranFontPage, val book: QuranBookArt) : QuranPageArt {
-        override val width get() = page.width
-        override val height get() = page.height
-
-        /** A paint for each of the book's fonts, drawn in scan pixels: the print's size. One set per thread. */
-        fun paints(): Array<Paint> = book.paints(page.textSize)
-
-        /**
-         * The page drawn once into a bitmap of its size on screen, for page turns and a cover's fade, made off the main
-         * thread ([rasterize]); a zoom draws the part in view again from the glyphs ([render]).
-         */
+    /**
+     * A page drawn from data, the book's type or its vectors: drawn once into a bitmap of its size on screen, for page
+     * turns and a cover's fade, made off the main thread ([rasterize]); a zoom draws the part in view again ([render]).
+     */
+    sealed class Drawn : QuranPageArt {
         @Volatile private var raster: Pair<IntSize, ImageBitmap>? = null
 
         /**
@@ -120,30 +131,58 @@ internal sealed interface QuranPageArt {
         /** The bitmap made last, whatever its size: drawn stretched while the one of the page's size is being made. */
         fun anyRaster(): ImageBitmap? = raster?.second
 
+        /** A first bitmap, before any is made: the page from another of its forms ([QuranVectorCrop]), shown meanwhile. */
+        fun seed(image: ImageBitmap) = synchronized(this) { if (raster == null) raster = IntSize(image.width, image.height) to image }
+
+        /** Held while a bitmap is made: two views of one page asking for the same size at once draw it once. */
+        private val rasterizing = Any()
+
         fun rasterize(size: IntSize): ImageBitmap {
             rasterAt(size)?.let { return it }
             wanted = size
-            val bitmap = android.graphics.Bitmap.createBitmap(size.width, size.height, android.graphics.Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(bitmap)
-            canvas.drawColor(android.graphics.Color.WHITE)
-            draw(canvas, Offset.Zero, size.width / width.toFloat())
-            val image = bitmap.asImageBitmap()
-            synchronized(this) { if (wanted == size || raster == null) raster = size to image }
-            return image
+            synchronized(rasterizing) {
+                rasterAt(size)?.let { return it }
+                val t0 = SystemClock.elapsedRealtime()
+                val bitmap = android.graphics.Bitmap.createBitmap(size.width, size.height, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                draw(canvas, Offset.Zero, size.width / width.toFloat())
+                val image = bitmap.asImageBitmap()
+                synchronized(this) { if (wanted == size || raster == null) raster = size to image }
+                timed("page drawn ${size.width} x ${size.height}", t0)
+                return image
+            }
         }
 
-        /** The part [region] of the page (scan pixels) drawn into a bitmap of [size]: the sharp view of a zoom. */
+        /** The part [region] of the page (pixels of its frame) drawn into a bitmap of [size]: the sharp view of a zoom. */
         fun render(region: Rect, size: IntSize): ImageBitmap {
+            val t0 = SystemClock.elapsedRealtime()
             val bitmap = android.graphics.Bitmap.createBitmap(size.width, size.height, android.graphics.Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(bitmap)
             canvas.drawColor(android.graphics.Color.WHITE)
             val k = size.width / region.width
             draw(canvas, Offset(-region.left * k, -region.top * k), k)
+            timed("part drawn ${size.width} x ${size.height} at %.2f px a pixel".format(java.util.Locale.ROOT, k), t0)
             return bitmap.asImageBitmap()
         }
 
-        /** Draws the page with its top left at [origin], [scale] screen pixels to a scan pixel. Any thread. */
-        fun draw(canvas: android.graphics.Canvas, origin: Offset, scale: Float, alpha: Float = 1f) {
+        /** Draws the page with its top left at [origin], [scale] screen pixels to a pixel of its frame. Any thread. */
+        abstract fun draw(canvas: android.graphics.Canvas, origin: Offset, scale: Float, alpha: Float = 1f)
+
+        /** How long a vector page took ([quranVectorTimed]). */
+        protected fun timed(what: String, t0: Long) {
+            if (this is Vector && quranVectorTimed()) Log.d(QuranVectorLog, "$name: $what in ${SystemClock.elapsedRealtime() - t0} ms")
+        }
+    }
+
+    class Font(val page: QuranFontPage, val book: QuranBookArt) : Drawn() {
+        override val width get() = page.width
+        override val height get() = page.height
+
+        /** A paint for each of the book's fonts, drawn in scan pixels: the print's size. One set per thread. */
+        fun paints(): Array<Paint> = book.paints(page.textSize)
+
+        override fun draw(canvas: android.graphics.Canvas, origin: Offset, scale: Float, alpha: Float) {
             val paints = paints()
             val a = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
             canvas.save()
@@ -154,7 +193,122 @@ internal sealed interface QuranPageArt {
             canvas.restore()
         }
     }
+
+    /**
+     * The printed page drawn from the vector book ([book], the shared drawings), in its own frame: its page px, half
+     * its raster's pixels. Never drawn on the main thread: a page is thousands of curves.
+     *
+     * [crop]: the page without its frame, header and number, only the part of it that holds its text ([QuranVectorCrop],
+     * from 0 to 1 of the page), its frame being that part: drawn to the view's width, the text fills it.
+     */
+    class Vector private constructor(
+        val painter: VectorPainter,
+        val book: VectorBookArt,
+        val crop: QuranHighlightRect?,
+        private val units: Units,
+        /** For the timing log: the page's scan path, and the form without the frame. */
+        val name: String,
+    ) : Drawn() {
+        constructor(painter: VectorPainter, book: VectorBookArt, crop: QuranHighlightRect? = null, name: String = "") :
+            this(painter, book, crop, Units(), if (crop == null) name else "$name#frameless")
+
+        /** The page's units for large text, shared by its forms with and without its frame. */
+        private class Units {
+            @Volatile var rows: QuranVectorRowsArt? = null
+        }
+
+        private val pageWidth = painter.page.head.w / 2f
+        private val pageHeight = painter.page.head.h / 2f
+        private val left = (crop?.left ?: 0f) * pageWidth
+        private val top = (crop?.top ?: 0f) * pageHeight
+        override val width = (((crop?.right ?: 1f) - (crop?.left ?: 0f)) * pageWidth).roundToInt()
+        override val height = (((crop?.bottom ?: 1f) - (crop?.top ?: 0f)) * pageHeight).roundToInt()
+
+        /** The page's units for large text, made once for both forms ([QuranVectorRowsArt]). */
+        var rows: QuranVectorRowsArt?
+            get() = units.rows
+            set(value) { units.rows = value }
+
+        /** The same page in another form ([crop]): its drawings and its units shared, its bitmap its own. */
+        fun withCrop(crop: QuranHighlightRect?): Vector =
+            Vector(painter, book, crop, units, name.removeSuffix("#frameless").let { if (crop == null) it else "$it#frameless" })
+
+        override fun draw(canvas: android.graphics.Canvas, origin: Offset, scale: Float, alpha: Float) {
+            val view = android.graphics.Matrix().apply {
+                setScale(scale / 2f, scale / 2f)
+                postTranslate(origin.x - left * scale, origin.y - top * scale)
+            }
+            // Only the drawings that reach the canvas's clip, in the raster's pixels: a zoom draws a small part.
+            val clip = android.graphics.Rect()
+            val visible = if (!canvas.getClipBounds(clip)) null else android.graphics.RectF(clip).also { r ->
+                android.graphics.Matrix().also { view.invert(it) }.mapRect(r)
+                r.inset(-8f, -8f)
+            }
+            val a = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
+            if (a < 255) canvas.saveLayerAlpha(null, a)
+            painter.draw(canvas, view, visible, frame = crop == null)
+            if (a < 255) canvas.restore()
+        }
+    }
 }
+
+/**
+ * The part of a vector page that holds its text, from 0 to 1 of the page: its lines and headings on every page of the
+ * book (measured by vector_mvp3 places: the text's ink from 0.0676 to 0.9315 across, 0.0568 to 0.9457 down), with a
+ * little paper round it. The same on every page, so that the text keeps its size from page to page.
+ */
+internal val QuranVectorCrop = QuranHighlightRect(0.062f, 0.052f, 0.938f, 0.95f)
+
+/**
+ * Inside the vector page's frame, from 0 to 1 of the page: within the four rules round the text, which the crop
+ * ([QuranVectorCrop]) still takes in. The frame is the same on every page measured (4, 100, 502 and 597, with
+ * vector_mvp3 rowdark and coldark): its rules end at 474 across and 594 down and start again at 6135 and 9621, of the
+ * page's 6608 x 10214 pixels. The text of those pages lies 19 pixels or more inside them (page 100's last line).
+ */
+internal val QuranVectorFrameInside = QuranHighlightRect(475f / 6608f, 595f / 10214f, 6135f / 6608f, 9621f / 10214f)
+
+/** The size of the text on the vector page without its frame ([QuranVectorCrop]), the printed page being 1. */
+internal val QuranFramelessScale = 1f / (QuranVectorCrop.right - QuranVectorCrop.left)
+
+/**
+ * The sizes the zoom offers with the vector book: the printed page, the page without its frame (its text filling the
+ * width), then rows of its words, larger and larger.
+ */
+internal val QuranVectorTextScales = listOf(1f, QuranFramelessScale, 1.4f, 1.7f, 2f, 2.5f, 3f)
+
+/** A page whose words go into rows: its units ([page]) and how one is drawn. */
+internal interface QuranRowsArt {
+    val page: QuranRowsPage
+
+    /** Draws unit [index] where the page has it, in the page's frame. */
+    fun drawUnit(canvas: android.graphics.Canvas, index: Int)
+}
+
+/** The font page's units, each from its glyphs. */
+internal class QuranFontRowsArt(private val art: QuranPageArt.Font) : QuranRowsArt {
+    override val page: QuranRowsPage get() = art.page
+    private val paints = art.paints()
+
+    override fun drawUnit(canvas: android.graphics.Canvas, index: Int) =
+        drawGlyphs(canvas, art.page.units[index].draw, paints, art.book.plates)
+}
+
+/** The vector page's units ([vectorRowsPage]), each from its drawings. */
+internal class QuranVectorRowsArt(private val painter: VectorPainter, val rows: VectorRowsPage) : QuranRowsArt {
+    override val page: QuranRowsPage get() = rows
+
+    override fun drawUnit(canvas: android.graphics.Canvas, index: Int) = painter.drawUnit(canvas, rows.units[index].draws)
+}
+
+/** The log tag of the vector pages' timings. */
+internal const val QuranVectorLog = "QuranVector"
+
+/**
+ * Whether the vector pages log their timings (reading, drawing), for the spike's numbers
+ * (VECTOR_BOOK_APP_PLAN_2026-12-03.md, step 1): only when asked, `adb shell setprop log.tag.QuranVector DEBUG`, so that a
+ * build timed as a release is (not debuggable) logs them too.
+ */
+internal fun quranVectorTimed(): Boolean = Log.isLoggable(QuranVectorLog, Log.DEBUG)
 
 /** The book's fonts, read once, and its plates ([QuranFontBook]). */
 internal class QuranBookArt(val book: QuranFontBook, private val typefaces: List<Typeface>) {
@@ -196,10 +350,11 @@ private fun drawGlyphs(canvas: android.graphics.Canvas, d: QuranFontDraw, paints
 internal fun DrawScope.drawQuranArt(art: QuranPageArt, dstOffset: IntOffset, dstSize: IntSize, alpha: Float = 1f) {
     when (art) {
         is QuranPageArt.Scan -> drawImage(art.image, dstOffset = dstOffset, dstSize = dstSize, alpha = alpha)
-        is QuranPageArt.Font -> {
-            val raster = art.rasterAt(dstSize)
+        is QuranPageArt.Drawn -> {
+            // A vector page is never drawn here, on the main thread: its bitmap of another size, stretched, meanwhile.
+            val raster = art.rasterAt(dstSize) ?: (art as? QuranPageArt.Vector)?.anyRaster()
             if (raster != null) drawImage(raster, dstOffset = dstOffset, dstSize = dstSize, alpha = alpha)
-            else drawIntoCanvas { canvas ->
+            else if (art is QuranPageArt.Font) drawIntoCanvas { canvas ->
                 art.draw(canvas.nativeCanvas, Offset(dstOffset.x.toFloat(), dstOffset.y.toFloat()), dstSize.width / art.width.toFloat(), alpha)
             }
         }
@@ -214,24 +369,53 @@ internal fun quranFitted(art: QuranPageArt, box: Size): Pair<IntOffset, IntSize>
 }
 
 /**
- * The page in its font, fitted into its box: from a bitmap of its size on screen, and once a zoom has settled
- * ([zoomed], [moved] giving where it is now) the part in view drawn again sharp from the glyphs, kept in [detail] for
- * what is drawn over the page too (the eraser's pieces). [onShown]: the page is on screen, from its bitmap.
+ * The vector pages in front being drawn now, and the page in front until its bitmap is drawn ([rememberQuranFrontHold]).
+ * Vector pages are drawn one at a time ([VectorDrawLock]): the pages beside the one in front wait for it, so that it is
+ * not drawn third.
+ */
+private val QuranFrontDraws = MutableStateFlow(0)
+
+/**
+ * The page in front holds back the vector pages beside it from the moment it is laid out, before its file is read,
+ * until its bitmap is drawn: their files, read sooner, no longer take the drawing before it. [holds]: the page is in
+ * front and is drawn from a bitmap (not a scan, not in rows, not failed). Returns what its QuranFontCanvas calls once
+ * its bitmap is drawn (onDrawn).
+ */
+@Composable
+internal fun rememberQuranFrontHold(page: String, frameless: Boolean, holds: Boolean): () -> Unit {
+    var drawn by remember(page, frameless) { mutableStateOf(false) }
+    val holding = holds && !drawn
+    DisposableEffect(holding) {
+        if (holding) QuranFrontDraws.update { it + 1 }
+        onDispose { if (holding) QuranFrontDraws.update { it - 1 } }
+    }
+    return remember(page, frameless) { { drawn = true } }
+}
+
+/**
+ * The page in its font or in vectors, fitted into its box: from a bitmap of its size on screen, and once a zoom has
+ * settled ([zoomed], [moved] giving where it is now) the part in view drawn again sharp from the glyphs or the curves,
+ * kept in [detail] for what is drawn over the page too (the eraser's pieces). [onShown]: the page is on screen, from its
+ * bitmap. [front]: the page in front; a vector page beside it is drawn after it. [onDrawn]: its bitmap at its size is
+ * made ([rememberQuranFrontHold]).
  */
 @Composable
 internal fun QuranFontCanvas(
-    art: QuranPageArt.Font,
+    art: QuranPageArt.Drawn,
     label: String,
     zoomed: Boolean,
     moved: () -> Any,
     detail: MutableState<Pair<Rect, ImageBitmap>?>,
     onShown: () -> Unit,
+    front: Boolean = true,
+    onDrawn: () -> Unit = {},
 ) {
     var box by remember(art) { mutableStateOf(Size.Zero) }
     var rasterReady by remember(art) { mutableIntStateOf(0) }
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val currentOnShown by rememberUpdatedState(onShown)
-    LaunchedEffect(art, box) {
+    val currentOnDrawn by rememberUpdatedState(onDrawn)
+    LaunchedEffect(art, box, front) {
         if (box.width <= 0f) return@LaunchedEffect
         val (_, drawn) = quranFitted(art, box)
         if (art.rasterAt(drawn) == null) {
@@ -241,10 +425,22 @@ internal fun QuranFontCanvas(
                 currentOnShown()
                 delay(QuranRasterSettleMs)
             }
-            withContext(Dispatchers.Default) { art.rasterize(drawn) }
+            val first = front && art is QuranPageArt.Vector
+            if (art is QuranPageArt.Vector && !front) {
+                // The page in front, laid out in the same frame, says it is drawing first.
+                yield()
+                QuranFrontDraws.first { it == 0 }
+            }
+            if (first) QuranFrontDraws.update { it + 1 }
+            try {
+                withContext(Dispatchers.Default) { art.rasterize(drawn) }
+            } finally {
+                if (first) QuranFrontDraws.update { it - 1 }
+            }
             rasterReady++
         }
         currentOnShown()
+        currentOnDrawn()
     }
     LaunchedEffect(art, zoomed) {
         if (!zoomed) { detail.value = null; return@LaunchedEffect }
@@ -383,7 +579,7 @@ internal fun quranTextScale(chosen: Float?): Float {
  */
 @Composable
 internal fun QuranReflowView(
-    art: QuranPageArt.Font,
+    art: QuranRowsArt,
     label: String,
     active: Boolean,
     /** The pager rests on this page. Neither this nor [active], the page is off the screen: its rows go back to the top. */
@@ -442,11 +638,12 @@ internal fun QuranReflowView(
         val widthPx = constraints.maxWidth.toFloat()
         val margin = with(density) { 14.dp.toPx() }
         val rowPad = with(density) { 5.dp.toPx() }
-        // Screen pixels to a scan pixel: the page fitted to the width, enlarged.
-        val k = widthPx / art.width * magnification
         val page = art.page
+        // Screen pixels to a pixel of the page's frame: the page fitted to the width, enlarged.
+        val k = widthPx / page.width * magnification
         val reflow = remember(art, widthPx, magnification) { quranReflow(page, (widthPx - 2 * margin) / k) }
-        val paints = remember(art) { art.paints() }
+        /** How far from a unit's ink, in the page's frame, a touch on a row still reaches it. */
+        val rowReach = QuranRowReach * page.scanPixel
         // The verses the page's rectangles cover, read off the words they hold; a unit is coloured by its own verse:
         // a rosette and a sajda sign with the verse they end, a hizb ring never (it starts an eighth, not a verse).
         fun versesIn(rects: List<QuranHighlightRect>): Set<QuranVerseReference> = if (rects.isEmpty()) emptySet()
@@ -587,7 +784,7 @@ internal fun QuranReflowView(
         }
         /** «مراجعة»: the piece of [row] at [x] a finger wide; null off its text. */
         fun erasedAt(row: Int, x: Float, at: Long): QuranRowErased? =
-            if (reflow.rows[row].hasTextNear(page, x, QuranRowReach)) QuranRowErased(row, x - reach, x + reach, at) else null
+            if (reflow.rows[row].hasTextNear(page, x, rowReach)) QuranRowErased(row, x - reach, x + reach, at) else null
         fun report(piece: QuranRowErased) {
             reflow.rows[piece.row].versesUnder(page, piece.left, piece.right).takeIf { it.isNotEmpty() }?.let { currentOnErased(it) }
         }
@@ -683,7 +880,7 @@ internal fun QuranReflowView(
                                     if (piece != null) addErased(piece) else currentOnTap(numbered)
                                     return@detectTapGestures
                                 }
-                                val hit = row.placed.minByOrNull { it.distanceTo(page, x) }?.takeIf { it.distanceTo(page, x) < QuranRowReach }
+                                val hit = row.placed.minByOrNull { it.distanceTo(page, x) }?.takeIf { it.distanceTo(page, x) < rowReach }
                                 val u = hit?.let { page.units[it.unit] }
                                 when (u?.kind) {
                                     null, QuranUnitKind.Basmala -> currentOnTap(null)
@@ -733,6 +930,9 @@ internal fun QuranReflowView(
                     val now = if (pieces.isEmpty()) 0L else eraseClock.longValue
                     val outline = 1.dp.toPx() / k
                     val corner = 3.dp.toPx() / k
+                    // A verse's colour reaches a little past its words' ink, rounded (8 and 6 of a scan's pixels).
+                    val tintPad = 8f * page.scanPixel
+                    val tintCorner = 6f * page.scanPixel
                     drawIntoCanvas { c ->
                         val canvas = c.nativeCanvas
                         canvas.save()
@@ -766,7 +966,7 @@ internal fun QuranReflowView(
                                         l = minOf(l, span.start)
                                     }
                                     tintPaint.color = tint.toArgb()
-                                    canvas.drawRoundRect(l - 8f, row.top - rowPad / k, r + 8f, row.bottom + rowPad / k, 6f, 6f, tintPaint)
+                                    canvas.drawRoundRect(l - tintPad, row.top - rowPad / k, r + tintPad, row.bottom + rowPad / k, tintCorner, tintCorner, tintPaint)
                                 }
                                 k0 = k1 + 1
                             }
@@ -778,7 +978,7 @@ internal fun QuranReflowView(
                             canvas.drawRect(cover.left, top, cover.right, bottom, coverPaint)
                         }
                         drawTints()
-                        for (p in row.placed) if (!covered(p.unit)) drawUnit(canvas, page, p, paints, art.book.plates)
+                        for (p in row.placed) if (!covered(p.unit)) drawUnit(canvas, art, p)
                         // Where the finger erased: the row as it is uncovered, clear until the piece's time is up, then
                         // fading back. The piece under the finger waits for it to leave. The clear pieces are drawn
                         // together, through one clip (not smoothed, as the covers), a fading one at its own alpha.
@@ -800,7 +1000,7 @@ internal fun QuranReflowView(
                             // Only the covered words the clip reaches: a piece is a word or two of the row.
                             for (p in row.placed) {
                                 if (covered(p.unit) && p.span(page).let { it.start < bounds.right && it.endInclusive > bounds.left }) {
-                                    drawUnit(canvas, page, p, paints, art.book.plates)
+                                    drawUnit(canvas, art, p)
                                 }
                             }
                             if (alpha < 1f) canvas.restore()
@@ -835,7 +1035,7 @@ private const val QuranRasterSettleMs = 120L
 /** «مراجعة»: a piece of a row the finger has erased, from [left] to [right] across it, from [at] on (as QuranErased). */
 private class QuranRowErased(val row: Int, val left: Float, val right: Float, val at: Long)
 
-/** How far from a unit's ink, in scan pixels, a touch on a row still reaches it. */
+/** How far from a unit's ink, in a scan's pixels, a touch on a row still reaches it. */
 private const val QuranRowReach = 30f
 
 /** How often the rows in view are looked at, to add up their time. */
@@ -852,13 +1052,13 @@ private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = QuranHifzViolet.copy(alpha = 0.8f).toArgb()
 }
 
-/** One placed unit: its glyphs scaled about its top right corner when shrunk, then moved (see [QuranReflowPlaced]). */
-private fun drawUnit(canvas: android.graphics.Canvas, page: QuranFontPage, p: QuranReflowPlaced, paints: Array<Paint>, plates: List<QuranFontDraw>) {
-    val u = page.units[p.unit]
+/** One placed unit: drawn as its page draws it, scaled about its top right corner when shrunk, then moved (see [QuranReflowPlaced]). */
+private fun drawUnit(canvas: android.graphics.Canvas, art: QuranRowsArt, p: QuranReflowPlaced) {
+    val u = art.page.units[p.unit]
     canvas.save()
     canvas.translate(u.right + p.dx, u.top + p.dy)
     canvas.scale(p.scale, p.scale)
     canvas.translate(-u.right.toFloat(), -u.top.toFloat())
-    drawGlyphs(canvas, u.draw, paints, plates)
+    art.drawUnit(canvas, p.unit)
     canvas.restore()
 }
