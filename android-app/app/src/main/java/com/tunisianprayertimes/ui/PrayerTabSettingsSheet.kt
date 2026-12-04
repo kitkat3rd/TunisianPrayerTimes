@@ -205,7 +205,7 @@ internal fun PrayerTabSettingsSheet(
                         onPauseOrDispose { }
                     }
 
-                    PrayerSettingsGroup(title = stringResource(R.string.prayer_settings_sound_group)) {
+                    PrayerSettingsGroup {
                         PrayerSettingsSwitch(
                             title = stringResource(R.string.auto_silence),
                             summary = access.silenceStatus?.let { stringResource(it) },
@@ -237,10 +237,6 @@ internal fun PrayerTabSettingsSheet(
                             onClick = onOpenManualSilence,
                         )
                         PrayerSettingsDivider()
-                        PrayerSettingsLink(title = stringResource(R.string.mr_feedback), onClick = {
-                            context.startActivity(Intent(context, com.tunisianprayertimes.mosque.MosqueFeedbackActivity::class.java))
-                        })
-                        PrayerSettingsDivider()
                         PrayerSettingsSwitch(
                             title = stringResource(R.string.call_end_vibration_title),
                             summary = if (!access.hasPhoneState && !callEndVibrationEnabled) {
@@ -265,7 +261,7 @@ internal fun PrayerTabSettingsSheet(
                             onClick = { context.startActivity(Intent(context, AdhanSettingsActivity::class.java)) },
                         )
                     }
-                    PrayerSettingsGroup(title = stringResource(R.string.prayer_settings_location_group)) {
+                    PrayerSettingsGroup {
                         PrayerSettingsSwitch(
                             title = stringResource(R.string.auto_location_title),
                             checked = autoLocationEnabled,

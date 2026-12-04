@@ -298,7 +298,8 @@ fun QuranScreen(
     // A later visit in the same process finds everything already read.
     var pages by remember { mutableStateOf(QuranRepository.loadedPages()) }
     var catalog by remember { mutableStateOf(QuranRepository.loaded()) }
-    var highlights by remember { mutableStateOf(QuranHighlightRepository.loaded()) }
+    // The places go with the pages: read again by the repository when the vector book arrives or goes.
+    val highlights by QuranHighlightRepository.places.collectAsStateWithLifecycle()
     var divisions by remember { mutableStateOf(QuranDivisionsRepository.loaded()) }
     var failed by remember { mutableStateOf(false) }
     var detailsFailed by remember { mutableStateOf(false) }
@@ -342,7 +343,7 @@ fun QuranScreen(
         try {
             coroutineScope {
                 launch { catalog = withContext(Dispatchers.IO) { QuranRepository.load(context) } }
-                launch { highlights = withContext(Dispatchers.IO) { QuranHighlightRepository.load(context) } }
+                launch { withContext(Dispatchers.IO) { QuranHighlightRepository.load(context) } }
                 launch { divisions = withContext(Dispatchers.IO) { runCatching { QuranDivisionsRepository.load(context) }.getOrNull() } }
                 launch(Dispatchers.IO) { QuranAudioController.initialize(context) }
             }
@@ -604,6 +605,10 @@ private fun QuranReader(
     // the page without its frame (QuranFramelessScale). Asked again once the pages arrive.
     val vectorHere by produceState(false, pagesReady) {
         value = withContext(Dispatchers.IO) { runCatching { QuranVectorFiles.complete(context) }.getOrDefault(false) }
+        // The verses' places go with the pages: once the vector book has arrived or gone, the other set is read.
+        if (QuranHighlightRepository.loaded()?.let { it.vector != value } == true) {
+            withContext(Dispatchers.IO) { runCatching { QuranHighlightRepository.load(context) } }
+        }
     }
     val textSizeLabel by rememberUpdatedState(
         if (fontsHere || vectorHere) textScaleChosen?.let { ltr("${(it * 100).roundToInt()}%") } ?: "حسب الهاتف" else null

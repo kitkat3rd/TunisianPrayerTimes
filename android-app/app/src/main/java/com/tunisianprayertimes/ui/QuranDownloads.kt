@@ -43,7 +43,10 @@ internal class QuranMedia(
     val source: QuranPackSource?,
     private val bundled: Set<String>,
     private val metered: () -> Boolean = { false },
-    /** The build carries the book itself: the pages need no pack (a debug build made with -PquranFonts). */
+    /**
+     * The build carries the book or the vector book itself: the pages need no pack (a debug build made with -PquranFonts
+     * or -PquranVector).
+     */
     private val bookBundled: Boolean = false,
     tafsirBooks: List<TafsirBook> = emptyList(),
 ) {
@@ -60,10 +63,10 @@ internal class QuranMedia(
     fun downloaded(pack: QuranPack): Boolean = source != null && pack.name !in bundled && states[pack.name]?.available == true
 
     /**
-     * The pack the reader's pages come from: the book (the mushaf in the print's own type) where the layout has one,
-     * else the page scans.
+     * The pack the reader's pages come from: the vector book (the print drawn in vectors) where the layout has one, else
+     * the book (the mushaf in the print's own type), else the page scans.
      */
-    val pages: QuranPack? get() = layout?.book ?: layout?.pages
+    val pages: QuranPack? get() = layout?.vector ?: layout?.book ?: layout?.pages
 
     private val downloadableBooks = tafsirBooks.associateBy { it.id }
 
@@ -132,7 +135,7 @@ internal fun rememberQuranMedia(): QuranMedia? {
                 val layout = QuranAssets.layout(context)
                 if (layout == null) QuranMedia.Bundled
                 else QuranMedia(layout, QuranAssets.source(context), QuranAssets.bundledPacks(context), { isMeteredNetwork(context) },
-                    QuranAssets.bookBundled(context), TafsirRepository(context).downloadableBooks())
+                    QuranAssets.bookBundled(context) || QuranAssets.vectorBundled(context), TafsirRepository(context).downloadableBooks())
             }.getOrElse { QuranMedia.Bundled }
         }
     }

@@ -31,9 +31,10 @@ data class QuranPack(
 
     /**
      * Pages: the page scans. Book: the mushaf in the print's own type (quran/book: its fonts, plates and page layouts).
-     * Either holds the Quran's pages alone, no appendix. Audio: a recitation's chapters.
+     * Vector: the print drawn in vectors (quran/vector: its shared drawings, one file a page, and the verses' places on
+     * its pages). Each holds the Quran's pages alone, no appendix. Audio: a recitation's chapters.
      */
-    enum class Kind { Pages, Book, Audio, Tafsir }
+    enum class Kind { Pages, Book, Vector, Audio, Tafsir }
 
     enum class Delivery {
         /** Available through Play Asset Delivery on Play installs, and through the CDN when published. */
@@ -58,6 +59,8 @@ class QuranPackLayout(
     val pages: QuranPack? = packs.firstOrNull { it.kind == QuranPack.Kind.Pages }
 
     val book: QuranPack? = packs.firstOrNull { it.kind == QuranPack.Kind.Book }
+
+    val vector: QuranPack? = packs.firstOrNull { it.kind == QuranPack.Kind.Vector }
 
     val tafsirPacks: List<QuranPack> = packs.filter { it.kind == QuranPack.Kind.Tafsir }
 
@@ -120,6 +123,7 @@ class QuranPackLayout(
                     kind = when (val kind = item.getString("kind")) {
                         "pages" -> QuranPack.Kind.Pages
                         "book" -> QuranPack.Kind.Book
+                        "vector" -> QuranPack.Kind.Vector
                         "audio" -> QuranPack.Kind.Audio
                         "tafsir" -> QuranPack.Kind.Tafsir
                         else -> error("Unknown Quran pack kind $kind")
@@ -151,6 +155,9 @@ class QuranPackLayout(
                 }
                 require(pack.kind != QuranPack.Kind.Book || pack.files.all { it.path.startsWith("quran/book/") }) {
                     "Quran pack ${pack.name} holds files that are not the book's"
+                }
+                require(pack.kind != QuranPack.Kind.Vector || pack.files.all { it.path.startsWith("quran/vector/") }) {
+                    "Quran pack ${pack.name} holds files that are not the vector book's"
                 }
                 if (pack.kind == QuranPack.Kind.Tafsir) {
                     val database = pack.files.singleOrNull()

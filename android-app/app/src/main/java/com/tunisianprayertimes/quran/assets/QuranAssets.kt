@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import com.google.android.play.core.assetpacks.AssetPackManagerFactory
+import com.tunisianprayertimes.quran.vector.QuranVectorFiles
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +78,12 @@ object QuranAssets {
      * -PquranFonts does: its pages are then drawn from the app, whatever pack the layout names for them. IO thread.
      */
     fun bookBundled(context: Context): Boolean = isBundled(context, "quran/book/plates.json")
+
+    /**
+     * Whether this build carries the vector book itself, as a debug build made with -PquranVector does: its pages are
+     * then drawn from the app, whatever pack the layout names for them. IO thread.
+     */
+    fun vectorBundled(context: Context): Boolean = isBundled(context, QuranVectorFiles.Shared)
 
     /** Packs whose every file this build carries itself; they never need a download. IO thread. */
     fun bundledPacks(context: Context): Set<String> =

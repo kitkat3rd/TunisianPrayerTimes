@@ -4,6 +4,8 @@ import android.content.Context
 import com.tunisianprayertimes.quran.assets.QuranAssets
 import com.tunisianprayertimes.quran.assets.open
 import com.tunisianprayertimes.quran.vector.QuranVectorFiles
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 
 /**
@@ -151,19 +153,31 @@ class QuranHighlights internal constructor(
 }
 
 object QuranHighlightRepository {
-    @Volatile private var cached: QuranHighlights? = null
+    private val current = MutableStateFlow<QuranHighlights?>(null)
+
+    /**
+     * The places this process has read last, as they change: the vector book's once the whole book is on the device
+     * (its pack downloaded), the scans' again once it is gone.
+     */
+    val places: StateFlow<QuranHighlights?> = current
 
     /** What this process has already read, without waiting for anything. */
-    fun loaded(): QuranHighlights? = cached
+    fun loaded(): QuranHighlights? = current.value
 
-    /** Call on IO, alongside loading the Quran text. */
-    fun load(context: Context): QuranHighlights = cached ?: synchronized(this) {
-        cached ?: read(context).also { cached = it }
+    /**
+     * Call on IO, alongside loading the Quran text, and again when the pages' pack arrives or goes: the places are read
+     * again when the vector book has arrived or gone since, as the pages are then drawn from it, or no longer.
+     */
+    fun load(context: Context): QuranHighlights {
+        val vector = QuranVectorFiles.complete(context)
+        current.value?.takeIf { it.vector == vector }?.let { return it }
+        return synchronized(this) {
+            current.value?.takeIf { it.vector == vector } ?: read(context, vector).also { current.value = it }
+        }
     }
 
-    private fun read(context: Context): QuranHighlights {
-        // The vector book's own places where the whole book is installed, as its pages are then drawn from it.
-        val vector = QuranVectorFiles.complete(context)
+    /** [vector]: the vector book's own places, where the whole book is installed, as its pages are then drawn from it. */
+    private fun read(context: Context, vector: Boolean): QuranHighlights {
         fun text(path: String): String =
             if (vector) checkNotNull(QuranAssets.resolve(context, "quran/vector/$path")) { "no $path" }.open(context).bufferedReader().use { it.readText() }
             else context.assets.open("quran/$path").bufferedReader().use { it.readText() }

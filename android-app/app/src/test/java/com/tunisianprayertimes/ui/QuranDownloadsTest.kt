@@ -361,16 +361,19 @@ class QuranDownloadsTest {
 
     @Test
     fun theReaderDownloadsTheBookWhereTheLayoutHasOne() {
-        val book = pack("quran_book", QuranPack.Kind.Book, bytes = 90_000_000L)
-        val source = FakeSource()
-        val media = QuranMedia(QuranPackLayout("https://cdn.example/", listOf(book, first, second, rest)), source, emptySet(), metered = { false })
-        assertEquals(book, media.pages)
-        assertTrue(!media.pagesReady)
-        media.fetch(listOfNotNull(media.pages), allowMetered = false)
-        assertEquals(listOf(listOf("quran_book") to false), source.fetched)
-        source.states.value = mapOf("quran_book" to QuranPackState.Available)
-        media.states = source.states.value
-        assertTrue(media.pagesReady)
+        for (book in listOf(pack("quran_book", QuranPack.Kind.Book, bytes = 90_000_000L), pack("quran_vector", QuranPack.Kind.Vector, bytes = 34_000_000L))) {
+            val source = FakeSource()
+            val media = QuranMedia(QuranPackLayout("https://cdn.example/", listOf(book, first, second, rest)), source, emptySet(), metered = { false })
+            assertEquals(book, media.pages)
+            assertTrue(!media.pagesReady)
+            media.fetch(listOfNotNull(media.pages), allowMetered = false)
+            assertEquals(listOf(listOf(book.name) to false), source.fetched)
+            source.states.value = mapOf(book.name to QuranPackState.Available)
+            media.states = source.states.value
+            assertTrue(media.pagesReady)
+            // A build that carries the book itself reads its pages at once.
+            assertTrue(QuranMedia(QuranPackLayout("https://cdn.example/", listOf(book)), FakeSource(), emptySet(), bookBundled = true).pagesReady)
+        }
     }
 
     @Test
