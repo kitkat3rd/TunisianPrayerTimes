@@ -102,12 +102,12 @@ class MosqueMetricsTest {
         org.robolectric.Shadows.shadowOf(phone).setSimCountryIso("fr")
         val marker = java.io.File(c.noBackupFilesDir, "mosque-report-field-test")
         store.put("participation", "on")
-        assertFalse(MosqueReportStore.permitted(c))
+        assertFalse(MosqueReportStore.enabled(c))
         assertTrue(marker.createNewFile())
         try {
-            assertEquals(BuildConfig.DEBUG, MosqueReportStore.permitted(c))
+            assertEquals(BuildConfig.DEBUG, MosqueReportStore.enabled(c))
             store.put("participation", "off")
-            assertFalse(MosqueReportStore.permitted(c))
+            assertFalse(MosqueReportStore.enabled(c))
         } finally {
             assertTrue(marker.delete())
         }
@@ -116,12 +116,7 @@ class MosqueMetricsTest {
     @Test
     fun defaultsAndExplicitChoice() {
         assertTrue(PrefsManager.isFirstRunSilencePending(c))
-        assertFalse(MosqueReportStore.enabled(c))
-        PrefsManager.finishFirstRunSilenceOffer(c)
-        assertEquals(
-            BuildConfig.MOSQUE_REPORT_CHANNEL in setOf("dev", "beta"),
-            MosqueReportStore.enabled(c),
-        )
+        assertTrue(MosqueReportStore.enabled(c))
         store.put("participation", "off")
         MosqueMetrics.scheduled(c, listOf(window()), start.minusSeconds(700).toEpochMilli())
         assertTrue(reports().isEmpty())

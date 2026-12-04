@@ -3,6 +3,10 @@ package com.tunisianprayertimes
 import android.content.Context
 import android.os.Bundle
 import com.google.firebase.analytics.FirebaseAnalytics
+import com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus
+import com.google.firebase.analytics.FirebaseAnalytics.ConsentType
+import com.tunisianprayertimes.mosque.MosqueReportStore
+import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.wake.PrayerWakeRepository
 import com.tunisianprayertimes.wake.WakeTriggerPayload
 
@@ -12,26 +16,24 @@ object AnalyticsTracker {
     private const val KEY_DELEGATION_SOURCE = "delegation_source"
     private const val DELEGATION_SOURCE_DEFAULT = "default"
 
-    /**
-     * The EU's rules (plan M9's privacy review): Firebase Analytics keeps an app-instance id on the device, which the
-     * EU's ePrivacy rules usually allow only with consent, and the App asks none. So collection stays off (the
-     * manifest's default) whenever the phone's SIM or network country, or the current place, is in the EEA, the UK,
-     * Switzerland or French overseas, and is turned on elsewhere. Applied at start and after every place change.
-     */
-    fun applyRegionalCollection(context: Context) {
-        val allowed = collectionAllowedInRegion(context)
-        runCatching { FirebaseAnalytics.getInstance(context.applicationContext).setAnalyticsCollectionEnabled(allowed) }
+    @Synchronized
+    fun applyCollectionSetting(context: Context, clearLocalData: Boolean = false) {
+        runCatching {
+            val enabled = MosqueReportStore.enabled(context)
+            val analytics = FirebaseAnalytics.getInstance(context.applicationContext)
+            if (!enabled) analytics.setAnalyticsCollectionEnabled(false)
+            val storage = if (enabled) ConsentStatus.GRANTED else ConsentStatus.DENIED
+            analytics.setConsent(mapOf(ConsentType.ANALYTICS_STORAGE to storage))
+            if (enabled) analytics.setAnalyticsCollectionEnabled(true)
+            if (clearLocalData) analytics.resetAnalyticsData()
+        }
     }
 
-    private fun collectionAllowedInRegion(context: Context): Boolean = collectionAllowed(regionCountries(context))
-
-    internal fun mosqueMetricsAllowed(context: Context): Boolean {
+    internal fun defaultCollectionAllowed(context: Context): Boolean {
         // Per-install field testing on a developer-owned phone, enabled through ADB.
-        // The mosque participation switch is still checked before recording and before upload.
+        // An explicit opt-out still takes priority.
         if (BuildConfig.DEBUG && java.io.File(context.noBackupFilesDir, "mosque-report-field-test").isFile) return true
-        val countries = regionCountries(context).filter { it.matches(Regex("[A-Za-z]{2}")) }.toMutableList()
-        if (PrefsManager.hasConfirmedPlace(context) && PrefsManager.getPlace(context) is com.tunisianprayertimes.place.PrayerPlace.Inm) countries.add("TN")
-        return countries.isNotEmpty() && collectionAllowed(countries)
+        return collectionAllowed(regionCountries(context))
     }
 
     private fun regionCountries(context: Context): List<String> {
@@ -39,13 +41,20 @@ object AnalyticsTracker {
         return listOfNotNull(
             runCatching { phone?.simCountryIso }.getOrNull(),
             runCatching { phone?.networkCountryIso }.getOrNull(),
-            runCatching { (PrefsManager.getPlace(context) as? com.tunisianprayertimes.place.PrayerPlace.Coordinates)?.countryCode }.getOrNull(),
+            runCatching {
+                when (val place = PrefsManager.getPlace(context)) {
+                    is PrayerPlace.Coordinates -> place.countryCode
+                    is PrayerPlace.Inm -> "TN".takeIf { PrefsManager.hasConfirmedPlace(context) }
+                }
+            }.getOrNull(),
         )
-
     }
 
-    /** False when any of [countries] (ISO codes, any case) is one where analytics would need the user's consent. */
-    internal fun collectionAllowed(countries: Collection<String>): Boolean = countries.none { it.uppercase() in CONSENT_COUNTRIES }
+    /** A known country is needed for default-on collection. Any country requiring consent takes priority. */
+    internal fun collectionAllowed(countries: Collection<String>): Boolean =
+        countries.any { it.matches(countryCodePattern) } && countries.none { it.uppercase() in CONSENT_COUNTRIES }
+
+    private val countryCodePattern = Regex("[A-Za-z]{2}")
 
     private val CONSENT_COUNTRIES = setOf(
         // The EU (Åland with Finland), Iceland, Liechtenstein and Norway (the EEA), the UK with Gibraltar, Switzerland.
@@ -76,7 +85,7 @@ object AnalyticsTracker {
             prefs = prefs(app),
             freshOrdinaryLaunch = freshOrdinaryLaunch,
             savedInstanceState = savedInstanceState,
-            collectionAllowed = { collectionAllowedInRegion(app) },
+            collectionAllowed = { MosqueReportStore.enabled(app) },
             record = { event, elapsedBucket ->
                 log(app, event, Bundle().apply { if (elapsedBucket != null) putString("elapsed_bucket", elapsedBucket) })
             },
@@ -388,6 +397,7 @@ object AnalyticsTracker {
     }
 
     private fun log(context: Context, eventName: String, params: Bundle) {
+        if (!MosqueReportStore.enabled(context)) return
         FirebaseAnalytics.getInstance(context.applicationContext).logEvent(eventName, params)
     }
 

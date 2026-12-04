@@ -28,7 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.tunisianprayertimes.AnalyticsTracker
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import com.tunisianprayertimes.ui.AndroidAppTheme
@@ -40,6 +40,7 @@ import com.tunisianprayertimes.ui.PrayerSilencePalette
 import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.ui.PrayerSettingsLink
 import com.tunisianprayertimes.ui.PrayerSettingsSwitch
+import com.tunisianprayertimes.ui.ScrollableAppDialog
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,13 +85,9 @@ class MosqueFeedbackActivity : ComponentActivity() {
 @Composable
 internal fun MosqueParticipationSettings() {
     val c = LocalContext.current
-    var on by remember { mutableStateOf(MosqueReportStore.enabled(c)) }
     var sharingWalks by remember { mutableStateOf(MosqueWalkSharing.since(c) > 0L) }
     PrayerSettingsGroup {
-        MosqueContributionSwitch(checked = on) {
-            MosqueMetrics.setEnabled(c, it)
-            on = it
-        }
+        MosqueContributionSwitch()
         PrayerSettingsSwitch(
             title = stringResource(R.string.mr_share_walks),
             summary = stringResource(R.string.mr_walk_consequence),
@@ -108,25 +105,46 @@ internal fun MosqueParticipationSettings() {
 }
 
 @Composable
-internal fun MosqueContributionSwitch(
-    checked: Boolean,
-    modifier: Modifier = Modifier,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val metricsAllowed = AnalyticsTracker.mosqueMetricsAllowed(LocalContext.current)
+internal fun MosqueContributionSwitch(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val title = stringResource(R.string.mr_participation)
+    val detail = stringResource(R.string.mr_data_detail)
+    var checked by remember { mutableStateOf(MosqueReportStore.enabled(context)) }
+    var showConsent by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(context) {
+        checked = MosqueReportStore.enabled(context)
+        onPauseOrDispose { }
+    }
     PrayerSettingsSwitch(
-        title = stringResource(R.string.mr_participation),
+        title = title,
         checked = checked,
         modifier = modifier,
-        summary = stringResource(if (metricsAllowed) R.string.mr_effect else R.string.mr_questions_only),
-        onCheckedChange = onCheckedChange,
+        summary = stringResource(R.string.mr_effect),
+        onCheckedChange = { enabled ->
+            if (enabled) {
+                showConsent = true
+            } else {
+                MosqueMetrics.setEnabled(context, false)
+                checked = false
+            }
+        },
         summaryAction = {
-            AppInfoButton(
-                stringResource(R.string.mr_data_info),
-                stringResource(if (metricsAllowed) R.string.mr_data_detail else R.string.mr_questions_detail),
-            )
+            AppInfoButton(stringResource(R.string.mr_data_info), detail)
         },
     )
+    if (showConsent) {
+        ScrollableAppDialog(
+            title = title,
+            confirmLabel = stringResource(R.string.mr_enable_telemetry),
+            secondaryLabel = stringResource(R.string.mr_keep_telemetry_off),
+            onConfirm = {
+                MosqueMetrics.setEnabled(context, true)
+                checked = true
+                showConsent = false
+            },
+            onDismissRequest = { showConsent = false },
+        ) { Text(detail) }
+    }
 }
 
 internal val prayerLabels =

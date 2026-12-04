@@ -127,7 +127,7 @@ private suspend fun resolveFeaturePlace(context: Context, requested: FirstRunPla
     val previous = PrefsManager.getPlace(context)
     val previousLabel = PrefsManager.getPlaceNameSnapshot(context)
     if (PrefsManager.choosePlaceForFeature(context, choice)) {
-        AnalyticsTracker.applyRegionalCollection(context)
+        AnalyticsTracker.applyCollectionSetting(context)
         AnalyticsTracker.markDelegationSource(context, if (choice is FirstRunPlaceChoice.Abroad) "manual_abroad" else "manual")
         PlaceResolution.changes.launch {
             if (previous == place) ScheduleRefreshCoordinator.syncAll(context)

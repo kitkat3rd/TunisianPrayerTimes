@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.telephony.TelephonyManager
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultRegistry
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -104,15 +106,14 @@ class FirstRunSilenceScreenTest {
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun contributionDefaultsToOnAndSavesWhenContinuingWithoutSilence() {
+    fun telemetryDefaultsToOnInTunisiaEvenWhenSkippingSilence() {
         show()
         compose.onNodeWithTag("onboarding_contribution").assertIsOn().assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.mr_share_walks)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.mr_effect)).assertIsDisplayed()
-        assertFalse(MosqueReportStore.permitted(app))
+        assertTrue(MosqueReportStore.enabled(app))
         compose.onNodeWithTag("onboarding_silence_continue").performClick()
-        assertEquals(true, MosqueReportStore.savedParticipation(app))
-        assertTrue(MosqueReportStore.permitted(app))
+        assertTrue(MosqueReportStore.enabled(app))
         assertEquals(0L, MosqueWalkSharing.since(app))
     }
 
@@ -127,9 +128,39 @@ class FirstRunSilenceScreenTest {
         compose.onNodeWithTag("onboarding_contribution").assertIsOff()
         compose.onNodeWithTag("onboarding_silence_setup").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(1, launches.size)
-        assertEquals(false, MosqueReportStore.savedParticipation(app))
-        assertFalse(MosqueReportStore.permitted(app))
+        assertFalse(MosqueReportStore.enabled(app))
         compose.onNodeWithTag("onboarding_silence_continue").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun legacyOnInFranceRequiresConfirmationBeforeSendingTelemetry() {
+        shadowOf(app.getSystemService(TelephonyManager::class.java)).setSimCountryIso("fr")
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        MosqueReportStore.get(app).put("participation", "on")
+        show()
+
+        val toggle = compose.onNodeWithTag("onboarding_contribution")
+        toggle.assertIsOff()
+        val infoDescription = app.getString(R.string.info_about_topic, app.getString(R.string.mr_data_info))
+        compose.onNodeWithContentDescription(infoDescription, useUnmergedTree = true).performClick()
+        compose.onNodeWithText(app.getString(R.string.mr_data_detail)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.prayer_control_close)).performClick()
+        assertFalse(MosqueReportStore.enabled(app))
+
+        toggle.performClick()
+        compose.onNodeWithText(app.getString(R.string.mr_keep_telemetry_off)).performClick()
+        toggle.assertIsOff()
+        assertFalse(MosqueReportStore.enabled(app))
+
+        toggle.performClick()
+        compose.onNodeWithText(app.getString(R.string.mr_enable_telemetry)).performClick()
+        toggle.assertIsOn()
+        assertTrue(MosqueReportStore.enabled(app))
+        val store = MosqueReportStore.get(app)
+        store.queue("metrics", org.json.JSONObject(), System.currentTimeMillis())
+        toggle.performClick().assertIsOff()
+        assertFalse(MosqueReportStore.enabled(app))
+        assertTrue(store.keys("SELECT id FROM outbox WHERE kind='metrics'").isEmpty())
     }
 
     @Test fun cancelFromMosqueSetupReturnsToTheChosenModeWithoutEnabling() {

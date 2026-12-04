@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.adhkar
 
 import com.tunisianprayertimes.PrefsManager
+import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.access.ReminderAccessChanges
 import android.content.Context
 import android.content.SharedPreferences
@@ -453,7 +454,9 @@ class DhikrRepository(context: Context) {
         require(!collectionReading || category != null)
         // A reading opened from a reminder belongs to the occasion its period reads, which the
         // scheduler judges the same way; any other reading follows the clock.
-        val periodKey = if (!collectionReading) null else occurrenceWindow(known, occurrenceId, now)
+        val afterPrayer = if (collectionReading && category == DhikrCategory.SALAH && occurrenceId == null)
+            afterPrayerReadingPeriod(app, now) else null
+        val periodKey = if (!collectionReading) null else afterPrayer?.key ?: occurrenceWindow(known, occurrenceId, now)
             ?.let { DhikrReminderScheduler.collectionWindowPeriodKey(app, category!!, it) }
             ?: collectionReadingPeriodKey(app, category!!, occurrenceId, now)
         var selected = ""
@@ -469,7 +472,7 @@ class DhikrRepository(context: Context) {
                         it.occurrenceId == null && it.category == category && it.collectionPeriodKey == periodKey &&
                             it.targetCountOverride == targetCountOverride
                     }.maxByOrNull { it.updatedAtMillis }
-                        ?: if (category == DhikrCategory.MORNING || category == DhikrCategory.EVENING ||
+                        ?: if (afterPrayer?.key != null || category == DhikrCategory.MORNING || category == DhikrCategory.EVENING ||
                             category == DhikrCategory.NIGHT) null
                         else old.sessions.values.filter {
                             it.occurrenceId == null && it.category == category && it.collectionPeriodKey == null &&
@@ -492,7 +495,15 @@ class DhikrRepository(context: Context) {
                     store.legacyCount("reading|" + id)
                         .coerceAtMost(targetCountOverride ?: old.findDhikr(id)!!.countForCollection(category))
                 }
-            val base = progress ?: existing
+            // Older versions stored one manual reading for all prayers. Keep it only if it
+            // was used during this prayer's reading period.
+            val legacyAfterPrayer = afterPrayer?.startsAt?.let { startsAt ->
+                old.sessions.values.filter {
+                    it.isManualAfterPrayerReading && it.collectionPeriodKey == MANUAL_SALAH_PERIOD &&
+                        it.targetCountOverride == targetCountOverride && it.updatedAtMillis in startsAt..now
+                }.maxByOrNull { it.updatedAtMillis }
+            }
+            val base = progress ?: existing ?: legacyAfterPrayer
             val session = base?.let { (existing ?: DhikrSession(itemIds = items, occurrenceId = occurrenceId)).copy(
                 itemIds = items, category = category,
                 counts = base.counts.filterKeys { it in items },
@@ -520,9 +531,8 @@ class DhikrRepository(context: Context) {
                     status = if (complete) DhikrOccurrenceStatus.COMPLETED else DhikrOccurrenceStatus.OPEN,
                 ))
             }
-            // Each prayer can have its own reading. Leaving midway resumes it, finishing it makes
-            // the next manual visit start at the first dhikr even if both prayers are on the same day.
-            val reading = if (session.isManualAfterPrayerReading && old.isComplete(session))
+            // Without a prayer timetable, a completed manual reading can be started again on reopening.
+            val reading = if (session.isManualAfterPrayerReading && afterPrayer?.key == null && old.isComplete(session))
                 session.fromBeginning(now) else session
             old.copy(sessions = sessions + (reading.id to reading), occurrences = occurrences, lastSessionId = reading.id)
         }
@@ -553,20 +563,29 @@ class DhikrRepository(context: Context) {
             old.copy(lastSessionId = id, sessions = old.sessions + (id to session.copy(updatedAtMillis = System.currentTimeMillis())))
         } ?: old
     }
-    fun restartAfterPrayerReading(id: String) = update { old ->
-        val reading = old.sessions[id]?.takeIf { it.isManualAfterPrayerReading } ?: return@update old
-        old.copy(sessions = old.sessions + (id to reading.fromBeginning(System.currentTimeMillis())), lastSessionId = id)
+    fun restartAfterPrayerReading(id: String, now: Long = System.currentTimeMillis()) = updateReading(id, now) { old ->
+        val reading = old.sessions[id]?.takeIf { it.isManualAfterPrayerReading } ?: return@updateReading old
+        old.copy(sessions = old.sessions + (id to reading.fromBeginning(now)), lastSessionId = id)
     }
 
     private fun DhikrSession.fromBeginning(now: Long) =
         copy(index = 0, counts = emptyMap(), skippedIds = emptySet(), updatedAtMillis = now)
 
+    private fun updateReading(id: String, now: Long, transform: (DhikrState) -> DhikrState) = update { old ->
+        val reading = old.sessions[id]
+        if (reading?.isManualAfterPrayerReading == true) {
+            val key = afterPrayerReadingPeriod(app, now).key
+            if (key != null && key != reading.collectionPeriodKey) return@update old
+        }
+        transform(old)
+    }
+
     fun setTasbihOrder(sessionId: String, together: Boolean, expectedCount: Int, now: Long = System.currentTimeMillis()) {
-        update { old ->
-            val session = old.sessions[sessionId] ?: return@update old
+        updateReading(sessionId, now) { old ->
+            val session = old.sessions[sessionId] ?: return@updateReading old
             val item = DhikrCatalog.SALAH_HUNDRED_ID
             if (session.itemId != item || (session.counts[item] ?: 0) != expectedCount ||
-                !old.canCountIn(session, now)) return@update old
+                !old.canCountIn(session, now)) return@updateReading old
             // Only at zero, 99 or 100 do both orders describe the same per-phrase progress.
             // Between those points the reader confirms restarting this one item.
             val restart = expectedCount in 1..98 && together != old.usesGroupedTasbih(session, item)
@@ -580,9 +599,9 @@ class DhikrRepository(context: Context) {
 
     fun count(sessionId: String, delta: Int, now: Long = System.currentTimeMillis()) {
         if (delta != 1 && delta != -1) return
-        update { old ->
-            val session = old.sessions[sessionId] ?: return@update old
-            if (!old.canCountIn(session, now)) return@update old
+        updateReading(sessionId, now) { old ->
+            val session = old.sessions[sessionId] ?: return@updateReading old
+            if (!old.canCountIn(session, now)) return@updateReading old
             val maximum = if (session.category != null || old.findDhikr(session.itemId)?.steps?.isNotEmpty() == true)
                 old.target(session) else Int.MAX_VALUE
             val before = session.counts[session.itemId] ?: 0
@@ -612,27 +631,27 @@ class DhikrRepository(context: Context) {
         return copy(sessions = sessions + (reading.id to reading), occurrences = updatedOccurrences, lastSessionId = reading.id)
     }
     /** Navigation is free and wraps around; completion is never a constraint. */
-    fun move(sessionId: String, direction: Int) = update { old ->
-        val session = old.sessions[sessionId] ?: return@update old
+    fun move(sessionId: String, direction: Int) = updateReading(sessionId, System.currentTimeMillis()) { old ->
+        val session = old.sessions[sessionId] ?: return@updateReading old
         val size = session.itemIds.size
-        if (size <= 1 || direction == 0) return@update old
+        if (size <= 1 || direction == 0) return@updateReading old
         val index = ((session.index + direction) % size + size) % size
         old.withReadingPosition(session, index)
     }
 
-    fun jumpToItem(sessionId: String, itemId: String, position: Int) = update { old ->
-        val session = old.sessions[sessionId] ?: return@update old
+    fun jumpToItem(sessionId: String, itemId: String, position: Int) = updateReading(sessionId, System.currentTimeMillis()) { old ->
+        val session = old.sessions[sessionId] ?: return@updateReading old
         val index = if (session.itemIds.getOrNull(position) == itemId) position else session.itemIds.indexOf(itemId)
-        if (index < 0 || index == session.index) return@update old
+        if (index < 0 || index == session.index) return@updateReading old
         old.withReadingPosition(session, index)
     }
 
     /** A tap on a completed dhikr continues with the next unfinished one, wrapping at the end. */
-    fun advanceAfterReading(sessionId: String, itemId: String) = update { old ->
-        val session = old.sessions[sessionId] ?: return@update old
+    fun advanceAfterReading(sessionId: String, itemId: String) = updateReading(sessionId, System.currentTimeMillis()) { old ->
+        val session = old.sessions[sessionId] ?: return@updateReading old
         val size = session.itemIds.size
         if (size <= 1 || session.itemId != itemId || (session.counts[itemId] ?: 0) < old.target(session))
-            return@update old
+            return@updateReading old
         val index = (1 until size).asSequence()
             .map { (session.index + it).mod(size) }
             .firstOrNull { !old.isItemFinished(session, session.itemIds[it]) }
@@ -647,8 +666,8 @@ class DhikrRepository(context: Context) {
 
     /** Marks the current item skipped and advances; skipped items no longer block list completion. */
     fun skipItem(sessionId: String, now: Long = System.currentTimeMillis()) {
-        update { old ->
-            val session = old.sessions[sessionId] ?: return@update old
+        updateReading(sessionId, now) { old ->
+            val session = old.sessions[sessionId] ?: return@updateReading old
             val updated = session.copy(
                 skippedIds = if ((session.counts[session.itemId] ?: 0) >= old.target(session))
                     session.skippedIds else session.skippedIds + session.itemId,
@@ -683,8 +702,8 @@ class DhikrRepository(context: Context) {
      * item closes the session.
      */
     fun removeItem(sessionId: String, now: Long = System.currentTimeMillis()) {
-        update { old ->
-            val session = old.sessions[sessionId] ?: return@update old
+        updateReading(sessionId, now) { old ->
+            val session = old.sessions[sessionId] ?: return@updateReading old
             val itemId = session.itemId
             val collection = session.category
             val items = session.itemIds.filterNot { it == itemId }
@@ -901,6 +920,26 @@ internal fun collectionRepresentative(category: DhikrCategory): String =
     DhikrCatalog.collectionOrder[category].orEmpty().firstOrNull { DhikrCatalog.find(it) != null }
         ?: DhikrCatalog.entries.firstOrNull { category in it.categories }?.id
         ?: DhikrCatalog.entries.first().id
+
+private const val MANUAL_SALAH_PERIOD = "manual:SALAH"
+
+internal data class AfterPrayerReadingPeriod(val key: String?, val startsAt: Long?, val endsAt: Long?)
+
+internal fun afterPrayerReadingPeriod(context: Context, now: Long): AfterPrayerReadingPeriod {
+    if (!PrefsManager.canUsePlaceForAutomation(context)) return AfterPrayerReadingPeriod(null, null, null)
+    val instant = Instant.ofEpochMilli(now)
+    val place = PrayerTimesRepository.place(context)
+    val today = instant.atZone(place.zone).toLocalDate()
+    // Use the adhan schedule, including Friday's configured Jumu'a and Isha after midnight.
+    val prayers = (-1L..1L).flatMap { offset ->
+        PrayerTimesRepository.prayerOccurrences(context, today.plusDays(offset), place)
+    }
+    val current = prayers.filter { it.at <= instant }.maxByOrNull { it.at }
+    val next = prayers.filter { it.at > instant }.minByOrNull { it.at }
+    return AfterPrayerReadingPeriod(current?.let { "SALAH:${it.prayerDay}:${it.prayer.name}" },
+        current?.at?.toEpochMilli(), next?.at?.toEpochMilli())
+}
+
 /** Full-list readings resume within their occasion; other collections keep a single reading. */
 internal fun collectionReadingPeriodKey(context: Context, category: DhikrCategory, occurrenceId: String?, now: Long): String {
     // Morning, evening and night readings belong to a daily occasion however they were opened.

@@ -2,6 +2,7 @@ package com.tunisianprayertimes.mosque
 
 import android.content.Context
 import android.os.SystemClock
+import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.mosque.presence.AdaptiveObservation
 import com.tunisianprayertimes.mosque.presence.AdaptiveVisitDetector.Departure
 import com.tunisianprayertimes.silence.SilenceWindow
@@ -37,9 +38,9 @@ internal object MosqueMetrics {
             runCatching {
                     val store = MosqueReportStore.get(app)
                     store.db.atomic {
-                        if (!MosqueReportStore.permitted(app)) {
+                        if (!MosqueReportStore.enabled(app)) {
                             if (active.isNotEmpty() || store.value("collecting") != null)
-                                store.clearMetrics(clearQuestions = !MosqueReportStore.enabled(app))
+                                store.clearMetrics()
                             active = emptyList()
                         } else {
                             if (store.value("collecting") == null) store.put("collecting", "1")
@@ -66,10 +67,11 @@ internal object MosqueMetrics {
     fun setEnabled(c: Context, enabled: Boolean) {
         val store = MosqueReportStore.get(c)
         store.db.atomic {
-            store.put("participation", if (enabled) "on" else "off")
+            store.put("participation", if (enabled) "explicit_on" else "off")
             if (!enabled) store.clearMetrics()
         }
         generation.incrementAndGet()
+        AnalyticsTracker.applyCollectionSetting(c, clearLocalData = !enabled)
         if (!enabled) MosqueReportDelivery.cancelMetrics(c)
         resume(c)
     }

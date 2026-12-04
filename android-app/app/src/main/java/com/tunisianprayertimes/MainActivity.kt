@@ -266,6 +266,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AnalyticsTracker.applyCollectionSetting(this)
         OfficialDateRefreshWorker.request(this)
         LauncherShortcuts.refresh(this)
         if (WakeAlarmQueueHolder.queue.current != null) {

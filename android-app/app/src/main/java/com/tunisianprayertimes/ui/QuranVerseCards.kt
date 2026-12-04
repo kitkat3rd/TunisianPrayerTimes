@@ -65,10 +65,7 @@ internal fun QuranVerseCard(
     modifier: Modifier = Modifier,
     /** «مراجعة»: the verse covers itself again after this long; a line along the top counts it down. */
     hidesAfterMs: Long? = null,
-    /**
-     * «مراجعة»: what serves reciting from memory stays (hear it, repeat it, record a slip, mark where the review stands);
-     * copying and sharing serve reading the text, which this mode hides.
-     */
+    /** «مراجعة»: hides tafsir and sharing from the verse actions. */
     review: Boolean = false,
     onTafsir: (() -> Unit)? = null,
 ) {
@@ -99,9 +96,11 @@ internal fun QuranVerseCard(
             add { CardAction(R.drawable.ic_quran_headphones, "استمع", onListen, Modifier.testTag("quran_verse_listen")) }
             add { CardAction(R.drawable.ic_quran_repeat, "كرّر", onRepeat, Modifier.testTag("quran_verse_repeat")) }
             add { CardAction(R.drawable.ic_quran_slip, "أخطأت", onPoint, Modifier.testTag("quran_verse_point"), description = "أخطأت في هذه الآية: تسجيلها للمراجعة") }
+            if (!review && onTafsir != null) {
+                add { CardAction(R.drawable.ic_tab_quran, "تفسير", onTafsir, Modifier.testTag("quran_verse_tafsir")) }
+            }
+            add { CardAction(R.drawable.ic_quran_copy, "انسخ", onCopy, Modifier.testTag("quran_verse_copy")) }
             if (!review) {
-                if (onTafsir != null) add { CardAction(R.drawable.ic_tab_quran, "تفسير", onTafsir, Modifier.testTag("quran_verse_tafsir")) }
-                add { CardAction(R.drawable.ic_quran_copy, "انسخ", onCopy, Modifier.testTag("quran_verse_copy")) }
                 add { CardAction(R.drawable.ic_quran_share, "شارك", onShare, Modifier.testTag("quran_verse_share")) }
             }
         }

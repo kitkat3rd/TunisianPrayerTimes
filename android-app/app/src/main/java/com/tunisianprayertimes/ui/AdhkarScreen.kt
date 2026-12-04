@@ -49,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.NotificationAccess
 import com.tunisianprayertimes.adhkar.*
@@ -335,6 +336,35 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
         onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+    LaunchedEffect(readerId, lifecycle) {
+        val id = readerId ?: return@LaunchedEffect
+        if (repo.state.value.sessions[id]?.isManualAfterPrayerReading != true) return@LaunchedEffect
+        lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                var nextId = id
+                val nextAdhan = mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val session = repo.state.value.sessions[id] ?: return@withContext null
+                        val checkedAt = System.currentTimeMillis()
+                        val period = afterPrayerReadingPeriod(activity, checkedAt)
+                        if (period.key != null && period.key != session.collectionPeriodKey) {
+                            nextId = repo.openSession(session.itemIds, DhikrCategory.SALAH,
+                                targetCountOverride = session.targetCountOverride, collectionReading = true,
+                                now = checkedAt)
+                        }
+                        period.endsAt
+                    }
+                }
+                if (nextId != id && readerId == id) {
+                    readerReminderSource = null
+                    readerId = nextId
+                    break
+                }
+                // Wake at the adhan, and recheck periodically in case the clock or schedule changes.
+                delay(nextAdhan?.let { (it - System.currentTimeMillis()).coerceIn(1L, 30_000L) } ?: 30_000L)
+            }
+        }
+    }
     val readerComplete = readerId?.let { state.sessions[it] }?.let { state.isComplete(it) } == true
     LaunchedEffect(readerId, now, readerComplete) {
         val id = readerId ?: return@LaunchedEffect
@@ -450,7 +480,9 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
                         onDelete = { rule -> deleteReminder(rule) },
                     )
                 }
-                readerId?.let { id -> state.sessions[id]?.let { session ->
+                val session = readerId?.let(state.sessions::get)
+                if (session != null) key(session.id.takeIf { session.isManualAfterPrayerReading }) {
+                    val id = session.id
                     val reminderId = session.occurrenceId?.let { state.occurrences[it]?.ruleId }
                         ?: readerReminderSource?.takeIf { it.startsWith("$id|") }?.substringAfter('|')
                     val readerReminder = reminderId?.let { sourceId -> state.reminders.firstOrNull { it.id == sourceId } }
@@ -575,7 +607,7 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
                                 message?.let { scope.launch { snackbar.showSnackbar(it) } }
                             }
                         }, snackbar = snackbar)
-                } }
+                }
                 collectionEdit?.let { entry ->
                     DhikrCollectionsDialog(entry = entry,
                         isMember = { state.isInCollection(entry, it) },

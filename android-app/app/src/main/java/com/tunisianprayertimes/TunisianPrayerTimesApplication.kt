@@ -31,6 +31,7 @@ open class TunisianPrayerTimesApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AnalyticsTracker.applyCollectionSetting(this)
         SilenceDiagnostics.record(this, "process_started", "version" to BuildConfig.VERSION_NAME,
             "sdk" to android.os.Build.VERSION.SDK_INT)
         SilenceDiagnostics.observeAudio(this)
@@ -57,7 +58,6 @@ open class TunisianPrayerTimesApplication : Application() {
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(locationSwitch, locationFilter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(locationSwitch, locationFilter)
         launcherShortcutsSubscription = LauncherShortcuts.observe(this)
-        AnalyticsTracker.applyRegionalCollection(this)
         AnalyticsTracker.installRamadanOverrideReporter(this)
         SilenceController.init(this)
         TimerScheduler.init(this)

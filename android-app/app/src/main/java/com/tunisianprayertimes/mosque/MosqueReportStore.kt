@@ -5,7 +5,6 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.BuildConfig
-import com.tunisianprayertimes.PrefsManager
 import java.io.File
 import java.util.UUID
 import org.json.JSONObject
@@ -74,13 +73,12 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
         return id
     }
 
-    fun clearMetrics(clearQuestions: Boolean = true) {
+    fun clearMetrics() {
         db.execSQL("DELETE FROM windows")
         db.execSQL("DELETE FROM outbox WHERE kind='metrics'")
         db.execSQL(
-            "DELETE FROM local WHERE key NOT IN ('participation','volunteer_trial','question','lastQuestion')"
+            "DELETE FROM local WHERE key NOT IN ('participation','volunteer_trial','lastQuestion')"
         )
-        if (clearQuestions) db.execSQL("DELETE FROM local WHERE key='question'")
     }
 
     companion object {
@@ -102,17 +100,15 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
                 }
         }
 
-        fun savedParticipation(c: Context): Boolean? =
-            when (get(c).value("participation")) {
-                "on" -> true
-                "off" -> false
-                else -> null
-            }
-
-        fun enabled(c: Context): Boolean = savedParticipation(c)
-            ?: (!PrefsManager.isFirstRunSilencePending(c) && BuildConfig.MOSQUE_REPORT_CHANNEL in setOf("dev", "beta"))
-
-        fun permitted(c: Context) = enabled(c) && AnalyticsTracker.mosqueMetricsAllowed(c)
+        fun enabled(c: Context): Boolean =
+            runCatching {
+                when (get(c).value("participation")) {
+                    "off" -> false
+                    "explicit_on" -> true
+                    // Older versions saved "on" when a user continued with the default selection.
+                    else -> AnalyticsTracker.defaultCollectionAllowed(c)
+                }
+            }.getOrDefault(false)
 
         fun metadata() =
             JSONObject().apply {

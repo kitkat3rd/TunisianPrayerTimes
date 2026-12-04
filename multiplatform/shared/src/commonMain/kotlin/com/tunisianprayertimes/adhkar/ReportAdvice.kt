@@ -1789,8 +1789,8 @@ internal object ReportAdvice {
         ))
         add(Remembrance(
             id = "C144", quran = true,
-            title = "استمع ثم اتّبع أحسن القول",
-            deed = "قد تسمع نصيحة توافق هواك وأخرى أقرب إلى الحقّ. أنصت حتى تفهم، ثم اعمل بما تبيّن لك أنه أصوب.",
+            title = "خُذ بما يهديك إليه القرآن",
+            deed = "إذا اختلفت الأقوال من حولك، فتأنَّ حتى تفهمها، وارجع إلى هدي القرآن لتعرف ما يرضي الله في موقفك. فإذا تبيّن لك الصواب، فاعمل به ولو خالف ما اعتدت عليه.",
             text = "",
             reference = "سورة الزمر، الآية 17 · رواية قالون",
             attribution = "قال الله تعالى",
@@ -2589,14 +2589,17 @@ internal object ReportAdvice {
         ))
         add(Remembrance(
             id = "C212", quran = true,
-            title = "رُدّ الإساءة بإحسان",
-            deed = "قد يشتدّ عليك زميل بالكلام ثم يحتاج يومًا إلى عونك. أعِنه إن استطعت، فلعلّ إحسانك إليه يغيّر ما بينكما من عداوة.",
+            title = "أحسِن إلى من أساء إليك",
+            deed = "إذا أساء إليك زميلٌ في نقاش، ثم رأيته بحاجة إلى مساعدة، فاعرض عليه عونك. قد يكون إحسانك إليه بداية الصلح بينكما.",
             text = "",
             reference = "سورة فصلت، الآية 33 · رواية قالون",
             attribution = "قال الله تعالى",
             sourceUrl = "https://quranpedia.net/surah/7/41/text",
+            sourceNote = "جاءت الآية بعد الثناء على الدعوة إلى الله، وفيها أدبٌ في معاملة من يسيء إليك. ومن صوره عند الطبري والسعدي الحِلْم والعفو والمبادرة بالسلام. وقد يخفّ الجفاء بالإحسان حتى يصير البعيد كالصديق القريب. وتبيّن الآية التالية أن هذا الخُلُق يحتاج إلى صبر.",
             sourceLinks = listOf(
-                DhikrSourceLink("تفسير السعدي · فصلت 34", "https://quran.ksu.edu.sa/tafseer/saadi/sura41-aya34.html"),
+                DhikrSourceLink("تفسير الطبري", "https://quran.ksu.edu.sa/tafseer/tabary/sura41-aya34.html"),
+                DhikrSourceLink("تفسير السعدي", "https://quran.ksu.edu.sa/tafseer/saadi/sura41-aya34.html"),
+                DhikrSourceLink("فضل البدء بالسلام · البخاري 6077", "https://sunnah.com/bukhari:6077"),
             ),
         ))
         add(Remembrance(

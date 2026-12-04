@@ -213,7 +213,7 @@ object PlaceResolution {
         val before = runCatching { identity(context, old) }.getOrNull()
         PrayerTimesRepository.invalidate()
         DhikrReminderScheduler.invalidatePrayerCache()
-        AnalyticsTracker.applyRegionalCollection(context)  // analytics follow the new place's country (EU rules)
+        AnalyticsTracker.applyCollectionSetting(context)
         if (new is PrayerPlace.Coordinates) runCatching { refreshChoice(context, new) }.onFailure { Log.w(TAG, "Could not refresh the method choice", it) }
         keepDismissalsWhoseTimesHeld(context, old, new)
         PrefsManager.clearAutoSilenceDismissed(context)

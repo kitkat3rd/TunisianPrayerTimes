@@ -191,7 +191,7 @@ class MosqueReportWorker(c: Context, args: WorkerParameters) : Worker(c, args) {
         val expired = System.currentTimeMillis() - row.second > TimeUnit.DAYS.toMillis(14)
         if (
             expired ||
-                metric && !MosqueReportStore.permitted(applicationContext) ||
+                metric && !MosqueReportStore.enabled(applicationContext) ||
                 walk && MosqueWalkSharing.since(applicationContext) !in 1L..row.second
         ) {
             store.db.execSQL("DELETE FROM outbox WHERE id=? AND kind=?", arrayOf(id, row.first))

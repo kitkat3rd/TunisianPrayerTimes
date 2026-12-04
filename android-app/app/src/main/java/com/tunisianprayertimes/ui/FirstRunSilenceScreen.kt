@@ -52,9 +52,7 @@ import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.MosqueContributionSwitch
 import com.tunisianprayertimes.mosque.MosqueMethodChoices
-import com.tunisianprayertimes.mosque.MosqueMetrics
 import com.tunisianprayertimes.mosque.MosqueReadiness
-import com.tunisianprayertimes.mosque.MosqueReportStore
 import com.tunisianprayertimes.mosque.MosqueSettingsActivity
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
@@ -70,12 +68,6 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
     val supportsMosques = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
     var selected by rememberSaveable {
         mutableStateOf(MosqueSilenceSettings.mode(context)?.takeIf { supportsMosques } ?: AutomaticSilenceMode.TIME_ONLY)
-    }
-    var contributes by rememberSaveable { mutableStateOf(MosqueReportStore.savedParticipation(context) ?: true) }
-    fun saveContribution() {
-        if (MosqueReportStore.savedParticipation(context) != contributes) {
-            MosqueMetrics.setEnabled(context, contributes)
-        }
     }
     var awaitingSetup by remember { mutableStateOf(false) }
     var returnedFromSetup by rememberSaveable { mutableStateOf(false) }
@@ -113,7 +105,6 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
             confirmPlace = true
             return
         }
-        saveContribution()
         awaitingSetup = true
         setup.launch(MosqueSettingsActivity.onboardingIntent(context, selected))
     }
@@ -187,10 +178,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 PrayerSettingsGroup {
-                    MosqueContributionSwitch(contributes, Modifier.testTag("onboarding_contribution")) {
-                        contributes = it
-                        saveContribution()
-                    }
+                    MosqueContributionSwitch(Modifier.testTag("onboarding_contribution"))
                 }
                 val primaryLabel = when {
                     currentChoiceReady -> R.string.first_silence_continue
@@ -201,7 +189,6 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                 Button(
                     onClick = {
                         if (currentChoiceReady) {
-                            saveContribution()
                             finish()
                         } else openSetup()
                     },
@@ -217,7 +204,6 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                 }
                 TextButton(
                     onClick = {
-                        saveContribution()
                         PrefsManager.declineFirstRunSilence(context)
                         finish()
                     },
