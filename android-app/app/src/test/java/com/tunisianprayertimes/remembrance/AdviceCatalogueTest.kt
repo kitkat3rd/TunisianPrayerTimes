@@ -23,6 +23,59 @@ class AdviceCatalogueTest {
     private val catalogue = AdviceCatalogue.get(context)
 
     @Test
+    fun respiteForTheWrongdoerIsActiveWithExactOfflineEvidence() {
+        val expected = AdviceCard("bukhari_4686", "الله يُمهل الظالم، ولا يغفل عن ظلمه", "صحيح البخاري 4686")
+        val active = catalogue.regular.single { it.source.adviceCitation() == expected.source }
+        assertEquals(expected, active)
+        assertEquals(expected, catalogue.forNotification(expected.id))
+        assertEquals(
+            AdviceEvidence("«إِنَّ اللَّهَ لَيُمْلِي لِلظَّالِمِ، حَتَّى إِذَا أَخَذَهُ لَمْ يُفْلِتْهُ»", expected.source, false),
+            AdviceEvidenceIndex.forCard(context, active).single(),
+        )
+    }
+
+    @Test
+    fun forgivenessAdviceShowsTheApprovedNarrationWithOnlyInnerQuotationMarks() {
+        val expected = AdviceCard("muslim_2621", "لا تقل: لن يغفر الله لفلان", "صحيح مسلم 2621")
+        val active = catalogue.regular.single { it.source.adviceCitation() == expected.source }
+        assertEquals(expected, active)
+        assertEquals(expected, catalogue.forNotification(active.id))
+        assertEquals(
+            AdviceEvidence("أخبر النبي ﷺ أن رجلًا قال: «وَاللَّهِ لَا يَغْفِرُ اللَّهُ لِفُلَانٍ». فقال الله تعالى: «مَنْ ذَا الَّذِي يَتَأَلَّى عَلَيَّ أَنْ لَا أَغْفِرَ لِفُلَانٍ؟ فَإِنِّي قَدْ غَفَرْتُ لِفُلَانٍ وَأَحْبَطْتُ عَمَلَكَ».", expected.source, false),
+            AdviceEvidenceIndex.forCard(context, active).single(),
+        )
+    }
+
+    @Test
+    fun concealingFaultsAdviceKeepsItsIdAndDistinctMuslim2699Excerpt() {
+        val expected = AdviceCard("C315", "استر عيبَ أخيك، يسترك الله", "صحيح مسلم 2699")
+        assertEquals(expected, catalogue.regular.single { it.id == expected.id })
+        assertEquals(expected, catalogue.forNotification(expected.id))
+        assertEquals(
+            AdviceEvidence("«وَمَنْ سَتَرَ مُسْلِمًا سَتَرَهُ اللَّهُ فِي الدُّنْيَا وَالْآخِرَةِ»", expected.source, false),
+            AdviceEvidenceIndex.forCard(context, expected).single(),
+        )
+        val relievingHardship = catalogue.regular.single { it.id == "C184" }
+        assertEquals("خفّف عن غيرك شدّته", relievingHardship.title)
+        assertEquals(expected.source, relievingHardship.source.adviceCitation())
+        assertNotEquals(AdviceEvidenceIndex.forCard(context, expected).single().text,
+            AdviceEvidenceIndex.forCard(context, relievingHardship).single().text)
+    }
+
+    @Test
+    fun kinshipAdviceKeepsItsStableIdAndExactOfflineEvidence() {
+        val expected = AdviceCard("A022", "صِلْ أقاربك وإن قطعوك", "صحيح البخاري 5991")
+        assertEquals(expected, catalogue.regular.single { it.id == expected.id })
+        assertEquals(listOf(expected), catalogue.rotation.filter { "5991" in it.source.adviceCitation() })
+        assertEquals(expected, catalogue.forNotification(expected.id))
+        assertEquals(
+            AdviceEvidence("«لَيْسَ الْوَاصِلُ بِالْمُكَافِئِ، وَلَكِنِ الْوَاصِلُ الَّذِي إِذَا قُطِعَتْ رَحِمُهُ وَصَلَهَا»",
+                expected.source, false),
+            AdviceEvidenceIndex.forCard(context, expected).single(),
+        )
+    }
+
+    @Test
     fun adviceCitationConvertsOnlyDigitGlyphs() {
         assertEquals("سورة البقرة، الآية 152 · البخاري 2227 · ص 433",
             "سورة البقرة، الآية ١٥٢ · البخاري ۲۲۲۷ · ص 433".adviceCitation())
@@ -32,7 +85,7 @@ class AdviceCatalogueTest {
     fun everyReachableCardHasEvidenceAndCorrectionsUseTheCitedText() {
         val reachable = (catalogue.entries.keys + listOf("surah_asr", "az_zumar_29_30"))
             .mapNotNull(catalogue::forNotification)
-        assertEquals(406, reachable.size)
+        assertEquals(408, reachable.size)
         val evidence = reachable.associate { it.id to AdviceEvidenceIndex.forCard(context, it) }
         assertEquals(emptyList<String>(), evidence.filterValues { it.isEmpty() }.keys.toList())
         assertEquals(AdviceEvidence("«لا تغضب»", "صحيح البخاري، ٦١١٦", false), evidence.getValue("A030").single())
@@ -52,20 +105,21 @@ class AdviceCatalogueTest {
         val fullDeletes = setOf("C430", "C436")
         val current = DeathRemembranceTexts.ALL.map { it.id }.toSet()
         val historical = setOf("tirmidhi_2307")
-        assertEquals(496, catalogue.entries.size)
-        assertEquals(current + historical + fullDeletes, catalogue.entries.keys)
+        val newEditorialCards = setOf("muslim_2621", "bukhari_4686")
+        assertEquals(498, catalogue.entries.size)
+        assertEquals(current + historical + fullDeletes + newEditorialCards, catalogue.entries.keys)
         assertEquals(
             mapOf(
                 Disposition.Featured to 30,
-                Disposition.Active to 288,
+                Disposition.Active to 290,
                 Disposition.Merged to 84,
                 Disposition.Excluded to 2,
                 Disposition.Removed to 92,
             ),
             catalogue.entries.values.groupingBy { it.disposition }.eachCount(),
         )
-        assertEquals(318, catalogue.rotation.map { it.id }.toSet().size)
-        assertEquals(318, catalogue.rotation.map { it.title }.toSet().size)
+        assertEquals(320, catalogue.rotation.map { it.id }.toSet().size)
+        assertEquals(320, catalogue.rotation.map { it.title }.toSet().size)
         val eligible = catalogue.rotation.map { it.id }.toSet()
         assertEquals(eligible, catalogue.entries.filterValues {
             it.disposition in setOf(Disposition.Featured, Disposition.Active)

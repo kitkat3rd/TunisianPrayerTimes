@@ -51,7 +51,8 @@ A251	shared	A251	الإمام الشافعي · ابن عساكر، تاريخ �
 A005	shared	A005
 A003	shared	A003
 A072	shared	A072
-A022	shared	A022
+# A022: https://dorar.net/h/FXj12PTN?osoul=1
+A022	quote	لَيْسَ الْوَاصِلُ بِالْمُكَافِئِ، وَلَكِنِ الْوَاصِلُ الَّذِي إِذَا قُطِعَتْ رَحِمُهُ وَصَلَهَا
 A023	shared	A023
 A007	passage	A007
 A031	shared	A031
@@ -310,7 +311,8 @@ C311	passage	C311
 C312	passage	C312
 C313	passage	C313
 C314	shared	C314
-C315	shared	C315
+# C315: https://dorar.net/h/FrZgScE6/osoul
+C315	quote	وَمَنْ سَتَرَ مُسْلِمًا سَتَرَهُ اللَّهُ فِي الدُّنْيَا وَالْآخِرَةِ
 C316	passage	C316
 C317	passage	C317
 C318	shared	C318
@@ -411,3 +413,7 @@ surah_asr	verses	103:1-3
 az_zumar_29_30	verses	39:29-30
 C145	shared	C145
 C156	passage	C156
+# Muslim 2621: https://dorar.net/h/nOePuiMY/osoul
+muslim_2621	narrated	أخبر النبي ﷺ أن رجلًا قال: «وَاللَّهِ لَا يَغْفِرُ اللَّهُ لِفُلَانٍ». فقال الله تعالى: «مَنْ ذَا الَّذِي يَتَأَلَّى عَلَيَّ أَنْ لَا أَغْفِرَ لِفُلَانٍ؟ فَإِنِّي قَدْ غَفَرْتُ لِفُلَانٍ وَأَحْبَطْتُ عَمَلَكَ».
+# Bukhari 4686: https://dorar.net/h/iMioIaXm/osoul
+bukhari_4686	quote	إِنَّ اللَّهَ لَيُمْلِي لِلظَّالِمِ، حَتَّى إِذَا أَخَذَهُ لَمْ يُفْلِتْهُ

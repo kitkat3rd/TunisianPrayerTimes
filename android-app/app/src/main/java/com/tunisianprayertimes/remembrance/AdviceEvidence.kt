@@ -28,11 +28,13 @@ internal object AdviceEvidenceIndex {
                 "passage" -> MushafPassages.verses(link.value)
                 "verses" -> verseRange(context, link.value)
                 "shared" -> DeathRemembranceTexts.forId(link.value)?.takeUnless { it.quran }?.text
-                "quote" -> link.value
+                "quote", "narrated" -> link.value
                 else -> error("Unknown advice evidence kind: ${link.kind}")
             }
             text?.takeIf(String::isNotBlank)?.let { raw ->
-                val excerpt = if (quran) raw else "«${raw.trimEnd('.').removeSurrounding("«", "»")}»"
+                // A narrated excerpt already marks the direct speech within it.
+                val excerpt = if (quran || link.kind == "narrated") raw
+                    else "«${raw.trimEnd('.').removeSurrounding("«", "»")}»"
                 AdviceEvidence(excerpt, link.citation ?: card.source, quran)
             }
         }
