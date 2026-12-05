@@ -26,8 +26,8 @@ import com.tunisianprayertimes.quran.vector.vectorRowsPage
 /*
  * The vector book in the app (VECTOR_BOOK_APP_PLAN_2026-12-03.md): quran/vector/shared.mv3s, the drawings every page
  * shares, beside pages/page_NNN.mvp3, one a page, named after the page's scan (FORMAT_MVP3.md, version 5), and the
- * verses' places on them. Where this install has the whole book ([QuranVectorFiles.complete]), every page is drawn from
- * it; else from the book's type, else its scan.
+ * verses' places on them. Every page is drawn from it, once this install has the whole book ([QuranVectorFiles.complete]);
+ * until then the pages wait for its pack.
  */
 
 /** A page's vector file beside its scan: quran/pages/page_042.webp → quran/vector/pages/page_042.mvp3. */
@@ -37,9 +37,6 @@ internal fun quranVectorPagePath(scanAssetPath: String): String =
 /** The shared file, once read, with where it was read from: a book downloaded again is read again. */
 @Volatile private var quranVectorBook: Pair<QuranAssetSource, VectorBookArt>? = null
 private val quranVectorBookLock = Any()
-
-/** Whether the vector book's shared file has been read in this process: its pages are then the ones shown. */
-internal fun quranVectorBookRead(): Boolean = quranVectorBook != null
 
 /**
  * Reads the vector book's shared file ahead, as the Quran tab opens: the first page then waits for its own file only

@@ -1,8 +1,6 @@
 package com.tunisianprayertimes.ui
 
 import android.app.Application
-import android.content.res.AssetManager
-import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +24,13 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.quran.QuranHighlightRect
 import com.tunisianprayertimes.quran.QuranPage
+import com.tunisianprayertimes.quran.vector.VDict
+import com.tunisianprayertimes.quran.vector.VHead
+import com.tunisianprayertimes.quran.vector.VectorBookArt
+import com.tunisianprayertimes.quran.vector.VectorPage
+import com.tunisianprayertimes.quran.vector.VectorPainter
+import com.tunisianprayertimes.quran.vector.VectorShared
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,8 +40,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi", application = Application::class)
@@ -44,6 +47,9 @@ import java.util.zip.ZipOutputStream
 class QuranPageOverlayScrollTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val folder = TemporaryFolder()
+
+    @After fun forgetThePage() = QuranTestPages.clear()
+
     private val overlayOpen = mutableStateOf(true)
     private val eraserOn = mutableStateOf(false)
     private var tappedY = Float.NaN
@@ -52,20 +58,13 @@ class QuranPageOverlayScrollTest {
 
     private fun show(erasing: Boolean = false, onTafsirPage: (() -> Unit)? = null) {
         eraserOn.value = erasing
-        val context = ApplicationProvider.getApplicationContext<Application>()
-        val assetPath = "overlay-scroll-${folder.root.name}/page.png"
-        val archive = folder.newFile("page.apk")
-        val image = Bitmap.createBitmap(360, 600, Bitmap.Config.ARGB_8888)
-        ZipOutputStream(archive.outputStream()).use {
-            it.putNextEntry(ZipEntry("assets/$assetPath"))
-            image.compress(Bitmap.CompressFormat.PNG, 100, it)
-            it.closeEntry()
-        }
-        image.recycle()
-        val cookie = AssetManager::class.java.getDeclaredMethod("addAssetPath", String::class.java)
-            .invoke(context.assets, archive.absolutePath) as Int
-        check(cookie != 0) { "The generated page asset could not be loaded" }
-        checkNotNull(loadQuranPageArt(context, assetPath))
+        // A blank vector page 360 by 600 (its raster twice that): the page's place and touch need its size only.
+        val assetPath = "overlay-scroll-${folder.root.name}/page_001.webp"
+        val shared = VectorShared(emptyList(), emptyList(), emptyList(),
+            VDict(VHead(0, 0, emptyList()), emptyList(), emptyList(), emptyList(), emptyList(), IntArray(0)))
+        val book = VectorBookArt(shared)
+        QuranTestPages[assetPath] = QuranPageArt.Vector(VectorPainter(book, VectorPage(VHead(720, 1200, emptyList()), emptyList(), emptyList())), book)
+        checkNotNull(loadQuranPageArt(ApplicationProvider.getApplicationContext<Application>(), assetPath))
         compose.setContent {
             Box(Modifier.fillMaxSize()) {
                 QuranPageImage(

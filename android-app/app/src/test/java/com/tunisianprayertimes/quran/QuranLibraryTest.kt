@@ -132,17 +132,14 @@ class QuranLibraryTest {
     }
 
     @Test
-    fun shareText_isTheMushafsWordsForAnyFontAndSaysWhereItIs() {
-        // 1:5 and 1:6 as the index has them: the King Fahd encoding, whose wasl carries a joining vowel and a dot (other
-        // fonts would show a damma to read on the alif of ihdina, a fatha on the article).
+    fun shareText_containsOnlyTheMushafsWordsForAnyFont() {
+        // The source font encodes wasl with a joining vowel and a dot that other fonts display separately.
         val one = QuranVerse(1, 5, "\u0627\u064F\u06EA\u0647\u0652\u062F\u0650\u0646\u064E\u0627 \u0627\u064E\u06EC\u0644\u0635\u0651\u0650\u0631\u064E\u0670\u0637\u064E \u0627\u064E\u06EC\u0644\u0652\u0645\u064F\u0633\u0652\u062A\u064E\u0642\u0650\u064A\u0645\u064E", listOf(1))
-        val two = QuranVerse(1, 6, "\u0635\u0650\u0631\u064E\u0670\u0637\u064E \u0627\u064E\u06EC\u0644\u0630\u0650\u064A\u0646\u064E \u0623\u064E\u0646\u0652\u0639\u064E\u0645\u0652\u062A\u064E \u0639\u064E\u0644\u064E\u064A\u0652\u0647\u0650\u0645\u0652", listOf(1))
-        assertEquals("\uFD3F\u0671\u0647\u0652\u062F\u0650\u0646\u064E\u0627 \u0671\u0644\u0635\u0651\u0650\u0631\u064E\u0670\u0637\u064E \u0671\u0644\u0652\u0645\u064F\u0633\u0652\u062A\u064E\u0642\u0650\u064A\u0645\u064E\uFD3E [الفاتحة: 5] · رواية قالون عن نافع، العدّ المدني الأخير", quranShareText("الفاتحة", listOf(one)))
         assertEquals(
-            "\uFD3F\u0671\u0647\u0652\u062F\u0650\u0646\u064E\u0627 \u0671\u0644\u0635\u0651\u0650\u0631\u064E\u0670\u0637\u064E \u0671\u0644\u0652\u0645\u064F\u0633\u0652\u062A\u064E\u0642\u0650\u064A\u0645\u064E (5) \u0635\u0650\u0631\u064E\u0670\u0637\u064E \u0671\u0644\u0651\u064E\u0630\u0650\u064A\u0646\u064E \u0623\u064E\u0646\u0652\u0639\u064E\u0645\u0652\u062A\u064E \u0639\u064E\u0644\u064E\u064A\u0652\u0647\u0650\u0645\u0652 (6)\uFD3E [الفاتحة: 5 إلى 6] · رواية قالون عن نافع، العدّ المدني الأخير",
-            quranShareText("الفاتحة", listOf(one, two)),
+            "\u0671\u0647\u0652\u062F\u0650\u0646\u064E\u0627 \u0671\u0644\u0635\u0651\u0650\u0631\u064E\u0670\u0637\u064E \u0671\u0644\u0652\u0645\u064F\u0633\u0652\u062A\u064E\u0642\u0650\u064A\u0645\u064E",
+            quranShareText(one),
         )
-        assertEquals("", quranShareText("الفاتحة", listOf(QuranVerse(1, 0, "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u064E\u0651\u0647\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0652\u0645\u064E\u0670\u0646\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0650\u064A\u0645\u0650", listOf(1)))))
+        assertEquals("", quranShareText(QuranVerse(1, 0, "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u064E\u0651\u0647\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0652\u0645\u064E\u0670\u0646\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0650\u064A\u0645\u0650", listOf(1))))
     }
 
     private val waqf by lazy {
@@ -161,8 +158,8 @@ class QuranLibraryTest {
     }
 
     private fun sharedWords(verse: QuranVerseReference): List<String> =
-        quranShareText("x", listOf(QuranVerse(verse.surah, verse.ayah, verseTexts.getValue(verse), listOf(1))), waqf)
-            .substringAfter('\uFD3F').substringBefore('\uFD3E').split(' ')
+        quranShareText(QuranVerse(verse.surah, verse.ayah, verseTexts.getValue(verse), listOf(1)), waqf)
+            .split(' ')
 
     @Test
     fun shareText_ofEveryVerseIsTheMushafsWordsAndSignsInMarksOtherFontsDrawAsMeant() {
@@ -176,9 +173,7 @@ class QuranLibraryTest {
         var shared = 0
         for ((verse, source) in verseTexts) {
             if (verse.ayah == 0) continue
-            val text = quranShareText("x", listOf(QuranVerse(verse.surah, verse.ayah, source, listOf(1))), waqf)
-            val body = text.substringAfter('\uFD3F').substringBefore('\uFD3E')
-            assertEquals(verse.toString(), "\uFD3F$body\uFD3E [x: ${verse.ayah}] · رواية قالون عن نافع، العدّ المدني الأخير", text)
+            val body = quranShareText(QuranVerse(verse.surah, verse.ayah, source, listOf(1)), waqf)
             assertFalse(verse.toString(), foreign.containsMatchIn(body))
             assertEquals(verse.toString(), if (verse == sakta) 1 else 0, body.count { it == 'ۜ' })
             // The wasl alif alone, as other fonts expect it: its joining vowel and dot are the mushaf font's.

@@ -64,7 +64,7 @@ class QuranDownloadsTest {
         QuranPackArchive("v1/packs/$name-0123456789ab.zip", bytes, "0".repeat(64)), listOf(QuranPackFile("quran/x/$name", bytes)),
     )
 
-    private val pages = pack("quran_pages", QuranPack.Kind.Pages, bytes = 176_000_000L)
+    private val pages = pack("quran_vector", QuranPack.Kind.Vector, bytes = 33_737_260L)
     private val first = pack("quran_hosary_01", QuranPack.Kind.Audio, 1..1, 1_000_000L)
     private val second = pack("quran_hosary_02", QuranPack.Kind.Audio, 2..2, 168_000_000L)
     private val rest = pack("quran_hosary_03", QuranPack.Kind.Audio, 3..114, 100_000_000L)
@@ -351,29 +351,12 @@ class QuranDownloadsTest {
     @Test
     fun bundledPacksNeedNoDownload() {
         val source = FakeSource()
-        val media = media(source, bundled = setOf("quran_pages", "quran_hosary_01", "quran_hosary_02", "quran_hosary_03"))
+        val media = media(source, bundled = setOf("quran_vector", "quran_hosary_01", "quran_hosary_02", "quran_hosary_03"))
         var started = 0
         QuranRecitationStarter { media }.start("hosary-qaloun", 1..114) { started++ }
         assertEquals(1, started)
         assertTrue(media.pagesReady)
         assertTrue(source.fetched.isEmpty())
-    }
-
-    @Test
-    fun theReaderDownloadsTheBookWhereTheLayoutHasOne() {
-        for (book in listOf(pack("quran_book", QuranPack.Kind.Book, bytes = 90_000_000L), pack("quran_vector", QuranPack.Kind.Vector, bytes = 34_000_000L))) {
-            val source = FakeSource()
-            val media = QuranMedia(QuranPackLayout("https://cdn.example/", listOf(book, first, second, rest)), source, emptySet(), metered = { false })
-            assertEquals(book, media.pages)
-            assertTrue(!media.pagesReady)
-            media.fetch(listOfNotNull(media.pages), allowMetered = false)
-            assertEquals(listOf(listOf(book.name) to false), source.fetched)
-            source.states.value = mapOf(book.name to QuranPackState.Available)
-            media.states = source.states.value
-            assertTrue(media.pagesReady)
-            // A build that carries the book itself reads its pages at once.
-            assertTrue(QuranMedia(QuranPackLayout("https://cdn.example/", listOf(book)), FakeSource(), emptySet(), bookBundled = true).pagesReady)
-        }
     }
 
     @Test
@@ -387,18 +370,18 @@ class QuranDownloadsTest {
         compose.onNodeWithTag("quran_pages_download_button").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf(true), downloads)
 
-        media.states = mapOf("quran_pages" to QuranPackState(QuranPackStatus.Downloading, 88_000_000L, 176_000_000L))
+        media.states = mapOf(pages.name to QuranPackState(QuranPackStatus.Downloading, pages.archive.bytes / 2, pages.archive.bytes))
         compose.onNodeWithText("جارٍ تنزيل صفحات المصحف", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("quran_pages_progress").assertIsDisplayed()
 
-        media.states = mapOf("quran_pages" to QuranPackState(QuranPackStatus.WaitingForWifi, 0, 176_000_000L))
+        media.states = mapOf(pages.name to QuranPackState(QuranPackStatus.WaitingForWifi, 0, pages.archive.bytes))
         compose.onNodeWithTag("quran_pages_mobile_data").assertIsDisplayed()
 
-        media.states = mapOf("quran_pages" to QuranPackState(QuranPackStatus.Failed, problem = QuranDownloadProblem.Storage))
+        media.states = mapOf(pages.name to QuranPackState(QuranPackStatus.Failed, problem = QuranDownloadProblem.Storage))
         compose.onNodeWithText("لا توجد مساحة كافية على الجهاز.").assertIsDisplayed()
         compose.onNodeWithTag("quran_pages_retry").assertIsDisplayed()
 
-        media.states = mapOf("quran_pages" to QuranPackState.Available)
+        media.states = mapOf(pages.name to QuranPackState.Available)
         compose.onNodeWithTag("quran_pages_download").assertDoesNotExist()
     }
 

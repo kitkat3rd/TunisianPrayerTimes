@@ -92,16 +92,16 @@ class QuranPackInstallerTest {
     private val page1 = ByteArray(3_000) { (it % 7).toByte() }
     private val page2 = ByteArray(5_000) { (it % 11).toByte() }
 
-    private fun pack(archive: ByteArray, files: List<Pair<String, Int>> = listOf("quran/pages/1.webp" to page1.size, "quran/pages/2.webp" to page2.size)) =
+    private fun pack(archive: ByteArray, files: List<Pair<String, Int>> = listOf("quran/vector/pages/1.mvp3" to page1.size, "quran/vector/pages/2.mvp3" to page2.size)) =
         QuranPack(
-            "quran_pages", QuranPack.Kind.Pages, QuranPack.Delivery.Play, null, null, files.sumOf { it.second.toLong() },
-            QuranPackArchive("v1/packs/quran_pages-${sha256(archive).take(12)}.zip", archive.size.toLong(), sha256(archive)),
+            "quran_vector", QuranPack.Kind.Vector, QuranPack.Delivery.Play, null, null, files.sumOf { it.second.toLong() },
+            QuranPackArchive("v1/packs/quran_vector-${sha256(archive).take(12)}.zip", archive.size.toLong(), sha256(archive)),
             files.map { QuranPackFile(it.first, it.second.toLong()) },
         )
 
     @Test
     fun downloadsVerifiesAndInstallsInOneStep() {
-        served = zip("quran/pages/1.webp" to page1, "quran/pages/2.webp" to page2)
+        served = zip("quran/vector/pages/1.mvp3" to page1, "quran/vector/pages/2.mvp3" to page2)
         val pack = pack(served)
         val installer = QuranPackInstaller(folder.root)
         var lastProgress = 0L
@@ -109,7 +109,7 @@ class QuranPackInstallerTest {
         assertEquals(served.size.toLong(), lastProgress)
         assertTrue(installer.isInstalled(pack))
         assertEquals(installer.installedDirectory(pack), installed)
-        assertArrayEquals(page2, File(installed, "quran/pages/2.webp").readBytes())
+        assertArrayEquals(page2, File(installed, "quran/vector/pages/2.mvp3").readBytes())
         // The archive is not kept next to the files it held.
         assertEquals(listOf(installed.name), folder.root.listFiles()!!.filter { it.isDirectory && !it.name.startsWith(".") }.map { it.name })
         assertTrue(File(folder.root, ".downloads").listFiles().orEmpty().isEmpty())
@@ -117,7 +117,7 @@ class QuranPackInstallerTest {
 
     @Test
     fun anInterruptedDownloadResumesWhereItStopped() {
-        served = zip("quran/pages/1.webp" to page1, "quran/pages/2.webp" to page2)
+        served = zip("quran/vector/pages/1.mvp3" to page1, "quran/vector/pages/2.mvp3" to page2)
         val pack = pack(served)
         val partial = File(folder.root, ".downloads/${pack.archive.key.substringAfterLast('/')}.part")
         partial.parentFile!!.mkdirs()
@@ -130,7 +130,7 @@ class QuranPackInstallerTest {
 
     @Test
     fun aServerThatCannotResumeStartsTheDownloadAgain() {
-        served = zip("quran/pages/1.webp" to page1, "quran/pages/2.webp" to page2)
+        served = zip("quran/vector/pages/1.mvp3" to page1, "quran/vector/pages/2.mvp3" to page2)
         honoursRange = false
         val pack = pack(served)
         val partial = File(folder.root, ".downloads/${pack.archive.key.substringAfterLast('/')}.part")
@@ -138,13 +138,13 @@ class QuranPackInstallerTest {
         partial.writeBytes(ByteArray(4_000) { 9 })  // Not even the right bytes.
         val installer = QuranPackInstaller(folder.root)
         installer.install(installer.download(url, pack), pack)
-        assertArrayEquals(page1, File(installer.installedDirectory(pack), "quran/pages/1.webp").readBytes())
+        assertArrayEquals(page1, File(installer.installedDirectory(pack), "quran/vector/pages/1.mvp3").readBytes())
     }
 
     @Test
     fun aChangedArchiveIsRejectedAndForgotten() {
-        val expected = zip("quran/pages/1.webp" to page1, "quran/pages/2.webp" to page2)
-        served = zip("quran/pages/1.webp" to page2, "quran/pages/2.webp" to page1)
+        val expected = zip("quran/vector/pages/1.mvp3" to page1, "quran/vector/pages/2.mvp3" to page2)
+        served = zip("quran/vector/pages/1.mvp3" to page2, "quran/vector/pages/2.mvp3" to page1)
         val pack = pack(expected)
         val installer = QuranPackInstaller(folder.root)
         val error = assertThrows(QuranPackException::class.java) { installer.download(url, pack) }
@@ -156,13 +156,13 @@ class QuranPackInstallerTest {
     @Test
     fun archivesWithOtherFilesThanTheLayoutAreNotUnpacked() {
         val installer = QuranPackInstaller(folder.root)
-        val escaping = zip("quran/pages/1.webp" to page1, "../../shared_prefs/x.xml" to page2)
-        val extra = zip("quran/pages/1.webp" to page1, "quran/pages/2.webp" to page2, "quran/pages/3.webp" to page1)
-        val resized = zip("quran/pages/1.webp" to page1, "quran/pages/2.webp" to page1)
+        val escaping = zip("quran/vector/pages/1.mvp3" to page1, "../../shared_prefs/x.xml" to page2)
+        val extra = zip("quran/vector/pages/1.mvp3" to page1, "quran/vector/pages/2.mvp3" to page2, "quran/vector/pages/3.mvp3" to page1)
+        val resized = zip("quran/vector/pages/1.mvp3" to page1, "quran/vector/pages/2.mvp3" to page1)
         val cases = listOf(
-            escaping to listOf("quran/pages/1.webp" to page1.size, "../../shared_prefs/x.xml" to page2.size),
-            extra to listOf("quran/pages/1.webp" to page1.size, "quran/pages/2.webp" to page2.size),
-            resized to listOf("quran/pages/1.webp" to page1.size, "quran/pages/2.webp" to page2.size),
+            escaping to listOf("quran/vector/pages/1.mvp3" to page1.size, "../../shared_prefs/x.xml" to page2.size),
+            extra to listOf("quran/vector/pages/1.mvp3" to page1.size, "quran/vector/pages/2.mvp3" to page2.size),
+            resized to listOf("quran/vector/pages/1.mvp3" to page1.size, "quran/vector/pages/2.mvp3" to page2.size),
         )
         cases.forEach { (archive, files) ->
             val file = folder.newFile().apply { writeBytes(archive) }
@@ -170,16 +170,16 @@ class QuranPackInstallerTest {
             assertEquals(QuranDownloadProblem.Integrity, error.problem)
         }
         assertFalse(File(folder.root.parentFile, "shared_prefs/x.xml").exists())
-        assertTrue(folder.root.listFiles()!!.none { it.isDirectory && it.name.startsWith("quran_pages") })
+        assertTrue(folder.root.listFiles()!!.none { it.isDirectory && it.name.startsWith("quran_vector") })
     }
 
     @Test
     fun earlierVersionsOfPacksAreDeleted() {
-        served = zip("quran/pages/1.webp" to page1, "quran/pages/2.webp" to page2)
+        served = zip("quran/vector/pages/1.mvp3" to page1, "quran/vector/pages/2.mvp3" to page2)
         val current = pack(served)
         val installer = QuranPackInstaller(folder.root)
         installer.install(installer.download(url, current), current)
-        File(folder.root, "quran_pages-000000000000/quran/pages").mkdirs()
+        File(folder.root, "quran_vector-000000000000/quran/vector/pages").mkdirs()
         File(folder.root, ".downloads/quran_hosary_99-0123456789ab.zip.part").apply { parentFile!!.mkdirs(); writeText("x") }
         installer.removeStale(QuranPackLayout("https://cdn.example/", listOf(current)))
         assertEquals(listOf(installer.installedDirectory(current).name),

@@ -4,9 +4,13 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,7 +19,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.R
@@ -37,6 +43,35 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdhanPlaybackControlsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun openingMidFajrFollowsTheRecordingAndLetsTheReaderScrollBack() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val alert = AdhanAlert(
+            AdhanScheduler.Occurrence(Prayer.FAJR, LocalDate.now(), System.currentTimeMillis()),
+            sounding = true, voice = AdhanVoice.FAJR_ALI_MULLA,
+            startedAtUptimeMillis = SystemClock.uptimeMillis() - 202_000,
+            onVolumeChange = {},
+        )
+        compose.setContent {
+            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+                ) {
+                    AdhanAlertScreen(alert) {}
+                }
+            }
+        }
+        val current = compose.onNode(isSelected() and hasText(context.getString(R.string.adhan_line_fajr)))
+        current.assertIsDisplayed()
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        val follow = compose.onNodeWithText(context.getString(R.string.adhan_resume_following))
+        follow.assertIsDisplayed().performClick()
+        follow.assertDoesNotExist()
+        current.assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.adhan_notification_stop)).assertIsDisplayed()
+    }
 
     @Test
     fun theSilentWaveShowsTheReasonWithoutTheLargeCloseButton() {

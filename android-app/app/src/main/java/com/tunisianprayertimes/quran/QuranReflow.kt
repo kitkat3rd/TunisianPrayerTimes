@@ -2,13 +2,15 @@ package com.tunisianprayertimes.quran
 
 /**
  * A page's words rewrapped into narrower lines for large text: whole words in reading order, each row filled from the
- * right and justified by its spaces, every word drawn as the page draws it: from its glyphs in the page's font
- * ([QuranFontPage]), or from its drawings in the vector book. Nothing is ever cut: a word is one unit, and two words
- * whose ink touches on the print stay on one row.
+ * right and justified by its spaces, every word drawn as the page draws it, from its drawings in the vector book.
+ * Nothing is ever cut: a word is one unit, and two words whose ink touches on the print stay on one row.
  *
  * Measures are in the page's own frame ([QuranRowsPage]); the caller scales them to the screen.
  */
 internal class QuranReflow(val rows: List<QuranReflowRow>, val height: Float)
+
+/** Sajda: the sign the print sets after a sajda verse's rosette. */
+enum class QuranUnitKind { Word, Rosette, Sajda, HizbRing, Heading, Basmala }
 
 /** A page as the rows take it: its units in its own frame, [width] by [height]. */
 interface QuranRowsPage {
@@ -41,8 +43,8 @@ interface QuranRowUnit {
 }
 
 /**
- * The rows' measures are given in a scan's pixels (1830 a page's width): one of them in [this] page's frame. The scan
- * and its font page are 1, the vector page (2 pixels a page px, 6608 wide) about 3.6.
+ * The rows' measures are given in a scan's pixels (1830 a page's width), as they were first set: one of them in [this]
+ * page's frame, about 3.6 on the vector page (2 pixels a page px, 6608 wide).
  */
 internal val QuranRowsPage.scanPixel: Float get() = width / 1830f
 

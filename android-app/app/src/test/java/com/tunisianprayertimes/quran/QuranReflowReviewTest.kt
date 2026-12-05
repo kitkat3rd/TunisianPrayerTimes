@@ -8,11 +8,7 @@ import org.junit.Test
 
 /** «مراجعة» and hifz on page 603's rows in large text: what a cover hides, what a stroke shows, what counts as read. */
 class QuranReflowReviewTest {
-    private fun resource(name: String) = checkNotNull(javaClass.classLoader?.getResourceAsStream(name)).use { it.readBytes() }
-
-    private val page = QuranFontPage.parse(
-        resource("quran-font/qbp3/page_603.bin"), QuranFontBook.parse(resource("quran-font/qbp3/plates.json").decodeToString()),
-    )
+    private val page = QuranRowsFixture.page603()
     private val reflow = quranReflow(page, page.width / 2.4f)
     private val falaq = (1..5).map { QuranVerseReference(113, it) }.toSet()
 
@@ -58,7 +54,7 @@ class QuranReflowReviewTest {
 
     @Test
     fun aVersesNumberOpensIt() {
-        val slop = 14f
+        val slop = 14f * page.scanPixel
         for (row in reflow.rows) for (p in row.placed) {
             val x = middle(p)
             when (kindOf(p)) {

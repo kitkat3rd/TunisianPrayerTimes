@@ -1,11 +1,6 @@
 package com.tunisianprayertimes.ui
 
 import androidx.compose.ui.graphics.StrokeCap
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapRegionDecoder
-import android.graphics.Rect
-import android.os.Build
 import android.util.LruCache
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.Canvas
@@ -35,7 +30,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
@@ -59,8 +53,6 @@ import com.tunisianprayertimes.quran.QuranHighlightRect
 import com.tunisianprayertimes.quran.QuranHighlights
 import com.tunisianprayertimes.quran.QuranMushafText
 import com.tunisianprayertimes.quran.QuranVerseReference
-import com.tunisianprayertimes.quran.assets.QuranAssets
-import com.tunisianprayertimes.quran.assets.open
 import com.tunisianprayertimes.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -383,8 +375,6 @@ internal fun QuranVerseExcerpt(
 
 @Composable
 private fun QuranBandView(catalog: QuranCatalog, excerpt: QuranExcerpt, description: String?, onMissing: () -> Unit) {
-    // Read on every path: a composable read on one branch only changes the composition's shape.
-    val vectorPages = LocalQuranHighlights.current?.vector == true
     val context = LocalContext.current.applicationContext
     val page = remember(catalog, excerpt.page) {
         catalog.pages.getOrNull(excerpt.page - 1)?.takeIf { it.number == excerpt.page } ?: catalog.pages.firstOrNull { it.number == excerpt.page }
@@ -430,9 +420,9 @@ private fun QuranBandView(catalog: QuranCatalog, excerpt: QuranExcerpt, descript
                         QuranBandMarks(excerpt)
                     }
                 }
-                // Room for the band while it is read, as tall as a scan's band of that height: nothing jumps once it shows.
+                // Room for the band while it is read, as tall as the page's band of that height: nothing jumps once it shows.
                 QuranBand.Reading -> Box(
-                    Modifier.fillMaxWidth().aspectRatio(1f / ((excerpt.bottom - excerpt.top) * if (vectorPages) QuranVectorAspect else QuranScanAspect))
+                    Modifier.fillMaxWidth().aspectRatio(1f / ((excerpt.bottom - excerpt.top) * QuranVectorAspect))
                         .clip(RoundedCornerShape(10.dp)).background(Color.White).border(1.dp, AppBorder, RoundedCornerShape(10.dp)),
                 )
                 QuranBand.Missing -> LaunchedEffect(Unit) { onMissing() }
@@ -441,10 +431,7 @@ private fun QuranBandView(catalog: QuranCatalog, excerpt: QuranExcerpt, descript
     }
 }
 
-/** A scan's height over its width (2650 by 1830), for the room a band takes before it is read. */
-private const val QuranScanAspect = 1.448f
-
-/** A vector page's height over its width (10214 by 6608 in its raster). */
+/** A vector page's height over its width (10214 by 6608 in its raster), for the room a band takes before it is read. */
 private const val QuranVectorAspect = 1.5457f
 
 /** The marks over a band, placed as on the page: the cover first, then the verse in violet, then the look-alike in grey. */
@@ -493,39 +480,19 @@ private fun QuranPageSpot(excerpt: QuranExcerpt) {
 }
 
 /**
- * The band of the page at [assetPath] from [top] to [bottom], as wide as the page and no sharper than [width] pixels
- * need; null until the pages are downloaded. IO thread.
+ * The band of the page at [assetPath] from [top] to [bottom], as wide as the page, drawn from the vector book: sharp at
+ * the [width] shown. Null until the book is downloaded. IO thread.
  */
 private fun readBand(context: android.content.Context, assetPath: String, top: Float, bottom: Float, width: Int): ImageBitmap? {
     val key = "$assetPath|$top|$bottom|$width"
     QuranExcerptCache.get(key)?.let { return it }
-    // Drawn from the vector book or the page's font where this install has them: sharp at the width shown. The verses'
-    // places are the vector book's where it is installed, so its page is the one cut.
-    (loadQuranVectorPage(context, assetPath) ?: loadQuranFontPage(context, assetPath))?.let { art ->
-        val region = androidx.compose.ui.geometry.Rect(0f, top * art.height, art.width.toFloat(), bottom * art.height)
-        val size = androidx.compose.ui.unit.IntSize(width, (width * region.height / region.width).toInt().coerceAtLeast(1))
-        return art.render(region, size).also { QuranExcerptCache.put(key, it) }
+    val art = when (val page = loadQuranPageArt(context, assetPath)) {
+        null -> return null
+        is QuranPageArt.Drawn -> page
     }
-    val scan = QuranAssets.resolve(context, assetPath) ?: return null
-    return scan.open(context).use { stream ->
-        val decoder = if (Build.VERSION.SDK_INT >= 31) BitmapRegionDecoder.newInstance(stream)
-            else @Suppress("DEPRECATION") BitmapRegionDecoder.newInstance(stream, false)
-        decoder ?: return null
-        try {
-            // Halved while the band stays at least as wide as it is shown: a phone never needs the scan's every pixel.
-            var sample = 1
-            while (decoder.width / (sample * 2) >= width) sample *= 2
-            val from = (top * decoder.height).toInt().coerceIn(0, decoder.height - 1)
-            val to = (bottom * decoder.height).toInt().coerceIn(from + 1, decoder.height)
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-            decoder.decodeRegion(Rect(0, from, decoder.width, to), options)?.asImageBitmap()?.also { QuranExcerptCache.put(key, it) }
-        } finally {
-            decoder.recycle()
-        }
-    }
+    val region = androidx.compose.ui.geometry.Rect(0f, top * art.height, art.width.toFloat(), bottom * art.height)
+    val size = androidx.compose.ui.unit.IntSize(width, (width * region.height / region.width).toInt().coerceAtLeast(1))
+    return art.render(region, size).also { QuranExcerptCache.put(key, it) }
 }
 
 /** TalkBack, or another service that explores by touch, is on: then nothing on the page can be erased by finger. */

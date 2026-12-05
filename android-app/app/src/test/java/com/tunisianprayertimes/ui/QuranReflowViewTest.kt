@@ -1,7 +1,6 @@
 package com.tunisianprayertimes.ui
 
 import android.app.Application
-import android.graphics.Typeface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -13,11 +12,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.height
-import com.tunisianprayertimes.quran.QuranFontBook
-import com.tunisianprayertimes.quran.QuranFontPage
-import com.tunisianprayertimes.quran.QuranFontUnit
 import com.tunisianprayertimes.quran.QuranHighlightRect
 import com.tunisianprayertimes.quran.QuranReflowPlaced
+import com.tunisianprayertimes.quran.QuranRowUnit
+import com.tunisianprayertimes.quran.QuranRowsFixture
+import com.tunisianprayertimes.quran.QuranRowsPage
 import com.tunisianprayertimes.quran.QuranUnitKind
 import com.tunisianprayertimes.quran.QuranVerseReference
 import com.tunisianprayertimes.quran.quranReflow
@@ -40,14 +39,12 @@ import kotlin.math.roundToInt
 class QuranReflowViewTest {
     @get:Rule val rule = createComposeRule()
 
-    private fun resource(name: String) = checkNotNull(javaClass.classLoader?.getResourceAsStream(name)).use { it.readBytes() }
-
-    private val book = QuranFontBook.parse(resource("quran-font/qbp3/plates.json").decodeToString())
-    private val page = QuranFontPage.parse(resource("quran-font/qbp3/page_603.bin"), book)
-    // The book's fonts are not among the test resources: the default typeface stands in. It draws none of the glyphs,
-    // which neither the rows' layout nor their touch needs.
-    private val art = QuranPageArt.Font(page, QuranBookArt(book, book.fonts.map { Typeface.DEFAULT }))
-    private val rowsArt = QuranFontRowsArt(art)
+    private val page = QuranRowsFixture.page603()
+    // The rows' layout and their touch need the units' boxes only: nothing is drawn.
+    private val rowsArt = object : QuranRowsArt {
+        override val page: QuranRowsPage = this@QuranReflowViewTest.page
+        override fun drawUnit(canvas: android.graphics.Canvas, index: Int) = Unit
+    }
     private val falaq = (1..5).map { QuranVerseReference(113, it) }.toSet()
 
     // The view's own measures on this screen (mdpi: a dp is a pixel).
@@ -73,7 +70,7 @@ class QuranReflowViewTest {
     private val read = mutableListOf<Set<QuranVerseReference>>()
     private var swipes = 0
 
-    private fun around(units: List<QuranFontUnit>) = units.map { u ->
+    private fun around(units: List<QuranRowUnit>) = units.map { u ->
         QuranHighlightRect(u.left / page.width.toFloat(), u.top / page.height.toFloat(), u.right / page.width.toFloat(), u.bottom / page.height.toFloat())
     }
 

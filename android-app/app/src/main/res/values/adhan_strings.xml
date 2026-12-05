@@ -58,4 +58,12 @@
 
     <string name="adhan_channel_quiet">دخول الوقت دون أذان</string>
     <string name="adhan_channel_quiet_description">إشعار صامت بدخول وقت الصلاة حين لا يُشغَّل الأذان.</string>
+    <string name="adhan_line_takbirs">اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ</string>
+    <string name="adhan_line_testimony">أَشْهَدُ أَنْ لَا إِلَٰهَ إِلَّا اللَّهُ</string>
+    <string name="adhan_line_messenger">أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ</string>
+    <string name="adhan_line_prayer">حَيَّ عَلَى الصَّلَاةِ</string>
+    <string name="adhan_line_success">حَيَّ عَلَى الْفَلَاحِ</string>
+    <string name="adhan_line_fajr">الصَّلَاةُ خَيْرٌ مِنَ النَّوْمِ</string>
+    <string name="adhan_line_closing">لَا إِلَٰهَ إِلَّا اللَّهُ</string>
+    <string name="adhan_resume_following">العودة إلى موضع الأذان</string>
 </resources>

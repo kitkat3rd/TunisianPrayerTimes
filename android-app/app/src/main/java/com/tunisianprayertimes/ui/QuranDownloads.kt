@@ -43,11 +43,6 @@ internal class QuranMedia(
     val source: QuranPackSource?,
     private val bundled: Set<String>,
     private val metered: () -> Boolean = { false },
-    /**
-     * The build carries the book or the vector book itself: the pages need no pack (a debug build made with -PquranFonts
-     * or -PquranVector).
-     */
-    private val bookBundled: Boolean = false,
     tafsirBooks: List<TafsirBook> = emptyList(),
 ) {
     // A new reader must start with the source's current snapshot. Starting empty briefly labelled
@@ -62,11 +57,8 @@ internal class QuranMedia(
     /** Downloaded to this device, so it can be deleted again; bundled packs cannot. */
     fun downloaded(pack: QuranPack): Boolean = source != null && pack.name !in bundled && states[pack.name]?.available == true
 
-    /**
-     * The pack the reader's pages come from: the vector book (the print drawn in vectors) where the layout has one, else
-     * the book (the mushaf in the print's own type), else the page scans.
-     */
-    val pages: QuranPack? get() = layout?.vector ?: layout?.book ?: layout?.pages
+    /** The pack the reader's pages come from: the vector book, the print drawn in vectors. */
+    val pages: QuranPack? get() = layout?.vector
 
     private val downloadableBooks = tafsirBooks.associateBy { it.id }
 
@@ -80,10 +72,10 @@ internal class QuranMedia(
 
     fun tafsirTitle(pack: QuranPack): String? = downloadableBooks[pack.tafsirBookId]?.title
 
-    val pagesReady: Boolean get() = bookBundled || (pages?.let { state(it).available } ?: true)
+    val pagesReady: Boolean get() = pages?.let { state(it).available } ?: true
 
     /** An empty source snapshot means it is still checking the device, not that pages are missing. */
-    val pagesStateKnown: Boolean get() = bookBundled || (pages?.let { it.name in bundled || it.name in states } ?: true)
+    val pagesStateKnown: Boolean get() = pages?.let { it.name in bundled || it.name in states } ?: true
 
     fun recitationPacks(reciterId: String, surahs: IntRange): List<QuranPack> = layout?.audioPacks(reciterId, surahs).orEmpty()
 
@@ -135,7 +127,7 @@ internal fun rememberQuranMedia(): QuranMedia? {
                 val layout = QuranAssets.layout(context)
                 if (layout == null) QuranMedia.Bundled
                 else QuranMedia(layout, QuranAssets.source(context), QuranAssets.bundledPacks(context), { isMeteredNetwork(context) },
-                    QuranAssets.bookBundled(context) || QuranAssets.vectorBundled(context), TafsirRepository(context).downloadableBooks())
+                    TafsirRepository(context).downloadableBooks())
             }.getOrElse { QuranMedia.Bundled }
         }
     }

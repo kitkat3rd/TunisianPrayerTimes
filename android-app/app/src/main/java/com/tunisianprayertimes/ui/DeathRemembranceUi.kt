@@ -76,6 +76,7 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
 import com.tunisianprayertimes.adhkar.MushafPassages
 import com.tunisianprayertimes.quran.QuranMushafText
+import com.tunisianprayertimes.remembrance.AdviceBrowsingSession
 import com.tunisianprayertimes.remembrance.DeathReminder
 import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.TextDark
@@ -283,12 +284,12 @@ internal fun DeathRemembranceNoticeCard(
     }
 }
 
-/** Starts with the day's advice. Browsing never changes the reading chosen for a notification. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdviceBrowser(epochDay: Long) {
-    var offset by rememberSaveable { mutableIntStateOf(0) }
-    val item = DeathRemembranceTexts.forDay(epochDay + offset)
+    val context = LocalContext.current
+    val session = remember(context, epochDay) { AdviceBrowsingSession(context, epochDay) }
+    var item by remember(session) { mutableStateOf(session.current) }
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -304,7 +305,7 @@ private fun AdviceBrowser(epochDay: Long) {
                 fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         }
         OutlinedButton(
-            onClick = { offset = (offset + 1) % DeathRemembranceTexts.ALL.size },
+            onClick = { item = session.advance() },
             border = BorderStroke(1.dp, AppAccent.copy(alpha = 0.4f)),
         ) {
             Text("نصيحة أخرى", color = AppAccent, fontWeight = FontWeight.SemiBold)

@@ -15,6 +15,7 @@ import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.adhan.AdhanScheduler.putOccurrence
+import com.tunisianprayertimes.mosque.MosqueAdhkar
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import java.time.LocalDate
@@ -314,6 +315,29 @@ class AdhanAlertDeliveryTest {
         assertTrue(AdhanPlaybackService.alert.value!!.sounding)
         assertNotNull(notification().fullScreenIntent)
         assertTrue(players.single().isPlaying)
+    }
+
+    @Test
+    fun completingPlaybackShowsTheDuaForTwentySeconds() {
+        deliver(occurrence())
+        awaitDecision()
+        val player = shadowOf(players.single())
+        player.invokeCompletionListener()
+
+        val dua = MosqueAdhkar.adhanDua()!!
+        val shown = AdhanPlaybackService.alert.value!!
+        assertEquals(dua, shown.dua)
+        assertFalse(shown.sounding)
+        assertNull(shown.onVolumeChange)
+        assertEquals(ShadowMediaPlayer.State.END, player.state)
+        assertEquals(dua.text, notification().extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+        assertNull(notification().fullScreenIntent)
+
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(19_999L, TimeUnit.MILLISECONDS)
+        assertEquals(shown, AdhanPlaybackService.alert.value)
+        main.idleFor(1L, TimeUnit.MILLISECONDS)
+        assertNull(AdhanPlaybackService.alert.value)
     }
 
     @Test

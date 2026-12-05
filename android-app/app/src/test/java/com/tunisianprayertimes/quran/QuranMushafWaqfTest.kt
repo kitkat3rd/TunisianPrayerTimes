@@ -13,7 +13,7 @@ class QuranMushafWaqfTest {
         assertEquals(listOf("نُورٌۚ", "مُبِينٌ"), verse.mushafWords)
         assertEquals("نُورٌۚ مُبِينٌ", verse.mushafText)
         assertFalse(verse.mushafText.contains('ۖ'))
-        assertTrue(quranShareText("الفاتحة", listOf(verse)).contains("نُورٌۚ مُبِينٌ"))
+        assertTrue(quranShareText(verse).contains("نُورٌۚ مُبِينٌ"))
     }
 
     @Test

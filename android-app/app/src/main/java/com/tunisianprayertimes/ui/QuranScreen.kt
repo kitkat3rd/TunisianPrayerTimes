@@ -22,7 +22,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberOverscrollEffect
@@ -79,7 +78,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
@@ -129,7 +127,6 @@ import com.tunisianprayertimes.quran.QuranReading
 import com.tunisianprayertimes.quran.QuranRepository
 import com.tunisianprayertimes.quran.QuranSearchHit
 import com.tunisianprayertimes.quran.QuranVerseReference
-import com.tunisianprayertimes.quran.assets.QuranAssets
 import com.tunisianprayertimes.quran.assets.QuranPackStatus
 import com.tunisianprayertimes.quran.vector.QuranVectorFiles
 import com.tunisianprayertimes.quran.audio.QuranAudioController
@@ -594,13 +591,6 @@ private fun QuranReader(
     val pagesReady = media?.pagesReady ?: false
     // Read through a State, as pageFillsWidth: the pages read it in the reader's lambda.
     val textScale by rememberUpdatedState(quranTextScale(textScaleChosen))
-    // The book's type, where this install has it: only it rewraps the words, and «حجم الخط» comes with it. Asked
-    // again once the pages arrive.
-    val fontsHere by produceState(false, page.assetPath, pagesReady) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { QuranAssets.resolve(context, quranBookPagePath(page.assetPath)) != null }.getOrDefault(false)
-        }
-    }
     // The vector book, where this install has the whole of it: every page is drawn from it, and «حجم الخط» starts with
     // the page without its frame (QuranFramelessScale). Asked again once the pages arrive.
     val vectorHere by produceState(false, pagesReady) {
@@ -611,10 +601,10 @@ private fun QuranReader(
         }
     }
     val textSizeLabel by rememberUpdatedState(
-        if (fontsHere || vectorHere) textScaleChosen?.let { ltr("${(it * 100).roundToInt()}%") } ?: "حسب الهاتف" else null
+        if (vectorHere) textScaleChosen?.let { ltr("${(it * 100).roundToInt()}%") } ?: "حسب الهاتف" else null
     )
-    /** The sizes «حجم الخط» offers: with the vector book, the page without its frame comes first. */
-    val textScales by rememberUpdatedState(if (vectorHere) QuranVectorTextScales else QuranTextScales)
+    /** The sizes «حجم الخط» offers: the printed page, the page without its frame, then rows. */
+    val textScales = QuranVectorTextScales
     /** The vector page without its frame: its text fills the view's width ([QuranVectorCrop]). */
     val framelessPages by rememberUpdatedState(vectorHere && abs(textScale - QuranFramelessScale) < 0.01f)
     /**
@@ -626,13 +616,12 @@ private fun QuranReader(
     /** The vector book's places on its whole pages, where the pages are its own: its words in rows are found by them. */
     val vectorPlaces by rememberUpdatedState(highlights?.takeIf { it.vector })
     /**
-     * How each page composed now is drawn: its words in rows (large text, the book's type or vectors read) or as
-     * printed. A page read in rows counts by the rows it keeps in view (QuranReflowView), not whole.
+     * How each page composed now is drawn: its words in rows (large text, the vector book read) or as printed. A page
+     * read in rows counts by the rows it keeps in view (QuranReflowView), not whole.
      */
     val pagesInRows = remember { mutableStateMapOf<Int, Boolean>() }
-    /** Until the page says, as the size and the book's presence say: rows past the page without its frame, or past the page. */
-    fun readsInRows(number: Int) = pagesInRows[number]
-        ?: if (vectorHere) textScale > QuranFramelessScale + 0.01f else fontsHere && textScale > 1.01f
+    /** Until the page says, as the size and the book's presence say: rows past the page without its frame. */
+    fun readsInRows(number: Int) = pagesInRows[number] ?: (vectorHere && textScale > QuranFramelessScale + 0.01f)
     val reciter = QuranAudioController.reciter(playback.reciterId)
     val surahName = { n: Int -> catalog?.surahs?.getOrNull(n - 1)?.name.orEmpty() }
     /**
@@ -1757,7 +1746,9 @@ private fun QuranReader(
         QuranAudioController.updateListening(context) { it.copy(sleep = sleep) }
     }
     fun copyOrShare(verse: QuranVerseReference, share: Boolean) {
-        val text = catalog?.let { index -> index.verse(verse)?.let { quranShareText(surahName(verse.surah), listOf(it), index.waqf) } }
+        val index = catalog ?: return
+        val selected = index.verse(verse) ?: return
+        val text = quranShareText(selected, index.waqf)
             ?.takeIf { it.isNotEmpty() } ?: return
         if (share) {
             val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
@@ -3791,8 +3782,7 @@ private fun QuranHeader(
     onKeepAwake: () -> Unit,
     onNight: () -> Unit,
     /**
-     * «حجم الخط» and the size chosen, where the book's type or the vector book is here (null: not offered); a tap opens
-     * its bar.
+     * «حجم الخط» and the size chosen, where the vector book is here (null: not offered); a tap opens its bar.
      */
     textSizeLabel: String?,
     onTextSize: () -> Unit,
@@ -4405,10 +4395,10 @@ internal fun quranOverlayScrollOffset(value: Float, pageTop: Float, pageHeight: 
 private class QuranPageRows(val wanted: Boolean, val art: QuranRowsArt?)
 
 /**
- * Drawn in rows (QuranReflowView): a page whose book type is read, at a text size above the page's; a vector page, at a
- * text size above the page without its frame, once its units are made (off the main thread, from [rowPlaces]). The page
- * in front without its frame ([active], [shown]) makes them ahead: the next size is rows, and the step shows them at once.
- * Every composable here is called whatever the branch (compose one-branch composable).
+ * Drawn in rows (QuranReflowView): a vector page, at a text size above the page without its frame, once its units are
+ * made (off the main thread, from [rowPlaces]). The page in front without its frame ([active], [shown]) makes them
+ * ahead: the next size is rows, and the step shows them at once. Every composable here is called whatever the branch
+ * (compose one-branch composable).
  */
 @Composable
 private fun rememberQuranPageRows(
@@ -4419,12 +4409,7 @@ private fun rememberQuranPageRows(
     active: Boolean,
     shown: Boolean,
 ): QuranPageRows {
-    val wanted = when (bitmap) {
-        is QuranPageArt.Font -> textScale > 1.01f
-        is QuranPageArt.Vector -> bitmap.crop == null && rowPlaces != null && textScale > QuranFramelessScale + 0.01f
-        else -> false
-    }
-    val fontRows = remember(bitmap, wanted) { (bitmap as? QuranPageArt.Font)?.takeIf { wanted }?.let(::QuranFontRowsArt) }
+    val wanted = bitmap is QuranPageArt.Vector && bitmap.crop == null && rowPlaces != null && textScale > QuranFramelessScale + 0.01f
     var vectorRows by remember(bitmap) { mutableStateOf((bitmap as? QuranPageArt.Vector)?.rows) }
     LaunchedEffect(bitmap, wanted, rowPlaces) {
         val art = bitmap as? QuranPageArt.Vector ?: return@LaunchedEffect
@@ -4439,7 +4424,7 @@ private fun rememberQuranPageRows(
         if (art.crop == null || !active || !shown || art.rows != null) return@LaunchedEffect
         withContext(Dispatchers.Default) { quranVectorRows(art, places, number) }
     }
-    return QuranPageRows(wanted, if (!wanted) null else fontRows ?: vectorRows)
+    return QuranPageRows(wanted, if (!wanted) null else vectorRows)
 }
 
 @Composable
@@ -4478,8 +4463,8 @@ internal fun QuranPageImage(
     /** The review card stays open while one finger scrolls even a page fitted whole behind it. */
     scrollBehindOverlay: Boolean = false,
     /**
-     * The size the text is read at (quranTextScale): above 1 with the book's type, or above the page without its frame
-     * with the vector book ([QuranFramelessScale]), the words rewrapped into rows.
+     * The size the text is read at (quranTextScale): above the page without its frame ([QuranFramelessScale]), the
+     * words rewrapped into rows.
      */
     textScale: Float = 1f,
     /**
@@ -4576,7 +4561,7 @@ internal fun QuranPageImage(
     /** A tap, or out of «مراجعة» a long press, at its release: on a verse, or on paper (null). */
     onTap: (QuranVerseReference?) -> Unit,
     onZoomChanged: (Boolean) -> Unit,
-    /** The scan is on screen, or could not be read. */
+    /** The page is read, or could not be. */
     onSettled: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -4602,14 +4587,13 @@ internal fun QuranPageImage(
     val currentOnSettled by rememberUpdatedState(onSettled)
     var bitmap by remember(page.assetPath, frameless) { mutableStateOf(cachedQuranPageArt(page.assetPath, frameless)) }
     /**
-     * The book's type or vectors on screen: once QuranFontCanvas has its bitmap. Until then nothing is drawn over the
-     * page (covers and holes over blank paper) and the eraser waits: the reader saw the review's covers over a page not
-     * yet drawn.
+     * The vector page on screen: once QuranFontCanvas has its bitmap. Until then nothing is drawn over the page (covers
+     * and holes over blank paper) and the eraser waits: the reader saw the review's covers over a page not yet drawn.
      */
-    var fontShown by remember(page.assetPath, frameless) { mutableStateOf((bitmap as? QuranPageArt.Drawn)?.anyRaster() != null) }
-    /** The page's art is on screen: a scan as soon as it is read, the book's type or vectors once its bitmap is made. */
-    fun artShown() = bitmap is QuranPageArt.Scan || (bitmap is QuranPageArt.Drawn && fontShown)
-    /** The part of a zoomed page drawn again sharp from the book's glyphs (QuranFontCanvas): erased pieces show it too. */
+    var drawnShown by remember(page.assetPath, frameless) { mutableStateOf((bitmap as? QuranPageArt.Drawn)?.anyRaster() != null) }
+    /** The page's art is on screen: once its bitmap is made. */
+    fun artShown() = bitmap != null && drawnShown
+    /** The part of a zoomed page drawn again sharp from its curves (QuranFontCanvas): erased pieces show it too. */
     val sharpDetail = remember(page.assetPath, frameless) { mutableStateOf<Pair<androidx.compose.ui.geometry.Rect, ImageBitmap>?>(null) }
     var failed by remember(page.assetPath) { mutableStateOf(false) }
     var missing by remember(page.assetPath) { mutableStateOf(false) }
@@ -4677,12 +4661,12 @@ internal fun QuranPageImage(
     }
     val raise = bitmap?.let { restRaise(it) } ?: 0f
     // Its own function: this one is past 256 registers, where D8 loses reads of parameters (d8 lost register).
-    val rows = rememberQuranPageRows(bitmap, textScale, rowPlaces, page.number, active, fontShown)
+    val rows = rememberQuranPageRows(bitmap, textScale, rowPlaces, page.number, active, drawnShown)
     val rowsWanted = rows.wanted
     val rowsArt = rows.art
     val showsRows = rowsArt != null
     // In front, the pages beside it wait for its bitmap, from before its file is read.
-    val onFrontDrawn = rememberQuranFrontHold(page.assetPath, frameless, active && !failed && !missing && !rowsWanted && bitmap !is QuranPageArt.Scan)
+    val onFrontDrawn = rememberQuranFrontHold(page.assetPath, frameless, active && !failed && !missing && !rowsWanted)
     // The cards over the page choose its foot or its head from where it lies: said as that changes, by the page in front.
     // In rows, none (the rows scroll what is chosen above the card); said again as the page comes back from them.
     val currentOnFrame by rememberUpdatedState(onFrame)
@@ -4969,8 +4953,7 @@ internal fun QuranPageImage(
     }
     // A text size above the page's (chosen in «حجم الخط», or the phone's large text): the redrawn page's words
     // rewrapped into rows that large, never a word cut, with the covers of «مراجعة» and the review over their words.
-    // A page whose book type could not be read shows its scan, and is read as printed; a vector page waits in white
-    // for its units.
+    // The page waits in white for its units.
     val currentOnRows by rememberUpdatedState(onRows)
     LaunchedEffect(showsRows, bitmap != null) { if (bitmap != null) currentOnRows(showsRows) }
     DisposableEffect(Unit) { onDispose { currentOnRows(null) } }
@@ -5189,15 +5172,11 @@ internal fun QuranPageImage(
             ) {
                 val pageLabel = "${quranPageLabel(page.number)} ${page.surahNames.joinToString("، ")}"
                 when (loaded) {
-                    is QuranPageArt.Scan -> Image(
-                        bitmap = loaded.image, contentDescription = pageLabel,
-                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                    )
                     // Sharp at any zoom: the part in view is drawn again from the outlines once a zoom settles. Its
                     // movement is watched there, not read here: a scroll or a lift would recompose the page each frame.
                     is QuranPageArt.Drawn -> QuranFontCanvas(
                         loaded, pageLabel, zoomed = scale > 1.01f, moved = { Triple(scale, offset, lift) },
-                        detail = sharpDetail, onShown = { fontShown = true }, front = active, onDrawn = onFrontDrawn,
+                        detail = sharpDetail, onShown = { drawnShown = true }, front = active, onDrawn = onFrontDrawn,
                     )
                 }
                 val pressedRects = pressedVerse?.let(rectsOf) ?: listOfNotNull(pressedHeading?.let(headingRect))
@@ -5236,8 +5215,8 @@ internal fun QuranPageImage(
                                 ) { drawRect(if (rect in askedRects) QuranAskedMask else QuranReviewMask) }
                             }
                         }
-                        // The scan where the Image draws it, rounded as it rounds, so that it lines up to the pixel. Its
-                        // pieces are clipped to rectangles, which are not smoothed: pieces that meet leave no seam.
+                        // The page where QuranFontCanvas draws it, rounded as it rounds, so that it lines up to the pixel.
+                        // Its pieces are clipped to rectangles, which are not smoothed: pieces that meet leave no seam.
                         val scanSize = IntSize(imageWidth.roundToInt(), imageHeight.roundToInt())
                         val scanAt = IntOffset(
                             ((this.size.width.roundToInt() - scanSize.width) / 2f).roundToInt(),
@@ -5251,7 +5230,7 @@ internal fun QuranPageImage(
                             // are as sharp as the page around them. The page's bitmap only beside it, each drawn once
                             // at the fade's alpha (one over the other would fade twice).
                             val sharp = sharpDetail.value
-                            if (loaded is QuranPageArt.Drawn && scale > 1.01f && sharp != null) {
+                            if (scale > 1.01f && sharp != null) {
                                 val k = scanSize.width / loaded.width.toFloat()
                                 val (r, image) = sharp
                                 val at = IntOffset((scanAt.x + r.left * k).roundToInt(), (scanAt.y + r.top * k).roundToInt())

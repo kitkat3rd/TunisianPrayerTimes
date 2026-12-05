@@ -2,11 +2,8 @@ package com.tunisianprayertimes.ui
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Rect
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,28 +26,29 @@ import com.tunisianprayertimes.quran.QuranPage
 import com.tunisianprayertimes.quran.QuranSearchEntry
 import com.tunisianprayertimes.quran.QuranSurah
 import com.tunisianprayertimes.quran.QuranVerseReference
-import com.tunisianprayertimes.quran.assets.QuranAssets
-import com.tunisianprayertimes.quran.assets.QuranPackInstaller
-import com.tunisianprayertimes.quran.assets.QuranPackLayout
 import com.tunisianprayertimes.quran.hifz.HifzGrade
 import com.tunisianprayertimes.quran.hifz.HifzKind
 import com.tunisianprayertimes.quran.hifz.HifzMistake
 import com.tunisianprayertimes.quran.hifz.HifzPoint
+import com.tunisianprayertimes.quran.vector.VDict
+import com.tunisianprayertimes.quran.vector.VDraw
+import com.tunisianprayertimes.quran.vector.VHead
+import com.tunisianprayertimes.quran.vector.VPaint
+import com.tunisianprayertimes.quran.vector.VectorBookArt
+import com.tunisianprayertimes.quran.vector.VectorPage
+import com.tunisianprayertimes.quran.vector.VectorPainter
+import com.tunisianprayertimes.quran.vector.VectorShape
+import com.tunisianprayertimes.quran.vector.VectorShared
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadow.api.Shadow
-import java.io.File
-import java.io.InputStream
 import kotlin.math.roundToInt
 
 private val previewBoxes = listOf(
@@ -59,36 +57,37 @@ private val previewBoxes = listOf(
     QuranHighlightRect(0.08f, 0.4f, 0.39f, 0.5f),
 )
 
-/** Robolectric does not decode bitmap regions: draw the requested band of the synthetic page instead. */
-@Implements(BitmapRegionDecoder::class)
-class QuranExcerptTestDecoder {
-    @Implementation fun getWidth(): Int = 500
-    @Implementation fun getHeight(): Int = 800
-    @Implementation fun recycle() = Unit
-
-    @Implementation fun decodeRegion(region: Rect, options: BitmapFactory.Options?): Bitmap {
-        val sample = options?.inSampleSize?.coerceAtLeast(1) ?: 1
-        val bitmap = Bitmap.createBitmap(region.width() / sample, region.height() / sample, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.WHITE)
-        canvas.scale(1f / sample, 1f / sample)
-        canvas.translate(-region.left.toFloat(), -region.top.toFloat())
-        val paint = Paint().apply { color = Color.BLACK }
-        previewBoxes.forEach { r ->
-            val inset = (r.bottom - r.top) * 800f / 4f
-            canvas.drawRect(r.left * 500f, r.top * 800f + inset, r.right * 500f, r.bottom * 800f - inset, paint)
-        }
-        return bitmap
+/**
+ * A small vector page, 500 by 800 (its raster twice that), with a black bar in each verse's box, a quarter of the box's
+ * height in from its top and its bottom: three verses' ink on one line.
+ */
+private fun previewPage(): QuranPageArt.Vector {
+    val shared = VectorShared(emptyList(), emptyList(), emptyList(),
+        VDict(VHead(0, 0, emptyList()), emptyList(), emptyList(), emptyList(), emptyList(), IntArray(0)))
+    val book = VectorBookArt(shared)
+    val w = 1000
+    val h = 1600
+    val bars = previewBoxes.map { r ->
+        val inset = (r.bottom - r.top) * h / 4f
+        Rect((r.left * w).roundToInt(), (r.top * h + inset).roundToInt(), (r.right * w).roundToInt(), (r.bottom * h - inset).roundToInt())
     }
-
-    companion object {
-        @JvmStatic @Implementation fun newInstance(stream: InputStream): BitmapRegionDecoder = Shadow.newInstanceOf(BitmapRegionDecoder::class.java)
+    // A bar's outline in stored units (an eighth of a raster pixel), its sides straight cubics, from its corner.
+    fun outline(bw: Int, bh: Int): IntArray {
+        val corners = listOf(0 to 0, bw to 0, bw to bh, 0 to bh, 0 to 0)
+        return (listOf(0, 0) + corners.zipWithNext { (ax, ay), (bx, by) -> listOf(ax, ay, bx, by, bx, by) }.flatten()).toIntArray()
     }
+    val shapes = bars.map { VectorShape(arrayOf(outline(it.width() * 8, it.height() * 8)), emptyArray()) }
+    // A drawing's corner lands a raster pixel past (ox, oy); its box is in page px, two raster pixels each.
+    val ops = bars.mapIndexed { i, b ->
+        VDraw(2L * i, 0, b.left - 1L, b.top - 1L, b.width() / 2L + 2, b.height() / 2L + 2, null, 0, 0, 1, "", emptyList(), null)
+    }
+    val page = VectorPage(VHead(w.toLong(), h.toLong(), listOf(VPaint(128, 0, 0, 0))), shapes, ops)
+    return QuranPageArt.Vector(VectorPainter(book, page), book)
 }
 
 /** A real review card with a small, locally installed page: earlier ink, the cue, then the covered answer. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class, shadows = [QuranExcerptTestDecoder::class])
+@Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class QuranExcerptPreviewTest {
     @get:Rule val compose = createComposeRule()
@@ -101,15 +100,12 @@ class QuranExcerptPreviewTest {
     private lateinit var view: View
 
     @Before fun installPage() {
-        val context = ApplicationProvider.getApplicationContext<Application>()
-        WorkManagerTestInitHelper.initializeTestWorkManager(context)
-        val pack = requireNotNull(QuranPackLayout.load(context)?.pages)
-        assetPath = pack.files.first().path
-        val file = File(QuranPackInstaller(QuranAssets.cdnRoot(context)).installedDirectory(pack), assetPath)
-        requireNotNull(file.parentFile).mkdirs()
-        file.writeBytes(byteArrayOf(0))
-        assertNotNull(QuranAssets.resolve(context, assetPath))
+        WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext<Application>())
+        assetPath = "quran/pages/page_001.webp"
+        QuranTestPages[assetPath] = previewPage()
     }
+
+    @After fun removePage() = QuranTestPages.clear()
 
     private fun catalog(path: String) = QuranCatalog(
         listOf(QuranPage(1, path, emptyList())), listOf(QuranSurah(1, "test", 1)),
@@ -172,10 +168,16 @@ class QuranExcerptPreviewTest {
         showCard()
         waitForBand()
         assertTrue("earlier verse is visible", Color.red(inkAt(boxes[0])) < 40)
-        for (box in boxes.take(2)) {
-            for (fraction in listOf(0.85f, 0.97f)) {
+        // Paper above and below each earlier verse's ink: no tint, so no underline either (a mark draws both). Not the
+        // line's last rows: the band ends with its last line, and its frame is there.
+        for ((i, box) in boxes.take(2).withIndex()) {
+            for (fraction in listOf(0.15f, 0.85f)) {
                 val paper = inkAt(box, verticalFraction = fraction)
-                assertTrue("previous verses have no tint or underline", Color.red(paper) > 245 && Color.green(paper) > 245 && Color.blue(paper) > 245)
+                assertTrue(
+                    "previous verses have no tint or underline: verse ${i + 1} at $fraction of its box is " +
+                        "${Color.red(paper)},${Color.green(paper)},${Color.blue(paper)}",
+                    Color.red(paper) > 245 && Color.green(paper) > 245 && Color.blue(paper) > 245,
+                )
             }
         }
         assertTrue("the answer stays covered", Color.red(inkAt(boxes[2])) > 100)

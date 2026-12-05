@@ -11,6 +11,11 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -31,8 +36,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,7 +53,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,8 +83,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.adhkar.DhikrEntry
+import com.tunisianprayertimes.ui.AndroidAppTheme
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
@@ -84,8 +94,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * The full-screen countdown of the warning (owner's idea, 2026-11-15): the prayer, the seconds left and one large
- * «إلغاء هذا الأذان», over the lock screen. At prayer time the waveform follows the recording, with a silence
- * reason when the phone is silenced. A volume key cancels the countdown or dismisses a brief reminder.
+ * «إلغاء هذا الأذان», over the lock screen. During playback the Arabic page follows the recording.
+ * A silenced phone shows the silence reason. A volume key cancels the countdown or dismisses a brief reminder.
  * While audio is available, volume down mutes it, the first volume up brings it back, and then volume up raises
  * the ring volume as usual. The on-screen slider adjusts the current recording's gain.
  * Android opens the page only on a locked or dark phone; a phone in use shows the notification's banner.
@@ -112,11 +122,14 @@ class AdhanAlertActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     val alert by AdhanPlaybackService.alert.collectAsStateWithLifecycle()
                     val shown = alert
+                    var hasShownAlert by remember { mutableStateOf(false) }
                     // The page may open a moment before the service records its adhan: wait briefly, then close.
                     LaunchedEffect(shown == null) {
                         if (shown == null) {
-                            delay(OPEN_GRACE_MILLIS)
+                            if (!hasShownAlert) delay(OPEN_GRACE_MILLIS)
                             finish()
+                        } else {
+                            hasShownAlert = true
                         }
                     }
                     // The screen stays on through the countdown and the adhan (owner, 2026-11-15); the proximity
@@ -171,7 +184,7 @@ class AdhanAlertActivity : ComponentActivity() {
         // A held key the page already used keeps doing nothing, even once the page has no adhan.
         if (event.repeatCount > 0 && keyCode in swallowedKeys) return true
         val shown = AdhanPlaybackService.alert.value ?: return super.onKeyDown(keyCode, event)
-        if (shown.canResume) return super.onKeyDown(keyCode, event)
+        if (shown.canResume || shown.dua != null) return super.onKeyDown(keyCode, event)
         if (shown.sounding) {
             when {
                 // Volume up on a heard adhan takes the default way, on [volumeControlStream].
@@ -250,10 +263,53 @@ internal fun AdhanAlertScreen(alert: AdhanAlert, onCancel: () -> Unit) {
         // The group sits just above the minaret's finial, so the number hangs in the sky over the mosque and the
         // button falls where the thumb rests; on a short screen it may reach down over the drawing.
         val drawingTop = maxHeight - maxWidth / BACKGROUND_WIDTH_PER_HEIGHT * (1f - DRAWING_TOP_IN_IMAGE)
-        AdhanAlertContent(
-            alert, seconds, share, onCancel,
-            Modifier.height(drawingTop.coerceAtLeast(maxHeight * MIN_CONTENT_SHARE)),
-        )
+        val contentHeight = drawingTop.coerceAtLeast(maxHeight * MIN_CONTENT_SHARE)
+        AnimatedContent(
+            targetState = alert,
+            contentKey = { it.page },
+            transitionSpec = { (fadeIn(tween(180)) togetherWith fadeOut(tween(120))).using(null) },
+            label = "Adhan page",
+        ) { shown ->
+            when (shown.page) {
+                AlertPage.DUA -> PostAdhanDua(requireNotNull(shown.dua), onCancel, Modifier.height(contentHeight))
+                AlertPage.READING -> key(shown.occurrence, shown.voice) {
+                    AdhanReadingPage(shown, requireNotNull(shown.voice), Modifier.fillMaxSize()) {
+                        shown.onVolumeChange?.let { AdhanPlaybackControls(shown.volume, it, onCancel) }
+                    }
+                }
+                AlertPage.NOTICE -> AdhanAlertContent(shown, seconds, share, onCancel, Modifier.height(contentHeight))
+            }
+        }
+    }
+}
+
+private enum class AlertPage { NOTICE, READING, DUA }
+
+private val AdhanAlert.page: AlertPage
+    get() = when {
+        dua != null -> AlertPage.DUA
+        sounding && voice != null -> AlertPage.READING
+        else -> AlertPage.NOTICE
+    }
+
+@Composable
+private fun PostAdhanDua(dua: DhikrEntry, onClose: () -> Unit, modifier: Modifier) {
+    Box(modifier.fillMaxWidth().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                .background(Paper)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(dua.title, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(dua.text, color = Ink, fontSize = 26.sp, lineHeight = 42.sp, textAlign = TextAlign.Center)
+            Text(dua.reference, color = Ink.copy(alpha = 0.75f), fontSize = 14.sp, textAlign = TextAlign.Center)
+            TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = Ink)) {
+                Text(stringResource(R.string.adhan_close), fontSize = 17.sp)
+            }
+        }
     }
 }
 
@@ -470,6 +526,6 @@ private const val SEAM_FADE_SHARE = 0.2f
 private const val MIN_CONTENT_SHARE = 0.55f
 
 /** The paper of the drawing (sampled from its top: 249, 236, 212), a warm sepia ink and the drawing's antique gold. */
-private val Paper = Color(0xFFF9ECD4)
-private val Gold = Color(0xFFB08A47)
-private val Ink = Color(0xFF3E3423)
+internal val Paper = Color(0xFFF9ECD4)
+internal val Gold = Color(0xFFB08A47)
+internal val Ink = Color(0xFF3E3423)

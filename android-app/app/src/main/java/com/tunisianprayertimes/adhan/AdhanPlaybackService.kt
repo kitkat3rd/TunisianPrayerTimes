@@ -38,9 +38,11 @@ import com.tunisianprayertimes.MainActivityPendingIntents
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceScheduler
+import com.tunisianprayertimes.adhkar.DhikrEntry
 import com.tunisianprayertimes.adhan.AdhanDecision.Outcome
 import com.tunisianprayertimes.adhan.AdhanScheduler.occurrence
 import com.tunisianprayertimes.adhan.AdhanScheduler.putOccurrence
+import com.tunisianprayertimes.mosque.MosqueAdhkar
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
 import com.tunisianprayertimes.setNotificationAppearance
@@ -96,6 +98,7 @@ class AdhanPlaybackService : Service() {
         shown?.quietReasonResId?.let { postQuietNotice(this, shown.occurrence, it) }
         finish()
     }
+    private val endDuaLater = Runnable { finish() }
 
     /** Bumped by every new adhan and every stop, so a decision that comes back late is dropped. */
     private var generation = 0
@@ -297,7 +300,7 @@ class AdhanPlaybackService : Service() {
             return
         }
         player = playing
-        playing.setOnCompletionListener { if (player === playing) finish() }
+        playing.setOnCompletionListener { if (player === playing) showPostAdhanDua(occurrence) }
         playing.setOnErrorListener { _, what, extra ->
             Log.w(TAG, "Player error $what/$extra")
             if (player === playing) finish()
@@ -547,6 +550,7 @@ class AdhanPlaybackService : Service() {
 
     private fun stopPlayback() {
         main.removeCallbacks(endQuietAlertLater)
+        main.removeCallbacks(endDuaLater)
         generation++
         current = null
         preparingResume = false
@@ -603,6 +607,32 @@ class AdhanPlaybackService : Service() {
     }
 
     // ---- Notifications ----
+
+    private fun showPostAdhanDua(occurrence: AdhanScheduler.Occurrence) {
+        val dua = MosqueAdhkar.adhanDua() ?: run {
+            finish()
+            return
+        }
+        // Release the player and audio focus before giving the reader time with the dua.
+        stopPlayback()
+        current = occurrence
+        alertState.value = AdhanAlert(occurrence, sounding = false, countingDown = false, dua = dua)
+        startForegroundWith(
+            NotificationCompat.Builder(this, CHANNEL_PLAYING)
+                .setNotificationAppearance(this, R.drawable.ic_adhkar_mosque)
+                .setContentTitle(dua.title)
+                .setContentText(dua.text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(dua.text))
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setContentIntent(AdhanAlertActivity.pendingIntent(this))
+                .setDeleteIntent(stopIntent(this))
+                .addAction(R.drawable.ic_stop, getString(R.string.adhan_close), stopIntent(this))
+                .build(),
+        )
+        main.postDelayed(endDuaLater, DUA_READING_MILLIS)
+    }
 
     private fun goForeground(occurrence: AdhanScheduler.Occurrence?, fullScreen: Boolean = false) {
         createChannels(this)
@@ -695,7 +725,7 @@ class AdhanPlaybackService : Service() {
 
         private val alertState = MutableStateFlow<AdhanAlert?>(null)
 
-        /** Null once the warning and its adhan are over: the page then closes. */
+        /** Null once the alert has ended: the page then closes. */
         internal val alert: StateFlow<AdhanAlert?> = alertState.asStateFlow()
 
         /**
@@ -748,6 +778,8 @@ class AdhanPlaybackService : Service() {
 
         /** Duration of a quiet reminder due to a call, a ringing alarm or a playback failure. */
         internal const val QUIET_ALERT_TIMEOUT_MILLIS = 30_000L
+
+        private const val DUA_READING_MILLIS = 20_000L
 
         private val VOLUME_STREAMS = listOf(
             AudioManager.STREAM_NOTIFICATION,
@@ -1033,7 +1065,7 @@ class AdhanPlaybackService : Service() {
     }
 }
 
-/** The adhan the full-screen page shows ([AdhanAlertActivity]): counting down, sounding, or quiet. */
+/** The content of the full-screen adhan page ([AdhanAlertActivity]). */
 internal data class AdhanAlert(
     val occurrence: AdhanScheduler.Occurrence,
     val sounding: Boolean,
@@ -1047,6 +1079,7 @@ internal data class AdhanAlert(
     val volume: Float = 1f,
     /** The live recording's control, shared in-process with the alert activity on the main thread. */
     val onVolumeChange: ((Float) -> Unit)? = null,
+    val dua: DhikrEntry? = null,
 ) {
     val muted: Boolean get() = volume == 0f
 }

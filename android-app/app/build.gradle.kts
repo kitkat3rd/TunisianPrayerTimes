@@ -34,7 +34,7 @@ plugins {
     id("com.google.gms.google-services")
     // Bundles data/prayer-formula and data/official-islamic-dates as assets.
     id("tunisianprayertimes.bundled-data")
-    // Google Play delivers Quran page scans, selected recitations and the five tafsir books on demand.
+    // Google Play delivers the mushaf's pages (the vector book), selected recitations and the five tafsir books on demand.
     id("tunisianprayertimes.quran-assets")
 }
 
@@ -132,23 +132,6 @@ android {
     androidResources {
         // MediaPlayer streams recitations that a build bundles directly through AssetFileDescriptor.
         noCompress += "mp3"
-        // The mushaf book's fonts are tens of megabytes each: stored as they are, they are mapped, not inflated.
-        noCompress += "otf"
-    }
-
-    // The mushaf typeset as a book in the print's own type (the book build of scripts/mushaf_typeset), for trying it on
-    // a phone before it has a pack of its own: -PquranFonts=<folder holding quran/book: plates.json, book_N.otf and
-    // pages/page_NNN.bin, as the book build's book_pack.py writes it> bundles it into a debug build.
-    (project.findProperty("quranFonts") as String?)?.let { folder ->
-        sourceSets.getByName("debug").assets.srcDir(file(folder))
-    }
-
-    // The mushaf drawn from the vector book (VECTOR_BOOK_APP_PLAN_2026-12-03.md), for trying it on a phone before it has
-    // a pack of its own: -PquranVector=<folder holding quran/vector: shared.mv3s and pages/page_NNN.mvp3, each page
-    // named after its scan> bundles it into a debug build. The files are range-coded: stored as they are.
-    (project.findProperty("quranVector") as String?)?.let { folder ->
-        sourceSets.getByName("debug").assets.srcDir(file(folder))
-        androidResources.noCompress += listOf("mvp3", "mv3s")
     }
 
     testOptions {

@@ -22,7 +22,7 @@ class QuranPackLayoutTest {
         JSONObject().put("version", 1).put("cdn", cdn).put("packs", JSONArray(packs.toList())).toString()
 
     private val sample = layout(
-        pack("quran_pages", "pages", listOf("quran/pages/001.webp", "quran/pages/002.webp")),
+        pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s", "quran/vector/pages/page_001.mvp3", "quran/vector/pages/page_002.mvp3")),
         pack("quran_hosary_01", "audio", listOf("quran/audio/hosary/001.mp3"), 1..1),
         pack("quran_hosary_02", "audio", listOf("quran/audio/hosary/002.mp3"), 2..2),
         pack("quran_hosary_03", "audio", (3..5).map { "quran/audio/hosary/%03d.mp3".format(it) }, 3..5, delivery = "play"),
@@ -63,15 +63,15 @@ class QuranPackLayoutTest {
         val wrongHash = tafsir("mukhtasar").apply { getJSONObject("archive").put("sha256", "0".repeat(64)) }
         val missingPin = tafsir("gharib").apply { getJSONArray("files").getJSONObject(0).remove("sha256") }
         val invalid = listOf(tafsir("ashur", file = "quran/tafsir/juzayy.db"), tafsir("other"),
-            pack("quran_tafsir_ashur", "pages", listOf("quran/pages/1.webp")),
-            pack("quran_other", "pages", listOf("quran/tafsir/ashur.db")), wrongArchive, wrongHash, missingPin)
+            pack("quran_tafsir_ashur", "vector", listOf("quran/vector/pages/page_001.mvp3")),
+            pack("quran_other", "audio", listOf("quran/tafsir/ashur.db"), 1..1), wrongArchive, wrongHash, missingPin)
         for (item in invalid) assertThrows(IllegalArgumentException::class.java) { QuranPackLayout.parse(layout(item)) }
     }
 
     @Test
     fun filesAndChaptersFindTheirPacks() {
         val layout = QuranPackLayout.parse(sample)
-        assertEquals("quran_pages", layout.pages?.name)
+        assertEquals("quran_vector", layout.vector?.name)
         assertEquals("quran_hosary_03", layout.packOf("quran/audio/hosary/004.mp3")?.name)
         assertNull(layout.packOf("quran/audio/hosary/006.mp3"))
         assertEquals(listOf("quran_hosary_02", "quran_hosary_03"), layout.audioPacks("hosary-qaloun", 2..3).map { it.name })
@@ -87,20 +87,10 @@ class QuranPackLayoutTest {
         // Layouts from before the delivery field only had Play packs.
         assertEquals(QuranPack.Delivery.Play, layout.packOf("quran/audio/hosary/001.mp3")?.delivery)
         assertEquals(QuranPack.Delivery.Cdn, layout.packOf("quran/audio/later/001.mp3")?.delivery)
-        assertEquals(listOf("quran_pages", "quran_hosary_01", "quran_hosary_02", "quran_hosary_03"), layout.playPacks().packs.map { it.name })
+        assertEquals(listOf("quran_vector", "quran_hosary_01", "quran_hosary_02", "quran_hosary_03"), layout.playPacks().packs.map { it.name })
         assertThrows(IllegalStateException::class.java) {
-            QuranPackLayout.parse(layout(pack("quran_pages", "pages", listOf("quran/pages/1.webp"), delivery = "sideload")))
+            QuranPackLayout.parse(layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s"), delivery = "sideload")))
         }
-    }
-
-    @Test
-    fun theBookCarriesItsType() {
-        val files = listOf("quran/book/plates.json", "quran/book/book_0.otf", "quran/book/pages/page_001.bin")
-        val layout = QuranPackLayout.parse(layout(pack("quran_book", "book", files), pack("quran_hosary_01", "audio", listOf("quran/audio/hosary/001.mp3"), 1..1)))
-        assertEquals("quran_book", layout.book?.name)
-        assertNull(layout.pages)
-        assertEquals("quran_book", layout.packOf("quran/book/pages/page_001.bin")?.name)
-        assertEquals(listOf("quran_book", "quran_hosary_01"), layout.playPacks().packs.map { it.name })
     }
 
     @Test
@@ -108,25 +98,27 @@ class QuranPackLayoutTest {
         val files = listOf("quran/vector/shared.mv3s", "quran/vector/highlights.json", "quran/vector/headings.json", "quran/vector/pages/page_001.mvp3")
         val layout = QuranPackLayout.parse(layout(pack("quran_vector", "vector", files), pack("quran_hosary_01", "audio", listOf("quran/audio/hosary/001.mp3"), 1..1)))
         assertEquals("quran_vector", layout.vector?.name)
-        assertNull(layout.pages)
-        assertNull(layout.book)
         assertEquals("quran_vector", layout.packOf("quran/vector/pages/page_001.mvp3")?.name)
         assertEquals(listOf("quran_vector", "quran_hosary_01"), layout.playPacks().packs.map { it.name })
+        // The scans and the book's type are gone: a layout naming them is not this app's.
+        for (kind in listOf("pages", "book")) assertThrows(IllegalStateException::class.java) {
+            QuranPackLayout.parse(layout(pack("quran_$kind", kind, listOf("quran/$kind/page_001"))))
+        }
     }
 
     @Test
     fun layoutsThatCouldEscapeOrMislabelArePrevented() {
-        val traversal = layout(pack("quran_pages", "pages", listOf("quran/../../shared_prefs/x.xml")))
-        val foreignKey = layout(pack("quran_pages", "pages", listOf("quran/pages/1.webp"), key = "../secret.zip"))
+        val traversal = layout(pack("quran_vector", "vector", listOf("quran/vector/../../shared_prefs/x.xml")))
+        val foreignKey = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s"), key = "../secret.zip"))
         val audioWithoutChapters = layout(pack("quran_hosary_01", "audio", listOf("quran/audio/hosary/001.mp3")))
-        val duplicate = layout(pack("quran_pages", "pages", listOf("quran/pages/1.webp")), pack("quran_pages", "pages", listOf("quran/pages/2.webp")))
-        val plainHttpsless = layout(pack("quran_pages", "pages", listOf("quran/pages/1.webp")), cdn = "file:///sdcard/")
-        val bookWithChapters = layout(pack("quran_book", "book", listOf("quran/book/plates.json"), 1..1))
-        val bookWithRecordings = layout(pack("quran_book", "book", listOf("quran/book/plates.json", "quran/audio/hosary/001.mp3")))
-        // The book holds the Quran's pages alone: no scans of an appendix beside it.
-        val bookWithScans = layout(pack("quran_book", "book", listOf("quran/book/plates.json", "quran/pages/page_604.webp")))
+        val duplicate = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s")),
+            pack("quran_vector", "vector", listOf("quran/vector/pages/page_001.mvp3")))
+        val plainHttpsless = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s")), cdn = "file:///sdcard/")
+        val vectorWithChapters = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s"), 1..1))
+        val vectorWithRecordings = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s", "quran/audio/hosary/001.mp3")))
+        // The vector book holds the Quran's pages alone: no scans of an appendix beside it.
         val vectorWithScans = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s", "quran/pages/page_604.webp")))
-        for (json in listOf(traversal, foreignKey, audioWithoutChapters, duplicate, plainHttpsless, bookWithChapters, bookWithRecordings, bookWithScans, vectorWithScans)) {
+        for (json in listOf(traversal, foreignKey, audioWithoutChapters, duplicate, plainHttpsless, vectorWithChapters, vectorWithRecordings, vectorWithScans)) {
             assertThrows(IllegalArgumentException::class.java) { QuranPackLayout.parse(json) }
         }
     }
@@ -152,30 +144,17 @@ class QuranPackLayoutTest {
             assertEquals("A reciter comes from one place", 1, audio.map { it.delivery }.distinct().size)
             if (audio.first().delivery == QuranPack.Delivery.Play) assertTrue(audio.size <= 9)
         }
-        // The reader's pages: the page scans, or the book or the vector book setting every one of them.
-        val scans = pages.getJSONArray("pages")
-        val scanPaths = List(scans.length()) { "quran/pages/" + scans.getJSONObject(it).getString("file") }
-        val reader = requireNotNull(layout.vector ?: layout.book ?: layout.pages)
-        assertEquals(QuranPack.Delivery.Play, reader.delivery)
-        val book = layout.book
-        val vector = layout.vector
-        if (vector != null) {
-            assertNull("The vector book takes the scans' place", layout.pages)
-            assertNull("One book draws the pages", book)
-            val paths = vector.files.map { it.path }
-            // Each page's file is named after its scan (quranVectorPagePath).
-            assertEquals(scanPaths.map { it.replace("quran/pages/", "quran/vector/pages/").substringBeforeLast('.') + ".mvp3" },
-                paths.filter { it.startsWith("quran/vector/pages/") })
-            for (file in listOf("shared.mv3s", "highlights.json", "headings.json")) assertTrue("quran/vector/$file" in paths)
-        } else if (book == null) {
-            assertEquals(scanPaths.sorted(), reader.files.map { it.path }.sorted())
-        } else {
-            assertNull("The book takes the scans' place", layout.pages)
-            val layouts = book.files.map { it.path }.filter { it.startsWith("quran/book/pages/") }
-            assertEquals(List(layouts.size) { "quran/book/pages/page_%03d.bin".format(it + 1) }, layouts.sorted())
-            assertTrue("quran/book/plates.json" in book.files.map { it.path })
-            assertEquals("The book sets every page the reader has", scanPaths.size, layouts.size)
-        }
+        // The reader's pages: the vector book, a file for every page of pages.json.
+        val listed = pages.getJSONArray("pages")
+        val pagePaths = List(listed.length()) { "quran/pages/" + listed.getJSONObject(it).getString("file") }
+        val vector = requireNotNull(layout.vector) { "The vector book draws the pages" }
+        assertEquals("One pack draws the pages", 1, layout.packs.count { it.kind == QuranPack.Kind.Vector })
+        assertEquals(QuranPack.Delivery.Play, vector.delivery)
+        val paths = vector.files.map { it.path }
+        // Each page's file is named after its key in pages.json (quranVectorPagePath).
+        assertEquals(pagePaths.map { it.replace("quran/pages/", "quran/vector/pages/").substringBeforeLast('.') + ".mvp3" },
+            paths.filter { it.startsWith("quran/vector/pages/") })
+        for (file in listOf("shared.mv3s", "highlights.json", "headings.json")) assertTrue("quran/vector/$file" in paths)
 
         val fromPlay = layout.playPacks().packs
         assertTrue("A bundle holds at most 100 asset packs", fromPlay.size <= 100)

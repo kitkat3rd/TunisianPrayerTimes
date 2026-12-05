@@ -30,11 +30,11 @@ data class QuranPack(
         get() = if (kind == Kind.Tafsir && name.startsWith(TAFSIR_PREFIX)) name.removePrefix(TAFSIR_PREFIX) else null
 
     /**
-     * Pages: the page scans. Book: the mushaf in the print's own type (quran/book: its fonts, plates and page layouts).
-     * Vector: the print drawn in vectors (quran/vector: its shared drawings, one file a page, and the verses' places on
-     * its pages). Each holds the Quran's pages alone, no appendix. Audio: a recitation's chapters.
+     * Vector: the mushaf's pages, the print drawn in vectors (quran/vector: its shared drawings, one file a page, and the
+     * verses' places on its pages), the Quran's pages alone, no appendix. Audio: a recitation's chapters. Tafsir: a
+     * tafsir work's database.
      */
-    enum class Kind { Pages, Book, Vector, Audio, Tafsir }
+    enum class Kind { Vector, Audio, Tafsir }
 
     enum class Delivery {
         /** Available through Play Asset Delivery on Play installs, and through the CDN when published. */
@@ -56,10 +56,7 @@ class QuranPackLayout(
 ) {
     private val byPath = packs.flatMap { pack -> pack.files.map { it.path to pack } }.toMap()
 
-    val pages: QuranPack? = packs.firstOrNull { it.kind == QuranPack.Kind.Pages }
-
-    val book: QuranPack? = packs.firstOrNull { it.kind == QuranPack.Kind.Book }
-
+    /** The mushaf's pages: the vector book. */
     val vector: QuranPack? = packs.firstOrNull { it.kind == QuranPack.Kind.Vector }
 
     val tafsirPacks: List<QuranPack> = packs.filter { it.kind == QuranPack.Kind.Tafsir }
@@ -121,8 +118,6 @@ class QuranPackLayout(
                 QuranPack(
                     name = item.getString("name"),
                     kind = when (val kind = item.getString("kind")) {
-                        "pages" -> QuranPack.Kind.Pages
-                        "book" -> QuranPack.Kind.Book
                         "vector" -> QuranPack.Kind.Vector
                         "audio" -> QuranPack.Kind.Audio
                         "tafsir" -> QuranPack.Kind.Tafsir
@@ -152,9 +147,6 @@ class QuranPackLayout(
                 }
                 require((pack.kind == QuranPack.Kind.Audio) == (pack.reciterId != null && pack.surahs != null)) {
                     "Quran pack ${pack.name} does not say which recitation it holds"
-                }
-                require(pack.kind != QuranPack.Kind.Book || pack.files.all { it.path.startsWith("quran/book/") }) {
-                    "Quran pack ${pack.name} holds files that are not the book's"
                 }
                 require(pack.kind != QuranPack.Kind.Vector || pack.files.all { it.path.startsWith("quran/vector/") }) {
                     "Quran pack ${pack.name} holds files that are not the vector book's"
