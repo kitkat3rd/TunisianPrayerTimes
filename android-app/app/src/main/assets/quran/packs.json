@@ -6,15 +6,15 @@
    "name": "quran_vector",
    "kind": "vector",
    "delivery": "play",
-   "bytes": 34372535,
+   "bytes": 34367292,
    "files": [
     {
      "path": "quran/vector/shared.mv3s",
-     "bytes": 2305070
+     "bytes": 2304596
     },
     {
      "path": "quran/vector/highlights.json",
-     "bytes": 850536
+     "bytes": 850535
     },
     {
      "path": "quran/vector/headings.json",
@@ -22,15 +22,15 @@
     },
     {
      "path": "quran/vector/pages/page_001.mvp3",
-     "bytes": 42954
+     "bytes": 42955
     },
     {
      "path": "quran/vector/pages/page_002.mvp3",
-     "bytes": 54993
+     "bytes": 54994
     },
     {
      "path": "quran/vector/pages/page_003.mvp3",
-     "bytes": 53456
+     "bytes": 53457
     },
     {
      "path": "quran/vector/pages/page_004.mvp3",
@@ -38,23 +38,23 @@
     },
     {
      "path": "quran/vector/pages/page_005.mvp3",
-     "bytes": 56993
+     "bytes": 57128
     },
     {
      "path": "quran/vector/pages/page_006.mvp3",
-     "bytes": 59185
+     "bytes": 59186
     },
     {
      "path": "quran/vector/pages/page_007.mvp3",
-     "bytes": 56729
+     "bytes": 56730
     },
     {
      "path": "quran/vector/pages/page_008.mvp3",
-     "bytes": 56603
+     "bytes": 56605
     },
     {
      "path": "quran/vector/pages/page_009.mvp3",
-     "bytes": 54916
+     "bytes": 54918
     },
     {
      "path": "quran/vector/pages/page_010.mvp3",
@@ -62,7 +62,7 @@
     },
     {
      "path": "quran/vector/pages/page_011.mvp3",
-     "bytes": 51614
+     "bytes": 51682
     },
     {
      "path": "quran/vector/pages/page_012.mvp3",
@@ -70,19 +70,19 @@
     },
     {
      "path": "quran/vector/pages/page_013.mvp3",
-     "bytes": 53099
+     "bytes": 53097
     },
     {
      "path": "quran/vector/pages/page_014.mvp3",
-     "bytes": 55352
+     "bytes": 55353
     },
     {
      "path": "quran/vector/pages/page_015.mvp3",
-     "bytes": 52547
+     "bytes": 52549
     },
     {
      "path": "quran/vector/pages/page_016.mvp3",
-     "bytes": 51628
+     "bytes": 51629
     },
     {
      "path": "quran/vector/pages/page_017.mvp3",
@@ -98,19 +98,19 @@
     },
     {
      "path": "quran/vector/pages/page_020.mvp3",
-     "bytes": 56252
+     "bytes": 56253
     },
     {
      "path": "quran/vector/pages/page_021.mvp3",
-     "bytes": 56535
+     "bytes": 56536
     },
     {
      "path": "quran/vector/pages/page_022.mvp3",
-     "bytes": 55087
+     "bytes": 55213
     },
     {
      "path": "quran/vector/pages/page_023.mvp3",
-     "bytes": 58121
+     "bytes": 58123
     },
     {
      "path": "quran/vector/pages/page_024.mvp3",
@@ -118,23 +118,23 @@
     },
     {
      "path": "quran/vector/pages/page_025.mvp3",
-     "bytes": 67066
+     "bytes": 67067
     },
     {
      "path": "quran/vector/pages/page_026.mvp3",
-     "bytes": 63197
+     "bytes": 63198
     },
     {
      "path": "quran/vector/pages/page_027.mvp3",
-     "bytes": 54595
+     "bytes": 54597
     },
     {
      "path": "quran/vector/pages/page_028.mvp3",
-     "bytes": 60704
+     "bytes": 60705
     },
     {
      "path": "quran/vector/pages/page_029.mvp3",
-     "bytes": 72760
+     "bytes": 72759
     },
     {
      "path": "quran/vector/pages/page_030.mvp3",
@@ -142,7 +142,7 @@
     },
     {
      "path": "quran/vector/pages/page_031.mvp3",
-     "bytes": 52300
+     "bytes": 52302
     },
     {
      "path": "quran/vector/pages/page_032.mvp3",
@@ -150,47 +150,47 @@
     },
     {
      "path": "quran/vector/pages/page_033.mvp3",
-     "bytes": 57192
+     "bytes": 57193
     },
     {
      "path": "quran/vector/pages/page_034.mvp3",
-     "bytes": 60195
+     "bytes": 60196
     },
     {
      "path": "quran/vector/pages/page_035.mvp3",
-     "bytes": 62734
+     "bytes": 62733
     },
     {
      "path": "quran/vector/pages/page_036.mvp3",
-     "bytes": 66205
+     "bytes": 66204
     },
     {
      "path": "quran/vector/pages/page_037.mvp3",
-     "bytes": 59214
+     "bytes": 59215
     },
     {
      "path": "quran/vector/pages/page_038.mvp3",
-     "bytes": 52428
+     "bytes": 52459
     },
     {
      "path": "quran/vector/pages/page_039.mvp3",
-     "bytes": 52776
+     "bytes": 52778
     },
     {
      "path": "quran/vector/pages/page_040.mvp3",
-     "bytes": 50690
+     "bytes": 50531
     },
     {
      "path": "quran/vector/pages/page_041.mvp3",
-     "bytes": 57271
+     "bytes": 57295
     },
     {
      "path": "quran/vector/pages/page_042.mvp3",
-     "bytes": 54294
+     "bytes": 54297
     },
     {
      "path": "quran/vector/pages/page_043.mvp3",
-     "bytes": 56063
+     "bytes": 56064
     },
     {
      "path": "quran/vector/pages/page_044.mvp3",
@@ -198,19 +198,19 @@
     },
     {
      "path": "quran/vector/pages/page_045.mvp3",
-     "bytes": 54353
+     "bytes": 54354
     },
     {
      "path": "quran/vector/pages/page_046.mvp3",
-     "bytes": 55901
+     "bytes": 55900
     },
     {
      "path": "quran/vector/pages/page_047.mvp3",
-     "bytes": 56310
+     "bytes": 56311
     },
     {
      "path": "quran/vector/pages/page_048.mvp3",
-     "bytes": 55494
+     "bytes": 55496
     },
     {
      "path": "quran/vector/pages/page_049.mvp3",
@@ -218,15 +218,15 @@
     },
     {
      "path": "quran/vector/pages/page_050.mvp3",
-     "bytes": 54846
+     "bytes": 54848
     },
     {
      "path": "quran/vector/pages/page_051.mvp3",
-     "bytes": 60395
+     "bytes": 60396
     },
     {
      "path": "quran/vector/pages/page_052.mvp3",
-     "bytes": 62090
+     "bytes": 62091
     },
     {
      "path": "quran/vector/pages/page_053.mvp3",
@@ -238,7 +238,7 @@
     },
     {
      "path": "quran/vector/pages/page_055.mvp3",
-     "bytes": 63210
+     "bytes": 63211
     },
     {
      "path": "quran/vector/pages/page_056.mvp3",
@@ -246,7 +246,7 @@
     },
     {
      "path": "quran/vector/pages/page_057.mvp3",
-     "bytes": 81675
+     "bytes": 81677
     },
     {
      "path": "quran/vector/pages/page_058.mvp3",
@@ -254,15 +254,15 @@
     },
     {
      "path": "quran/vector/pages/page_059.mvp3",
-     "bytes": 59260
+     "bytes": 59261
     },
     {
      "path": "quran/vector/pages/page_060.mvp3",
-     "bytes": 57893
+     "bytes": 57811
     },
     {
      "path": "quran/vector/pages/page_061.mvp3",
-     "bytes": 72568
+     "bytes": 72648
     },
     {
      "path": "quran/vector/pages/page_062.mvp3",
@@ -270,11 +270,11 @@
     },
     {
      "path": "quran/vector/pages/page_063.mvp3",
-     "bytes": 59527
+     "bytes": 59528
     },
     {
      "path": "quran/vector/pages/page_064.mvp3",
-     "bytes": 60538
+     "bytes": 60419
     },
     {
      "path": "quran/vector/pages/page_065.mvp3",
@@ -290,27 +290,27 @@
     },
     {
      "path": "quran/vector/pages/page_068.mvp3",
-     "bytes": 54707
+     "bytes": 54708
     },
     {
      "path": "quran/vector/pages/page_069.mvp3",
-     "bytes": 63394
+     "bytes": 63392
     },
     {
      "path": "quran/vector/pages/page_070.mvp3",
-     "bytes": 61580
+     "bytes": 61579
     },
     {
      "path": "quran/vector/pages/page_071.mvp3",
-     "bytes": 62668
+     "bytes": 62669
     },
     {
      "path": "quran/vector/pages/page_072.mvp3",
-     "bytes": 65267
+     "bytes": 65268
     },
     {
      "path": "quran/vector/pages/page_073.mvp3",
-     "bytes": 55394
+     "bytes": 55395
     },
     {
      "path": "quran/vector/pages/page_074.mvp3",
@@ -318,15 +318,15 @@
     },
     {
      "path": "quran/vector/pages/page_075.mvp3",
-     "bytes": 57896
+     "bytes": 57895
     },
     {
      "path": "quran/vector/pages/page_076.mvp3",
-     "bytes": 69238
+     "bytes": 69261
     },
     {
      "path": "quran/vector/pages/page_077.mvp3",
-     "bytes": 65224
+     "bytes": 65276
     },
     {
      "path": "quran/vector/pages/page_078.mvp3",
@@ -334,7 +334,7 @@
     },
     {
      "path": "quran/vector/pages/page_079.mvp3",
-     "bytes": 56422
+     "bytes": 56423
     },
     {
      "path": "quran/vector/pages/page_080.mvp3",
@@ -342,7 +342,7 @@
     },
     {
      "path": "quran/vector/pages/page_081.mvp3",
-     "bytes": 58677
+     "bytes": 58678
     },
     {
      "path": "quran/vector/pages/page_082.mvp3",
@@ -354,15 +354,15 @@
     },
     {
      "path": "quran/vector/pages/page_084.mvp3",
-     "bytes": 63259
+     "bytes": 63260
     },
     {
      "path": "quran/vector/pages/page_085.mvp3",
-     "bytes": 57707
+     "bytes": 57706
     },
     {
      "path": "quran/vector/pages/page_086.mvp3",
-     "bytes": 61520
+     "bytes": 61521
     },
     {
      "path": "quran/vector/pages/page_087.mvp3",
@@ -370,11 +370,11 @@
     },
     {
      "path": "quran/vector/pages/page_088.mvp3",
-     "bytes": 64217
+     "bytes": 64218
     },
     {
      "path": "quran/vector/pages/page_089.mvp3",
-     "bytes": 70736
+     "bytes": 70756
     },
     {
      "path": "quran/vector/pages/page_090.mvp3",
@@ -382,23 +382,23 @@
     },
     {
      "path": "quran/vector/pages/page_091.mvp3",
-     "bytes": 61410
+     "bytes": 61412
     },
     {
      "path": "quran/vector/pages/page_092.mvp3",
-     "bytes": 53150
+     "bytes": 53149
     },
     {
      "path": "quran/vector/pages/page_093.mvp3",
-     "bytes": 69692
+     "bytes": 69284
     },
     {
      "path": "quran/vector/pages/page_094.mvp3",
-     "bytes": 56900
+     "bytes": 56901
     },
     {
      "path": "quran/vector/pages/page_095.mvp3",
-     "bytes": 58049
+     "bytes": 58050
     },
     {
      "path": "quran/vector/pages/page_096.mvp3",
@@ -406,7 +406,7 @@
     },
     {
      "path": "quran/vector/pages/page_097.mvp3",
-     "bytes": 59250
+     "bytes": 59249
     },
     {
      "path": "quran/vector/pages/page_098.mvp3",
@@ -418,15 +418,15 @@
     },
     {
      "path": "quran/vector/pages/page_100.mvp3",
-     "bytes": 52146
+     "bytes": 52147
     },
     {
      "path": "quran/vector/pages/page_101.mvp3",
-     "bytes": 51920
+     "bytes": 51919
     },
     {
      "path": "quran/vector/pages/page_102.mvp3",
-     "bytes": 55509
+     "bytes": 55535
     },
     {
      "path": "quran/vector/pages/page_103.mvp3",
@@ -434,7 +434,7 @@
     },
     {
      "path": "quran/vector/pages/page_104.mvp3",
-     "bytes": 51713
+     "bytes": 51741
     },
     {
      "path": "quran/vector/pages/page_105.mvp3",
@@ -442,15 +442,15 @@
     },
     {
      "path": "quran/vector/pages/page_106.mvp3",
-     "bytes": 53083
+     "bytes": 53081
     },
     {
      "path": "quran/vector/pages/page_107.mvp3",
-     "bytes": 53422
+     "bytes": 53496
     },
     {
      "path": "quran/vector/pages/page_108.mvp3",
-     "bytes": 47719
+     "bytes": 47720
     },
     {
      "path": "quran/vector/pages/page_109.mvp3",
@@ -462,19 +462,19 @@
     },
     {
      "path": "quran/vector/pages/page_111.mvp3",
-     "bytes": 49929
+     "bytes": 49930
     },
     {
      "path": "quran/vector/pages/page_112.mvp3",
-     "bytes": 49647
+     "bytes": 47986
     },
     {
      "path": "quran/vector/pages/page_113.mvp3",
-     "bytes": 51722
+     "bytes": 51723
     },
     {
      "path": "quran/vector/pages/page_114.mvp3",
-     "bytes": 50783
+     "bytes": 50784
     },
     {
      "path": "quran/vector/pages/page_115.mvp3",
@@ -482,7 +482,7 @@
     },
     {
      "path": "quran/vector/pages/page_116.mvp3",
-     "bytes": 57608
+     "bytes": 57610
     },
     {
      "path": "quran/vector/pages/page_117.mvp3",
@@ -490,15 +490,15 @@
     },
     {
      "path": "quran/vector/pages/page_118.mvp3",
-     "bytes": 51067
+     "bytes": 51068
     },
     {
      "path": "quran/vector/pages/page_119.mvp3",
-     "bytes": 46920
+     "bytes": 46921
     },
     {
      "path": "quran/vector/pages/page_120.mvp3",
-     "bytes": 45157
+     "bytes": 45158
     },
     {
      "path": "quran/vector/pages/page_121.mvp3",
@@ -506,7 +506,7 @@
     },
     {
      "path": "quran/vector/pages/page_122.mvp3",
-     "bytes": 58126
+     "bytes": 58125
     },
     {
      "path": "quran/vector/pages/page_123.mvp3",
@@ -518,23 +518,23 @@
     },
     {
      "path": "quran/vector/pages/page_125.mvp3",
-     "bytes": 51958
+     "bytes": 51957
     },
     {
      "path": "quran/vector/pages/page_126.mvp3",
-     "bytes": 57155
+     "bytes": 57305
     },
     {
      "path": "quran/vector/pages/page_127.mvp3",
-     "bytes": 55217
+     "bytes": 55218
     },
     {
      "path": "quran/vector/pages/page_128.mvp3",
-     "bytes": 55021
+     "bytes": 55020
     },
     {
      "path": "quran/vector/pages/page_129.mvp3",
-     "bytes": 58859
+     "bytes": 58770
     },
     {
      "path": "quran/vector/pages/page_130.mvp3",
@@ -542,7 +542,7 @@
     },
     {
      "path": "quran/vector/pages/page_131.mvp3",
-     "bytes": 53928
+     "bytes": 53929
     },
     {
      "path": "quran/vector/pages/page_132.mvp3",
@@ -550,7 +550,7 @@
     },
     {
      "path": "quran/vector/pages/page_133.mvp3",
-     "bytes": 53321
+     "bytes": 53377
     },
     {
      "path": "quran/vector/pages/page_134.mvp3",
@@ -558,23 +558,23 @@
     },
     {
      "path": "quran/vector/pages/page_135.mvp3",
-     "bytes": 54933
+     "bytes": 54934
     },
     {
      "path": "quran/vector/pages/page_136.mvp3",
-     "bytes": 48767
+     "bytes": 48768
     },
     {
      "path": "quran/vector/pages/page_137.mvp3",
-     "bytes": 50522
+     "bytes": 50523
     },
     {
      "path": "quran/vector/pages/page_138.mvp3",
-     "bytes": 59086
+     "bytes": 59084
     },
     {
      "path": "quran/vector/pages/page_139.mvp3",
-     "bytes": 54966
+     "bytes": 54988
     },
     {
      "path": "quran/vector/pages/page_140.mvp3",
@@ -586,19 +586,19 @@
     },
     {
      "path": "quran/vector/pages/page_142.mvp3",
-     "bytes": 51222
+     "bytes": 51221
     },
     {
      "path": "quran/vector/pages/page_143.mvp3",
-     "bytes": 50295
+     "bytes": 50297
     },
     {
      "path": "quran/vector/pages/page_144.mvp3",
-     "bytes": 45381
+     "bytes": 45382
     },
     {
      "path": "quran/vector/pages/page_145.mvp3",
-     "bytes": 48321
+     "bytes": 48323
     },
     {
      "path": "quran/vector/pages/page_146.mvp3",
@@ -606,35 +606,35 @@
     },
     {
      "path": "quran/vector/pages/page_147.mvp3",
-     "bytes": 48851
+     "bytes": 48853
     },
     {
      "path": "quran/vector/pages/page_148.mvp3",
-     "bytes": 48051
+     "bytes": 48053
     },
     {
      "path": "quran/vector/pages/page_149.mvp3",
-     "bytes": 52253
+     "bytes": 52358
     },
     {
      "path": "quran/vector/pages/page_150.mvp3",
-     "bytes": 47759
+     "bytes": 47819
     },
     {
      "path": "quran/vector/pages/page_151.mvp3",
-     "bytes": 52231
+     "bytes": 52232
     },
     {
      "path": "quran/vector/pages/page_152.mvp3",
-     "bytes": 51393
+     "bytes": 51394
     },
     {
      "path": "quran/vector/pages/page_153.mvp3",
-     "bytes": 51096
+     "bytes": 51254
     },
     {
      "path": "quran/vector/pages/page_154.mvp3",
-     "bytes": 48942
+     "bytes": 48941
     },
     {
      "path": "quran/vector/pages/page_155.mvp3",
@@ -642,11 +642,11 @@
     },
     {
      "path": "quran/vector/pages/page_156.mvp3",
-     "bytes": 53004
+     "bytes": 53003
     },
     {
      "path": "quran/vector/pages/page_157.mvp3",
-     "bytes": 49431
+     "bytes": 49432
     },
     {
      "path": "quran/vector/pages/page_158.mvp3",
@@ -654,19 +654,19 @@
     },
     {
      "path": "quran/vector/pages/page_159.mvp3",
-     "bytes": 42412
+     "bytes": 42413
     },
     {
      "path": "quran/vector/pages/page_160.mvp3",
-     "bytes": 44341
+     "bytes": 44450
     },
     {
      "path": "quran/vector/pages/page_161.mvp3",
-     "bytes": 50321
+     "bytes": 50323
     },
     {
      "path": "quran/vector/pages/page_162.mvp3",
-     "bytes": 49451
+     "bytes": 49452
     },
     {
      "path": "quran/vector/pages/page_163.mvp3",
@@ -674,19 +674,19 @@
     },
     {
      "path": "quran/vector/pages/page_164.mvp3",
-     "bytes": 48410
+     "bytes": 48411
     },
     {
      "path": "quran/vector/pages/page_165.mvp3",
-     "bytes": 50177
+     "bytes": 50179
     },
     {
      "path": "quran/vector/pages/page_166.mvp3",
-     "bytes": 48822
+     "bytes": 48823
     },
     {
      "path": "quran/vector/pages/page_167.mvp3",
-     "bytes": 48534
+     "bytes": 48587
     },
     {
      "path": "quran/vector/pages/page_168.mvp3",
@@ -694,19 +694,19 @@
     },
     {
      "path": "quran/vector/pages/page_169.mvp3",
-     "bytes": 48553
+     "bytes": 48555
     },
     {
      "path": "quran/vector/pages/page_170.mvp3",
-     "bytes": 44754
+     "bytes": 44755
     },
     {
      "path": "quran/vector/pages/page_171.mvp3",
-     "bytes": 48580
+     "bytes": 48581
     },
     {
      "path": "quran/vector/pages/page_172.mvp3",
-     "bytes": 49634
+     "bytes": 49741
     },
     {
      "path": "quran/vector/pages/page_173.mvp3",
@@ -714,11 +714,11 @@
     },
     {
      "path": "quran/vector/pages/page_174.mvp3",
-     "bytes": 52012
+     "bytes": 52013
     },
     {
      "path": "quran/vector/pages/page_175.mvp3",
-     "bytes": 49271
+     "bytes": 49270
     },
     {
      "path": "quran/vector/pages/page_176.mvp3",
@@ -726,11 +726,11 @@
     },
     {
      "path": "quran/vector/pages/page_177.mvp3",
-     "bytes": 49669
+     "bytes": 49670
     },
     {
      "path": "quran/vector/pages/page_178.mvp3",
-     "bytes": 45987
+     "bytes": 45989
     },
     {
      "path": "quran/vector/pages/page_179.mvp3",
@@ -738,15 +738,15 @@
     },
     {
      "path": "quran/vector/pages/page_180.mvp3",
-     "bytes": 43563
+     "bytes": 43703
     },
     {
      "path": "quran/vector/pages/page_181.mvp3",
-     "bytes": 48603
+     "bytes": 48604
     },
     {
      "path": "quran/vector/pages/page_182.mvp3",
-     "bytes": 46765
+     "bytes": 46764
     },
     {
      "path": "quran/vector/pages/page_183.mvp3",
@@ -754,31 +754,31 @@
     },
     {
      "path": "quran/vector/pages/page_184.mvp3",
-     "bytes": 51937
+     "bytes": 51996
     },
     {
      "path": "quran/vector/pages/page_185.mvp3",
-     "bytes": 57044
+     "bytes": 57045
     },
     {
      "path": "quran/vector/pages/page_186.mvp3",
-     "bytes": 57277
+     "bytes": 57278
     },
     {
      "path": "quran/vector/pages/page_187.mvp3",
-     "bytes": 49006
+     "bytes": 49007
     },
     {
      "path": "quran/vector/pages/page_188.mvp3",
-     "bytes": 58099
+     "bytes": 58100
     },
     {
      "path": "quran/vector/pages/page_189.mvp3",
-     "bytes": 45862
+     "bytes": 45863
     },
     {
      "path": "quran/vector/pages/page_190.mvp3",
-     "bytes": 45001
+     "bytes": 45031
     },
     {
      "path": "quran/vector/pages/page_191.mvp3",
@@ -786,27 +786,27 @@
     },
     {
      "path": "quran/vector/pages/page_192.mvp3",
-     "bytes": 47594
+     "bytes": 47713
     },
     {
      "path": "quran/vector/pages/page_193.mvp3",
-     "bytes": 54008
+     "bytes": 54010
     },
     {
      "path": "quran/vector/pages/page_194.mvp3",
-     "bytes": 51051
+     "bytes": 51077
     },
     {
      "path": "quran/vector/pages/page_195.mvp3",
-     "bytes": 52621
+     "bytes": 52620
     },
     {
      "path": "quran/vector/pages/page_196.mvp3",
-     "bytes": 48003
+     "bytes": 48076
     },
     {
      "path": "quran/vector/pages/page_197.mvp3",
-     "bytes": 51366
+     "bytes": 51426
     },
     {
      "path": "quran/vector/pages/page_198.mvp3",
@@ -814,23 +814,23 @@
     },
     {
      "path": "quran/vector/pages/page_199.mvp3",
-     "bytes": 54461
+     "bytes": 54460
     },
     {
      "path": "quran/vector/pages/page_200.mvp3",
-     "bytes": 49889
+     "bytes": 49888
     },
     {
      "path": "quran/vector/pages/page_201.mvp3",
-     "bytes": 51158
+     "bytes": 51157
     },
     {
      "path": "quran/vector/pages/page_202.mvp3",
-     "bytes": 56462
+     "bytes": 56461
     },
     {
      "path": "quran/vector/pages/page_203.mvp3",
-     "bytes": 50758
+     "bytes": 50784
     },
     {
      "path": "quran/vector/pages/page_204.mvp3",
@@ -842,11 +842,11 @@
     },
     {
      "path": "quran/vector/pages/page_206.mvp3",
-     "bytes": 44658
+     "bytes": 44659
     },
     {
      "path": "quran/vector/pages/page_207.mvp3",
-     "bytes": 53486
+     "bytes": 53485
     },
     {
      "path": "quran/vector/pages/page_208.mvp3",
@@ -854,11 +854,11 @@
     },
     {
      "path": "quran/vector/pages/page_209.mvp3",
-     "bytes": 50533
+     "bytes": 50534
     },
     {
      "path": "quran/vector/pages/page_210.mvp3",
-     "bytes": 54290
+     "bytes": 54291
     },
     {
      "path": "quran/vector/pages/page_211.mvp3",
@@ -866,67 +866,67 @@
     },
     {
      "path": "quran/vector/pages/page_212.mvp3",
-     "bytes": 58875
+     "bytes": 58876
     },
     {
      "path": "quran/vector/pages/page_213.mvp3",
-     "bytes": 53950
+     "bytes": 53728
     },
     {
      "path": "quran/vector/pages/page_214.mvp3",
-     "bytes": 54095
+     "bytes": 54050
     },
     {
      "path": "quran/vector/pages/page_215.mvp3",
-     "bytes": 44685
+     "bytes": 44686
     },
     {
      "path": "quran/vector/pages/page_216.mvp3",
-     "bytes": 52599
+     "bytes": 52625
     },
     {
      "path": "quran/vector/pages/page_217.mvp3",
-     "bytes": 50717
+     "bytes": 50744
     },
     {
      "path": "quran/vector/pages/page_218.mvp3",
-     "bytes": 48168
+     "bytes": 48169
     },
     {
      "path": "quran/vector/pages/page_219.mvp3",
-     "bytes": 50536
+     "bytes": 50538
     },
     {
      "path": "quran/vector/pages/page_220.mvp3",
-     "bytes": 50486
+     "bytes": 50511
     },
     {
      "path": "quran/vector/pages/page_221.mvp3",
-     "bytes": 51937
+     "bytes": 52125
     },
     {
      "path": "quran/vector/pages/page_222.mvp3",
-     "bytes": 52160
+     "bytes": 52184
     },
     {
      "path": "quran/vector/pages/page_223.mvp3",
-     "bytes": 48613
+     "bytes": 48612
     },
     {
      "path": "quran/vector/pages/page_224.mvp3",
-     "bytes": 51378
+     "bytes": 51330
     },
     {
      "path": "quran/vector/pages/page_225.mvp3",
-     "bytes": 53371
+     "bytes": 53402
     },
     {
      "path": "quran/vector/pages/page_226.mvp3",
-     "bytes": 48816
+     "bytes": 48933
     },
     {
      "path": "quran/vector/pages/page_227.mvp3",
-     "bytes": 53885
+     "bytes": 53926
     },
     {
      "path": "quran/vector/pages/page_228.mvp3",
@@ -934,7 +934,7 @@
     },
     {
      "path": "quran/vector/pages/page_229.mvp3",
-     "bytes": 51369
+     "bytes": 51399
     },
     {
      "path": "quran/vector/pages/page_230.mvp3",
@@ -946,27 +946,27 @@
     },
     {
      "path": "quran/vector/pages/page_232.mvp3",
-     "bytes": 50658
+     "bytes": 50720
     },
     {
      "path": "quran/vector/pages/page_233.mvp3",
-     "bytes": 49152
+     "bytes": 49153
     },
     {
      "path": "quran/vector/pages/page_234.mvp3",
-     "bytes": 45934
+     "bytes": 45935
     },
     {
      "path": "quran/vector/pages/page_235.mvp3",
-     "bytes": 47446
+     "bytes": 47478
     },
     {
      "path": "quran/vector/pages/page_236.mvp3",
-     "bytes": 46232
+     "bytes": 46290
     },
     {
      "path": "quran/vector/pages/page_237.mvp3",
-     "bytes": 46778
+     "bytes": 44703
     },
     {
      "path": "quran/vector/pages/page_238.mvp3",
@@ -974,27 +974,27 @@
     },
     {
      "path": "quran/vector/pages/page_239.mvp3",
-     "bytes": 49160
+     "bytes": 49161
     },
     {
      "path": "quran/vector/pages/page_240.mvp3",
-     "bytes": 50469
+     "bytes": 50542
     },
     {
      "path": "quran/vector/pages/page_241.mvp3",
-     "bytes": 48344
+     "bytes": 48477
     },
     {
      "path": "quran/vector/pages/page_242.mvp3",
-     "bytes": 46871
+     "bytes": 46872
     },
     {
      "path": "quran/vector/pages/page_243.mvp3",
-     "bytes": 46535
+     "bytes": 46628
     },
     {
      "path": "quran/vector/pages/page_244.mvp3",
-     "bytes": 43450
+     "bytes": 43452
     },
     {
      "path": "quran/vector/pages/page_245.mvp3",
@@ -1002,7 +1002,7 @@
     },
     {
      "path": "quran/vector/pages/page_246.mvp3",
-     "bytes": 46211
+     "bytes": 46278
     },
     {
      "path": "quran/vector/pages/page_247.mvp3",
@@ -1010,27 +1010,27 @@
     },
     {
      "path": "quran/vector/pages/page_248.mvp3",
-     "bytes": 50963
+     "bytes": 50961
     },
     {
      "path": "quran/vector/pages/page_249.mvp3",
-     "bytes": 45427
+     "bytes": 45428
     },
     {
      "path": "quran/vector/pages/page_250.mvp3",
-     "bytes": 57722
+     "bytes": 56666
     },
     {
      "path": "quran/vector/pages/page_251.mvp3",
-     "bytes": 52624
+     "bytes": 52670
     },
     {
      "path": "quran/vector/pages/page_252.mvp3",
-     "bytes": 51361
+     "bytes": 51360
     },
     {
      "path": "quran/vector/pages/page_253.mvp3",
-     "bytes": 51596
+     "bytes": 51724
     },
     {
      "path": "quran/vector/pages/page_254.mvp3",
@@ -1038,15 +1038,15 @@
     },
     {
      "path": "quran/vector/pages/page_255.mvp3",
-     "bytes": 45657
+     "bytes": 45658
     },
     {
      "path": "quran/vector/pages/page_256.mvp3",
-     "bytes": 50196
+     "bytes": 50305
     },
     {
      "path": "quran/vector/pages/page_257.mvp3",
-     "bytes": 53099
+     "bytes": 53101
     },
     {
      "path": "quran/vector/pages/page_258.mvp3",
@@ -1054,15 +1054,15 @@
     },
     {
      "path": "quran/vector/pages/page_259.mvp3",
-     "bytes": 45845
+     "bytes": 45846
     },
     {
      "path": "quran/vector/pages/page_260.mvp3",
-     "bytes": 49496
+     "bytes": 49495
     },
     {
      "path": "quran/vector/pages/page_261.mvp3",
-     "bytes": 50381
+     "bytes": 50453
     },
     {
      "path": "quran/vector/pages/page_262.mvp3",
@@ -1070,23 +1070,23 @@
     },
     {
      "path": "quran/vector/pages/page_263.mvp3",
-     "bytes": 48406
+     "bytes": 48407
     },
     {
      "path": "quran/vector/pages/page_264.mvp3",
-     "bytes": 49372
+     "bytes": 49373
     },
     {
      "path": "quran/vector/pages/page_265.mvp3",
-     "bytes": 51751
+     "bytes": 51753
     },
     {
      "path": "quran/vector/pages/page_266.mvp3",
-     "bytes": 45914
+     "bytes": 45952
     },
     {
      "path": "quran/vector/pages/page_267.mvp3",
-     "bytes": 48982
+     "bytes": 48983
     },
     {
      "path": "quran/vector/pages/page_268.mvp3",
@@ -1094,23 +1094,23 @@
     },
     {
      "path": "quran/vector/pages/page_269.mvp3",
-     "bytes": 56300
+     "bytes": 56301
     },
     {
      "path": "quran/vector/pages/page_270.mvp3",
-     "bytes": 51763
+     "bytes": 51762
     },
     {
      "path": "quran/vector/pages/page_271.mvp3",
-     "bytes": 54548
+     "bytes": 53768
     },
     {
      "path": "quran/vector/pages/page_272.mvp3",
-     "bytes": 56058
+     "bytes": 56010
     },
     {
      "path": "quran/vector/pages/page_273.mvp3",
-     "bytes": 51596
+     "bytes": 51592
     },
     {
      "path": "quran/vector/pages/page_274.mvp3",
@@ -1118,7 +1118,7 @@
     },
     {
      "path": "quran/vector/pages/page_275.mvp3",
-     "bytes": 43273
+     "bytes": 43275
     },
     {
      "path": "quran/vector/pages/page_276.mvp3",
@@ -1126,75 +1126,75 @@
     },
     {
      "path": "quran/vector/pages/page_277.mvp3",
-     "bytes": 46310
+     "bytes": 46372
     },
     {
      "path": "quran/vector/pages/page_278.mvp3",
-     "bytes": 42884
+     "bytes": 42883
     },
     {
      "path": "quran/vector/pages/page_279.mvp3",
-     "bytes": 48657
+     "bytes": 48658
     },
     {
      "path": "quran/vector/pages/page_280.mvp3",
-     "bytes": 47040
+     "bytes": 47041
     },
     {
      "path": "quran/vector/pages/page_281.mvp3",
-     "bytes": 46875
+     "bytes": 46903
     },
     {
      "path": "quran/vector/pages/page_282.mvp3",
-     "bytes": 49283
+     "bytes": 49282
     },
     {
      "path": "quran/vector/pages/page_283.mvp3",
-     "bytes": 49418
+     "bytes": 49491
     },
     {
      "path": "quran/vector/pages/page_284.mvp3",
-     "bytes": 51531
+     "bytes": 51649
     },
     {
      "path": "quran/vector/pages/page_285.mvp3",
-     "bytes": 53379
+     "bytes": 53409
     },
     {
      "path": "quran/vector/pages/page_286.mvp3",
-     "bytes": 47988
+     "bytes": 48017
     },
     {
      "path": "quran/vector/pages/page_287.mvp3",
-     "bytes": 47228
+     "bytes": 47259
     },
     {
      "path": "quran/vector/pages/page_288.mvp3",
-     "bytes": 49428
+     "bytes": 49429
     },
     {
      "path": "quran/vector/pages/page_289.mvp3",
-     "bytes": 48470
+     "bytes": 48471
     },
     {
      "path": "quran/vector/pages/page_290.mvp3",
-     "bytes": 44666
+     "bytes": 44791
     },
     {
      "path": "quran/vector/pages/page_291.mvp3",
-     "bytes": 47195
+     "bytes": 47223
     },
     {
      "path": "quran/vector/pages/page_292.mvp3",
-     "bytes": 52537
+     "bytes": 51506
     },
     {
      "path": "quran/vector/pages/page_293.mvp3",
-     "bytes": 51189
+     "bytes": 51190
     },
     {
      "path": "quran/vector/pages/page_294.mvp3",
-     "bytes": 52580
+     "bytes": 52579
     },
     {
      "path": "quran/vector/pages/page_295.mvp3",
@@ -1202,11 +1202,11 @@
     },
     {
      "path": "quran/vector/pages/page_296.mvp3",
-     "bytes": 51598
+     "bytes": 51628
     },
     {
      "path": "quran/vector/pages/page_297.mvp3",
-     "bytes": 56651
+     "bytes": 56735
     },
     {
      "path": "quran/vector/pages/page_298.mvp3",
@@ -1214,23 +1214,23 @@
     },
     {
      "path": "quran/vector/pages/page_299.mvp3",
-     "bytes": 53091
+     "bytes": 53092
     },
     {
      "path": "quran/vector/pages/page_300.mvp3",
-     "bytes": 48458
+     "bytes": 48459
     },
     {
      "path": "quran/vector/pages/page_301.mvp3",
-     "bytes": 52965
+     "bytes": 52979
     },
     {
      "path": "quran/vector/pages/page_302.mvp3",
-     "bytes": 55477
+     "bytes": 55502
     },
     {
      "path": "quran/vector/pages/page_303.mvp3",
-     "bytes": 59025
+     "bytes": 59020
     },
     {
      "path": "quran/vector/pages/page_304.mvp3",
@@ -1242,19 +1242,19 @@
     },
     {
      "path": "quran/vector/pages/page_306.mvp3",
-     "bytes": 52085
+     "bytes": 52084
     },
     {
      "path": "quran/vector/pages/page_307.mvp3",
-     "bytes": 53898
+     "bytes": 54142
     },
     {
      "path": "quran/vector/pages/page_308.mvp3",
-     "bytes": 50080
+     "bytes": 50194
     },
     {
      "path": "quran/vector/pages/page_309.mvp3",
-     "bytes": 49408
+     "bytes": 49434
     },
     {
      "path": "quran/vector/pages/page_310.mvp3",
@@ -1262,11 +1262,11 @@
     },
     {
      "path": "quran/vector/pages/page_311.mvp3",
-     "bytes": 40942
+     "bytes": 40943
     },
     {
      "path": "quran/vector/pages/page_312.mvp3",
-     "bytes": 45470
+     "bytes": 45420
     },
     {
      "path": "quran/vector/pages/page_313.mvp3",
@@ -1274,11 +1274,11 @@
     },
     {
      "path": "quran/vector/pages/page_314.mvp3",
-     "bytes": 50891
+     "bytes": 50972
     },
     {
      "path": "quran/vector/pages/page_315.mvp3",
-     "bytes": 52713
+     "bytes": 52792
     },
     {
      "path": "quran/vector/pages/page_316.mvp3",
@@ -1286,19 +1286,19 @@
     },
     {
      "path": "quran/vector/pages/page_317.mvp3",
-     "bytes": 46299
+     "bytes": 46338
     },
     {
      "path": "quran/vector/pages/page_318.mvp3",
-     "bytes": 49058
+     "bytes": 49120
     },
     {
      "path": "quran/vector/pages/page_319.mvp3",
-     "bytes": 49396
+     "bytes": 49596
     },
     {
      "path": "quran/vector/pages/page_320.mvp3",
-     "bytes": 53154
+     "bytes": 53153
     },
     {
      "path": "quran/vector/pages/page_321.mvp3",
@@ -1306,51 +1306,51 @@
     },
     {
      "path": "quran/vector/pages/page_322.mvp3",
-     "bytes": 50524
+     "bytes": 50525
     },
     {
      "path": "quran/vector/pages/page_323.mvp3",
-     "bytes": 48619
+     "bytes": 48620
     },
     {
      "path": "quran/vector/pages/page_324.mvp3",
-     "bytes": 45012
+     "bytes": 45014
     },
     {
      "path": "quran/vector/pages/page_325.mvp3",
-     "bytes": 46145
+     "bytes": 46224
     },
     {
      "path": "quran/vector/pages/page_326.mvp3",
-     "bytes": 45713
+     "bytes": 45819
     },
     {
      "path": "quran/vector/pages/page_327.mvp3",
-     "bytes": 47418
+     "bytes": 47420
     },
     {
      "path": "quran/vector/pages/page_328.mvp3",
-     "bytes": 44040
+     "bytes": 44142
     },
     {
      "path": "quran/vector/pages/page_329.mvp3",
-     "bytes": 40687
+     "bytes": 40806
     },
     {
      "path": "quran/vector/pages/page_330.mvp3",
-     "bytes": 43707
+     "bytes": 43708
     },
     {
      "path": "quran/vector/pages/page_331.mvp3",
-     "bytes": 53711
+     "bytes": 53712
     },
     {
      "path": "quran/vector/pages/page_332.mvp3",
-     "bytes": 50971
+     "bytes": 51033
     },
     {
      "path": "quran/vector/pages/page_333.mvp3",
-     "bytes": 49557
+     "bytes": 48675
     },
     {
      "path": "quran/vector/pages/page_334.mvp3",
@@ -1358,15 +1358,15 @@
     },
     {
      "path": "quran/vector/pages/page_335.mvp3",
-     "bytes": 53079
+     "bytes": 53080
     },
     {
      "path": "quran/vector/pages/page_336.mvp3",
-     "bytes": 51058
+     "bytes": 50988
     },
     {
      "path": "quran/vector/pages/page_337.mvp3",
-     "bytes": 48076
+     "bytes": 48077
     },
     {
      "path": "quran/vector/pages/page_338.mvp3",
@@ -1374,19 +1374,19 @@
     },
     {
      "path": "quran/vector/pages/page_339.mvp3",
-     "bytes": 49321
+     "bytes": 49320
     },
     {
      "path": "quran/vector/pages/page_340.mvp3",
-     "bytes": 46057
+     "bytes": 46058
     },
     {
      "path": "quran/vector/pages/page_341.mvp3",
-     "bytes": 50471
+     "bytes": 50472
     },
     {
      "path": "quran/vector/pages/page_342.mvp3",
-     "bytes": 47594
+     "bytes": 47593
     },
     {
      "path": "quran/vector/pages/page_343.mvp3",
@@ -1394,7 +1394,7 @@
     },
     {
      "path": "quran/vector/pages/page_344.mvp3",
-     "bytes": 49178
+     "bytes": 49175
     },
     {
      "path": "quran/vector/pages/page_345.mvp3",
@@ -1402,27 +1402,27 @@
     },
     {
      "path": "quran/vector/pages/page_346.mvp3",
-     "bytes": 48876
+     "bytes": 48895
     },
     {
      "path": "quran/vector/pages/page_347.mvp3",
-     "bytes": 44960
+     "bytes": 44959
     },
     {
      "path": "quran/vector/pages/page_348.mvp3",
-     "bytes": 48903
+     "bytes": 48998
     },
     {
      "path": "quran/vector/pages/page_349.mvp3",
-     "bytes": 59614
+     "bytes": 59636
     },
     {
      "path": "quran/vector/pages/page_350.mvp3",
-     "bytes": 50367
+     "bytes": 50344
     },
     {
      "path": "quran/vector/pages/page_351.mvp3",
-     "bytes": 52031
+     "bytes": 52034
     },
     {
      "path": "quran/vector/pages/page_352.mvp3",
@@ -1430,11 +1430,11 @@
     },
     {
      "path": "quran/vector/pages/page_353.mvp3",
-     "bytes": 56639
+     "bytes": 56689
     },
     {
      "path": "quran/vector/pages/page_354.mvp3",
-     "bytes": 55386
+     "bytes": 55487
     },
     {
      "path": "quran/vector/pages/page_355.mvp3",
@@ -1442,19 +1442,19 @@
     },
     {
      "path": "quran/vector/pages/page_356.mvp3",
-     "bytes": 49732
+     "bytes": 49731
     },
     {
      "path": "quran/vector/pages/page_357.mvp3",
-     "bytes": 47651
+     "bytes": 47650
     },
     {
      "path": "quran/vector/pages/page_358.mvp3",
-     "bytes": 47120
+     "bytes": 47217
     },
     {
      "path": "quran/vector/pages/page_359.mvp3",
-     "bytes": 48819
+     "bytes": 48906
     },
     {
      "path": "quran/vector/pages/page_360.mvp3",
@@ -1462,43 +1462,43 @@
     },
     {
      "path": "quran/vector/pages/page_361.mvp3",
-     "bytes": 50337
+     "bytes": 50339
     },
     {
      "path": "quran/vector/pages/page_362.mvp3",
-     "bytes": 45845
+     "bytes": 45897
     },
     {
      "path": "quran/vector/pages/page_363.mvp3",
-     "bytes": 49359
+     "bytes": 49480
     },
     {
      "path": "quran/vector/pages/page_364.mvp3",
-     "bytes": 45617
+     "bytes": 44610
     },
     {
      "path": "quran/vector/pages/page_365.mvp3",
-     "bytes": 41938
+     "bytes": 41939
     },
     {
      "path": "quran/vector/pages/page_366.mvp3",
-     "bytes": 52530
+     "bytes": 52558
     },
     {
      "path": "quran/vector/pages/page_367.mvp3",
-     "bytes": 48267
+     "bytes": 48269
     },
     {
      "path": "quran/vector/pages/page_368.mvp3",
-     "bytes": 51452
+     "bytes": 51566
     },
     {
      "path": "quran/vector/pages/page_369.mvp3",
-     "bytes": 47269
+     "bytes": 47310
     },
     {
      "path": "quran/vector/pages/page_370.mvp3",
-     "bytes": 49689
+     "bytes": 49687
     },
     {
      "path": "quran/vector/pages/page_371.mvp3",
@@ -1510,75 +1510,75 @@
     },
     {
      "path": "quran/vector/pages/page_373.mvp3",
-     "bytes": 47644
+     "bytes": 47657
     },
     {
      "path": "quran/vector/pages/page_374.mvp3",
-     "bytes": 47542
+     "bytes": 47712
     },
     {
      "path": "quran/vector/pages/page_375.mvp3",
-     "bytes": 41871
+     "bytes": 41875
     },
     {
      "path": "quran/vector/pages/page_376.mvp3",
-     "bytes": 56005
+     "bytes": 56066
     },
     {
      "path": "quran/vector/pages/page_377.mvp3",
-     "bytes": 49625
+     "bytes": 49624
     },
     {
      "path": "quran/vector/pages/page_378.mvp3",
-     "bytes": 47725
+     "bytes": 46486
     },
     {
      "path": "quran/vector/pages/page_379.mvp3",
-     "bytes": 52714
+     "bytes": 52776
     },
     {
      "path": "quran/vector/pages/page_380.mvp3",
-     "bytes": 45805
+     "bytes": 45886
     },
     {
      "path": "quran/vector/pages/page_381.mvp3",
-     "bytes": 47721
+     "bytes": 47723
     },
     {
      "path": "quran/vector/pages/page_382.mvp3",
-     "bytes": 44690
+     "bytes": 44687
     },
     {
      "path": "quran/vector/pages/page_383.mvp3",
-     "bytes": 50075
+     "bytes": 50096
     },
     {
      "path": "quran/vector/pages/page_384.mvp3",
-     "bytes": 50167
+     "bytes": 50190
     },
     {
      "path": "quran/vector/pages/page_385.mvp3",
-     "bytes": 47035
+     "bytes": 47185
     },
     {
      "path": "quran/vector/pages/page_386.mvp3",
-     "bytes": 48864
+     "bytes": 49016
     },
     {
      "path": "quran/vector/pages/page_387.mvp3",
-     "bytes": 44134
+     "bytes": 44136
     },
     {
      "path": "quran/vector/pages/page_388.mvp3",
-     "bytes": 45143
+     "bytes": 45206
     },
     {
      "path": "quran/vector/pages/page_389.mvp3",
-     "bytes": 45224
+     "bytes": 45273
     },
     {
      "path": "quran/vector/pages/page_390.mvp3",
-     "bytes": 46801
+     "bytes": 46829
     },
     {
      "path": "quran/vector/pages/page_391.mvp3",
@@ -1586,55 +1586,55 @@
     },
     {
      "path": "quran/vector/pages/page_392.mvp3",
-     "bytes": 49037
+     "bytes": 48883
     },
     {
      "path": "quran/vector/pages/page_393.mvp3",
-     "bytes": 48228
+     "bytes": 48257
     },
     {
      "path": "quran/vector/pages/page_394.mvp3",
-     "bytes": 47995
+     "bytes": 48027
     },
     {
      "path": "quran/vector/pages/page_395.mvp3",
-     "bytes": 47985
+     "bytes": 48062
     },
     {
      "path": "quran/vector/pages/page_396.mvp3",
-     "bytes": 49079
+     "bytes": 49080
     },
     {
      "path": "quran/vector/pages/page_397.mvp3",
-     "bytes": 53671
+     "bytes": 53686
     },
     {
      "path": "quran/vector/pages/page_398.mvp3",
-     "bytes": 46363
+     "bytes": 46416
     },
     {
      "path": "quran/vector/pages/page_399.mvp3",
-     "bytes": 43520
+     "bytes": 43521
     },
     {
      "path": "quran/vector/pages/page_400.mvp3",
-     "bytes": 45643
+     "bytes": 45644
     },
     {
      "path": "quran/vector/pages/page_401.mvp3",
-     "bytes": 44199
+     "bytes": 44202
     },
     {
      "path": "quran/vector/pages/page_402.mvp3",
-     "bytes": 53349
+     "bytes": 53350
     },
     {
      "path": "quran/vector/pages/page_403.mvp3",
-     "bytes": 49111
+     "bytes": 49110
     },
     {
      "path": "quran/vector/pages/page_404.mvp3",
-     "bytes": 49543
+     "bytes": 49545
     },
     {
      "path": "quran/vector/pages/page_405.mvp3",
@@ -1642,19 +1642,19 @@
     },
     {
      "path": "quran/vector/pages/page_406.mvp3",
-     "bytes": 48623
+     "bytes": 48728
     },
     {
      "path": "quran/vector/pages/page_407.mvp3",
-     "bytes": 51914
+     "bytes": 51913
     },
     {
      "path": "quran/vector/pages/page_408.mvp3",
-     "bytes": 54467
+     "bytes": 54527
     },
     {
      "path": "quran/vector/pages/page_409.mvp3",
-     "bytes": 50243
+     "bytes": 50245
     },
     {
      "path": "quran/vector/pages/page_410.mvp3",
@@ -1662,35 +1662,35 @@
     },
     {
      "path": "quran/vector/pages/page_411.mvp3",
-     "bytes": 49810
+     "bytes": 49809
     },
     {
      "path": "quran/vector/pages/page_412.mvp3",
-     "bytes": 48206
+     "bytes": 48344
     },
     {
      "path": "quran/vector/pages/page_413.mvp3",
-     "bytes": 49044
+     "bytes": 49046
     },
     {
      "path": "quran/vector/pages/page_414.mvp3",
-     "bytes": 52517
+     "bytes": 52591
     },
     {
      "path": "quran/vector/pages/page_415.mvp3",
-     "bytes": 50234
+     "bytes": 49419
     },
     {
      "path": "quran/vector/pages/page_416.mvp3",
-     "bytes": 46179
+     "bytes": 46178
     },
     {
      "path": "quran/vector/pages/page_417.mvp3",
-     "bytes": 52009
+     "bytes": 52044
     },
     {
      "path": "quran/vector/pages/page_418.mvp3",
-     "bytes": 53328
+     "bytes": 53329
     },
     {
      "path": "quran/vector/pages/page_419.mvp3",
@@ -1698,7 +1698,7 @@
     },
     {
      "path": "quran/vector/pages/page_420.mvp3",
-     "bytes": 50810
+     "bytes": 50962
     },
     {
      "path": "quran/vector/pages/page_421.mvp3",
@@ -1706,43 +1706,43 @@
     },
     {
      "path": "quran/vector/pages/page_422.mvp3",
-     "bytes": 55639
+     "bytes": 55641
     },
     {
      "path": "quran/vector/pages/page_423.mvp3",
-     "bytes": 48573
+     "bytes": 48574
     },
     {
      "path": "quran/vector/pages/page_424.mvp3",
-     "bytes": 51531
+     "bytes": 51532
     },
     {
      "path": "quran/vector/pages/page_425.mvp3",
-     "bytes": 48821
+     "bytes": 48823
     },
     {
      "path": "quran/vector/pages/page_426.mvp3",
-     "bytes": 50870
+     "bytes": 50900
     },
     {
      "path": "quran/vector/pages/page_427.mvp3",
-     "bytes": 46765
+     "bytes": 46768
     },
     {
      "path": "quran/vector/pages/page_428.mvp3",
-     "bytes": 51975
+     "bytes": 52034
     },
     {
      "path": "quran/vector/pages/page_429.mvp3",
-     "bytes": 52910
+     "bytes": 52911
     },
     {
      "path": "quran/vector/pages/page_430.mvp3",
-     "bytes": 51264
+     "bytes": 51265
     },
     {
      "path": "quran/vector/pages/page_431.mvp3",
-     "bytes": 51253
+     "bytes": 51209
     },
     {
      "path": "quran/vector/pages/page_432.mvp3",
@@ -1750,11 +1750,11 @@
     },
     {
      "path": "quran/vector/pages/page_433.mvp3",
-     "bytes": 51804
+     "bytes": 51805
     },
     {
      "path": "quran/vector/pages/page_434.mvp3",
-     "bytes": 56926
+     "bytes": 56928
     },
     {
      "path": "quran/vector/pages/page_435.mvp3",
@@ -1762,23 +1762,23 @@
     },
     {
      "path": "quran/vector/pages/page_436.mvp3",
-     "bytes": 49439
+     "bytes": 49441
     },
     {
      "path": "quran/vector/pages/page_437.mvp3",
-     "bytes": 49417
+     "bytes": 49419
     },
     {
      "path": "quran/vector/pages/page_438.mvp3",
-     "bytes": 54552
+     "bytes": 54575
     },
     {
      "path": "quran/vector/pages/page_439.mvp3",
-     "bytes": 50150
+     "bytes": 50151
     },
     {
      "path": "quran/vector/pages/page_440.mvp3",
-     "bytes": 47875
+     "bytes": 47928
     },
     {
      "path": "quran/vector/pages/page_441.mvp3",
@@ -1786,55 +1786,55 @@
     },
     {
      "path": "quran/vector/pages/page_442.mvp3",
-     "bytes": 49188
+     "bytes": 49187
     },
     {
      "path": "quran/vector/pages/page_443.mvp3",
-     "bytes": 50193
+     "bytes": 50194
     },
     {
      "path": "quran/vector/pages/page_444.mvp3",
-     "bytes": 47071
+     "bytes": 47150
     },
     {
      "path": "quran/vector/pages/page_445.mvp3",
-     "bytes": 54803
+     "bytes": 54827
     },
     {
      "path": "quran/vector/pages/page_446.mvp3",
-     "bytes": 52025
+     "bytes": 52026
     },
     {
      "path": "quran/vector/pages/page_447.mvp3",
-     "bytes": 48815
+     "bytes": 48813
     },
     {
      "path": "quran/vector/pages/page_448.mvp3",
-     "bytes": 49775
+     "bytes": 49838
     },
     {
      "path": "quran/vector/pages/page_449.mvp3",
-     "bytes": 44670
+     "bytes": 44671
     },
     {
      "path": "quran/vector/pages/page_450.mvp3",
-     "bytes": 45588
+     "bytes": 45590
     },
     {
      "path": "quran/vector/pages/page_451.mvp3",
-     "bytes": 45010
+     "bytes": 45012
     },
     {
      "path": "quran/vector/pages/page_452.mvp3",
-     "bytes": 54144
+     "bytes": 54143
     },
     {
      "path": "quran/vector/pages/page_453.mvp3",
-     "bytes": 53873
+     "bytes": 53872
     },
     {
      "path": "quran/vector/pages/page_454.mvp3",
-     "bytes": 50438
+     "bytes": 50437
     },
     {
      "path": "quran/vector/pages/page_455.mvp3",
@@ -1846,11 +1846,11 @@
     },
     {
      "path": "quran/vector/pages/page_457.mvp3",
-     "bytes": 48884
+     "bytes": 48886
     },
     {
      "path": "quran/vector/pages/page_458.mvp3",
-     "bytes": 51009
+     "bytes": 51008
     },
     {
      "path": "quran/vector/pages/page_459.mvp3",
@@ -1858,111 +1858,111 @@
     },
     {
      "path": "quran/vector/pages/page_460.mvp3",
-     "bytes": 53744
+     "bytes": 53741
     },
     {
      "path": "quran/vector/pages/page_461.mvp3",
-     "bytes": 47349
+     "bytes": 47351
     },
     {
      "path": "quran/vector/pages/page_462.mvp3",
-     "bytes": 47925
+     "bytes": 47926
     },
     {
      "path": "quran/vector/pages/page_463.mvp3",
-     "bytes": 46224
+     "bytes": 46225
     },
     {
      "path": "quran/vector/pages/page_464.mvp3",
-     "bytes": 46203
+     "bytes": 46204
     },
     {
      "path": "quran/vector/pages/page_465.mvp3",
-     "bytes": 47465
+     "bytes": 47467
     },
     {
      "path": "quran/vector/pages/page_466.mvp3",
-     "bytes": 47164
+     "bytes": 47163
     },
     {
      "path": "quran/vector/pages/page_467.mvp3",
-     "bytes": 48154
+     "bytes": 48155
     },
     {
      "path": "quran/vector/pages/page_468.mvp3",
-     "bytes": 49175
+     "bytes": 49176
     },
     {
      "path": "quran/vector/pages/page_469.mvp3",
-     "bytes": 50891
+     "bytes": 51031
     },
     {
      "path": "quran/vector/pages/page_470.mvp3",
-     "bytes": 46073
+     "bytes": 46145
     },
     {
      "path": "quran/vector/pages/page_471.mvp3",
-     "bytes": 45243
+     "bytes": 45242
     },
     {
      "path": "quran/vector/pages/page_472.mvp3",
-     "bytes": 44843
+     "bytes": 44859
     },
     {
      "path": "quran/vector/pages/page_473.mvp3",
-     "bytes": 44419
+     "bytes": 44422
     },
     {
      "path": "quran/vector/pages/page_474.mvp3",
-     "bytes": 52327
+     "bytes": 52428
     },
     {
      "path": "quran/vector/pages/page_475.mvp3",
-     "bytes": 47641
+     "bytes": 47644
     },
     {
      "path": "quran/vector/pages/page_476.mvp3",
-     "bytes": 50058
+     "bytes": 50056
     },
     {
      "path": "quran/vector/pages/page_477.mvp3",
-     "bytes": 51111
+     "bytes": 51123
     },
     {
      "path": "quran/vector/pages/page_478.mvp3",
-     "bytes": 54917
+     "bytes": 54918
     },
     {
      "path": "quran/vector/pages/page_479.mvp3",
-     "bytes": 50350
+     "bytes": 50424
     },
     {
      "path": "quran/vector/pages/page_480.mvp3",
-     "bytes": 52746
+     "bytes": 52747
     },
     {
      "path": "quran/vector/pages/page_481.mvp3",
-     "bytes": 51629
+     "bytes": 51667
     },
     {
      "path": "quran/vector/pages/page_482.mvp3",
-     "bytes": 53600
+     "bytes": 53601
     },
     {
      "path": "quran/vector/pages/page_483.mvp3",
-     "bytes": 53092
+     "bytes": 53153
     },
     {
      "path": "quran/vector/pages/page_484.mvp3",
-     "bytes": 49196
+     "bytes": 49321
     },
     {
      "path": "quran/vector/pages/page_485.mvp3",
-     "bytes": 54059
+     "bytes": 54057
     },
     {
      "path": "quran/vector/pages/page_486.mvp3",
-     "bytes": 54836
+     "bytes": 54866
     },
     {
      "path": "quran/vector/pages/page_487.mvp3",
@@ -1970,11 +1970,11 @@
     },
     {
      "path": "quran/vector/pages/page_488.mvp3",
-     "bytes": 49470
+     "bytes": 49469
     },
     {
      "path": "quran/vector/pages/page_489.mvp3",
-     "bytes": 49900
+     "bytes": 49967
     },
     {
      "path": "quran/vector/pages/page_490.mvp3",
@@ -1982,27 +1982,27 @@
     },
     {
      "path": "quran/vector/pages/page_491.mvp3",
-     "bytes": 47291
+     "bytes": 47292
     },
     {
      "path": "quran/vector/pages/page_492.mvp3",
-     "bytes": 49402
+     "bytes": 49403
     },
     {
      "path": "quran/vector/pages/page_493.mvp3",
-     "bytes": 51505
+     "bytes": 51507
     },
     {
      "path": "quran/vector/pages/page_494.mvp3",
-     "bytes": 49763
+     "bytes": 49788
     },
     {
      "path": "quran/vector/pages/page_495.mvp3",
-     "bytes": 47541
+     "bytes": 47635
     },
     {
      "path": "quran/vector/pages/page_496.mvp3",
-     "bytes": 51822
+     "bytes": 51825
     },
     {
      "path": "quran/vector/pages/page_497.mvp3",
@@ -2010,47 +2010,47 @@
     },
     {
      "path": "quran/vector/pages/page_498.mvp3",
-     "bytes": 59015
+     "bytes": 59003
     },
     {
      "path": "quran/vector/pages/page_499.mvp3",
-     "bytes": 48573
+     "bytes": 48575
     },
     {
      "path": "quran/vector/pages/page_500.mvp3",
-     "bytes": 51472
+     "bytes": 51471
     },
     {
      "path": "quran/vector/pages/page_501.mvp3",
-     "bytes": 54733
+     "bytes": 54734
     },
     {
      "path": "quran/vector/pages/page_502.mvp3",
-     "bytes": 49557
+     "bytes": 49584
     },
     {
      "path": "quran/vector/pages/page_503.mvp3",
-     "bytes": 56070
+     "bytes": 56069
     },
     {
      "path": "quran/vector/pages/page_504.mvp3",
-     "bytes": 50217
+     "bytes": 50218
     },
     {
      "path": "quran/vector/pages/page_505.mvp3",
-     "bytes": 46985
+     "bytes": 46984
     },
     {
      "path": "quran/vector/pages/page_506.mvp3",
-     "bytes": 57053
+     "bytes": 57050
     },
     {
      "path": "quran/vector/pages/page_507.mvp3",
-     "bytes": 55184
+     "bytes": 55159
     },
     {
      "path": "quran/vector/pages/page_508.mvp3",
-     "bytes": 52717
+     "bytes": 51166
     },
     {
      "path": "quran/vector/pages/page_509.mvp3",
@@ -2066,11 +2066,11 @@
     },
     {
      "path": "quran/vector/pages/page_512.mvp3",
-     "bytes": 50786
+     "bytes": 50741
     },
     {
      "path": "quran/vector/pages/page_513.mvp3",
-     "bytes": 49832
+     "bytes": 49361
     },
     {
      "path": "quran/vector/pages/page_514.mvp3",
@@ -2078,23 +2078,23 @@
     },
     {
      "path": "quran/vector/pages/page_515.mvp3",
-     "bytes": 53910
+     "bytes": 53908
     },
     {
      "path": "quran/vector/pages/page_516.mvp3",
-     "bytes": 54478
+     "bytes": 54433
     },
     {
      "path": "quran/vector/pages/page_517.mvp3",
-     "bytes": 51470
+     "bytes": 51472
     },
     {
      "path": "quran/vector/pages/page_518.mvp3",
-     "bytes": 54444
+     "bytes": 54445
     },
     {
      "path": "quran/vector/pages/page_519.mvp3",
-     "bytes": 49224
+     "bytes": 49225
     },
     {
      "path": "quran/vector/pages/page_520.mvp3",
@@ -2102,15 +2102,15 @@
     },
     {
      "path": "quran/vector/pages/page_521.mvp3",
-     "bytes": 53260
+     "bytes": 53211
     },
     {
      "path": "quran/vector/pages/page_522.mvp3",
-     "bytes": 49681
+     "bytes": 49728
     },
     {
      "path": "quran/vector/pages/page_523.mvp3",
-     "bytes": 50899
+     "bytes": 50902
     },
     {
      "path": "quran/vector/pages/page_524.mvp3",
@@ -2118,7 +2118,7 @@
     },
     {
      "path": "quran/vector/pages/page_525.mvp3",
-     "bytes": 52879
+     "bytes": 52917
     },
     {
      "path": "quran/vector/pages/page_526.mvp3",
@@ -2126,15 +2126,15 @@
     },
     {
      "path": "quran/vector/pages/page_527.mvp3",
-     "bytes": 46043
+     "bytes": 46071
     },
     {
      "path": "quran/vector/pages/page_528.mvp3",
-     "bytes": 56312
+     "bytes": 56314
     },
     {
      "path": "quran/vector/pages/page_529.mvp3",
-     "bytes": 51554
+     "bytes": 51555
     },
     {
      "path": "quran/vector/pages/page_530.mvp3",
@@ -2146,15 +2146,15 @@
     },
     {
      "path": "quran/vector/pages/page_532.mvp3",
-     "bytes": 46316
+     "bytes": 46417
     },
     {
      "path": "quran/vector/pages/page_533.mvp3",
-     "bytes": 47960
+     "bytes": 47962
     },
     {
      "path": "quran/vector/pages/page_534.mvp3",
-     "bytes": 51307
+     "bytes": 51308
     },
     {
      "path": "quran/vector/pages/page_535.mvp3",
@@ -2162,7 +2162,7 @@
     },
     {
      "path": "quran/vector/pages/page_536.mvp3",
-     "bytes": 49081
+     "bytes": 49083
     },
     {
      "path": "quran/vector/pages/page_537.mvp3",
@@ -2170,19 +2170,19 @@
     },
     {
      "path": "quran/vector/pages/page_538.mvp3",
-     "bytes": 55805
+     "bytes": 55831
     },
     {
      "path": "quran/vector/pages/page_539.mvp3",
-     "bytes": 47814
+     "bytes": 47755
     },
     {
      "path": "quran/vector/pages/page_540.mvp3",
-     "bytes": 52777
+     "bytes": 52860
     },
     {
      "path": "quran/vector/pages/page_541.mvp3",
-     "bytes": 51299
+     "bytes": 51318
     },
     {
      "path": "quran/vector/pages/page_542.mvp3",
@@ -2190,15 +2190,15 @@
     },
     {
      "path": "quran/vector/pages/page_543.mvp3",
-     "bytes": 54529
+     "bytes": 54553
     },
     {
      "path": "quran/vector/pages/page_544.mvp3",
-     "bytes": 50779
+     "bytes": 50780
     },
     {
      "path": "quran/vector/pages/page_545.mvp3",
-     "bytes": 55160
+     "bytes": 55162
     },
     {
      "path": "quran/vector/pages/page_546.mvp3",
@@ -2206,15 +2206,15 @@
     },
     {
      "path": "quran/vector/pages/page_547.mvp3",
-     "bytes": 48889
+     "bytes": 48972
     },
     {
      "path": "quran/vector/pages/page_548.mvp3",
-     "bytes": 56604
+     "bytes": 56605
     },
     {
      "path": "quran/vector/pages/page_549.mvp3",
-     "bytes": 57821
+     "bytes": 57767
     },
     {
      "path": "quran/vector/pages/page_550.mvp3",
@@ -2222,7 +2222,7 @@
     },
     {
      "path": "quran/vector/pages/page_551.mvp3",
-     "bytes": 68405
+     "bytes": 68454
     },
     {
      "path": "quran/vector/pages/page_552.mvp3",
@@ -2230,7 +2230,7 @@
     },
     {
      "path": "quran/vector/pages/page_553.mvp3",
-     "bytes": 51890
+     "bytes": 51908
     },
     {
      "path": "quran/vector/pages/page_554.mvp3",
@@ -2238,23 +2238,23 @@
     },
     {
      "path": "quran/vector/pages/page_555.mvp3",
-     "bytes": 61537
+     "bytes": 61562
     },
     {
      "path": "quran/vector/pages/page_556.mvp3",
-     "bytes": 46408
+     "bytes": 46409
     },
     {
      "path": "quran/vector/pages/page_557.mvp3",
-     "bytes": 62977
+     "bytes": 62978
     },
     {
      "path": "quran/vector/pages/page_558.mvp3",
-     "bytes": 61688
+     "bytes": 61717
     },
     {
      "path": "quran/vector/pages/page_559.mvp3",
-     "bytes": 57538
+     "bytes": 57574
     },
     {
      "path": "quran/vector/pages/page_560.mvp3",
@@ -2262,43 +2262,43 @@
     },
     {
      "path": "quran/vector/pages/page_561.mvp3",
-     "bytes": 58392
+     "bytes": 58360
     },
     {
      "path": "quran/vector/pages/page_562.mvp3",
-     "bytes": 55800
+     "bytes": 55868
     },
     {
      "path": "quran/vector/pages/page_563.mvp3",
-     "bytes": 49697
+     "bytes": 49696
     },
     {
      "path": "quran/vector/pages/page_564.mvp3",
-     "bytes": 61075
+     "bytes": 61072
     },
     {
      "path": "quran/vector/pages/page_565.mvp3",
-     "bytes": 56168
+     "bytes": 56236
     },
     {
      "path": "quran/vector/pages/page_566.mvp3",
-     "bytes": 54885
+     "bytes": 54905
     },
     {
      "path": "quran/vector/pages/page_567.mvp3",
-     "bytes": 54408
+     "bytes": 54479
     },
     {
      "path": "quran/vector/pages/page_568.mvp3",
-     "bytes": 55581
+     "bytes": 55582
     },
     {
      "path": "quran/vector/pages/page_569.mvp3",
-     "bytes": 52358
+     "bytes": 52399
     },
     {
      "path": "quran/vector/pages/page_570.mvp3",
-     "bytes": 58679
+     "bytes": 58710
     },
     {
      "path": "quran/vector/pages/page_571.mvp3",
@@ -2306,19 +2306,19 @@
     },
     {
      "path": "quran/vector/pages/page_572.mvp3",
-     "bytes": 56040
+     "bytes": 56106
     },
     {
      "path": "quran/vector/pages/page_573.mvp3",
-     "bytes": 53103
+     "bytes": 53263
     },
     {
      "path": "quran/vector/pages/page_574.mvp3",
-     "bytes": 56231
+     "bytes": 56188
     },
     {
      "path": "quran/vector/pages/page_575.mvp3",
-     "bytes": 50723
+     "bytes": 50722
     },
     {
      "path": "quran/vector/pages/page_576.mvp3",
@@ -2326,11 +2326,11 @@
     },
     {
      "path": "quran/vector/pages/page_577.mvp3",
-     "bytes": 54192
+     "bytes": 54212
     },
     {
      "path": "quran/vector/pages/page_578.mvp3",
-     "bytes": 59580
+     "bytes": 59598
     },
     {
      "path": "quran/vector/pages/page_579.mvp3",
@@ -2342,47 +2342,47 @@
     },
     {
      "path": "quran/vector/pages/page_581.mvp3",
-     "bytes": 45761
+     "bytes": 45760
     },
     {
      "path": "quran/vector/pages/page_582.mvp3",
-     "bytes": 48157
+     "bytes": 48156
     },
     {
      "path": "quran/vector/pages/page_583.mvp3",
-     "bytes": 50199
+     "bytes": 50224
     },
     {
      "path": "quran/vector/pages/page_584.mvp3",
-     "bytes": 52461
+     "bytes": 52460
     },
     {
      "path": "quran/vector/pages/page_585.mvp3",
-     "bytes": 45024
+     "bytes": 45023
     },
     {
      "path": "quran/vector/pages/page_586.mvp3",
-     "bytes": 52955
+     "bytes": 52956
     },
     {
      "path": "quran/vector/pages/page_587.mvp3",
-     "bytes": 50158
+     "bytes": 50057
     },
     {
      "path": "quran/vector/pages/page_588.mvp3",
-     "bytes": 48233
+     "bytes": 47382
     },
     {
      "path": "quran/vector/pages/page_589.mvp3",
-     "bytes": 48802
+     "bytes": 48803
     },
     {
      "path": "quran/vector/pages/page_590.mvp3",
-     "bytes": 55506
+     "bytes": 55526
     },
     {
      "path": "quran/vector/pages/page_591.mvp3",
-     "bytes": 48833
+     "bytes": 48834
     },
     {
      "path": "quran/vector/pages/page_592.mvp3",
@@ -2390,11 +2390,11 @@
     },
     {
      "path": "quran/vector/pages/page_593.mvp3",
-     "bytes": 46960
+     "bytes": 47071
     },
     {
      "path": "quran/vector/pages/page_594.mvp3",
-     "bytes": 48493
+     "bytes": 48494
     },
     {
      "path": "quran/vector/pages/page_595.mvp3",
@@ -2402,11 +2402,11 @@
     },
     {
      "path": "quran/vector/pages/page_596.mvp3",
-     "bytes": 47801
+     "bytes": 47819
     },
     {
      "path": "quran/vector/pages/page_597.mvp3",
-     "bytes": 47424
+     "bytes": 47423
     },
     {
      "path": "quran/vector/pages/page_598.mvp3",
@@ -2414,29 +2414,29 @@
     },
     {
      "path": "quran/vector/pages/page_599.mvp3",
-     "bytes": 42575
+     "bytes": 42535
     },
     {
      "path": "quran/vector/pages/page_600.mvp3",
-     "bytes": 44623
+     "bytes": 44644
     },
     {
      "path": "quran/vector/pages/page_601.mvp3",
-     "bytes": 40747
+     "bytes": 40748
     },
     {
      "path": "quran/vector/pages/page_602.mvp3",
-     "bytes": 40706
+     "bytes": 40759
     },
     {
      "path": "quran/vector/pages/page_603.mvp3",
-     "bytes": 40691
+     "bytes": 40692
     }
    ],
    "archive": {
-    "key": "v1/packs/quran_vector-f111d1208c20.zip",
-    "bytes": 33787195,
-    "sha256": "f111d1208c20b08268de62ae0bad9d01514f99ffbfb4982b91210beb7309783a"
+    "key": "v1/packs/quran_vector-8eae84ae19cf.zip",
+    "bytes": 33781949,
+    "sha256": "8eae84ae19cf2798a684b5e5c0a236ed3fa8c484cc94953cd2564cb580bd75ac"
    }
   },
   {
