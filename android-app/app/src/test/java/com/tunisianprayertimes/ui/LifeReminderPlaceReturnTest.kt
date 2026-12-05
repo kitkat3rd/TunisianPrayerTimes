@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,7 +20,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.FirstRunPlaceChoice
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.place.PrayerPlace
+import com.tunisianprayertimes.remembrance.AdviceBrowsingSession
+import com.tunisianprayertimes.remembrance.AdviceEvidenceIndex
 import com.tunisianprayertimes.remembrance.DeathReminder
+import com.tunisianprayertimes.remembrance.adviceCitation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,16 +42,24 @@ class LifeReminderPlaceReturnTest {
 
     @Test fun anotherAdviceIsAvailableWithRemindersOffAndSurvivesRecreation() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val today = DeathReminder.today(app)
-        val daily = DeathReminder.remembranceFor(today)
-        val next = DeathReminder.remembranceFor(today.plusDays(1))
+        val day = DeathReminder.today(app).toEpochDay()
+        val first = AdviceBrowsingSession(app, day).current
         val state = StateRestorationTester(compose)
         state.setContent { AdviseMeCard() }
-        compose.onNodeWithText(daily.title).assertExists()
+        compose.onNodeWithContentDescription("إشعارات النصائح").assertIsOff()
+        compose.onNodeWithText(first.title).assertIsDisplayed()
+        AdviceEvidenceIndex.forCard(app, first).forEach {
+            compose.onNodeWithText(it.text).assertExists()
+            compose.onNodeWithText(it.citation.adviceCitation()).assertExists()
+        }
         compose.onNodeWithText("نصيحة أخرى").performClick()
-        compose.onNodeWithText(next.title).assertExists()
-        compose.onNodeWithText(next.deed).assertExists()
-        compose.onNodeWithText(next.reference).assertExists()
+        val next = AdviceBrowsingSession(app, day).current
+        compose.onNodeWithText(first.title).assertDoesNotExist()
+        compose.onNodeWithText(next.title).assertIsDisplayed()
+        AdviceEvidenceIndex.forCard(app, next).forEach {
+            compose.onNodeWithText(it.text).assertExists()
+            compose.onNodeWithText(it.citation.adviceCitation()).assertExists()
+        }
         state.emulateSavedInstanceStateRestore()
         compose.onNodeWithText(next.title).assertExists()
         assertFalse(DeathReminder.isEnabled(app))
@@ -57,7 +69,7 @@ class LifeReminderPlaceReturnTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         PrefsManager.initializeFirstRun(app)
         PrefsManager.completeFirstRun(app, FirstRunPlaceChoice.Browse(PrayerPlace.Inm(615), null))
-        val reading = DeathReminder.remembranceFor(DeathReminder.today(app))
+        val reading = AdviceBrowsingSession(app, DeathReminder.today(app).toEpochDay()).current
         compose.setContent { AdviseMeCard() }
         compose.onNodeWithText(reading.title).assertExists()
         compose.onNodeWithContentDescription("إشعارات النصائح").performClick()

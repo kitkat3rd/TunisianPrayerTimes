@@ -1473,9 +1473,10 @@ internal fun reminderSessionItems(state: DhikrState, occurrence: DhikrOccurrence
         ?: listOf(occurrence.dhikrId).filter { state.findDhikr(it) != null }
 }
 
+internal val salawatReminderStart = DhikrTime(DhikrTimeKind.FAJR)
 internal fun salawatDhikrPreset() = DhikrReminder(dhikrId = DhikrCatalog.SALAWAT_ID, targetCount = SALAWAT_DAILY_GOAL,
     fridayTargetCount = SALAWAT_FRIDAY_GOAL, daysOfWeek = (1..7).toSet(),
-    start = DhikrTime(minuteOfDay = 480), end = DhikrTime(DhikrTimeKind.MAGHRIB), cadence = DhikrCadence.GENTLE)
+    start = salawatReminderStart, end = DhikrTime(DhikrTimeKind.MAGHRIB), cadence = DhikrCadence.GENTLE)
 /** A new reminder's goal for [entry]: the salawat's own reminder default, otherwise the entry's reading count. */
 internal fun reminderDefaultGoal(entry: DhikrEntry): Int =
     if (entry.id == DhikrCatalog.SALAWAT_ID) SALAWAT_DAILY_GOAL else entry.defaultCount
@@ -1514,7 +1515,8 @@ internal fun defaultDhikrReminder(id: String, category: DhikrCategory?, entries:
         DhikrCategory.NIGHT -> DhikrTime(DhikrTimeKind.MAGHRIB, offsetMinutes = 15) to DhikrTime(DhikrTimeKind.ISHA)
         DhikrCategory.SALAH -> DhikrTime(DhikrTimeKind.DHUHR, offsetMinutes = 15) to DhikrTime(DhikrTimeKind.DHUHR, offsetMinutes = 60)
         DhikrCategory.SLEEP -> DhikrTime(minuteOfDay = 22 * 60) to DhikrTime(minuteOfDay = 23 * 60)
-        else -> DhikrTime(minuteOfDay = 480) to DhikrTime(minuteOfDay = 1200)
+        else -> (if (id == DhikrCatalog.SALAWAT_ID) salawatReminderStart else DhikrTime(minuteOfDay = 480)) to
+            DhikrTime(minuteOfDay = 1200)
     }
     return DhikrReminder(
         // A whole collection is stood for by a catalog entry, never by one the user could delete from under it.

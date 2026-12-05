@@ -40,7 +40,8 @@ class LifeReminderPlaceGateTest {
 
     @Test fun unconfirmedCityAllowsReadingAndTurningOffButCannotStartDaylightReminders() {
         browse()
-        assertNotNull(DeathReminder.remembranceFor(DeathReminder.today(app, now)))
+        val session = AdviceBrowsingSession(app, DeathReminder.today(app, now).toEpochDay())
+        assertTrue(session.current.title.isNotBlank())
         assertFalse(DeathReminder.setEnabled(app, true))
         assertFalse(DeathReminder.isEnabled(app))
         restoredReminder()

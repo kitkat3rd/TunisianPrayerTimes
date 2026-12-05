@@ -405,7 +405,6 @@ internal data class NextPrayerCountdownInfo(
     val at: java.time.Instant,
     val prayerDay: LocalDate,
     val placeZone: java.time.ZoneId,
-    val estimatedEid: Boolean = false,
 ) {
     val triggerAtMillis: Long get() = at.toEpochMilli()
     fun prayerOn(date: LocalDate): Prayer? = prayer.takeIf { prayerDay == date }
@@ -2253,7 +2252,6 @@ private fun TodayNextPrayerCard(
     NextPrayerHeroCard(
         countdown = countdown,
         browsingAnotherDate = browsingAnotherDate,
-        prayerName = countdown?.let { prayerName(context, it.prayer, it.estimatedEid) } ?: stringResource(R.string.prayer_data_unavailable_title),
         currentTimeMillis = currentTimeMillis,
         isPhoneSilenced = isPhoneSilenced,
         hasDnd = hasDnd,
@@ -4926,8 +4924,6 @@ private fun resolveNextPrayerCountdown(
         at = next.at,
         prayerDay = next.prayerDay,
         placeZone = place.zone,
-        estimatedEid = next.prayer in EidSilenceWindows.prayers &&
-            EidSilenceWindows.dateSource(next.prayer, next.prayerDay) == DateSource.ESTIMATE,
     )
 }
 

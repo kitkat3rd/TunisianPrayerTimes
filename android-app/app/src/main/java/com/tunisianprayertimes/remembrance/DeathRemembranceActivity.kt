@@ -10,7 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.tunisianprayertimes.MainActivity
 import com.tunisianprayertimes.MainTabNavigation
-import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
 import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.DeathRemembranceNoticeCard
 import java.util.Locale
@@ -34,7 +33,7 @@ class DeathRemembranceActivity : AppCompatActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        val item = readingFrom(intent) ?: DeathReminder.remembranceFor(DeathReminder.today(this))
+        val item = readingFrom(intent)
         setContent {
             AndroidAppTheme {
                 DeathRemembranceNoticeCard(
@@ -58,11 +57,12 @@ class DeathRemembranceActivity : AppCompatActivity() {
     companion object {
         internal const val EXTRA_READING_ID = "com.tunisianprayertimes.remembrance.READING_ID"
         const val EXTRA_EPOCH_DAY = "com.tunisianprayertimes.remembrance.EPOCH_DAY"
+    }
 
-        private fun readingFrom(intent: Intent): DeathRemembranceTexts.Remembrance? {
-            intent.getStringExtra(EXTRA_READING_ID)?.let { id -> return DeathRemembranceTexts.forId(id) }
-            val day = intent.getLongExtra(EXTRA_EPOCH_DAY, Long.MIN_VALUE)
-            return if (day == Long.MIN_VALUE) null else DeathRemembranceTexts.forOriginalDay(day)
-        }
+    private fun readingFrom(intent: Intent): AdviceCard? {
+        val catalogue = AdviceCatalogue.get(this)
+        intent.getStringExtra(EXTRA_READING_ID)?.let { return catalogue.forNotification(it) }
+        val day = intent.getLongExtra(EXTRA_EPOCH_DAY, Long.MIN_VALUE)
+        return if (day == Long.MIN_VALUE) null else catalogue.forOriginalDay(day)
     }
 }

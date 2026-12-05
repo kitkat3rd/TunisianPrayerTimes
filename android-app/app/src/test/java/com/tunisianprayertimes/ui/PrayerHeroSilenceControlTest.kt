@@ -134,6 +134,24 @@ class PrayerHeroSilenceControlTest {
     }
 
     @Test
+    fun eidHeroShowsThePrayerNameAndTime() {
+        val zone = ZoneId.of("Africa/Tunis")
+        val day = LocalDate.of(2027, 3, 10)
+        val at = day.atTime(7, 6).atZone(zone).toInstant()
+        compose.setContent {
+            HeroPreview(
+                silenced = false,
+                countdown = NextPrayerCountdownInfo(Prayer.AID_FITR, at, day, zone),
+                now = at.minusSeconds(14 * 60L).toEpochMilli(),
+            )
+        }
+        val name = context.getString(R.string.prayer_aid_fitr)
+        compose.onNodeWithTag("next_prayer_summary").assert(hasText(name) and hasText("07:06"))
+        compose.onNodeWithText(context.getString(R.string.timetable_eid_estimated, name), useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
     fun pendingActionDisablesTheButton() {
         var calls = 0
         compose.setContent { PrayerHeroSilenceControl(false, onClick = { calls++ }, enabled = false) }
@@ -196,7 +214,6 @@ class PrayerHeroSilenceControlTest {
             NextPrayerHeroCard(
                 countdown = countdown,
                 browsingAnotherDate = browsingAnotherDate,
-                prayerName = context.getString(R.string.prayer_dhuhr),
                 currentTimeMillis = now,
                 isPhoneSilenced = silenced,
                 hasDnd = true,

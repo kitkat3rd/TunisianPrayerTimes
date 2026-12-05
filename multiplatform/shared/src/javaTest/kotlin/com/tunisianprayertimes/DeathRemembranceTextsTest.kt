@@ -45,9 +45,9 @@ class DeathRemembranceTextsTest {
         val trials = attributed.filter { it.id.startsWith("T") }
         assertEquals((1..18).map { "T%03d".format(it) }.toSet(), trials.map { it.id }.toSet())
         assertEquals(12, trials.count { it.quran })
-        assertEquals(436, report.size)
+        assertEquals(434, report.size)
         assertEquals(40, report.count { it.id.startsWith("A") })
-        assertEquals((41..436).map { "C%03d".format(it) }.toSet(),
+        assertEquals((41..436).map { "C%03d".format(it) }.toSet() - setOf("C430", "C436"),
             report.filter { it.id.startsWith("C") }.map { it.id }.toSet())
         assertEquals(225, report.count { it.quran })
         assertTrue(attributed.all { it.attribution!!.isNotBlank() && (it.quran || it.text.isNotBlank()) })

@@ -5274,19 +5274,6 @@ internal object ReportAdvice {
             ),
         ))
         add(Remembrance(
-            id = "C430", quran = false,
-            title = "أطفئ النار قبل أن تنام",
-            deed = "إذا انتهى المساء وبقيت شمعة مشتعلة، فأطفئها قبل أن تأوي إلى فراشك. وفي البيت النائم قد لا ينتبه أحد إذا امتدّ اللهب.",
-            text = "لا تتركوا النار في بيوتكم حين تنامون",
-            reference = "رياض الصالحين، 1652 · صحيح البخاري، 6293",
-            attribution = "من قول النبي ﷺ",
-            sourceUrl = "https://riyadh.islamenc.com/ar/page/304",
-            sourceNote = "المثال لهب ظاهر يخشى امتداده. وجاء في الباب نفسه خبر احتراق بيت بالمدينة.",
-            sourceLinks = listOf(
-                DhikrSourceLink("صحيح البخاري، 6293", "https://sunnah.com/bukhari:6293"),
-            ),
-        ))
-        add(Remembrance(
             id = "C431", quran = false,
             title = "اسأل الله المغفرة بقلب عازم",
             deed = "حين تطلب المغفرة فقل «اللهم اغفر لي». اسأله وأنت راغب في عطائه، ودَع عبارة «اغفر لي إن شئت».",
@@ -5352,19 +5339,6 @@ internal object ReportAdvice {
             sourceNote = "وصف الحديث أهل القرآن الذين يؤتى بهم يوم القيامة بأنهم كانوا يعملون به. الاتصال بقريب تطبيق لهذا الوصف.",
             sourceLinks = listOf(
                 DhikrSourceLink("صحيح مسلم، 805", "https://sunnah.com/muslim:805"),
-            ),
-        ))
-        add(Remembrance(
-            id = "C436", quran = false,
-            title = "ارفع من الركوع بعد إمامك",
-            deed = "وأنت تصلّي خلف الإمام، انتظر حتى يرفع من الركوع أو السجود ثم ارفع بعده. لا تستبق حركته وإن كنت تعرف ما سيأتي.",
-            text = "إذا رفع رأسه قبل الإمام",
-            reference = "رياض الصالحين، 1751 · صحيح البخاري، 691",
-            attribution = "من تحذير النبي ﷺ من مسابقة الإمام",
-            sourceUrl = "https://riyadh.islamenc.com/ar/page/341",
-            sourceNote = "جاء الوعيد في رفع المأموم رأسه قبل الإمام. وبيّن الشرح أن المتابعة تكون بالحركة بعد حركته.",
-            sourceLinks = listOf(
-                DhikrSourceLink("صحيح البخاري، 691", "https://sunnah.com/bukhari:691"),
             ),
         ))
     }

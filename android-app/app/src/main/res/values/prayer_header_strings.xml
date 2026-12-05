@@ -8,11 +8,9 @@
     <string name="prayer_tab_settings_title">الإعدادات</string>
     <string name="prayer_settings_calculation_title">حساب مواقيت الصلاة</string>
     <string name="prayer_settings_back">العودة إلى الإعدادات</string>
-    <!-- Prayer tab hero: immediate phone control and the upcoming prayer's auto-silence window -->
+    <!-- Prayer tab hero: immediate phone control and silence status -->
     <string name="hero_phone_silence_title">إسكات الهاتف</string>
     <string name="hero_phone_unsilence_title">إعادة الصوت</string>
-    <string name="next_prayer_silence_window">إسكات %1$s من %2$s إلى %3$s</string>
-    <string name="next_prayer_silence_mosque_window">بدء إسكات %1$s في المسجد · &#x200E;%2$s–%3$s&#x200E;</string>
     <string name="hero_location_fallback">الموقع غير متاح. قد يسكت الهاتف حسب الوقت.</string>
     <string name="hero_location_unavailable">الموقع غير متاح.</string>
     <string name="hero_location_unavailable_status">%1$s · الموقع غير متاح</string>

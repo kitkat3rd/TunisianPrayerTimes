@@ -10,6 +10,7 @@ import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.OfficialDateTestStore
@@ -37,18 +38,15 @@ class DeathRemembranceNotificationTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test
-    fun scheduledNotificationsOpenTheirOwnHeadlineDeedAndSource() {
+    fun scheduledNotificationsUseOnlyTitleAndSourceAndKeepTheirExactDestination() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         context.getSharedPreferences("death_remembrance", Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", true).putString("frequency", "daily").commit()
         val manager = context.getSystemService(NotificationManager::class.java)
-        val readings = DeathRemembranceTexts.ALL
-        val firstDay = LocalDate.of(2026, 12, 1)
-        for (id in listOf("C277", "C347", "T001", "T005", "T018", "C073", "C192", "C204")) {
-            val item = readings.single { it.id == id }
-            val daysAhead = (readings.indexOf(item) - firstDay.toEpochDay()).mod(readings.size.toLong())
-            val day = firstDay.plusDays(daysAhead)
+        val featured = AdviceCatalogue.get(context).featured.take(3)
+        val posted = featured.mapIndexed { index, item ->
+            val day = LocalDate.of(2026, 12, 1).plusDays(index.toLong())
             val midnight = day.atStartOfDay(ZoneId.of("Africa/Tunis")).toInstant()
             val moment = requireNotNull(DeathReminder.next(context, midnight))
             assertEquals(day, moment.day)
@@ -56,10 +54,18 @@ class DeathRemembranceNotificationTest {
             val notification = manager.activeNotifications.single { it.notification.channelId == DeathReminder.CHANNEL_ID }.notification
             assertEquals("انصحني", manager.getNotificationChannel(DeathReminder.CHANNEL_ID).name)
             assertEquals(item.title, notification.extras.getCharSequence(Notification.EXTRA_TITLE))
-            assertEquals(item.deed.trimEnd('.'), notification.extras.getCharSequence(Notification.EXTRA_TEXT))
-            assertEquals(item.deed.trimEnd('.'), notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
-            val tap = shadowOf(notification.contentIntent).savedIntent
+            assertEquals(item.source.adviceCitation(), notification.extras.getCharSequence(Notification.EXTRA_TEXT))
+            assertEquals(item.source.adviceCitation(), notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            if (item.id == "tirmidhi_2307") {
+                assertEquals("جامع الترمذي، 2307 · سورة الحشر، الآية 18",
+                    notification.extras.getCharSequence(Notification.EXTRA_TEXT))
+            }
+            notification.contentIntent
+        }
+        featured.zip(posted).forEach { (item, pendingIntent) ->
+            val tap = shadowOf(pendingIntent).savedIntent
             assertEquals(DeathRemembranceActivity::class.java.name, tap.component?.className)
+            assertEquals(item.id, tap.getStringExtra(DeathRemembranceActivity.EXTRA_READING_ID))
             assertReadingOnCard(tap, item)
         }
     }
@@ -78,9 +84,50 @@ class DeathRemembranceNotificationTest {
     @Test
     fun aDateOnlyNotificationFromThe28DayRotationStillOpensItsOriginalReading() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val oldTap = Intent(context, DeathRemembranceActivity::class.java)
-            .putExtra("com.tunisianprayertimes.remembrance.EPOCH_DAY", LocalDate.of(2026, 11, 25).toEpochDay())
-        assertReadingOnCard(oldTap, DeathRemembranceTexts.ALL.single { it.id == "ibnmajah_4171" })
+        val firstDate = LocalDate.of(2026, 11, 25)
+        val samples = mapOf(
+            firstDate to AdviceCard("ibnmajah_4171", "صلِّ صلاة مودّع",
+                "سنن ابن ماجه ٤١٧١؛ حسّنه الألباني؛ وانظر السلسلة الصحيحة ٤٠١"),
+            firstDate.plusDays(1) to AdviceCard("surah_asr", "استثمر وقتك", "العصر 1–3"),
+            firstDate.plusDays(19) to AdviceCard("az_zumar_29_30", "إصلاح ما بيننا", "الزمر 29–30"),
+        )
+        samples.forEach { (date, card) ->
+            val oldTap = Intent(context, DeathRemembranceActivity::class.java)
+                .putExtra(DeathRemembranceActivity.EXTRA_EPOCH_DAY, date.toEpochDay())
+            assertReadingOnCard(oldTap, card)
+        }
+    }
+
+    @Test
+    fun oldExactIdsOpenTheirOwnTitleAndSource() {
+        listOf(
+            AdviceCard("A030", "لا تغضب", "صحيح البخاري، ٦١١٦"),
+            AdviceCard("C141", "إذا اشتدَّ همُّك، فالجأ إلى الصلاة", "سورة البقرة، الآية ١٥٢"),
+            AdviceCard("C288", "أعطِ العامل أجره كاملًا", "صحيح البخاري ٢٢٢٧"),
+            AdviceCard("C304", "رُدَّ الحقوق إلى أصحابها قبل يوم الحساب", "صحيح البخاري، ٢٤٤٩"),
+            AdviceCard("C413", "الصبر لا يعني كتمان الألم", "صحيح البخاري، ٥٦٦٦"),
+            AdviceCard("C144", "خُذ بما يهديك إليه القرآن", "سورة الزمر، الآية 17 · رواية قالون"),
+            AdviceCard("C212", "أحسِن إلى من أساء إليك", "سورة فصلت، الآية 33 · رواية قالون"),
+            AdviceCard("tabarani_5941", "تذكّر الموت", "الطبراني 5941"),
+            AdviceCard("C208", "تذكّر الموت", "جامع الترمذي، 2307"),
+            AdviceCard("tirmidhi_2307", "تذكّر الموت، واستعدّ للقاء الله", "جامع الترمذي، ٢٣٠٧ · سورة الحشر، الآية ١٨"),
+            AdviceCard("surah_asr", "استثمر وقتك", "العصر 1–3"),
+        ).forEach { assertReadingOnCard(exactTap(it.id), it) }
+    }
+
+    @Test
+    fun deletedNotificationIdsOpenTheBrowsableAdviceCard() {
+        val deleted = mapOf("C430" to "أطفئ النار قبل أن تنام", "C436" to "ارفع من الركوع بعد إمامك")
+        deleted.forEach { (id, title) ->
+            val activity = Robolectric.buildActivity(DeathRemembranceActivity::class.java, exactTap(id)).setup()
+            try {
+                compose.onNodeWithText("انصحني").assertIsDisplayed()
+                compose.onNodeWithText("نصيحة أخرى").performClick()
+                compose.onNodeWithText(title).assertDoesNotExist()
+            } finally {
+                activity.pause().stop().destroy()
+            }
+        }
     }
 
     @Test
@@ -106,22 +153,35 @@ class DeathRemembranceNotificationTest {
     }
 
     @Test
-    fun trialReadingsRemainReadableAtLargeTextSize() {
+    fun titleExcerptAndCitationRemainReadableAtLargeTextSize() {
         RuntimeEnvironment.setFontScale(2f)
-        for (id in listOf("T001", "T005", "T018")) {
-            val item = requireNotNull(DeathRemembranceTexts.forId(id))
-            val intent = Intent(ApplicationProvider.getApplicationContext<Context>(), DeathRemembranceActivity::class.java)
-                .putExtra(DeathRemembranceActivity.EXTRA_READING_ID, id)
-            assertReadingOnCard(intent, item)
+        val catalogue = AdviceCatalogue.get(ApplicationProvider.getApplicationContext<Context>())
+        for (id in listOf("C273", "T013", "T018")) {
+            assertReadingOnCard(exactTap(id), requireNotNull(catalogue.forNotification(id)))
         }
     }
 
-    private fun assertReadingOnCard(intent: Intent, item: DeathRemembranceTexts.Remembrance) {
+    private fun exactTap(id: String) =
+        Intent(ApplicationProvider.getApplicationContext<Context>(), DeathRemembranceActivity::class.java)
+            .putExtra(DeathRemembranceActivity.EXTRA_READING_ID, id)
+
+    private fun assertReadingOnCard(intent: Intent, item: AdviceCard) {
         val activity = Robolectric.buildActivity(DeathRemembranceActivity::class.java, intent).setup()
         try {
             compose.onNodeWithText(item.title).assertIsDisplayed()
-            compose.onNodeWithText(item.deed).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(item.reference).performScrollTo().assertIsDisplayed()
+            val evidence = AdviceEvidenceIndex.forCard(activity.get(), item)
+            assertTrue(evidence.isNotEmpty())
+            evidence.forEach {
+                compose.onNodeWithText(it.text).performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText(it.citation.adviceCitation()).performScrollTo().assertIsDisplayed()
+            }
+            if (item.id == "C141") compose.onNodeWithText("سورة البقرة، الآية 152").assertIsDisplayed()
+            if (item.id == "C288") compose.onNodeWithText("صحيح البخاري 2227").assertIsDisplayed()
+            DeathRemembranceTexts.forId(item.id)?.let { original ->
+                compose.onNodeWithText(original.deed).assertDoesNotExist()
+                original.reflection?.let { compose.onNodeWithText(it).assertDoesNotExist() }
+            }
+            compose.onNodeWithText("المصدر").assertDoesNotExist()
         } finally {
             activity.pause().stop().destroy()
         }

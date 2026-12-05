@@ -1,8 +1,5 @@
 package com.tunisianprayertimes.ui
 
-import android.content.ClipData
-import android.os.Build
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -53,10 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -67,17 +60,17 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
-import com.tunisianprayertimes.adhkar.MushafPassages
 import com.tunisianprayertimes.quran.QuranMushafText
 import com.tunisianprayertimes.remembrance.AdviceBrowsingSession
+import com.tunisianprayertimes.remembrance.AdviceCard
+import com.tunisianprayertimes.remembrance.AdviceEvidenceIndex
 import com.tunisianprayertimes.remembrance.DeathReminder
+import com.tunisianprayertimes.remembrance.adviceCitation
 import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.TextDark
 import com.tunisianprayertimes.ui.theme.TextMuted
@@ -116,129 +109,40 @@ private fun rememberRemembranceSwitch(
     }
 }
 
-/** A verse as the mushaf prints it, or a tappable quotation. */
 @Composable
-private fun RemembranceText(item: DeathRemembranceTexts.Remembrance) {
-    if (item.quran) {
-        item.attribution?.let { Text(it, color = TextMuted, fontSize = 13.sp, lineHeight = 20.sp) }
-        MushafPassages.text(item.id)?.let { mushaf ->
-            MushafPassage(mushaf, QuranMushafText.plain(mushaf), 17.sp, 34.sp, AppStrongAccent, Modifier.fillMaxWidth())
-        }
-        return
-    }
-
+private fun RemembranceReading(item: AdviceCard) {
     val context = LocalContext.current
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClickLabel = "نسخ النص") {
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("انصحني", item.text)))
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                        Toast.makeText(context, "نُسخ النص.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).padding(end = 8.dp)) {
-                item.attribution?.let { Text(it, color = TextMuted, fontSize = 13.sp, lineHeight = 20.sp) }
-            }
-            Icon(painterResource(R.drawable.ic_quran_copy), contentDescription = null,
-                modifier = Modifier.size(18.dp), tint = AppAccent)
-        }
-        Text(item.text, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont, fontSize = 16.sp, lineHeight = 31.sp,
-            color = TextDark, textAlign = TextAlign.Start)
-    }
-}
-
-/** Source context stays available without making every day's reading longer. */
-@Composable
-private fun RemembranceSource(item: DeathRemembranceTexts.Remembrance) {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    var expanded by remember(item.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(item.reference, color = TextMuted, fontSize = 12.sp, lineHeight = 19.sp,
-                modifier = Modifier.weight(1f).padding(end = 8.dp))
-            RemembranceDisclosure("المصدر", expanded, onClick = { expanded = !expanded })
-        }
-        if (expanded) {
-            if (item.quran) {
-                Text("نعرض النص وترقيم الآيات كما في مصحف قالون المعتمد في التطبيق. وقد يختلف رقم الآية بين المصاحف باختلاف طريقة عدّ الآيات.",
-                    color = TextMuted, fontSize = 13.sp, lineHeight = 21.sp)
-            }
-            item.sourceNote?.let { note ->
-                Text(note, color = TextMuted, fontSize = 13.sp, lineHeight = 21.sp)
-            }
-            item.sourceLinks.forEach { link ->
-                TextButton(onClick = {
-                    runCatching { uriHandler.openUri(link.url) }.onFailure {
-                        Toast.makeText(context, "تعذّر فتح رابط المصدر.", Toast.LENGTH_SHORT).show()
-                    }
-                }) {
-                    Text(link.label, color = AppAccent, fontSize = 13.sp)
-                }
-            }
-            item.sourceUrl?.let { url ->
-                TextButton(onClick = {
-                    runCatching { uriHandler.openUri(url) }.onFailure {
-                        Toast.makeText(context, "تعذّر فتح رابط المصدر.", Toast.LENGTH_SHORT).show()
-                    }
-                }) {
-                    Text("اقرأ المصدر في المتصفّح", color = AppAccent, fontSize = 13.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RemembranceDisclosure(label: String, expanded: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.semantics { stateDescription = if (expanded) "مفتوح" else "مطويّ" },
-    ) {
-        Text(label, color = AppAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f, fill = false))
-        Icon(painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
-            contentDescription = null, tint = AppAccent, modifier = Modifier.padding(start = 4.dp).size(18.dp))
-    }
-}
-
-/** The same headline and suggestion as the notification, followed by the day's sourced reading. */
-@Composable
-private fun RemembranceReading(item: DeathRemembranceTexts.Remembrance) {
-    var reflectionExpanded by remember(item.id) { mutableStateOf(false) }
+    val evidence = remember(context, item) { AdviceEvidenceIndex.forCard(context, item) }
     Text(item.title, color = AppStrongAccent, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.fillMaxWidth().semantics { heading(); liveRegion = LiveRegionMode.Polite })
-    Text(item.deed, color = TextDark, fontSize = 16.sp, lineHeight = 25.sp)
-    Column(
-        Modifier.fillMaxWidth().background(AppAccent.copy(alpha = 0.05f), RoundedCornerShape(12.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        RemembranceText(item)
-        RemembranceSource(item)
-    }
-    item.reflection?.let { reflection ->
-        RemembranceDisclosure("سؤال للتأمل", reflectionExpanded, onClick = { reflectionExpanded = !reflectionExpanded })
-        if (reflectionExpanded) {
-            Text(reflection, color = TextDark, fontSize = 14.sp, lineHeight = 23.sp,
-                modifier = Modifier.fillMaxWidth())
+    if (evidence.isEmpty()) AdviceCitation(item.source)
+    evidence.forEach { excerpt ->
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (excerpt.quran) {
+                MushafPassage(excerpt.text, QuranMushafText.plain(excerpt.text), 17.sp, 31.sp,
+                    AppStrongAccent, Modifier.fillMaxWidth())
+            } else {
+                Text(excerpt.text, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont,
+                    fontSize = 17.sp, lineHeight = 30.sp, color = TextDark)
+            }
+            AdviceCitation(excerpt.citation)
         }
     }
+}
+
+@Composable
+private fun AdviceCitation(citation: String) {
+    Text(citation.adviceCitation(), color = TextMuted, fontSize = 14.sp, lineHeight = 21.sp,
+        modifier = Modifier.fillMaxWidth())
 }
 
 /**
- * The day's advice opened from its notification, as a card over whatever was on screen rather than the app: the
- * same reading as the card in «عباداتي». A tap outside or «إغلاق» closes it; the reminder's choices stay in the app.
+ * Opens the exact advice from a notification. A retired or missing ID opens the advice browser.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeathRemembranceNoticeCard(
-    item: DeathRemembranceTexts.Remembrance,
+    item: AdviceCard?,
     onSettings: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -269,13 +173,20 @@ internal fun DeathRemembranceNoticeCard(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RemembranceReading(item)
+                if (item == null) {
+                    AdviceBrowser(DeathReminder.today(LocalContext.current).toEpochDay())
+                } else {
+                    RemembranceReading(item)
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(onClick = onSettings) {
                     Text("إعدادات التذكير", color = AppAccent, fontSize = 13.sp)
                 }
-                Spacer(Modifier.weight(1f))
                 TextButton(onClick = onClose) {
                     Text("إغلاق", color = AppAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -290,6 +201,10 @@ private fun AdviceBrowser(epochDay: Long) {
     val context = LocalContext.current
     val session = remember(context, epochDay) { AdviceBrowsingSession(context, epochDay) }
     var item by remember(session) { mutableStateOf(session.current) }
+    LifecycleResumeEffect(session) {
+        item = session.current
+        onPauseOrDispose { }
+    }
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,

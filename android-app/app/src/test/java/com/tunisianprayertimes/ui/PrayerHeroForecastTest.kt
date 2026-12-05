@@ -93,7 +93,6 @@ class PrayerHeroForecastTest {
             PrayerHeroPreviewFrame(width, fontScale) {
                 NextPrayerHeroCard(
                     countdown = next,
-                    prayerName = next?.prayer?.displayName(context) ?: context.getString(R.string.prayer_data_unavailable_title),
                     currentTimeMillis = now.toEpochMilli(),
                     isPhoneSilenced = current != null,
                     hasDnd = hasDnd,
@@ -112,30 +111,30 @@ class PrayerHeroForecastTest {
     }
 
     // At this date the saved Tunis window (12:24–12:42) is six hours earlier on the phone.
-    private fun assertWindowShown(resource: Int, prayer: Prayer = Prayer.DHUHR, start: Int = 6 * 60 + 24, end: Int = 6 * 60 + 42) {
-        val message = context.getString(resource, prayer.displayName(context), prayerClockText(start), prayerClockText(end))
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(message, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(message, useUnmergedTree = true).assertIsDisplayed()
+    private fun assertWindowHidden() {
+        compose.onNodeWithText("06:24", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("prayer_silence_notice").assertDoesNotExist()
     }
 
-    @Test fun timeOnlyShowsTheScheduledWindowInThePhonesZone() {
+    @Test fun timeOnlyShowsThePrayerWithoutTheScheduledWindow() {
         show(AutomaticSilenceMode.TIME_ONLY)
-        assertWindowShown(R.string.next_prayer_silence_window)
+        assertWindowHidden()
+        compose.onNodeWithTag("next_prayer_summary").assertIsDisplayed()
         compose.onNodeWithTag("prayer_silence_repair").assertDoesNotExist()
     }
 
-    @Test fun afterDhuhrAdhanItsDelayedSilenceIsNamedUnderTheAsrCountdown() {
+    @Test fun delayedDhuhrSilenceDoesNotAddAWindowUnderTheAsrCountdown() {
         val day = countdown.prayerDay
         val asr = PrayerTimesRepository.prayerOccurrences(context, day).single { it.prayer == Prayer.ASR }
         val now = day.atTime(12, 23).atZone(countdown.placeZone).toInstant()
         assertTrue(countdown.at < now && now < asr.at)
         show(AutomaticSilenceMode.TIME_ONLY, next = NextPrayerCountdownInfo(Prayer.ASR, asr.at, day, countdown.placeZone), now = now)
-        assertWindowShown(R.string.next_prayer_silence_window)
+        assertWindowHidden()
         compose.onNodeWithTag("next_prayer_summary").assertIsDisplayed()
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun activeDhuhrShowsItsEndAlongsideTheLaterAsrForecastAndStopAction() {
+    @Test fun activeDhuhrShowsItsEndAndStopActionAlongsideTheAsrCountdown() {
         val day = countdown.prayerDay
         val zone = countdown.placeZone
         val now = day.atTime(12, 30).atZone(zone).toInstant()
@@ -147,7 +146,8 @@ class PrayerHeroForecastTest {
             now = now, silenceActive = true, displayZone = zone, width = 360.dp)
 
         val asrMinute = asr.at.atZone(zone).toLocalTime().toSecondOfDay() / 60
-        assertWindowShown(R.string.next_prayer_silence_window, Prayer.ASR, asrMinute + 10, asrMinute + 25)
+        compose.onNodeWithText(prayerClockText(asrMinute + 10), substring = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("next_prayer_summary").assertIsDisplayed()
         val active = context.getString(R.string.hero_current_scheduled_prayer, Prayer.DHUHR.displayName(context), "12:42")
         compose.onNodeWithText(active).assertIsDisplayed()
         compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON).assertIsDisplayed()
@@ -155,10 +155,9 @@ class PrayerHeroForecastTest {
         compose.savePrayerHeroPreview("active-schedule")
     }
 
-    @Test fun androidAutoPausesTheMosqueForecastAndDisconnectionRestoresIt() {
+    @Test fun androidAutoShowsAPauseNoticeThatClearsOnDisconnection() {
         val projection = Robolectric.setupContentProvider(ProjectionProvider::class.java, AndroidAutoConnection.AUTHORITY)
         show(AutomaticSilenceMode.TIME_AND_MOSQUE)
-        assertWindowShown(R.string.next_prayer_silence_mosque_window)
 
         projection.state = 2
         context.sendBroadcast(Intent(AndroidAutoConnection.ACTION_UPDATED))
@@ -170,28 +169,30 @@ class PrayerHeroForecastTest {
 
         projection.state = 0
         context.sendBroadcast(Intent(AndroidAutoConnection.ACTION_UPDATED))
-        assertWindowShown(R.string.next_prayer_silence_mosque_window)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(paused).fetchSemanticsNodes().isEmpty() }
+        assertWindowHidden()
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun mosqueWindowAndThePhonesCurrentSoundStatusCanBothBeRead() {
+    @Test fun mosqueModeShowsCurrentSoundStatusWithoutTheScheduledWindow() {
         show(AutomaticSilenceMode.TIME_AND_MOSQUE, current = PhoneSilenceReason(PhoneSilenceReasonSource.EXTERNAL))
-        assertWindowShown(R.string.next_prayer_silence_mosque_window)
+        assertWindowHidden()
         compose.onNodeWithText(context.getString(R.string.phone_status_silent_external), substring = true).assertIsDisplayed()
         compose.savePrayerHeroPreview("mosque-window")
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun mosqueWindowAndSilenceControlStayVisibleWithLargeText() {
+    @Test fun prayerSummaryAndSilenceControlStayVisibleWithLargeText() {
         show(AutomaticSilenceMode.TIME_AND_MOSQUE, width = 320.dp, fontScale = 1.8f)
-        assertWindowShown(R.string.next_prayer_silence_mosque_window)
+        assertWindowHidden()
+        compose.onNodeWithTag("next_prayer_summary").assertIsDisplayed()
         compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON).assertIsDisplayed()
         compose.savePrayerHeroPreview("mosque-window-large-text")
     }
 
-    @Test fun missingExactAlarmAccessOffersRepairInPlaceOfAWindow() {
+    @Test fun missingExactAlarmAccessOffersRepair() {
         show(AutomaticSilenceMode.TIME_ONLY, issues = listOf(R.string.mosque_needs_exact))
-        compose.onNodeWithTag("prayer_silence_forecast").assertDoesNotExist()
+        compose.onNodeWithTag("prayer_silence_notice").assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.mosque_needs_exact), substring = true).assertIsDisplayed()
         compose.onNodeWithTag("prayer_silence_repair").performClick()
         assertEquals(1, repairs)
@@ -235,7 +236,7 @@ class PrayerHeroForecastTest {
     @Test fun mosqueModeWithMissingDndCannotPromiseALocationFallback() {
         show(AutomaticSilenceMode.TIME_AND_MOSQUE, hasDnd = false,
             issues = listOf(R.string.mosque_needs_location, R.string.mosque_needs_dnd))
-        compose.onNodeWithTag("prayer_silence_forecast").assertDoesNotExist()
+        compose.onNodeWithTag("prayer_silence_notice").assertDoesNotExist()
         compose.onNodeWithTag("prayer_silence_repair").performClick()
         assertEquals(1, repairs)
     }
@@ -244,12 +245,12 @@ class PrayerHeroForecastTest {
         show(AutomaticSilenceMode.TIME_ONLY, enabled = false, hasDnd = false, issues = null)
         compose.onNodeWithTag("next_prayer_summary").assertIsDisplayed()
         compose.onNodeWithTag("prayer_silence_repair").assertDoesNotExist()
-        compose.onNodeWithTag("prayer_silence_forecast").assertDoesNotExist()
+        compose.onNodeWithTag("prayer_silence_notice").assertDoesNotExist()
     }
 
     @Test fun unavailablePrayerTimesKeepManualSilenceAndSetupRecoveryReachable() {
         show(AutomaticSilenceMode.TIME_ONLY, issues = listOf(R.string.mosque_needs_exact), next = null)
-        compose.onNodeWithTag("prayer_silence_forecast").assertDoesNotExist()
+        compose.onNodeWithTag("prayer_silence_notice").assertDoesNotExist()
         compose.onNodeWithTag("prayer_silence_repair").assertIsDisplayed().performClick()
         compose.onNodeWithTag(TestTags.HERO_PHONE_SILENCE_BUTTON).assertIsDisplayed().performClick()
         assertEquals(1, repairs)

@@ -53,7 +53,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.tunisianprayertimes.AndroidAutoConnection
 import com.tunisianprayertimes.PrefsManager
-import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.Prayer
@@ -61,8 +60,6 @@ import com.tunisianprayertimes.adhkar.MushafPassages
 import com.tunisianprayertimes.mosque.DisplayTexts
 import com.tunisianprayertimes.mosque.MosqueReadiness
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
-import com.tunisianprayertimes.place.PrayerPlace
-import com.tunisianprayertimes.silence.SilenceWindow
 import com.tunisianprayertimes.wake.displayName
 import com.tunisianprayertimes.ui.theme.GoldLight
 import java.time.Instant
@@ -83,7 +80,6 @@ internal fun firstPrayerSilenceIssue(issues: List<Int>?): Int? {
 @Composable
 internal fun NextPrayerHeroCard(
     countdown: NextPrayerCountdownInfo?,
-    prayerName: String,
     currentTimeMillis: Long,
     isPhoneSilenced: Boolean,
     hasDnd: Boolean,
@@ -100,6 +96,8 @@ internal fun NextPrayerHeroCard(
     onManualSilenceClick: () -> Unit,
 ) {
     val context = LocalContext.current
+    val prayerName = countdown?.prayer?.displayName(context)
+        ?: stringResource(R.string.prayer_data_unavailable_title)
     val clock = countdown?.let {
         prayerHeroTime(it.at, Instant.ofEpochMilli(currentTimeMillis), phoneZone, it.placeZone)
     }
@@ -187,11 +185,11 @@ internal fun NextPrayerHeroCard(
                 if (phoneStatus != null) {
                     Text(phoneStatus, color = GoldLight, fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                 }
-                val forecast = if (countdown != null && configuredMode != null && autoSilenceEnabled &&
+                val silenceNotice = if (countdown != null && configuredMode != null && autoSilenceEnabled &&
                     setupIssues != null && (issue == null || locationFallback)
                 ) {
-                    rememberPrayerSilenceForecast(countdown, currentTimeMillis, configuredMode, locationFallback,
-                        phoneZone, silenceReason?.source, scheduleRevision)
+                    rememberPrayerSilenceNotice(countdown, currentTimeMillis, configuredMode, locationFallback,
+                        silenceReason?.source, scheduleRevision)
                 } else null
                 if (issue != null) {
                     val action = stringResource(when {
@@ -208,14 +206,13 @@ internal fun NextPrayerHeroCard(
                         verticalArrangement = Arrangement.Center,
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(forecast ?: stringResource(if (locationFallback) R.string.hero_location_unavailable else issue),
-                            color = Color.White, fontSize = 13.sp, lineHeight = 19.sp,
-                            modifier = if (forecast != null) Modifier.testTag("prayer_silence_forecast") else Modifier)
+                        Text(silenceNotice ?: stringResource(if (locationFallback) R.string.hero_location_unavailable else issue),
+                            color = Color.White, fontSize = 13.sp, lineHeight = 19.sp)
                         Text(action, color = GoldLight, fontSize = 13.sp, lineHeight = 19.sp,
                             fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
                     }
-                } else if (forecast != null) {
-                    Text(forecast, modifier = Modifier.testTag("prayer_silence_forecast"), color = Color.White,
+                } else if (silenceNotice != null) {
+                    Text(silenceNotice, modifier = Modifier.testTag("prayer_silence_notice"), color = Color.White,
                         fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                 }
                 NextPrayerHeroVerse(Modifier.fillMaxWidth().padding(top = 3.dp))
@@ -224,15 +221,14 @@ internal fun NextPrayerHeroCard(
     }
 }
 
-private data class HeroSilenceForecast(val label: Int, val prayer: Prayer, val window: SilenceWindow? = null)
+private data class HeroSilenceNotice(val label: Int, val prayer: Prayer? = null)
 
 @Composable
-private fun rememberPrayerSilenceForecast(
+private fun rememberPrayerSilenceNotice(
     countdown: NextPrayerCountdownInfo,
     currentTimeMillis: Long,
     mode: AutomaticSilenceMode,
     locationFallback: Boolean,
-    phoneZone: ZoneId,
     currentSource: PhoneSilenceReasonSource?,
     scheduleRevision: Int,
 ): String? {
@@ -254,9 +250,8 @@ private fun rememberPrayerSilenceForecast(
         revision++
         onStopOrDispose { context.unregisterReceiver(receiver) }
     }
-    // Use the scheduler's actual interval, including Friday, midnight crossings and the phone's civil time.
-    val forecast by key(countdown, revision, mode, currentSource, scheduleRevision) {
-        produceState<HeroSilenceForecast?>(initialValue = null, currentTimeMillis / 60_000L) {
+    val notice by key(countdown, revision, mode, currentSource, scheduleRevision) {
+        produceState<HeroSilenceNotice?>(initialValue = null, currentTimeMillis / 60_000L) {
             value = withContext(Dispatchers.IO) {
                 val now = Instant.ofEpochMilli(currentTimeMillis)
                 val windows = SilenceScheduler.undismissedWindows(context, now)
@@ -267,34 +262,22 @@ private fun rememberPrayerSilenceForecast(
                 if (window == null) {
                     val off = !PrefsManager.isPrayerSilenceEnabled(context, countdown.prayer) ||
                         SilenceScheduler.isDismissed(context, countdown.prayer, countdown.prayerDay)
-                    return@withContext HeroSilenceForecast(if (off) R.string.next_prayer_silence_off_prayer
+                    return@withContext HeroSilenceNotice(if (off) R.string.next_prayer_silence_off_prayer
                         else R.string.next_prayer_silence_no_window, countdown.prayer)
                 }
                 if (window.end <= now) return@withContext null
                 if (AndroidAutoConnection.isProjected(context))
-                    return@withContext HeroSilenceForecast(R.string.next_prayer_silence_android_auto, window.prayer)
+                    return@withContext HeroSilenceNotice(R.string.next_prayer_silence_android_auto, window.prayer)
                 if (now in window && currentSource in setOf(PhoneSilenceReasonSource.AUTO_PRAYER,
                         PhoneSilenceReasonSource.AUTO_PRAYER_UNKNOWN)) return@withContext null
-                val label = if (mode == AutomaticSilenceMode.TIME_ONLY) R.string.next_prayer_silence_window
-                    else R.string.next_prayer_silence_mosque_window
-                HeroSilenceForecast(label, window.prayer, window)
+                if (locationFallback) HeroSilenceNotice(R.string.hero_location_fallback) else null
             }
         }
     }
-    val (label, prayer, interval) = forecast ?: return null
-    val prayerName = prayer.displayName(context)
-    if (interval == null) {
-        val status = stringResource(label, prayerName)
-        return if (locationFallback) stringResource(R.string.hero_location_unavailable_status, status) else status
-    }
-    if (locationFallback) return stringResource(R.string.hero_location_fallback)
-    val anchor = remember(context, interval, phoneZone) {
-        val place = PrayerTimesRepository.place(context)
-        PrayerTimelineAnchor(interval.prayer, interval.prayerDay, interval.adhan, place.zone,
-            place is PrayerPlace.Inm, displayZone = phoneZone)
-    }
-    val (start, end) = silenceWindowClocks(anchor, interval.start, interval.end)
-    return stringResource(label, prayerName, start, end)
+    val (label, prayer) = notice ?: return null
+    if (prayer == null) return stringResource(label)
+    val status = stringResource(label, prayer.displayName(context))
+    return if (locationFallback) stringResource(R.string.hero_location_unavailable_status, status) else status
 }
 
 @Composable

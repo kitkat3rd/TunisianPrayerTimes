@@ -21,7 +21,6 @@ import com.tunisianprayertimes.FastingDays
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
 import com.tunisianprayertimes.engine.TimeEvent
 import com.tunisianprayertimes.place.PrayerPlace
@@ -64,6 +63,7 @@ object DeathReminder {
     private val REVIEW_INTERVAL = Duration.ofMinutes(30)
     private const val REVIEW_LAST_AT = "review_last_at"
     private const val REVIEW_INDEX = "review_index"
+    private const val ADVICE_INDEX = "editorial_advice_index"
 
     enum class Frequency(internal val key: String, val label: String) {
         // Temporary option for reviewing the advice entries.
@@ -152,9 +152,6 @@ object DeathReminder {
 
     internal fun notificationsRequested(context: Context, now: Instant = Instant.now()): Boolean =
         isEnabled(context) && pausedUntil(context, now) == null
-
-    /** The text of [day], the same on the card and in that day's reminder. */
-    fun remembranceFor(day: LocalDate): DeathRemembranceTexts.Remembrance = DeathRemembranceTexts.forDay(day.toEpochDay())
 
     // ---- The days and the moment ----
 
@@ -256,7 +253,7 @@ object DeathReminder {
         val existing = manager.getNotificationChannel(CHANNEL_ID)
         if (existing == null && !remindersEnabled) return
         val name = context.getString(R.string.advise_me)
-        val description = "نصيحة من القرآن أو السنّة وخطوة للعمل بها"
+        val description = "نصيحة من القرآن أو السنّة"
         if (existing != null && existing.name == name && existing.description == description) return
         val channel = existing ?: NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
         channel.name = name
@@ -268,26 +265,26 @@ object DeathReminder {
         context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
     }
 
-    /** A tap opens the reading that supplied this headline and deed, even if the rotation later changes. */
+    /** A tap opens the card by ID, even if the rotation advances before it is opened. */
     private fun post(context: Context, moment: Moment, now: Instant): Boolean {
         if (!PrefsManager.canUsePlaceForAutomation(context)) return false
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-        // Text ends on a word: a phone in another language lays it out left to right.
-        val item = DeathRemembranceTexts.forDay(moment.reviewIndex ?: moment.day.toEpochDay())
-        val deed = item.deed.trimEnd('.')
+        val item = AdviceCatalogue.get(context).forDelivery(prefs(context).getLong(ADVICE_INDEX, 0L))
         val open = PendingIntent.getActivity(
             context, NOTIFICATION_ID,
             Intent(context, DeathRemembranceActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .setData(Uri.Builder().scheme("remembrance").authority("reading").appendPath(item.id).build())
                 .putExtra(DeathRemembranceActivity.EXTRA_READING_ID, item.id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val endOfDay = moment.day.plusDays(1).atStartOfDay(zone(context)).toInstant()
+        val citation = item.source.adviceCitation()
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setNotificationAppearance(context, R.drawable.ic_adhkar_leaf)
             .setContentTitle(item.title)
-            .setContentText(deed)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(deed))
+            .setContentText(citation)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(citation))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -378,7 +375,8 @@ object DeathReminder {
     }
 
     private fun finish(context: Context, moment: Moment, at: Instant, delivered: Boolean = false): Moment? {
-        val edit = prefs(context).edit()
+        val prefs = prefs(context)
+        val edit = prefs.edit()
         val reviewIndex = moment.reviewIndex
         if (reviewIndex == null) {
             edit.putLong("posted_day", moment.day.toEpochDay())
@@ -386,6 +384,7 @@ object DeathReminder {
             edit.putLong(REVIEW_LAST_AT, at.toEpochMilli())
             if (delivered) edit.putLong(REVIEW_INDEX, reviewIndex + 1)
         }
+        if (delivered) edit.putLong(ADVICE_INDEX, prefs.getLong(ADVICE_INDEX, 0L) + 1)
         edit.apply()
         return next(context, at)
     }

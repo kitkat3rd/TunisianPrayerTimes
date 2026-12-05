@@ -234,8 +234,12 @@ import org.json.JSONObject
     // such occasion; any other dhikr gets back the period and cadence the form opened with.
     fun followDhikr(category: DhikrCategory?, wholeCollection: Boolean) {
         if (!scheduleFollowsDhikr) return
-        val suggested = if (category in dhikrTimedCategories || selectedId == TAHLIL_DAILY_ID)
-            defaultDhikrReminder(selectedId, category, knownEntries, wholeCollection) else original
+        val suggested = when {
+            category in dhikrTimedCategories || selectedId == TAHLIL_DAILY_ID ->
+                defaultDhikrReminder(selectedId, category, knownEntries, wholeCollection)
+            selectedId == DhikrCatalog.SALAWAT_ID -> original.copy(start = salawatReminderStart)
+            else -> original
+        }
         intervalDraft = encodeIntervalDraft(suggested.intervals())
         cadence = suggested.cadence.name
     }
