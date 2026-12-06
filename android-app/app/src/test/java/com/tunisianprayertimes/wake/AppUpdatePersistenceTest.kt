@@ -60,7 +60,6 @@ class AppUpdatePersistenceTest {
         assertEquals(386, PrefsManager.getDelegationId(context))
         assertFalse(PrefsManager.isEnabled(context))
         assertFalse(PrefsManager.isCallEndVibrationEnabled(context))
-        assertFalse(PrefsManager.isAutoLocationUpdateEnabled(context))
         assertEquals(ManualSilenceMode.DURATION, PrefsManager.getManualSilenceMode(context))
         assertEquals(95, PrefsManager.getManualSilenceDurationMinutes(context))
 
@@ -194,7 +193,6 @@ class AppUpdatePersistenceTest {
             .putInt("delegation_id", 386)
             .putBoolean("silence_enabled", false)
             .putBoolean("call_end_vibration_enabled", false)
-            .putBoolean("auto_location_update", false)
             .putString("mode_FAJR", SilenceMode.FIXED_TIME.name)
             .putInt("after_FAJR", 42)
             .putInt("fixed_hour_FAJR", 6)

@@ -46,7 +46,6 @@ class BackgroundLocationGateTest {
 
     @Test
     fun withoutBackgroundLocation_noPrePrayerCheckIsArmed() {
-        PrefsManager.setBackgroundTravelEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
 
         assertTrue(alarms.scheduledAlarms.isNotEmpty())
@@ -55,9 +54,8 @@ class BackgroundLocationGateTest {
     }
 
     @Test
-    fun withBackgroundTravelAndPermission_thePrePrayerChecksAreArmed() {
+    fun withBackgroundPermission_thePrePrayerChecksAreArmed() {
         shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        PrefsManager.setBackgroundTravelEnabled(context, true)
 
         SilenceScheduler.scheduleAll(context)
 
@@ -66,45 +64,35 @@ class BackgroundLocationGateTest {
     }
 
     @Test
-    fun withAutoLocationOff_nothingIsAskedOrArmed() {
+    fun legacyOffSettingsDoNotBlockPrePrayerChecksAfterUpgrade() {
+        PrefsManager.markFirstLaunchDone(context)
+        context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("auto_location_update", false)
+            .putBoolean("background_travel_enabled", false)
+            .apply()
+        PrefsManager.initializeFirstRun(context)
         shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        PrefsManager.setBackgroundTravelEnabled(context, true)
-        PrefsManager.setAutoLocationUpdateEnabled(context, false)
 
         SilenceScheduler.scheduleAll(context)
 
-        assertEquals(0, prePrayerChecks())
-        assertFalse(PrefsManager.isBackgroundTravelEnabled(context))
+        assertTrue(prePrayerChecks() > 0)
+    }
+
+    @Test
+    fun provisionalPlaceDoesNotAuthorizeBackgroundChecks() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        PrefsManager.initializeFirstRun(context)
+        PrefsManager.completeFirstRun(
+            context, FirstRunPlaceChoice.Browse(com.tunisianprayertimes.place.PrayerPlace.Inm(615), null),
+        )
+
         assertFalse(DelegationLocator.canUpdateTravelInBackground(context))
-    }
-
-    @Test
-    fun grantingLocationForAnotherFeatureCannotEnableTravelAfterUpgrade() {
-        PrefsManager.markFirstLaunchDone(context)
-        PrefsManager.initializeFirstRun(context)
-        shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-
-        SilenceScheduler.scheduleAll(context)
-
-        assertFalse(PrefsManager.isBackgroundTravelEnabled(context))
-        assertEquals(0, prePrayerChecks())
-    }
-
-    @Test
-    fun legacyTravelWithExistingBackgroundAccessIsPreservedAtUpgrade() {
-        shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        PrefsManager.markFirstLaunchDone(context)
-        PrefsManager.initializeFirstRun(context)
-
-        assertTrue(DelegationLocator.canUpdateTravelInBackground(context))
     }
 
     @Test
     @Config(sdk = [28])
-    fun olderAndroidForegroundGrantStillRequiresAnExplicitTravelChoice() {
+    fun olderAndroidForegroundGrantCoversBackgroundChecks() {
         assertTrue(DelegationLocator.hasBackgroundLocationPermission(context))
-        assertFalse(DelegationLocator.canUpdateTravelInBackground(context))
-        PrefsManager.setBackgroundTravelEnabled(context, true)
         assertTrue(DelegationLocator.canUpdateTravelInBackground(context))
     }
 }

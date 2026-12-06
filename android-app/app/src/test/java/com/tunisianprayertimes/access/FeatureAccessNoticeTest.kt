@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -58,5 +60,33 @@ class FeatureAccessNoticeTest {
         compose.runOnIdle { state.value = emptyList() }
         compose.onNodeWithText(sheet).assertDoesNotExist()
         compose.onNodeWithText(banner).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rTN-w320dp-h640dp-mdpi")
+    fun backgroundLocationRepairDisclosesItsUseBeforeOpeningSettingsAtLargeText() {
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        controller.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        val activity = controller.setup().get()
+        try {
+            val issue = FeatureAccessIssue(
+                R.string.auto_location_title, R.string.access_city_background_missing, AccessAction.BACKGROUND_LOCATION,
+            )
+            activity.setContent { FeatureAccessNotice(listOf(issue)) }
+
+            val feature = activity.getString(issue.feature)
+            compose.onNodeWithText(activity.getString(R.string.feature_access_review_one, feature)).performClick()
+            compose.onNodeWithText(activity.getString(R.string.travel_allow_background)).assertIsDisplayed().performClick()
+            compose.onNodeWithText(activity.getString(R.string.travel_background_disclosure), substring = true).assertIsDisplayed()
+            assertNull(shadowOf(activity).nextStartedActivity)
+
+            compose.onNodeWithText(activity.getString(R.string.prayer_open_app_settings)).assertIsDisplayed().performClick()
+            val settings = shadowOf(activity).nextStartedActivity
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, settings.action)
+            assertEquals("package:${activity.packageName}", settings.dataString)
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 }

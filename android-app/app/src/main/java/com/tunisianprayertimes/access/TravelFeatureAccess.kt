@@ -11,19 +11,16 @@ import com.tunisianprayertimes.R
 
 internal object TravelFeatureAccess {
     fun issues(context: Context): List<FeatureAccessIssue> {
-        if (!PrefsManager.isAutoLocationUpdateEnabled(context) || !PrefsManager.canUsePlaceForAutomation(context)) {
-            return emptyList()
-        }
+        if (!PrefsManager.canUsePlaceForAutomation(context)) return emptyList()
         return buildList {
             val feature = R.string.auto_location_title
-            if (!DelegationLocator.hasLocationPermission(context)) {
-                add(FeatureAccessIssue(feature, R.string.access_city_location_missing, AccessAction.APP_DETAILS))
-            } else if (PrefsManager.isBackgroundTravelEnabled(context) &&
-                !DelegationLocator.hasBackgroundLocationPermission(context)) {
-                add(FeatureAccessIssue(R.string.travel_in_background, R.string.travel_allow_in_settings, AccessAction.APP_DETAILS))
-            }
-            if (!LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java))) {
-                add(FeatureAccessIssue(feature, R.string.mosque_needs_location, AccessAction.DEVICE_LOCATION))
+            when {
+                !DelegationLocator.hasLocationPermission(context) ->
+                    add(FeatureAccessIssue(feature, R.string.access_city_location_missing, AccessAction.APP_DETAILS))
+                !LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java)) ->
+                    add(FeatureAccessIssue(feature, R.string.mosque_needs_location, AccessAction.DEVICE_LOCATION))
+                !DelegationLocator.hasBackgroundLocationPermission(context) ->
+                    add(FeatureAccessIssue(feature, R.string.access_city_background_missing, AccessAction.BACKGROUND_LOCATION))
             }
             val channel = PlaceResolution.LOCATION_CHANNEL
             val notificationIssue = NotificationAccess.issue(context, channel)

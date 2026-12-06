@@ -31,16 +31,15 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.DelegationLocator
 import com.tunisianprayertimes.ui.theme.TextDark
 
-/** Travel has its own disclosure even if the mosque feature already holds background access. */
 @Composable
-internal fun BackgroundLocationDisclosure(onDone: (granted: Boolean) -> Unit) {
+internal fun BackgroundLocationDisclosure(onDone: () -> Unit) {
     val context = LocalContext.current
     var denied by rememberSaveable { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) onDone(DelegationLocator.hasBackgroundLocationPermission(context)) else denied = true
+        if (granted) onDone() else denied = true
     }
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        onDone(DelegationLocator.hasBackgroundLocationPermission(context))
+        onDone()
     }
     val hasBackground = DelegationLocator.hasBackgroundLocationPermission(context)
     val needsSettings = !hasBackground && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || denied)
@@ -48,7 +47,7 @@ internal fun BackgroundLocationDisclosure(onDone: (granted: Boolean) -> Unit) {
         stringResource(R.string.travel_permission_settings_option, context.packageManager.backgroundPermissionOptionLabel)
     } else if (needsSettings) stringResource(R.string.travel_allow_in_settings) else null
     AlertDialog(
-        onDismissRequest = { onDone(false) },
+        onDismissRequest = onDone,
         shape = RoundedCornerShape(16.dp),
         containerColor = Color.White,
         title = {
@@ -67,7 +66,7 @@ internal fun BackgroundLocationDisclosure(onDone: (granted: Boolean) -> Unit) {
             )
         },
         dismissButton = {
-            TextButton(onClick = { onDone(false) }) {
+            TextButton(onClick = onDone) {
                 Text(text = stringResource(R.string.background_location_later))
             }
         },
@@ -75,10 +74,10 @@ internal fun BackgroundLocationDisclosure(onDone: (granted: Boolean) -> Unit) {
             Button(
                 onClick = {
                     when {
-                        hasBackground -> onDone(true)
+                        hasBackground -> onDone()
                         needsSettings -> settings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
                         Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> request.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                        else -> onDone(false)
+                        else -> onDone()
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AppAccent),

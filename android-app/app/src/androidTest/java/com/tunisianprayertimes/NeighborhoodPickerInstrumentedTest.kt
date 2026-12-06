@@ -35,12 +35,13 @@ import org.junit.runners.model.Statement
 class NeighborhoodPickerInstrumentedTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private var coordinate = 36.8428 to 10.1465
+    @Volatile private var hasRecentFix = false
     private val prepare = TestRule { base, _ ->
         object : Statement() {
             override fun evaluate() {
                 context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE).edit()
                     .clear().putBoolean("first_launch_done", true).putBoolean("silence_enabled", false)
-                    .putBoolean("auto_location_update", false).commit()
+                    .commit()
                 DelegationLocator.locationProvider = object : DelegationLocationProvider {
                     private fun point() = Location("test").apply {
                         latitude = coordinate.first
@@ -49,7 +50,8 @@ class NeighborhoodPickerInstrumentedTest {
                         accuracy = 5f
                     }
                     override suspend fun findCurrentLocation(context: Context, permissionState: LocationPermissionState) = point()
-                    override suspend fun findRecentLocation(context: Context, permissionState: LocationPermissionState) = point()
+                    override suspend fun findRecentLocation(context: Context, permissionState: LocationPermissionState) =
+                        if (hasRecentFix) point() else null
                     override suspend fun findFreshLocation(context: Context, permissionState: LocationPermissionState) = point()
                 }
                 try { base.evaluate() } finally { DelegationLocator.resetLocationProviderForTests() }
@@ -97,6 +99,7 @@ class NeighborhoodPickerInstrumentedTest {
         }
         val bouaradaGovernor = LocalityRepository.loadAll(context).first { it.id == "municipal:bouarada:cite_14" }.governorateId
         compose.onNodeWithTag("locality_governorate_$bouaradaGovernor").assertIsDisplayed()
+        hasRecentFix = true
         compose.onNodeWithTag("locality_row_municipal:bouarada:cite_14").performClick()
         compose.onNode(hasText("حيّ السلام") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
 
@@ -148,7 +151,7 @@ class NeighborhoodPickerInstrumentedTest {
         coordinate = 36.810562 to 10.146875
         pressGpsAndExpect("بوشوشة")
         coordinate = 36.805274 to 10.126553
-        PrefsManager.setAutoLocationUpdateEnabled(context, true)
+        hasRecentFix = true
         assertFalse(runBlocking { DelegationLocator.updateDelegationFromLastLocation(context) })
         compose.waitUntil(5_000) { PrefsManager.getLocationSelection(context).name == "خزندار" }
         compose.onNode(hasText("خزندار") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
@@ -177,7 +180,7 @@ class NeighborhoodPickerInstrumentedTest {
         compose.onNodeWithTag(rowTag).performScrollTo().assertIsDisplayed().assert(initialTime)
 
         coordinate = destination
-        PrefsManager.setAutoLocationUpdateEnabled(context, true)
+        hasRecentFix = true
         assertTrue(runBlocking { DelegationLocator.updateDelegationFromLastLocation(context) })
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasTestTag(rowTag) and destinationTime)

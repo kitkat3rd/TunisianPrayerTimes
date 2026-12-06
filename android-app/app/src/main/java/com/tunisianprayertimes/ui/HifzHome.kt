@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -266,7 +265,7 @@ internal fun HifzHomeSheet(
             }
             Column(Modifier.padding(horizontal = 16.dp)) { sessionFeedback() }
             LazyColumn(
-                Modifier.weight(1f).nestedScroll(rememberSheetScrollGuard(listScroll)).testTag(if (notebook) "hifz_notebook" else "hifz_home_content"),
+                Modifier.weight(1f).testTag(if (notebook) "hifz_notebook" else "hifz_home_content"),
                 state = listScroll,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -608,7 +607,7 @@ internal fun HifzSettingsSheet(
     }
     AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         Column(
-            Modifier.fillMaxWidth().nestedScroll(rememberSheetScrollGuard(scroll)).verticalScroll(scroll)
+            Modifier.fillMaxWidth().verticalScroll(scroll)
                 .padding(horizontal = 16.dp).padding(bottom = 24.dp).testTag("hifz_settings_sheet"),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {

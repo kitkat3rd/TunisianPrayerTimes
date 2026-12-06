@@ -116,6 +116,7 @@ object QuranAudioController {
         QuranReciter(DEFAULT_RECITER_ID, "محمود خليل الحصري", "الحصري", "قالون عن نافع", "quran/audio/hosary/timings.json"),
         QuranReciter("ayoub-qaloun", "أيوب الركباوي", "الركباوي", "قالون عن نافع", "quran/audio/ayoub/timings.json"),
         QuranReciter("trabelsi-qaloun", "أحمد خضر الطرابلسي", "الطرابلسي", "قالون عن نافع", "quran/audio/trabelsi/timings.json"),
+        QuranReciter("moudhafer-qaloun", "منير المظفر", "المظفر", "قالون عن نافع", "quran/audio/moudhafer/timings.json"),
     )
     private val mutableState = MutableStateFlow(QuranPlaybackState())
     val state: StateFlow<QuranPlaybackState> = mutableState.asStateFlow()

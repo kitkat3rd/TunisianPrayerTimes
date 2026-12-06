@@ -15,7 +15,7 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * One battery-constrained periodic job for prayer silence repair and an opted-in travel lookup,
+ * One battery-constrained periodic job for prayer silence repair and a travel lookup,
  * including trips between cities in the same time zone. Either feature can run on its own.
  */
 class SilenceVerifyWorker(
@@ -77,7 +77,7 @@ class SilenceVerifyWorker(
             reconcileSchedule(app)
             return Result.success()
         }
-        // The locator rechecks travel consent before acquiring a fix and again before saving it.
+        // The locator checks Android location access before acquiring a fix and again before saving it.
         DelegationLocator.updatePlaceFromCurrentLocation(app, background = true)
         if (!canVerifySilence(app)) return Result.success()
         if (MosqueSilenceSettings.usesOwnedRules(app)) {

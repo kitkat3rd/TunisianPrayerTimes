@@ -48,7 +48,6 @@ class FirstRunSettingsTest {
         assertFalse(PrefsManager.hasConfirmedPlace(context))
         assertFalse(PrefsManager.isFirstRunSetupSuggested(context))
         assertFalse(PrefsManager.isEnabled(context))
-        assertFalse(PrefsManager.isAutoLocationUpdateEnabled(context))
         assertFalse(PrefsManager.isCallEndVibrationEnabled(context))
         assertEquals(ManualSilenceMode.DURATION, PrefsManager.getManualSilenceMode(context))
         assertEquals(30, PrefsManager.getManualSilenceDurationMinutes(context))
@@ -62,9 +61,8 @@ class FirstRunSettingsTest {
         assertTrue(PrefsManager.isEnabled(context))
     }
 
-    @Test fun completedLegacyInstallKeepsInheritedSettingsAndExplicitOverrides() {
+    @Test fun completedLegacyInstallKeepsInheritedSettings() {
         settings.edit().putBoolean("first_launch_done", true).commit()
-        PrefsManager.setAutoLocationUpdateEnabled(context, false)
         PrefsManager.initializeFirstRun(context)
         assertFalse(PrefsManager.isFirstLaunch(context))
         assertFalse(PrefsManager.isFirstRunSetupSuggested(context))
@@ -72,7 +70,6 @@ class FirstRunSettingsTest {
         assertFalse(PrefsManager.isFirstRunSilencePending(context))
         assertTrue(PrefsManager.isEnabled(context))
         assertTrue(PrefsManager.isCallEndVibrationEnabled(context))
-        assertFalse(PrefsManager.isAutoLocationUpdateEnabled(context))
     }
 
     @Test fun anUpdatedInstallWithoutAnySavedStateIsIneligibleForNewInstallMeasurement() {
@@ -92,7 +89,6 @@ class FirstRunSettingsTest {
         assertFalse(PrefsManager.isFreshOnboarding(context))
         assertFalse(PrefsManager.isFirstRunSilencePending(context))
         assertTrue(PrefsManager.isCallEndVibrationEnabled(context))
-        assertFalse(PrefsManager.isAutoLocationUpdateEnabled(context))
         assertTrue(PrefsManager.getLocationSelection(context).fromGps)
     }
 

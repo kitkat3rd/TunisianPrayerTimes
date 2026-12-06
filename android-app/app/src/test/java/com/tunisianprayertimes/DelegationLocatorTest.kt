@@ -40,8 +40,10 @@ class DelegationLocatorTest {
     }
 
     @Test
-    fun `silent update changes delegation for recent accurate location`() = runBlocking {
+    fun `silent update uses a recent accurate location even with the legacy preference off`() = runBlocking {
         PrefsManager.setDelegationId(context, 386)
+        context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("auto_location_update", false).apply()
         DelegationLocator.locationProvider = FakeLocationProvider(mouroujLocation())
 
         val changed = DelegationLocator.updateDelegationFromLastLocation(context)
@@ -51,12 +53,14 @@ class DelegationLocatorTest {
     }
 
     @Test
-    fun aFixReturningAfterBackgroundTravelIsTurnedOffKeepsTheSelectedPlace() = runBlocking {
+    @Config(sdk = [34])
+    fun aFixReturningAfterBackgroundPermissionIsRevokedKeepsTheSelectedPlace() = runBlocking {
         PrefsManager.setDelegationId(context, 386)
-        PrefsManager.setBackgroundTravelEnabled(context, true)
+        val device = Shadows.shadowOf(context as Application)
+        device.grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         DelegationLocator.locationProvider = object : DelegationLocationProvider by FakeLocationProvider(null) {
             override suspend fun findRecentLocation(context: Context, permissionState: LocationPermissionState): Location {
-                PrefsManager.setBackgroundTravelEnabled(context, false)
+                device.denyPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                 return mouroujLocation()
             }
         }

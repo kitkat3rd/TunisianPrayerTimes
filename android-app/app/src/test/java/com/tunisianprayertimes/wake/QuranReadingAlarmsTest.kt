@@ -99,8 +99,6 @@ class QuranReadingAlarmsTest {
 
     @Test
     fun aPrayersSilenceComesWhileTheQuranIsRead() {
-        PrefsManager.setAutoLocationUpdateEnabled(context, false)
-
         SilenceReceiver().onReceive(context, Intent("com.tunisianprayertimes.ACTION_SILENCE").putExtra("extra_prayer", Prayer.DHUHR.name))
 
         assertTrue(PrefsManager.isAutoSilenceActive(context))

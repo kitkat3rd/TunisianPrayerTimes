@@ -17,8 +17,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,16 +42,11 @@ open class QuranAutoBrowserService : MediaBrowserService() {
     override fun onCreate() {
         super.onCreate()
         bound = bindService(Intent(this, QuranPlaybackService::class.java), connection, BIND_AUTO_CREATE)
-        scope.launch {
-            QuranAudioController.state.map { it.reciterId to it.surah }.distinctUntilChanged().collect {
-                refreshLibrary()
-            }
-        }
         scope.launch { QuranAutoStore.changes.collect { refreshLibrary() } }
         scope.launch {
             val sessions = HifzSessions.get(this@QuranAutoBrowserService)
             sessions.initialize()
-            sessions.changes.collect { refreshLibrary() }
+            sessions.changes.collect { notifyChildrenChanged(QuranAutoReview.PARENT_ID) }
         }
         scope.launch {
             val source = withContext(Dispatchers.IO) { QuranAssets.source(applicationContext) }
@@ -94,10 +87,11 @@ open class QuranAutoBrowserService : MediaBrowserService() {
         result.detach()
         scope.launch {
             val items = try {
-                val sessions = HifzSessions.get(this@QuranAutoBrowserService)
-                sessions.initialize()
-                if (parentId == QuranAutoReview.PARENT_ID) QuranAutoReview.choices(this@QuranAutoBrowserService, sessions)
-                else withContext(Dispatchers.IO) { loadChildren(parentId) }
+                if (parentId == QuranAutoReview.PARENT_ID) {
+                    val sessions = HifzSessions.get(this@QuranAutoBrowserService)
+                    sessions.initialize()
+                    QuranAutoReview.choices(this@QuranAutoBrowserService, sessions)
+                } else withContext(Dispatchers.IO) { loadChildren(parentId) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -109,25 +103,16 @@ open class QuranAutoBrowserService : MediaBrowserService() {
     }
 
     private fun loadChildren(parentId: String): List<MediaBrowser.MediaItem> {
-        if (parentId == QuranAutoBrowse.RECITERS_PARENT_ID) return QuranAutoBrowse.reciterItems(this)
-        val reciter = QuranAutoBrowse.reciterFromParent(parentId)
-        if (reciter == null && parentId !in setOf(QuranAutoBrowse.HOME_PARENT_ID, QuranAutoBrowse.DOWNLOADED_PARENT_ID,
-                QuranAutoBrowse.FAVORITES_PARENT_ID, QuranAutoBrowse.RESUME_PARENT_ID)) return emptyList()
+        if (parentId != QuranAutoBrowse.HOME_PARENT_ID && parentId != QuranAutoBrowse.FAVORITES_PARENT_ID) return emptyList()
         val library = QuranAutoLibrary.load(this)
-        playback?.let { binder -> scope.launch { binder.libraryReady(library.ready.isNotEmpty()) } }
-        return when (parentId) {
-            QuranAutoBrowse.HOME_PARENT_ID -> QuranAutoBrowse.homeItems(this, library)
-            QuranAutoBrowse.DOWNLOADED_PARENT_ID -> QuranAutoBrowse.downloadedItems(this, library)
-            QuranAutoBrowse.FAVORITES_PARENT_ID -> QuranAutoBrowse.favoriteItems(this, library)
-            QuranAutoBrowse.RESUME_PARENT_ID -> QuranAutoBrowse.resumeItems(this, library)
-            else -> QuranAutoBrowse.surahItems(this, QuranAudioController.reciter(requireNotNull(reciter)), library.surahs, library)
-        }
+        playback?.let { binder -> scope.launch { binder.libraryReady(library) } }
+        return if (parentId == QuranAutoBrowse.HOME_PARENT_ID) QuranAutoBrowse.homeItems(this, library)
+            else QuranAutoBrowse.favoriteItems(this, library)
     }
 
     private fun refreshLibrary() {
-        listOf(QuranAutoBrowse.ROOT_ID, QuranAutoBrowse.HOME_PARENT_ID, QuranAutoBrowse.DOWNLOADED_PARENT_ID,
-            QuranAutoBrowse.FAVORITES_PARENT_ID, QuranAutoBrowse.RESUME_PARENT_ID, QuranAutoReview.PARENT_ID).forEach(::notifyChildrenChanged)
-        QuranAudioController.reciters.forEach { notifyChildrenChanged(QuranAutoBrowse.reciterParentId(it.id)) }
+        notifyChildrenChanged(QuranAutoBrowse.HOME_PARENT_ID)
+        notifyChildrenChanged(QuranAutoBrowse.FAVORITES_PARENT_ID)
     }
 
     override fun onDestroy() {

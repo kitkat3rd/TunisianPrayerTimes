@@ -71,8 +71,6 @@ object PrefsManager {
     private const val KEY_MANUAL_SILENCE_ACTIVE_PRAYER = "manual_silence_active_prayer"
     private const val KEY_CALL_RECEIVED_DURING_SILENCE = "call_received_during_silence"
     private const val KEY_CALL_END_VIBRATION_ENABLED = "call_end_vibration_enabled"
-    private const val KEY_AUTO_LOCATION_UPDATE = "auto_location_update"
-    private const val KEY_BACKGROUND_TRAVEL_ENABLED = "background_travel_enabled"
     private const val KEY_AUTO_SILENCE_DISMISSED_UNTIL_MILLIS = "auto_silence_dismissed_until_millis"
     private const val KEY_AUTO_SILENCE_DISMISSED_PRAYER = "auto_silence_dismissed_prayer"
     private const val KEY_QIBLA_METHOD = "qibla_method"
@@ -423,7 +421,6 @@ object PrefsManager {
         }
         val edit = settings.edit().putBoolean(KEY_FIRST_RUN_DEFAULTS_INITIALIZED, true)
             .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
-        initializeBackgroundTravel(settings, edit, context)
         if (!settings.getBoolean(KEY_FIRST_LAUNCH, false)) {
             // A restored install has a negative marker from the backup agent, even when this preference
             // file was absent from its backup. A partial old tour or an in-place upgrade is also excluded.
@@ -440,7 +437,6 @@ object PrefsManager {
             if (unconfigured) edit.putString(KEY_MANUAL_SILENCE_MODE, ManualSilenceMode.DURATION.name)
             // An unfinished tour could already have saved individual choices before it was closed.
             if (!settings.contains(KEY_ENABLED)) edit.putBoolean(KEY_ENABLED, false)
-            if (!settings.contains(KEY_AUTO_LOCATION_UPDATE)) edit.putBoolean(KEY_AUTO_LOCATION_UPDATE, false)
             if (!settings.contains(KEY_CALL_END_VIBRATION_ENABLED)) edit.putBoolean(KEY_CALL_END_VIBRATION_ENABLED, false)
             val place = getPlace(context)
             if (settings.contains(KEY_DELEGATION_ID) || place is PrayerPlace.Coordinates) {
@@ -815,35 +811,6 @@ object PrefsManager {
 
     fun setCallEndVibrationEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_CALL_END_VIBRATION_ENABLED, enabled).apply()
-    }
-
-    fun isAutoLocationUpdateEnabled(context: Context): Boolean {
-        return prefs(context).getBoolean(KEY_AUTO_LOCATION_UPDATE, true)
-    }
-
-    fun setAutoLocationUpdateEnabled(context: Context, enabled: Boolean) {
-        val hadBackgroundTravel = isBackgroundTravelEnabled(context)
-        val edit = prefs(context).edit().putBoolean(KEY_AUTO_LOCATION_UPDATE, enabled)
-        if (!enabled) edit.putBoolean(KEY_BACKGROUND_TRAVEL_ENABLED, false)
-        edit.apply()
-        if (hadBackgroundTravel) SilenceVerifyWorker.reconcileSchedule(context)
-    }
-
-    fun isBackgroundTravelEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_BACKGROUND_TRAVEL_ENABLED, false)
-
-    fun setBackgroundTravelEnabled(context: Context, enabled: Boolean) {
-        val settings = prefs(context)
-        if (settings.contains(KEY_BACKGROUND_TRAVEL_ENABLED) && isBackgroundTravelEnabled(context) == enabled) return
-        settings.edit().putBoolean(KEY_BACKGROUND_TRAVEL_ENABLED, enabled).apply()
-        SilenceVerifyWorker.reconcileSchedule(context)
-    }
-
-    private fun initializeBackgroundTravel(settings: SharedPreferences, edit: SharedPreferences.Editor, context: Context) {
-        if (settings.contains(KEY_BACKGROUND_TRAVEL_ENABLED)) return
-        // Capture existing behavior at upgrade. A later grant for mosque detection can't opt the user into travel.
-        val usedTravel = settings.getBoolean(KEY_AUTO_LOCATION_UPDATE, settings.getBoolean(KEY_FIRST_LAUNCH, false))
-        edit.putBoolean(KEY_BACKGROUND_TRAVEL_ENABLED, usedTravel && DelegationLocator.hasBackgroundLocationPermission(context))
     }
 
     fun getQiblaMethod(context: Context): QiblaMethod {

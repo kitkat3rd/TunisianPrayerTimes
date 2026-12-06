@@ -1,13 +1,9 @@
 package com.tunisianprayertimes.ui
 
-import android.Manifest
 import android.app.Application
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.provider.Settings
 import android.view.inspector.WindowInspector
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.material3.MaterialTheme
@@ -17,9 +13,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -28,7 +26,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.LauncherIcon
-import com.tunisianprayertimes.PlaceResolution
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.place.PrayerPlace
@@ -62,16 +59,14 @@ class PrayerTabSettingsSheetTest {
 
     private fun showSettings(
         place: PrayerPlace,
-        access: PrayerSettingsAccess = PrayerSettingsAccess(true, true, false, false),
+        access: PrayerSettingsAccess = PrayerSettingsAccess(hasPhoneState = true, offerBatteryHelp = false),
         fontScale: Float = 1f,
         onOpenManualSilence: () -> Unit = {},
-        onBackgroundTravelChange: (Boolean) -> Unit = {},
     ) {
         RuntimeEnvironment.setFontScale(fontScale)
         val selectedDate = LocalDate.of(2026, 11, 24).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         compose.setContent {
             var page by remember { mutableStateOf<PrayerTabSettingsPage?>(PrayerTabSettingsPage.Overview) }
-            var autoLocation by remember { mutableStateOf(true) }
             AndroidAppTheme {
                 val primary = MaterialTheme.colorScheme.primary
                 SideEffect { rootPrimary = primary }
@@ -87,10 +82,7 @@ class PrayerTabSettingsSheetTest {
                         onOpenManualSilence = onOpenManualSilence,
                         callEndVibrationEnabled = true,
                         onCallEndVibrationChange = {},
-                        autoLocationEnabled = autoLocation,
-                        onAutoLocationChange = { autoLocation = it },
                         access = access,
-                        onBackgroundTravelChange = onBackgroundTravelChange,
                         appearance = LocalAppAppearance.current.icon,
                         onAppearanceChange = { LauncherIcon.choose(context, it) },
                         onDismiss = { page = null },
@@ -159,7 +151,7 @@ class PrayerTabSettingsSheetTest {
     @Test
     fun blockedMosqueChannelIsShownAlongsideTheSelectedSilenceSetting() {
         val issue = R.string.mosque_observation_notifications_blocked
-        showSettings(tunis, access = PrayerSettingsAccess(true, true, false, false,
+        showSettings(tunis, access = PrayerSettingsAccess(hasPhoneState = true, offerBatteryHelp = false,
             silenceSetupIssue = issue, silenceStatus = R.string.prayer_silence_waiting_for_setup))
         row(R.string.prayer_silence_waiting_for_setup).performScrollTo().assertIsDisplayed()
         row(issue).performScrollTo().assertIsDisplayed()
@@ -191,7 +183,6 @@ class PrayerTabSettingsSheetTest {
         row(R.string.prayer_settings_method).performScrollTo().performClick()
         row(R.string.prayer_settings_calculation_title).assertIsDisplayed()
         row(R.string.prayer_settings_choose_method).assertIsDisplayed()
-        compose.onNodeWithTag(TestTags.AUTO_LOCATION_SWITCH).assertDoesNotExist()
 
         compose.onNodeWithText("الحنفية").performScrollTo().performClick().assertIsSelected()
         assertEquals(2, PrefsManager.getMethodChoice(context, paris)?.asrShadow)
@@ -204,36 +195,25 @@ class PrayerTabSettingsSheetTest {
     }
 
     @Test
-    fun backgroundPermissionActionAppearsOnlyWhileAutoLocationIsOn() {
-        var requests = 0
-        showSettings(tunis, fontScale = 1.6f, onBackgroundTravelChange = { if (it) requests++ })
-
-        row(R.string.travel_in_background).performScrollTo().performClick()
-        assertEquals(1, requests)
-        compose.onNodeWithTag(TestTags.AUTO_LOCATION_SWITCH).performScrollTo().performClick()
-        row(R.string.travel_in_background).assertDoesNotExist()
+    fun prayerSettingsHaveOnlyTheSilenceAndCallFeedbackSwitchesAtLargeArabicText() {
+        showSettings(tunis, fontScale = 2f)
+        compose.onAllNodes(isToggleable()).assertCountEquals(2)
+        compose.onNodeWithTag(TestTags.PRAYER_TIME_METHOD_ROW).performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun missingAccessShowsTheRelevantRecoveryActions() {
-        showSettings(tunis, access = PrayerSettingsAccess(false, false, false, true))
+        showSettings(tunis, access = PrayerSettingsAccess(hasPhoneState = false, offerBatteryHelp = true))
 
         row(R.string.call_feedback_allow_phone_state).performScrollTo().assertIsDisplayed()
-        row(R.string.travel_allow_foreground).performScrollTo().assertIsDisplayed()
-        row(R.string.travel_in_background).assertDoesNotExist()
         row(R.string.prayer_check_battery).performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun grantedAccessLeavesRepairActionsHidden() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(true)
         showSettings(tunis)
         row(R.string.call_feedback_allow_phone_state).assertDoesNotExist()
-        row(R.string.travel_allow_foreground).assertDoesNotExist()
         row(R.string.prayer_check_battery).assertDoesNotExist()
-        row(R.string.travel_notification_enable).assertDoesNotExist()
     }
 
     @Test
@@ -248,25 +228,6 @@ class PrayerTabSettingsSheetTest {
         assertEquals(tileTops[2], tileTops[3])
         assertTrue(tileTops[2] > tileTops[0])
         saveAppearancePreview("default-text")
-    }
-
-    @Test
-    fun blockedTravelChannelCanBeRepairedWithoutTurningOffTravel() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val manager = app.getSystemService(NotificationManager::class.java)
-        shadowOf(manager).setNotificationsEnabled(true)
-        manager.createNotificationChannel(NotificationChannel(PlaceResolution.LOCATION_CHANNEL, "Travel", NotificationManager.IMPORTANCE_NONE))
-        showSettings(tunis)
-
-        row(R.string.travel_notification_enable).performScrollTo().performClick()
-        val repair = shadowOf(app).nextStartedActivity
-        assertEquals(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, repair.action)
-        assertEquals(PlaceResolution.LOCATION_CHANNEL, repair.getStringExtra(Settings.EXTRA_CHANNEL_ID))
-        assertEquals(app.packageName, repair.getStringExtra(Settings.EXTRA_APP_PACKAGE))
-
-        compose.onNodeWithTag(TestTags.AUTO_LOCATION_SWITCH).performScrollTo().performClick()
-        row(R.string.travel_notification_enable).assertDoesNotExist()
     }
 
     private fun pressSheetBack() {

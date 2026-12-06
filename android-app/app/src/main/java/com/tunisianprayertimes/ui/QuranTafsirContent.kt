@@ -19,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -213,8 +212,7 @@ internal fun TafsirBody(
             positioned = true
         }
     }
-    val guard = rememberSheetScrollGuard(scroll)
-    LazyColumn(modifier.nestedScroll(guard).testTag("quran_tafsir_text"), state = scroll,
+    LazyColumn(modifier.testTag("quran_tafsir_text"), state = scroll,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (unavailable) {

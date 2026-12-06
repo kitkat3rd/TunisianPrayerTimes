@@ -27,30 +27,27 @@ class TravelFeatureAccessTest {
     private val notifications get() = app.getSystemService(NotificationManager::class.java)
 
     @Before fun configureCityUpdates() {
+        PrefsManager.initializeFirstRun(app)
         PrefsManager.markFirstLaunchDone(app)
-        PrefsManager.setAutoLocationUpdateEnabled(app, true)
         shadowOf(locations).setLocationEnabled(true)
         shadowOf(notifications).setNotificationsEnabled(true)
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    @Test fun disabledCityUpdatesDoNotRequireLocationOrNotifications() {
-        PrefsManager.setAutoLocationUpdateEnabled(app, false)
+    @Test fun aProvisionalCityDoesNotShowLocationOrNotificationRepairs() {
+        PrefsManager.setPlaceProvisional(app, true)
         shadowOf(locations).setLocationEnabled(false)
         shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.POST_NOTIFICATIONS)
         assertTrue(TravelFeatureAccess.issues(app).isEmpty())
     }
 
-    @Test fun approximateAccessIsSufficientAndBackgroundAccessFollowsTheSeparateChoice() {
+    @Test fun approximateAccessIsSufficientForUpdatesAndBackgroundHasItsOwnPermission() {
         shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         assertEquals(listOf(R.string.access_city_location_missing), TravelFeatureAccess.issues(app).map { it.message })
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
-        assertTrue(TravelFeatureAccess.issues(app).isEmpty())
-
-        PrefsManager.setBackgroundTravelEnabled(app, true)
-        assertEquals(listOf(R.string.travel_allow_in_settings), TravelFeatureAccess.issues(app).map { it.message })
+        assertEquals(AccessAction.BACKGROUND_LOCATION, TravelFeatureAccess.issues(app).single().action)
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         assertTrue(TravelFeatureAccess.issues(app).isEmpty())
         shadowOf(locations).setLocationEnabled(false)
@@ -58,7 +55,7 @@ class TravelFeatureAccessTest {
     }
 
     @Test fun blockedPlaceNotificationsOnlyAffectTheCityChangeAlert() {
-        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         notifications.createNotificationChannel(NotificationChannel(
             PlaceResolution.LOCATION_CHANNEL, "City changes", NotificationManager.IMPORTANCE_NONE))
         val onlyIssue = TravelFeatureAccess.issues(app).single()

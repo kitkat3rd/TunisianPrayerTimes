@@ -472,10 +472,12 @@ fun MainScreen(
 
     // Reactive state that gets refreshed on resume
     var refreshTick by remember { mutableIntStateOf(0) }
+    var locationRefreshPending by remember { mutableStateOf(true) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                locationRefreshPending = true
                 refreshTick++
             }
         }
@@ -523,9 +525,6 @@ fun MainScreen(
     var callEndVibrationEnabled by rememberSaveable {
         mutableStateOf(PrefsManager.isCallEndVibrationEnabled(context))
     }
-    var autoLocationEnabled by rememberSaveable {
-        mutableStateOf(PrefsManager.isAutoLocationUpdateEnabled(context))
-    }
     var delegationId by rememberSaveable { mutableIntStateOf(screenTimesId(context)) }
     var locationPickerRequested by remember { mutableStateOf(PrefsManager.consumePlacePickerOnStart(context)) }
     // 6.8: a skipped first run's place, shown with «تأكيد الموقع» until the user confirms it or a fix arrives.
@@ -546,11 +545,6 @@ fun MainScreen(
     }
     var prayerTabSettingsPage by rememberSaveable { mutableStateOf<PrayerTabSettingsPage?>(null) }
     var featureNeedsPlace by rememberSaveable(requestedDestinationSequence, selectedDestination) { mutableStateOf(false) }
-    var backgroundLocationDisclosureOpen by rememberSaveable { mutableStateOf(false) }
-    val hasTravelLocation = remember(refreshTick) { DelegationLocator.hasLocationPermission(context) }
-    val travelPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        refreshTick++
-    }
     DisposableEffect(context) {
         // Background location updates must refresh the timetable alongside the label.
         val unsubscribe = PrefsManager.observeLocationSelection(context) {
@@ -798,10 +792,9 @@ fun MainScreen(
         // The silence and alarm work off the main thread, in turn with the screen's other silence work.
         withContext(ScheduleRefreshCoordinator.scheduling) { ManualSilenceScheduler.restoreTimer(context) }
 
-        // Auto-update location from last known GPS fix
-        if (PrefsManager.isAutoLocationUpdateEnabled(context) &&
-            DelegationLocator.hasLocationPermission(context)
-        ) {
+        // A schedule refresh after a manual city pick should keep that selection.
+        if (locationRefreshPending && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            locationRefreshPending = false
             if (DelegationLocator.updateDelegationFromLastLocation(context)) {
                 delegationId = screenTimesId(context)
             }
@@ -983,7 +976,7 @@ fun MainScreen(
     )
     LaunchedEffect(
         lifecycleOwner, refreshTick, autoSilenceEnabled, autoSilenceRequested, configuredSilenceMode,
-        autoLocationEnabled, callEndVibrationEnabled, manualSilenceActive, storedWakeAlarms, reminderAccessRevision,
+        placeProvisional, callEndVibrationEnabled, manualSilenceActive, storedWakeAlarms, reminderAccessRevision,
     ) {
         lifecycleOwner.lifecycle.inspectAccessWhenResumed {
             access = readAppAccess(context, storedWakeAlarms)
@@ -1091,7 +1084,9 @@ fun MainScreen(
     val quranStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val isAdhkar = selectedDestination == MainDestination.Adhkar
     AppAccessLayout(
-        issues = access?.issues.orEmpty(),
+        issues = access?.let {
+            if (selectedDestination == MainDestination.Today) it.issues + it.travelIssues else it.issues
+        }.orEmpty(),
         mosqueEnabled = autoSilenceEnabled && configuredSilenceMode == AutomaticSilenceMode.TIME_AND_MOSQUE,
     ) {
         val appearancePalette = LocalAppAppearance.current
@@ -1346,20 +1341,6 @@ fun MainScreen(
                                     PrefsManager.setCallEndVibrationEnabled(context, enabled)
                                     if (enabled) ensureCallTrackingPermission()
                                 },
-                                autoLocationEnabled = autoLocationEnabled,
-                                onAutoLocationChange = { enabled ->
-                                    if (enabled && !PrefsManager.hasConfirmedPlace(context)) {
-                                        featureNeedsPlace = true
-                                    } else {
-                                        autoLocationEnabled = enabled
-                                        PrefsManager.setAutoLocationUpdateEnabled(context, enabled)
-                                        if (!enabled) PrefsManager.setBackgroundTravelEnabled(context, false)
-                                        if (enabled && !hasTravelLocation) {
-                                            travelPermissionLauncher.launch(DelegationLocator.requestedPermissions)
-                                        }
-                                        refreshTick++
-                                    }
-                                },
                                 access = PrayerSettingsAccess(
                                     silenceSetupIssue = missingSilenceIssue,
                                     silenceStatus = when {
@@ -1372,35 +1353,13 @@ fun MainScreen(
                                         else -> null
                                     },
                                     hasPhoneState = hasPhoneState,
-                                    hasForegroundLocation = hasTravelLocation,
-                                    backgroundTravelActive = PrefsManager.isBackgroundTravelEnabled(context) &&
-                                        DelegationLocator.hasBackgroundLocationPermission(context),
                                     offerBatteryHelp = !hasBattery && (autoSilenceEnabled || storedWakeAlarms.orEmpty().any { it.enabled } ||
                                         com.tunisianprayertimes.adhan.AdhanSettings.enabledPrayers(context).isNotEmpty()),
                                 ),
-                                onBackgroundTravelChange = { enabled ->
-                                    if (enabled && !PrefsManager.hasConfirmedPlace(context)) {
-                                        featureNeedsPlace = true
-                                    } else if (enabled) {
-                                        backgroundLocationDisclosureOpen = true
-                                    } else {
-                                        PrefsManager.setBackgroundTravelEnabled(context, false)
-                                        refreshTick++
-                                    }
-                                },
                                 appearance = appearancePalette.icon,
                                 onAppearanceChange = { LauncherIcon.choose(context, it) },
                                 onDismiss = { prayerTabSettingsPage = null },
                             )
-                        }
-                        if (backgroundLocationDisclosureOpen) {
-                            BackgroundLocationDisclosure { granted ->
-                                backgroundLocationDisclosureOpen = false
-                                if (granted && PrefsManager.isAutoLocationUpdateEnabled(context) && PrefsManager.hasConfirmedPlace(context)) {
-                                    PrefsManager.setBackgroundTravelEnabled(context, true)
-                                }
-                                refreshTick++
-                            }
                         }
                     }
 

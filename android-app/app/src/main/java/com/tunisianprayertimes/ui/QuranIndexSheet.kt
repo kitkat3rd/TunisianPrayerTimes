@@ -188,7 +188,7 @@ private fun ColumnScope.SurahList(
         initialFirstVisibleItemIndex = scrolledTo?.let { it.surah - 1 } ?: catalog.surahs.indexOfFirst { it.name in current }.coerceAtLeast(0),
     )
     OnScrolled(state) { index -> catalog.surahs.getOrNull(index)?.let { onScrolled(QuranVerseReference(it.number, 1)) } }
-    LazyColumn(Modifier.weight(1f).nestedScroll(rememberSheetScrollGuard(state)).nestedScroll(collapse), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.weight(1f).nestedScroll(collapse), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         items(catalog.surahs, key = { it.number }) { surah ->
             Row(
                 Modifier.fillMaxWidth().background(if (surah.name in current) AdhkarTintedSurface else Color.Transparent)
@@ -229,7 +229,7 @@ private fun ColumnScope.AhzabList(
     var open by rememberSaveable { mutableStateOf(currentHizb ?: 0) }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = ((scrolledTo?.let { divisions.thumnOf(it).hizb } ?: currentHizb ?: 1) - 1).coerceAtLeast(0))
     OnScrolled(state) { index -> divisions.hizbStart(index + 1)?.let { onScrolled(it.start) } }
-    LazyColumn(Modifier.weight(1f).nestedScroll(rememberSheetScrollGuard(state)).nestedScroll(collapse), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.weight(1f).nestedScroll(collapse), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         items((1..60).toList(), key = { it }) { hizb ->
             val athman = divisions.athmanOf(hizb)
             val start = athman.first()
@@ -294,7 +294,7 @@ private fun ColumnScope.RecentList(
     // Pages past the mushaf's last (the appendix the reader no longer has) are left out.
     val recent = remember(revision) { library.recentPages.filter { it <= QuranScanCount } }
     val state = rememberLazyListState()
-    LazyColumn(Modifier.weight(1f).nestedScroll(rememberSheetScrollGuard(state)).nestedScroll(collapse).padding(horizontal = 8.dp), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.weight(1f).nestedScroll(collapse).padding(horizontal = 8.dp), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
         if (recent.isEmpty()) item {
             Text("لم تفتح صفحات مؤخرًا", Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center, color = TextMuted)
         } else item {

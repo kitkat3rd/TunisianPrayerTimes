@@ -228,7 +228,6 @@ class DeviceScenariosInstrumentedTest {
     fun alarmsAtThePlannedInstants() {
         grantSilencePermissions()
         PrefsManager.setEnabled(context, true)
-        PrefsManager.setAutoLocationUpdateEnabled(context, false)
         setPhoneZone("Europe/Paris")
         storeCatalogueCity(PARIS)
         SilenceScheduler.scheduleAll(context)
@@ -253,10 +252,9 @@ class DeviceScenariosInstrumentedTest {
 
     /**
      * Plan 6.8: on `TIMEZONE_CHANGED` with auto-location on, the receiver tries a last-location fix and a job a slower
-     * one; with no fix the job posts the notification that opens the picker. The manifest has no background-location
-     * permission, so with no screen open the fix may come back empty on Android 10+ (6.8 leaves that to this check):
-     * either outcome passes there, and the one seen is written to `files/device-notes.tsv`. With the main screen open
-     * the fix is a foreground one, so the place must move to Dubai and its windows be armed.
+     * one; with no fix or background permission the app posts the notification that opens the picker.
+     * Either outcome passes there, and the one seen is written to `files/device-notes.tsv`. Opening the app
+     * can use the foreground grant, so the place must move to Dubai and its windows be armed.
      */
     @Test
     fun relocationOnZoneChange() {
@@ -288,9 +286,9 @@ class DeviceScenariosInstrumentedTest {
             waitFor(30_000) { armedProblems("Dubai", Instant.now()).isEmpty() })
 
         startAtParis()
+        mockLocation(25.2048, 55.2708)
+        setPhoneZone("Asia/Dubai")
         ActivityScenario.launch(MainActivity::class.java).use {
-            mockLocation(25.2048, 55.2708)
-            setPhoneZone("Asia/Dubai")
             val moved = waitFor(90_000) { (PrefsManager.getPlace(context) as? PrayerPlace.Coordinates)?.countryCode == "AE" }
             notes += "main screen open\t${if (moved) "moved" else "none"}"
             File(context.filesDir, "device-notes.tsv").writeText(notes.joinToString("\n", postfix = "\n"))
@@ -357,14 +355,13 @@ class DeviceScenariosInstrumentedTest {
         assertTrue("background relocation: neither a move nor the picker notification\n$diagnostics", outcome != "none")
     }
 
-    /** Paris stored with the phone in Paris, auto-location off while the zone moves back, then on; no notification left. */
+    /** Reset the saved city and mock fix before moving the phone's clock back to Paris. */
     private fun startAtParis() {
-        PrefsManager.setAutoLocationUpdateEnabled(context, false)
-        setPhoneZone("Europe/Paris")
         storeCatalogueCity(PARIS)
+        mockLocation(48.8566, 2.3522)
+        setPhoneZone("Europe/Paris")
         context.getSystemService(NotificationManager::class.java).cancelAll()
         SilenceScheduler.scheduleAll(context)
-        PrefsManager.setAutoLocationUpdateEnabled(context, true)
     }
 
     private fun travelNoticePosted(): Boolean {

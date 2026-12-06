@@ -1,14 +1,21 @@
 package com.tunisianprayertimes
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeWithVelocity
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tunisianprayertimes.ui.TestTags
@@ -63,6 +70,37 @@ class MainActivityInstrumentedTest {
         composeRule.onNodeWithTag(TestTags.AUTO_SILENCE_SWITCH)
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun prayerSettingsStaysOpenForOrdinaryScrollAndClosesForAQuickFlick() {
+        openPrayerTabSettings()
+        val appearanceTitle = composeRule.activity.getString(R.string.prayer_appearance_title)
+        composeRule.onNodeWithText(appearanceTitle).performScrollTo()
+
+        val settingsList = composeRule.onNode(
+            hasScrollAction() and hasAnyDescendant(hasTestTag(TestTags.AUTO_SILENCE_SWITCH)),
+        )
+        repeat(3) {
+            settingsList.performTouchInput {
+                swipeWithVelocity(
+                    start = Offset(centerX, height * 0.1f),
+                    end = Offset(centerX, height * 0.9f),
+                    endVelocity = 650.dp.toPx(),
+                )
+            }
+        }
+        val firstSetting = composeRule.onNodeWithTag(TestTags.AUTO_SILENCE_SWITCH)
+        firstSetting.assertIsDisplayed()
+
+        settingsList.performTouchInput {
+            swipeWithVelocity(
+                start = Offset(centerX, height * 0.1f),
+                end = Offset(centerX, height * 0.9f),
+                endVelocity = 2600.dp.toPx(),
+            )
+        }
+        firstSetting.assertDoesNotExist()
     }
 
     @Test

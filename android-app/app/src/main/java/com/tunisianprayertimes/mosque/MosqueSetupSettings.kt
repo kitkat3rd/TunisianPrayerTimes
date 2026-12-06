@@ -91,6 +91,7 @@ internal fun MosqueSetupSettings(
                 R.string.mosque_observation_notifications_blocked ->
                     SetupRow(R.string.mosque_open_observation_notifications, issue, onNotifications)
                 R.string.mosque_needs_location -> SetupRow(R.string.mosque_location_settings, onClick = onLocation)
+                // The battery settings row shows this issue with its direct repair action.
                 R.string.mosque_background_restricted -> continue
                 R.string.mosque_no_areas, R.string.mosque_too_many_areas, R.string.mosque_store_unavailable ->
                     SetupRow(R.string.mosque_areas_title, issue, onAreas)

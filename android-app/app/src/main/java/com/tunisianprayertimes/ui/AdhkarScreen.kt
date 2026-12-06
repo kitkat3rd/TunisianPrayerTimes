@@ -30,7 +30,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -1156,7 +1155,6 @@ private fun DhikrRemindersSheet(
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f)) {
             DhikrSheetHeader("تذكيراتي") { onClose() }
             val listState = rememberLazyListState()
-            val scrollGuard = rememberSheetScrollGuard(listState)
             // A reminder just saved may sit below the fold: bring it into view, unless it already shows whole.
             LaunchedEffect(scrollToId, listed) {
                 if (scrollToId != null && state.reminders.any { it.id == scrollToId }) {
@@ -1172,7 +1170,7 @@ private fun DhikrRemindersSheet(
                 }
             }
             LazyColumn(state = listState,
-                modifier = Modifier.weight(1f).nestedScroll(scrollGuard),
+                    modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (notificationNotice) item {

@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.MethodPresentation
-import com.tunisianprayertimes.NotificationAccess
 import com.tunisianprayertimes.PlaceResolution
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
@@ -76,8 +75,6 @@ internal enum class PrayerTabSettingsPage { Overview, Calculation }
 
 internal data class PrayerSettingsAccess(
     val hasPhoneState: Boolean,
-    val hasForegroundLocation: Boolean,
-    val backgroundTravelActive: Boolean,
     val offerBatteryHelp: Boolean,
     val silenceSetupIssue: Int? = null,
     val silenceStatus: Int? = null,
@@ -120,10 +117,7 @@ internal fun PrayerTabSettingsSheet(
     onOpenManualSilence: () -> Unit,
     callEndVibrationEnabled: Boolean,
     onCallEndVibrationChange: (Boolean) -> Unit,
-    autoLocationEnabled: Boolean,
-    onAutoLocationChange: (Boolean) -> Unit,
     access: PrayerSettingsAccess,
-    onBackgroundTravelChange: (Boolean) -> Unit,
     appearance: LauncherIcon,
     onAppearanceChange: (LauncherIcon) -> Unit,
     onDismiss: () -> Unit,
@@ -262,29 +256,6 @@ internal fun PrayerTabSettingsSheet(
                         )
                     }
                     PrayerSettingsGroup {
-                        PrayerSettingsSwitch(
-                            title = stringResource(R.string.auto_location_title),
-                            checked = autoLocationEnabled,
-                            onCheckedChange = onAutoLocationChange,
-                            modifier = Modifier.testTag(TestTags.AUTO_LOCATION_SWITCH),
-                        )
-                        if (autoLocationEnabled && !access.hasForegroundLocation) {
-                            PrayerSettingsDivider()
-                            PrayerSettingsLink(
-                                title = stringResource(R.string.travel_allow_foreground),
-                                summary = stringResource(R.string.travel_location_waiting),
-                                onClick = openAppSettings,
-                            )
-                        } else if (autoLocationEnabled) {
-                            PrayerSettingsDivider()
-                            PrayerSettingsSwitch(
-                                title = stringResource(R.string.travel_in_background),
-                                checked = access.backgroundTravelActive,
-                                onCheckedChange = onBackgroundTravelChange,
-                            )
-                        }
-                        if (autoLocationEnabled) TravelNotificationSettings()
-                        PrayerSettingsDivider()
                         if (abroad == null) {
                             PrayerSettingsLink(
                                 title = stringResource(R.string.prayer_method_entry_title),
@@ -302,7 +273,7 @@ internal fun PrayerTabSettingsSheet(
                         }
                     }
                     if (access.offerBatteryHelp) {
-                        PrayerSettingsGroup(title = stringResource(R.string.prayer_delivery_troubleshooting)) {
+                        PrayerSettingsGroup {
                             PrayerSettingsLink(
                                 title = stringResource(R.string.prayer_check_battery),
                                 summary = stringResource(R.string.prayer_check_battery_summary),
@@ -333,25 +304,6 @@ internal fun PrayerTabSettingsSheet(
             onDismiss = { showInmExplanation = false },
         )
     }
-}
-
-@Composable
-private fun TravelNotificationSettings() {
-    val context = LocalContext.current
-    val channel = PlaceResolution.LOCATION_CHANNEL
-    var issue by remember(context) { mutableStateOf(NotificationAccess.issue(context, channel)) }
-    val refresh = { issue = NotificationAccess.issue(context, channel) }
-    LifecycleResumeEffect(context) {
-        refresh()
-        onPauseOrDispose { }
-    }
-    if (issue == null) return
-    val repair = rememberNotificationAccessAction(onReturn = refresh)
-    PrayerSettingsDivider()
-    PrayerSettingsLink(
-        title = stringResource(R.string.travel_notification_enable),
-        onClick = { repair(channel) },
-    )
 }
 
 @Composable

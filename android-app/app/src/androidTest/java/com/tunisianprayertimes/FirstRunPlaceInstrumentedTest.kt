@@ -216,7 +216,6 @@ class FirstRunPlaceInstrumentedTest {
         assertTrue(PrefsManager.isPlaceProvisional(context))
         assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
         assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
-        assertFalse(PrefsManager.isAutoLocationUpdateEnabled(context))
         assertTrue(locationReads.get() > 0)
         assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
     }
@@ -348,7 +347,6 @@ class FirstRunPlaceInstrumentedTest {
         compose.onNodeWithTag("onboarding_place").assertDoesNotExist()
         assertTrue(PrefsManager.getLocationSelection(context).fromGps)
         assertFalse(PrefsManager.isPlaceProvisional(context))
-        assertFalse(PrefsManager.isAutoLocationUpdateEnabled(context))
         assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
     }
 

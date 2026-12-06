@@ -3676,6 +3676,624 @@
    }
   },
   {
+   "name": "quran_moudhafer_01",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    1,
+    2
+   ],
+   "bytes": 76907833,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/001.mp3",
+     "bytes": 469577
+    },
+    {
+     "path": "quran/audio/moudhafer/002.mp3",
+     "bytes": 76438256
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_01-f5c5d87cceb6.zip",
+    "bytes": 76908123,
+    "sha256": "f5c5d87cceb66e8eb9d27691ce4ce8629c05805d78434c7bd1563ca6375e3051"
+   }
+  },
+  {
+   "name": "quran_moudhafer_02",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    3,
+    5
+   ],
+   "bytes": 111501269,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/003.mp3",
+     "bytes": 38201469
+    },
+    {
+     "path": "quran/audio/moudhafer/004.mp3",
+     "bytes": 42225998
+    },
+    {
+     "path": "quran/audio/moudhafer/005.mp3",
+     "bytes": 31073802
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_02-7b10317a9532.zip",
+    "bytes": 111501693,
+    "sha256": "7b10317a9532cab0207848e4a4ae118fa8677978c21a98a8b9745cf92a4fe7b0"
+   }
+  },
+  {
+   "name": "quran_moudhafer_03",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    6,
+    9
+   ],
+   "bytes": 114146741,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/006.mp3",
+     "bytes": 28716930
+    },
+    {
+     "path": "quran/audio/moudhafer/007.mp3",
+     "bytes": 45092989
+    },
+    {
+     "path": "quran/audio/moudhafer/008.mp3",
+     "bytes": 13105319
+    },
+    {
+     "path": "quran/audio/moudhafer/009.mp3",
+     "bytes": 27231503
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_03-6c113f3fbebc.zip",
+    "bytes": 114147299,
+    "sha256": "6c113f3fbebcc9690233f180944f8e9431aac6710c7b2160563d38ce857abe99"
+   }
+  },
+  {
+   "name": "quran_moudhafer_04",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    10,
+    16
+   ],
+   "bytes": 103594107,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/010.mp3",
+     "bytes": 22628101
+    },
+    {
+     "path": "quran/audio/moudhafer/011.mp3",
+     "bytes": 19889424
+    },
+    {
+     "path": "quran/audio/moudhafer/012.mp3",
+     "bytes": 18299297
+    },
+    {
+     "path": "quran/audio/moudhafer/013.mp3",
+     "bytes": 9206595
+    },
+    {
+     "path": "quran/audio/moudhafer/014.mp3",
+     "bytes": 9359151
+    },
+    {
+     "path": "quran/audio/moudhafer/015.mp3",
+     "bytes": 6665822
+    },
+    {
+     "path": "quran/audio/moudhafer/016.mp3",
+     "bytes": 17545717
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_04-d9fc24b0aa57.zip",
+    "bytes": 103595067,
+    "sha256": "d9fc24b0aa57533e845185ae6d1d8e3ec80260f4c67f57ae9911ea11fd410a5d"
+   }
+  },
+  {
+   "name": "quran_moudhafer_05",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    17,
+    23
+   ],
+   "bytes": 113008009,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/017.mp3",
+     "bytes": 16426004
+    },
+    {
+     "path": "quran/audio/moudhafer/018.mp3",
+     "bytes": 17965557
+    },
+    {
+     "path": "quran/audio/moudhafer/019.mp3",
+     "bytes": 12577645
+    },
+    {
+     "path": "quran/audio/moudhafer/020.mp3",
+     "bytes": 17750099
+    },
+    {
+     "path": "quran/audio/moudhafer/021.mp3",
+     "bytes": 16228310
+    },
+    {
+     "path": "quran/audio/moudhafer/022.mp3",
+     "bytes": 16816378
+    },
+    {
+     "path": "quran/audio/moudhafer/023.mp3",
+     "bytes": 15244016
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_05-1bd84b8893ea.zip",
+    "bytes": 113008969,
+    "sha256": "1bd84b8893ead40220ccaff471934fd51b190260eedb8af095acd44f4856ff6f"
+   }
+  },
+  {
+   "name": "quran_moudhafer_06",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    24,
+    32
+   ],
+   "bytes": 104752060,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/024.mp3",
+     "bytes": 18546938
+    },
+    {
+     "path": "quran/audio/moudhafer/025.mp3",
+     "bytes": 10713756
+    },
+    {
+     "path": "quran/audio/moudhafer/026.mp3",
+     "bytes": 15611611
+    },
+    {
+     "path": "quran/audio/moudhafer/027.mp3",
+     "bytes": 13285877
+    },
+    {
+     "path": "quran/audio/moudhafer/028.mp3",
+     "bytes": 15830413
+    },
+    {
+     "path": "quran/audio/moudhafer/029.mp3",
+     "bytes": 10768509
+    },
+    {
+     "path": "quran/audio/moudhafer/030.mp3",
+     "bytes": 9403036
+    },
+    {
+     "path": "quran/audio/moudhafer/031.mp3",
+     "bytes": 6259983
+    },
+    {
+     "path": "quran/audio/moudhafer/032.mp3",
+     "bytes": 4331937
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_06-25d569b8d995.zip",
+    "bytes": 104753288,
+    "sha256": "25d569b8d995057756a160e500ea604ff38cb32490ab0157f8fe0b61913ed2e2"
+   }
+  },
+  {
+   "name": "quran_moudhafer_07",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    33,
+    41
+   ],
+   "bytes": 108780980,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/033.mp3",
+     "bytes": 15013093
+    },
+    {
+     "path": "quran/audio/moudhafer/034.mp3",
+     "bytes": 8702328
+    },
+    {
+     "path": "quran/audio/moudhafer/035.mp3",
+     "bytes": 9191758
+    },
+    {
+     "path": "quran/audio/moudhafer/036.mp3",
+     "bytes": 8660741
+    },
+    {
+     "path": "quran/audio/moudhafer/037.mp3",
+     "bytes": 11769730
+    },
+    {
+     "path": "quran/audio/moudhafer/038.mp3",
+     "bytes": 10074697
+    },
+    {
+     "path": "quran/audio/moudhafer/039.mp3",
+     "bytes": 15708160
+    },
+    {
+     "path": "quran/audio/moudhafer/040.mp3",
+     "bytes": 15827069
+    },
+    {
+     "path": "quran/audio/moudhafer/041.mp3",
+     "bytes": 13833404
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_07-cc399be15387.zip",
+    "bytes": 108782208,
+    "sha256": "cc399be1538751d39e4873208255542b6d139656c7ab75a42533e7025c4d184e"
+   }
+  },
+  {
+   "name": "quran_moudhafer_08",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    42,
+    58
+   ],
+   "bytes": 110229622,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/042.mp3",
+     "bytes": 11938377
+    },
+    {
+     "path": "quran/audio/moudhafer/043.mp3",
+     "bytes": 11742981
+    },
+    {
+     "path": "quran/audio/moudhafer/044.mp3",
+     "bytes": 4398393
+    },
+    {
+     "path": "quran/audio/moudhafer/045.mp3",
+     "bytes": 7062883
+    },
+    {
+     "path": "quran/audio/moudhafer/046.mp3",
+     "bytes": 9789440
+    },
+    {
+     "path": "quran/audio/moudhafer/047.mp3",
+     "bytes": 8158563
+    },
+    {
+     "path": "quran/audio/moudhafer/048.mp3",
+     "bytes": 8825835
+    },
+    {
+     "path": "quran/audio/moudhafer/049.mp3",
+     "bytes": 5519151
+    },
+    {
+     "path": "quran/audio/moudhafer/050.mp3",
+     "bytes": 4239777
+    },
+    {
+     "path": "quran/audio/moudhafer/051.mp3",
+     "bytes": 3660068
+    },
+    {
+     "path": "quran/audio/moudhafer/052.mp3",
+     "bytes": 3596329
+    },
+    {
+     "path": "quran/audio/moudhafer/053.mp3",
+     "bytes": 3930279
+    },
+    {
+     "path": "quran/audio/moudhafer/054.mp3",
+     "bytes": 4012617
+    },
+    {
+     "path": "quran/audio/moudhafer/055.mp3",
+     "bytes": 4999000
+    },
+    {
+     "path": "quran/audio/moudhafer/056.mp3",
+     "bytes": 5304528
+    },
+    {
+     "path": "quran/audio/moudhafer/057.mp3",
+     "bytes": 7211885
+    },
+    {
+     "path": "quran/audio/moudhafer/058.mp3",
+     "bytes": 5839516
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_08-4037dd6ca14e.zip",
+    "bytes": 110231922,
+    "sha256": "4037dd6ca14e72389df6f3065f3e441ea2332ed86a9afd7dc3df048f515ab8fb"
+   }
+  },
+  {
+   "name": "quran_moudhafer_09",
+   "kind": "audio",
+   "delivery": "play",
+   "reciterId": "moudhafer-qaloun",
+   "surahs": [
+    59,
+    114
+   ],
+   "bytes": 99383145,
+   "files": [
+    {
+     "path": "quran/audio/moudhafer/059.mp3",
+     "bytes": 5607340
+    },
+    {
+     "path": "quran/audio/moudhafer/060.mp3",
+     "bytes": 4769123
+    },
+    {
+     "path": "quran/audio/moudhafer/061.mp3",
+     "bytes": 2988826
+    },
+    {
+     "path": "quran/audio/moudhafer/062.mp3",
+     "bytes": 2287699
+    },
+    {
+     "path": "quran/audio/moudhafer/063.mp3",
+     "bytes": 2534086
+    },
+    {
+     "path": "quran/audio/moudhafer/064.mp3",
+     "bytes": 3281606
+    },
+    {
+     "path": "quran/audio/moudhafer/065.mp3",
+     "bytes": 4091193
+    },
+    {
+     "path": "quran/audio/moudhafer/066.mp3",
+     "bytes": 3296862
+    },
+    {
+     "path": "quran/audio/moudhafer/067.mp3",
+     "bytes": 4233717
+    },
+    {
+     "path": "quran/audio/moudhafer/068.mp3",
+     "bytes": 3982524
+    },
+    {
+     "path": "quran/audio/moudhafer/069.mp3",
+     "bytes": 3415353
+    },
+    {
+     "path": "quran/audio/moudhafer/070.mp3",
+     "bytes": 2852153
+    },
+    {
+     "path": "quran/audio/moudhafer/071.mp3",
+     "bytes": 2998021
+    },
+    {
+     "path": "quran/audio/moudhafer/072.mp3",
+     "bytes": 3549518
+    },
+    {
+     "path": "quran/audio/moudhafer/073.mp3",
+     "bytes": 2731781
+    },
+    {
+     "path": "quran/audio/moudhafer/074.mp3",
+     "bytes": 3515663
+    },
+    {
+     "path": "quran/audio/moudhafer/075.mp3",
+     "bytes": 2147683
+    },
+    {
+     "path": "quran/audio/moudhafer/076.mp3",
+     "bytes": 3694759
+    },
+    {
+     "path": "quran/audio/moudhafer/077.mp3",
+     "bytes": 3034592
+    },
+    {
+     "path": "quran/audio/moudhafer/078.mp3",
+     "bytes": 2579435
+    },
+    {
+     "path": "quran/audio/moudhafer/079.mp3",
+     "bytes": 2486230
+    },
+    {
+     "path": "quran/audio/moudhafer/080.mp3",
+     "bytes": 2166282
+    },
+    {
+     "path": "quran/audio/moudhafer/081.mp3",
+     "bytes": 1668702
+    },
+    {
+     "path": "quran/audio/moudhafer/082.mp3",
+     "bytes": 1379056
+    },
+    {
+     "path": "quran/audio/moudhafer/083.mp3",
+     "bytes": 2885799
+    },
+    {
+     "path": "quran/audio/moudhafer/084.mp3",
+     "bytes": 1698586
+    },
+    {
+     "path": "quran/audio/moudhafer/085.mp3",
+     "bytes": 1765041
+    },
+    {
+     "path": "quran/audio/moudhafer/086.mp3",
+     "bytes": 827768
+    },
+    {
+     "path": "quran/audio/moudhafer/087.mp3",
+     "bytes": 965067
+    },
+    {
+     "path": "quran/audio/moudhafer/088.mp3",
+     "bytes": 1243428
+    },
+    {
+     "path": "quran/audio/moudhafer/089.mp3",
+     "bytes": 1841110
+    },
+    {
+     "path": "quran/audio/moudhafer/090.mp3",
+     "bytes": 1086693
+    },
+    {
+     "path": "quran/audio/moudhafer/091.mp3",
+     "bytes": 848875
+    },
+    {
+     "path": "quran/audio/moudhafer/092.mp3",
+     "bytes": 1049913
+    },
+    {
+     "path": "quran/audio/moudhafer/093.mp3",
+     "bytes": 605204
+    },
+    {
+     "path": "quran/audio/moudhafer/094.mp3",
+     "bytes": 349204
+    },
+    {
+     "path": "quran/audio/moudhafer/095.mp3",
+     "bytes": 483578
+    },
+    {
+     "path": "quran/audio/moudhafer/096.mp3",
+     "bytes": 934347
+    },
+    {
+     "path": "quran/audio/moudhafer/097.mp3",
+     "bytes": 406465
+    },
+    {
+     "path": "quran/audio/moudhafer/098.mp3",
+     "bytes": 1204349
+    },
+    {
+     "path": "quran/audio/moudhafer/099.mp3",
+     "bytes": 543137
+    },
+    {
+     "path": "quran/audio/moudhafer/100.mp3",
+     "bytes": 571768
+    },
+    {
+     "path": "quran/audio/moudhafer/101.mp3",
+     "bytes": 533106
+    },
+    {
+     "path": "quran/audio/moudhafer/102.mp3",
+     "bytes": 475428
+    },
+    {
+     "path": "quran/audio/moudhafer/103.mp3",
+     "bytes": 261851
+    },
+    {
+     "path": "quran/audio/moudhafer/104.mp3",
+     "bytes": 474383
+    },
+    {
+     "path": "quran/audio/moudhafer/105.mp3",
+     "bytes": 355474
+    },
+    {
+     "path": "quran/audio/moudhafer/106.mp3",
+     "bytes": 285675
+    },
+    {
+     "path": "quran/audio/moudhafer/107.mp3",
+     "bytes": 385985
+    },
+    {
+     "path": "quran/audio/moudhafer/108.mp3",
+     "bytes": 187245
+    },
+    {
+     "path": "quran/audio/moudhafer/109.mp3",
+     "bytes": 327262
+    },
+    {
+     "path": "quran/audio/moudhafer/110.mp3",
+     "bytes": 307617
+    },
+    {
+     "path": "quran/audio/moudhafer/111.mp3",
+     "bytes": 307617
+    },
+    {
+     "path": "quran/audio/moudhafer/112.mp3",
+     "bytes": 210860
+    },
+    {
+     "path": "quran/audio/moudhafer/113.mp3",
+     "bytes": 308244
+    },
+    {
+     "path": "quran/audio/moudhafer/114.mp3",
+     "bytes": 359862
+    }
+   ],
+   "archive": {
+    "key": "v1/packs/quran_moudhafer_09-3662581ab05b.zip",
+    "bytes": 99390671,
+    "sha256": "3662581ab05be445411af801ef4f7c84d6fdbc8c4a5ca795ab763854b318169b"
+   }
+  },
+  {
    "name": "quran_trabelsi_01",
    "kind": "audio",
    "delivery": "play",

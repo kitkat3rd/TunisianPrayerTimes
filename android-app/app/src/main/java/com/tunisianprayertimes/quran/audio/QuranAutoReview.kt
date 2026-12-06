@@ -1,7 +1,6 @@
 package com.tunisianprayertimes.quran.audio
 
 import android.content.Context
-import android.media.MediaDescription
 import android.media.MediaMetadata
 import android.media.browse.MediaBrowser
 import android.media.session.PlaybackState
@@ -116,12 +115,16 @@ internal class QuranAutoReview(
         val leaving = active
         request?.cancel(); preparing = false
         listenId = null
-        if (!leaving) return
-        sessions.pause()
-        sessions.leaveCar()
-        sessions.reviewReturn.value = null
-        sessions.reviewPlayed.value = false
-        sessions.reviewAudio.value = false
+        if (leaving) {
+            sessions.pause()
+            sessions.leaveCar()
+        }
+        if (leaving || sessions.reviewPlayed.value) {
+            sessions.reviewReturn.value = null
+            sessions.reviewPlayed.value = false
+            sessions.reviewAudio.value = false
+            sessions.persistAsync()
+        }
         selected = false
     }
 
@@ -231,7 +234,7 @@ internal class QuranAutoReview(
         } else if (failure != null) add("dismiss", R.string.quran_auto_review_dismiss, R.drawable.ic_adhkar_close)
         else when (view.phase) {
             HifzSessionPhase.Question -> {
-                add("reveal", R.string.quran_auto_review_reveal, R.drawable.ic_quran_auto_reveal)
+                add("reveal", R.string.quran_auto_review_reveal, R.drawable.ic_volume_on)
                 if (view.cue) add("cue", R.string.quran_auto_review_cue, R.drawable.ic_quran_headphones)
             }
             HifzSessionPhase.Assessment -> {
@@ -294,13 +297,12 @@ internal class QuranAutoReview(
         const val ACTION_PREFIX = "quran.hifz/"
         fun handles(id: String) = id in setOf(DAILY_ID, NOTEBOOK_ID, CONTINUE_ID, LISTEN_ID)
         fun choices(context: Context, sessions: HifzSessionCoordinator): List<MediaBrowser.MediaItem> = buildList {
-            fun addItem(id: String, title: Int, subtitle: String) = add(MediaBrowser.MediaItem(
-                MediaDescription.Builder().setMediaId(id).setTitle(context.getString(title)).setSubtitle(subtitle)
-                    .setIconUri(QuranAutoBrowse.iconUri(context)).build(), MediaBrowser.MediaItem.FLAG_PLAYABLE))
+            fun addItem(id: String, title: Int, subtitle: String) =
+                add(QuranAutoBrowse.playable(context, id, context.getString(title), subtitle))
+            addItem(LISTEN_ID, R.string.quran_auto_review_listen, context.getString(R.string.quran_auto_review_listen_hint))
             if (sessions.hasSession) addItem(CONTINUE_ID, R.string.quran_auto_review_continue, sessions.view().question)
             addItem(DAILY_ID, R.string.quran_auto_review_daily, context.getString(R.string.quran_auto_review_daily_hint))
             addItem(NOTEBOOK_ID, R.string.quran_auto_review_notebook, context.getString(R.string.quran_auto_review_notebook_hint))
-            addItem(LISTEN_ID, R.string.quran_auto_review_listen, context.getString(R.string.quran_auto_review_listen_hint))
         }
     }
 }

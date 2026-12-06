@@ -25,7 +25,7 @@ class LocalityPickerOpenInstrumentedBenchmark {
             override fun evaluate() {
                 context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE).edit()
                     .clear().putBoolean("first_launch_done", true).putBoolean("silence_enabled", false)
-                    .putBoolean("auto_location_update", false).commit()
+                    .commit()
                 base.evaluate()
             }
         }

@@ -41,11 +41,8 @@
     <string name="banner_phone_state_missing">السماح بالاهتزاز بعد الإسكات إذا وردت مكالمة</string>
     <string name="auto_silence">الإسكات التلقائي أثناء الصلاة</string>
     <string name="call_end_vibration_title">اهتزاز عند انتهاء الإسكات إذا وردت مكالمة</string>
-    <string name="auto_location_title">تحديث مدينة المواقيت تلقائيًا</string>
-    <string name="auto_location_allow_background">السماح بتحديث الموقع في الخلفية</string>
-    <!-- Play's prominent disclosure for ACCESS_BACKGROUND_LOCATION: location data, use while closed, the one feature. -->
+    <string name="auto_location_title">تحديث مدينة المواقيت</string>
     <string name="background_location_title">استخدام الموقع أثناء إغلاق التطبيق</string>
-    <string name="background_location_body">@string/mosque_background_disclosure</string>
     <string name="background_location_continue">متابعة</string>
     <string name="background_location_later">لاحقًا</string>
     <string name="manual_silence_title">الإسكات اليدوي</string>

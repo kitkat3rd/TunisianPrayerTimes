@@ -63,10 +63,10 @@ class SilenceVerifyWorkerTest {
     }
 
     @Test
-    fun queuedTravelWorkerAfterOptOutDoesNotStartALocationLookup() = runBlocking {
-        Shadows.shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-        PrefsManager.setAutoLocationUpdateEnabled(context, true)
-        PrefsManager.setBackgroundTravelEnabled(context, true)
+    @Config(sdk = [34])
+    fun queuedTravelWorkerAfterBackgroundPermissionRevocationDoesNotStartALocationLookup() = runBlocking {
+        val device = Shadows.shadowOf(context as Application)
+        device.grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         val worker = TestListenableWorkerBuilder<TravelPlaceWorker>(context).build()
         var lookups = 0
         val provider = DelegationLocator.locationProvider
@@ -77,7 +77,7 @@ class SilenceVerifyWorkerTest {
             }
         }
         try {
-            PrefsManager.setBackgroundTravelEnabled(context, false)
+            device.denyPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             assertEquals(ListenableWorker.Result.success(), worker.doWork())
             assertEquals(0, lookups)
         } finally {
@@ -155,9 +155,8 @@ class SilenceVerifyWorkerTest {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         PrefsManager.initializeFirstRun(context)
         PrefsManager.completeFirstRun(context, FirstRunPlaceChoice.Local(Locality("sfax", "صفاقس", "", 1, 386, "صفاقس")))
-        PrefsManager.setAutoLocationUpdateEnabled(context, true)
         assertTrue(activePeriodicJobs().isEmpty())
-        PrefsManager.setBackgroundTravelEnabled(context, true)
+        SilenceVerifyWorker.reconcileSchedule(context)
         val single = activePeriodicJobs().single()
         assertEquals(Constraints.Builder().setRequiresBatteryNotLow(true).build(), single.constraints)
         ScheduleRefreshCoordinator.syncSilence(context)
@@ -181,7 +180,8 @@ class SilenceVerifyWorkerTest {
             assertEquals(ListenableWorker.Result.success(), worker.doWork())
             assertEquals(expected, PrefsManager.getDelegationId(context))
             assertFalse(PrefsManager.isEnabled(context))
-            PrefsManager.setBackgroundTravelEnabled(context, false)
+            Shadows.shadowOf(app).denyPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            SilenceVerifyWorker.reconcileSchedule(context)
             assertTrue(activePeriodicJobs().isEmpty())
         } finally {
             DelegationLocator.locationProvider = provider
@@ -194,8 +194,7 @@ class SilenceVerifyWorkerTest {
         val device = Shadows.shadowOf(context as Application)
         device.grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         PrefsManager.setEnabled(context, false)
-        PrefsManager.setAutoLocationUpdateEnabled(context, true)
-        PrefsManager.setBackgroundTravelEnabled(context, true)
+        SilenceVerifyWorker.reconcileSchedule(context)
         assertEquals(1, activePeriodicJobs().size)
         device.denyPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         val provider = DelegationLocator.locationProvider
@@ -215,15 +214,21 @@ class SilenceVerifyWorkerTest {
         }
     }
 
-    @Test fun turningOffTravelKeepsTheJobForEstablishedPrayerSilence() {
-        Shadows.shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    @Test
+    @Config(sdk = [34])
+    fun revokingBackgroundLocationKeepsTheJobForEstablishedPrayerSilence() {
+        val device = Shadows.shadowOf(context as Application)
+        device.grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         Shadows.shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationPolicyAccessGranted(true)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
         PrefsManager.setEnabled(context, true)
-        PrefsManager.setAutoLocationUpdateEnabled(context, true)
-        PrefsManager.setBackgroundTravelEnabled(context, true)
+        SilenceVerifyWorker.reconcileSchedule(context)
         val job = activePeriodicJobs().single().id
-        PrefsManager.setAutoLocationUpdateEnabled(context, false)
+
+        device.denyPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        SilenceVerifyWorker.reconcileSchedule(context)
+
         assertEquals(job, activePeriodicJobs().single().id)
-        assertFalse(PrefsManager.isBackgroundTravelEnabled(context))
+        assertFalse(DelegationLocator.canUpdateTravelInBackground(context))
     }
 }

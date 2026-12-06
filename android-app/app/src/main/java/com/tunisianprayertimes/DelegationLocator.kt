@@ -140,10 +140,8 @@ object DelegationLocator {
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
             PackageManager.PERMISSION_GRANTED)
 
-    /** Scheduled fixes require the travel choice even when Android location access was granted for a mosque. */
     fun canUpdateTravelInBackground(context: Context): Boolean =
-        PrefsManager.isAutoLocationUpdateEnabled(context) && PrefsManager.isBackgroundTravelEnabled(context) &&
-            PrefsManager.canUsePlaceForAutomation(context) && hasBackgroundLocationPermission(context)
+        PrefsManager.canUsePlaceForAutomation(context) && hasBackgroundLocationPermission(context)
 
     suspend fun detectCurrentLocation(context: Context): Location? {
         val permissionState = locationPermissionState(context)
@@ -210,9 +208,9 @@ object DelegationLocator {
         background: Boolean,
         locationSource: suspend (LocationPermissionState) -> Location?
     ): FixOutcome {
-        fun travelStillEnabled(): Boolean = if (background) canUpdateTravelInBackground(context)
-            else PrefsManager.isAutoLocationUpdateEnabled(context) && PrefsManager.canUsePlaceForAutomation(context)
-        if (!travelStillEnabled()) return FixOutcome.NO_FIX
+        fun canUpdatePlace(): Boolean = if (background) canUpdateTravelInBackground(context)
+            else PrefsManager.canUsePlaceForAutomation(context) && hasLocationPermission(context)
+        if (!canUpdatePlace()) return FixOutcome.NO_FIX
         val permissionState = locationPermissionState(context)
         if (!permissionState.hasAny) return FixOutcome.NO_FIX
 
@@ -229,7 +227,7 @@ object DelegationLocator {
         val result = withContext(Dispatchers.IO) {
             resolveGpsLocation(context, location.latitude, location.longitude, accuracyMeters)
         }
-        if (!travelStillEnabled()) return FixOutcome.NO_FIX
+        if (!canUpdatePlace()) return FixOutcome.NO_FIX
         val saved = PrefsManager.getPlace(context)
         val savedLabel = PrefsManager.getPlaceNameSnapshot(context)
         return when (result) {
@@ -250,7 +248,7 @@ object DelegationLocator {
                     }
                 }
                 if (!store) return FixOutcome.UNCHANGED
-                if (!travelStillEnabled()) return FixOutcome.NO_FIX
+                if (!canUpdatePlace()) return FixOutcome.NO_FIX
                 PrefsManager.setPlace(context, result.place, result.label, fromGps = true)
                 PlaceResolution.onPlaceChanged(context, saved, result.place, savedLabel, result.label)
                 FixOutcome.CHANGED

@@ -94,9 +94,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -212,6 +211,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -558,7 +558,9 @@ private fun QuranReader(
     var nightOn by remember { mutableStateOf(prefs.getBoolean("night_on", false)) }
     var nightLevel by remember { mutableFloatStateOf(prefs.getFloat("night_level", 0.3f)) }
     /** «حجم الخط»: the size the reader chose for the Qur'an's text in this tab; none, the phone's (quranTextScale). */
-    var textScaleChosen by remember { mutableStateOf(prefs.getFloat("text_scale", 0f).takeIf { it > 0f }) }
+    var textScaleChosen by remember {
+        mutableStateOf(prefs.getFloat("text_scale", 0f).takeIf { it.isFinite() && it > 0f }?.let(::quranSliderTextScale))
+    }
     /** «حجم الخط» is open: its bar over the page's foot, the page showing each size as it is chosen. */
     var sizing by remember { mutableStateOf(false) }
     // Read only by the keep-awake effect, outside composition: a touch must not recompose the reader.
@@ -604,9 +606,8 @@ private fun QuranReader(
         if (vectorHere) textScaleChosen?.let { ltr("${(it * 100).roundToInt()}%") } ?: "حسب الهاتف" else null
     )
     /** The sizes «حجم الخط» offers: the printed page, the page without its frame, then rows. */
-    val textScales = QuranVectorTextScales
     /** The vector page without its frame: its text fills the view's width ([QuranVectorCrop]). */
-    val framelessPages by rememberUpdatedState(vectorHere && abs(textScale - QuranFramelessScale) < 0.01f)
+    val framelessPages by rememberUpdatedState(vectorHere && textScale == QuranFramelessScale)
     /**
      * The verses' places on the pages as they are drawn: in the frame of the vector page's text, without its frame;
      * else on the whole page.
@@ -621,7 +622,7 @@ private fun QuranReader(
      */
     val pagesInRows = remember { mutableStateMapOf<Int, Boolean>() }
     /** Until the page says, as the size and the book's presence say: rows past the page without its frame. */
-    fun readsInRows(number: Int) = pagesInRows[number] ?: (vectorHere && textScale > QuranFramelessScale + 0.01f)
+    fun readsInRows(number: Int) = pagesInRows[number] ?: (vectorHere && textScale > QuranFramelessScale)
     val reciter = QuranAudioController.reciter(playback.reciterId)
     val surahName = { n: Int -> catalog?.surahs?.getOrNull(n - 1)?.name.orEmpty() }
     /**
@@ -1697,15 +1698,26 @@ private fun QuranReader(
         QuranAudioController.pendingSwitch = null
         if (starter.switchingTo != null) starter.cancelDownload()
     }
+    fun saveTextScale() {
+        val scale = textScaleChosen
+        if (prefs.getFloat("text_scale", 0f) == (scale ?: 0f)) return
+        prefs.edit().apply { if (scale == null) remove("text_scale") else putFloat("text_scale", scale) }.apply()
+    }
+
+    fun chooseTextScale(scale: Float?) {
+        textScaleChosen = scale
+        saveTextScale()
+    }
+
+    fun closeTextSizer() {
+        saveTextScale()
+        sizing = false
+    }
+
     /**
      * A reciter chosen in «القارئ». While a surah is listened to and the new voice's recording of it is not on the device,
      * the voice heard goes on during the download and changes once it is there, rather than stopping on «غير محمّلة».
      */
-    fun chooseTextScale(scale: Float?) {
-        textScaleChosen = scale
-        prefs.edit().apply { if (scale == null) remove("text_scale") else putFloat("text_scale", scale) }.apply()
-    }
-
     fun chooseReciter(id: String) {
         panel = null
         // The voice already on its way: its download goes on, untouched.
@@ -2126,7 +2138,7 @@ private fun QuranReader(
     // A page stayed on, in front of the reader with no sheet over it, is read: the page restored as the reader opens, or
     // left in view as a sheet closes, counts only once it has been there a while. In large text, on the same terms,
     // each row counts once it has been in view that long (QuranReflowView).
-    val overPage = tafsir.open || tafsir.pickerPage != 0 || panel != null || stackedFix != null || editingPoint != null
+    val overPage = sizing || tafsir.open || tafsir.pickerPage != 0 || panel != null || stackedFix != null || editingPoint != null
     // Read through a State in the pages' lambda, as the reader's flags are there (D8). Not before the verses' index is
     // read, as the printed page waits for it: rows read meanwhile would be given and never counted on this visit.
     val readsRows by rememberUpdatedState(!overPage && !reviewMode && pagesReady && inFront && catalog != null)
@@ -2511,7 +2523,7 @@ private fun QuranReader(
     // A passage being chosen on the mushaf: Back goes back to the four cards of «أخطأت».
     BackHandler(enabled = passageStart != null) { endPassage() }
     // «حجم الخط» closes with Back before anything under it: its bar is drawn over the review's card.
-    BackHandler(enabled = sizing) { sizing = false }
+    BackHandler(enabled = sizing, onBack = ::closeTextSizer)
 
     CompositionLocalProvider(LocalQuranExposure provides { exposed ->
         noteReviewExposure(exposed)
@@ -2811,7 +2823,7 @@ private fun QuranReader(
                         } else emptyList(),
                         selectedRects = selected,
                         fillWidth = pageFillsWidth,
-                        scrollBehindOverlay = reviewOnPage,
+                        scrollBehindOverlay = reviewOnPage || sizing,
                         textScale = textScale,
                         frameless = framelessPages,
                         rowPlaces = vectorPlaces,
@@ -2967,8 +2979,10 @@ private fun QuranReader(
                     }
                     when {
                         sizing -> QuranTextSizeBar(
-                            value = textScale, scales = textScales, followsPhone = textScaleChosen == null,
-                            onChange = ::chooseTextScale, onDone = { sizing = false },
+                            value = textScale, followsPhone = textScaleChosen == null,
+                            onPreview = { textScaleChosen = quranSliderTextScale(it) },
+                            onCommit = ::saveTextScale, onChoose = ::chooseTextScale,
+                            onDone = ::closeTextSizer,
                         )
                         // «نسيتها مع آيات بعدها»: the passage's last verse is tapped on the page above this bar.
                         passageStart != null -> passageStart?.let { p ->
@@ -4084,28 +4098,70 @@ private fun QuranHint(text: String, onClose: () -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun QuranTextSizeBar(value: Float, scales: List<Float>, followsPhone: Boolean, onChange: (Float?) -> Unit, onDone: () -> Unit) {
-    val smaller = scales.lastOrNull { it < value - 0.01f }
-    val larger = scales.firstOrNull { it > value + 0.01f }
+private fun QuranTextSizeBar(
+    value: Float,
+    followsPhone: Boolean,
+    onPreview: (Float) -> Unit,
+    onCommit: () -> Unit,
+    onChoose: (Float?) -> Unit,
+    onDone: () -> Unit,
+) {
     val percent = "${(value * 100).roundToInt()}%"
-    Column(
-        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)
-            .border(1.dp, AppBorder, RoundedCornerShape(14.dp)).padding(horizontal = 8.dp, vertical = 4.dp).testTag("quran_text_size"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { smaller?.let(onChange) }, enabled = smaller != null, modifier = Modifier.testTag("quran_text_smaller")) { Text("تصغير") }
-            Text(
-                ltr(percent),
-                Modifier.widthIn(min = 72.dp).semantics { contentDescription = "حجم الخط $percent"; liveRegion = LiveRegionMode.Polite },
-                textAlign = TextAlign.Center, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 1,
-            )
-            TextButton(onClick = { larger?.let(onChange) }, enabled = larger != null, modifier = Modifier.testTag("quran_text_larger")) { Text("تكبير") }
-        }
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (!followsPhone) TextButton(onClick = { onChange(null) }, modifier = Modifier.testTag("quran_text_phone")) { Text("حسب الهاتف") }
-            else Spacer(Modifier.width(1.dp))
-            TextButton(onClick = onDone, modifier = Modifier.testTag("quran_text_done")) { Text("تم") }
+    val mode = when {
+        value < QuranFramelessScale -> "صفحة"
+        value == QuranFramelessScale -> "ملء العرض"
+        else -> "نص أكبر"
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(Color.White).border(1.dp, AppBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp).testTag("quran_text_size"),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "$mode · ${ltr(percent)}", Modifier.weight(1f).padding(start = 8.dp),
+                    color = AppStrongAccent, fontWeight = FontWeight.SemiBold,
+                )
+                TextButton(onClick = onDone, modifier = Modifier.testTag("quran_text_done")) { Text("تم") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { onChoose(quranSliderTextScale(value - 0.05f)) },
+                    enabled = value > QuranTextScaleRange.start,
+                    modifier = Modifier.size(48.dp).testTag("quran_text_smaller").semantics { contentDescription = "تصغير النص" },
+                    contentPadding = PaddingValues(0.dp),
+                ) { Text("−", fontSize = 20.sp) }
+                Slider(
+                    value = value,
+                    onValueChange = onPreview,
+                    onValueChangeFinished = onCommit,
+                    valueRange = QuranTextScaleRange,
+                    colors = SliderDefaults.colors(thumbColor = AppStrongAccent, activeTrackColor = AppAccent, inactiveTrackColor = AppBorder),
+                    modifier = Modifier.weight(1f).testTag("quran_text_slider").semantics {
+                        contentDescription = "حجم القراءة"
+                        stateDescription = "$mode، $percent"
+                    },
+                )
+                TextButton(
+                    onClick = { onChoose(quranSliderTextScale(value + 0.05f)) },
+                    enabled = value < QuranTextScaleRange.endInclusive,
+                    modifier = Modifier.size(48.dp).testTag("quran_text_larger").semantics { contentDescription = "تكبير النص" },
+                    contentPadding = PaddingValues(0.dp),
+                ) { Text("+", fontSize = 20.sp) }
+            }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                for ((label, stop) in listOf(
+                    "صفحة" to QuranTextScaleRange.start,
+                    "ملء العرض" to QuranFramelessScale,
+                    "نص أكبر" to QuranLargeTextScale,
+                )) {
+                    FilterChip(selected = value == stop, onClick = { onChoose(stop) }, label = { Text(label) })
+                }
+                if (!followsPhone) {
+                    TextButton(onClick = { onChoose(null) }, modifier = Modifier.testTag("quran_text_phone")) { Text("حسب الهاتف") }
+                }
+            }
         }
     }
 }
@@ -4396,9 +4452,7 @@ private class QuranPageRows(val wanted: Boolean, val art: QuranRowsArt?)
 
 /**
  * Drawn in rows (QuranReflowView): a vector page, at a text size above the page without its frame, once its units are
- * made (off the main thread, from [rowPlaces]). The page in front without its frame ([active], [shown]) makes them
- * ahead: the next size is rows, and the step shows them at once. Every composable here is called whatever the branch
- * (compose one-branch composable).
+ * made off the main thread from [rowPlaces]. The visible page prepares them ahead of a size change.
  */
 @Composable
 private fun rememberQuranPageRows(
@@ -4409,20 +4463,14 @@ private fun rememberQuranPageRows(
     active: Boolean,
     shown: Boolean,
 ): QuranPageRows {
-    val wanted = bitmap is QuranPageArt.Vector && bitmap.crop == null && rowPlaces != null && textScale > QuranFramelessScale + 0.01f
+    val wanted = bitmap is QuranPageArt.Vector && bitmap.crop == null && rowPlaces != null && textScale > QuranFramelessScale
+    val prepare = wanted || (active && shown)
     var vectorRows by remember(bitmap) { mutableStateOf((bitmap as? QuranPageArt.Vector)?.rows) }
-    LaunchedEffect(bitmap, wanted, rowPlaces) {
+    LaunchedEffect(bitmap, prepare, rowPlaces) {
         val art = bitmap as? QuranPageArt.Vector ?: return@LaunchedEffect
         val places = rowPlaces ?: return@LaunchedEffect
-        if (!wanted || vectorRows != null) return@LaunchedEffect
+        if (!prepare || vectorRows != null) return@LaunchedEffect
         vectorRows = withContext(Dispatchers.Default) { quranVectorRows(art, places, number) }
-    }
-    // Shared with the framed page, whose units they are.
-    LaunchedEffect(bitmap, rowPlaces, active, shown) {
-        val art = bitmap as? QuranPageArt.Vector ?: return@LaunchedEffect
-        val places = rowPlaces ?: return@LaunchedEffect
-        if (art.crop == null || !active || !shown || art.rows != null) return@LaunchedEffect
-        withContext(Dispatchers.Default) { quranVectorRows(art, places, number) }
     }
     return QuranPageRows(wanted, if (!wanted) null else vectorRows)
 }
@@ -4601,6 +4649,7 @@ internal fun QuranPageImage(
     var size by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember(page.number) { mutableFloatStateOf(1f) }
     var offset by remember(page.number) { mutableStateOf(Offset.Zero) }
+    val readingPosition = remember(page.number) { QuranReadingPosition() }
     var pressedVerse by remember(page.number) { mutableStateOf<QuranVerseReference?>(null) }
     var pressedHeading by remember(page.number) { mutableStateOf<Int?>(null) }
     // «مراجعة»: what the finger erased, and the piece under it while it rests there, which waits for it to leave.
@@ -4635,8 +4684,9 @@ internal fun QuranPageImage(
     LaunchedEffect(bitmap, failed, missing, active) { if (bitmap != null || failed || missing) currentOnSettled() }
     // The gesture detectors outlive recompositions: they must see the page turned on its side.
     val fillsWidth by rememberUpdatedState(fillWidth)
-    val scrollsVertically by rememberUpdatedState(fillWidth || scrollBehindOverlay)
-    val scrollsBehindOverlay by rememberUpdatedState(scrollBehindOverlay)
+    val printedScale by rememberUpdatedState(if (textScale < QuranFramelessScale) textScale else 1f)
+    val scrollsVertically by rememberUpdatedState(fillWidth || scrollBehindOverlay || printedScale > 1f)
+    val scrollsBehindOverlay by rememberUpdatedState(scrollBehindOverlay || printedScale > 1f)
     val currentBottomInsetPx by rememberUpdatedState(bottomInsetPx)
     LaunchedEffect(scale, active) { if (active) onZoomChanged(scale > 1.01f) }
     /** Fitted whole, the height the page keeps clear of what can come over its head and its foot. */
@@ -4644,7 +4694,8 @@ internal fun QuranPageImage(
         else (size.height - headRoomPx() - footRoomPx()).coerceAtLeast(size.height / 2)
     fun fit(image: QuranPageArt): Float {
         val byWidth = size.width.toFloat() / image.width
-        return if (fillsWidth) byWidth else minOf(byWidth, roomHeight().toFloat() / image.height)
+        val fitted = if (fillsWidth) byWidth else minOf(byWidth, roomHeight().toFloat() / image.height)
+        return fitted * printedScale
     }
     /**
      * Fitted whole, how far above the middle of the view the page rests: just enough for what can come over its foot
@@ -4803,6 +4854,7 @@ internal fun QuranPageImage(
         scroll.stopScroll(MutatePriority.PreventUserInput)
         scale = 1f
         offset = Offset.Zero
+        readingPosition.fromPrinted(0f)
         shown.fill(null)
     }
     LaunchedEffect(active, fillWidth, target, chosen, following, bitmap) {
@@ -4953,7 +5005,6 @@ internal fun QuranPageImage(
     }
     // A text size above the page's (chosen in «حجم الخط», or the phone's large text): the redrawn page's words
     // rewrapped into rows that large, never a word cut, with the covers of «مراجعة» and the review over their words.
-    // The page waits in white for its units.
     val currentOnRows by rememberUpdatedState(onRows)
     LaunchedEffect(showsRows, bitmap != null) { if (bitmap != null) currentOnRows(showsRows) }
     DisposableEffect(Unit) { onDispose { currentOnRows(null) } }
@@ -4997,14 +5048,31 @@ internal fun QuranPageImage(
             },
             headingNames = headingNames,
             onTafsirPage = onTafsirPage,
+            readingPosition = readingPosition,
         )
         return
     }
-    // A vector page waits for its units in white, a few milliseconds: its printed page, drawn meanwhile, would hold the
-    // lock that the rows draw with on the main thread (VectorDrawLock) for a third of a second.
-    if (rowsWanted && bitmap is QuranPageArt.Vector) {
-        Box(Modifier.fillMaxSize().background(Color.White))
-        return
+    // Keep the printed page in view while its first reflow is being prepared.
+    LaunchedEffect(active, bitmap, fillWidth, printedScale) {
+        val image = bitmap as? QuranPageArt.Vector ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        snapshotFlow { size }.first { it.height > 0 }
+        val crop = image.crop
+        val cropTop = crop?.top ?: 0f
+        val cropHeight = (crop?.bottom ?: 1f) - cropTop
+        val y = (readingPosition.pageTop - cropTop) / cropHeight
+        if (target.isEmpty() && scale <= 1.01f) {
+            val height = image.height * fit(image)
+            val baseTop = (size.height - height) / 2f + restY() - restLift - lift
+            val anchoredY = if (y > 0f) topInsetPx() - baseTop - y * height else offset.y
+            offset = boundedOffset(Offset(offset.x, anchoredY), scale)
+        }
+        snapshotFlow {
+            val height = image.height * fit(image) * scale
+            val middle = size.height / 2f + restY() - restLift - lift + offset.y
+            val top = if (height > 0f) (0.5f + (topInsetPx() - middle) / height).coerceIn(0f, 1f) else 0f
+            cropTop + top * cropHeight
+        }.drop(1).collect { readingPosition.fromPrinted(it) }
     }
     Box(
         Modifier.fillMaxSize().background(Color.White).clip(RoundedCornerShape(2.dp))
@@ -5160,8 +5228,12 @@ internal fun QuranPageImage(
                         // Fitted whole, the page keeps clear of what can come over its head and its foot (see restRaise).
                         val height = if (!fillWidth) (constraints.maxHeight - headRoomPx() - footRoomPx()).coerceAtLeast(constraints.maxHeight / 2)
                             else maxOf(constraints.maxHeight, ceil(width * loaded.height / loaded.width.toFloat()).toInt())
-                        val placeable = measurable.measure(Constraints.fixed(width, height))
-                        layout(width, constraints.maxHeight) { placeable.place(0, (constraints.maxHeight - height) / 2) }
+                        val scaledWidth = (width * printedScale).roundToInt()
+                        val scaledHeight = (height * printedScale).roundToInt()
+                        val placeable = measurable.measure(Constraints.fixed(scaledWidth, scaledHeight))
+                        layout(width, constraints.maxHeight) {
+                            placeable.place((width - scaledWidth) / 2, (constraints.maxHeight - scaledHeight) / 2)
+                        }
                     }
                     .graphicsLayer {
                         scaleX = scale; scaleY = scale

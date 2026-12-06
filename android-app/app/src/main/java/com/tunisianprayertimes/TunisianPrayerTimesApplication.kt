@@ -40,7 +40,7 @@ open class TunisianPrayerTimesApplication : Application() {
         SharedAndroid.init(this)
         PrefsManager.migrateRamadanIshaSettings(this)
         // A background grant may have changed outside the app. WorkManager retains the cadence across restarts.
-        if (PrefsManager.isBackgroundTravelEnabled(this)) SilenceVerifyWorker.reconcileSchedule(this)
+        if (DelegationLocator.canUpdateTravelInBackground(this)) SilenceVerifyWorker.reconcileSchedule(this)
         // Revalidate surviving rules. A scoped service start obtains any new location evidence.
         SilenceCoordinator.recover(this)
         com.tunisianprayertimes.mosque.MosqueMetrics.resume(this)

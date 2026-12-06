@@ -13,7 +13,6 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
-import android.media.MediaDescription
 import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -85,7 +84,7 @@ class QuranPlaybackService : Service() {
     private var autoQueue: QuranAutoQueue? = null
     private var autoSettings = QuranAutoSettings()
     private var autoQueueFinished = false
-    private var emptyCarLibrary = false
+    private var autoLibrary: QuranAutoLibrary? = null
     private val listening: QuranListening
         get() = if (reviewControls) QuranListening(continueAfterSurah = false)
             else if (autoMode) autoSettings.listening() else QuranAudioController.listening.value
@@ -203,15 +202,12 @@ class QuranPlaybackService : Service() {
                 override fun onSeekTo(pos: Long) { cancelAutoSearch(); seek(pos) }
                 override fun onSkipToNext() { cancelAutoSearch(); if (reviewControls) autoReview.next() else if (autoReview.listeningOnly || playlist != null) adjacentVerse(true) else if (autoMode || carClients > 0) adjacentAuto(true) else adjacentVerse(true) }
                 override fun onSkipToPrevious() { cancelAutoSearch(); if (reviewControls) autoReview.previous() else if (autoReview.listeningOnly || playlist != null) adjacentVerse(false) else if (autoMode || carClients > 0) adjacentAuto(false) else adjacentVerse(false) }
-                override fun onSkipToQueueItem(id: Long) {
-                    if (reviewControls) return
-                    autoQueue?.takeIf { id >= 0L && id < it.items.size.toLong() }?.let { playAutoQueue(it.copy(index = id.toInt())) }
-                }
                 override fun onRewind() { cancelAutoSearch(); rewindAuto() }
                 override fun onCustomAction(action: String, extras: android.os.Bundle?) {
                     cancelAutoSearch()
                     if (autoReview.customAction(action) || reviewControls) return
                     when (action) {
+                        ACTION_NEXT_RECITER -> switchAutoReciter()
                         ACTION_TOGGLE_REPEAT -> toggleSurahRepeat()
                         ACTION_REWIND -> rewindAuto()
                         ACTION_FAVORITE -> toggleAutoFavorite()
@@ -257,7 +253,6 @@ class QuranPlaybackService : Service() {
         scope.launch {
             hifzSessions.initialize()
             hifzSessions.changes.collect {
-                if (reviewControls) session.setQueue(emptyList())
                 updateMetadata(postNotification = foreground)
                 updateSession()
             }
@@ -313,6 +308,7 @@ class QuranPlaybackService : Service() {
                 }
                 autoSearchJob = null
                 if (request != generation) { updateSession(); return@launch }
+                autoLibrary = library
                 if (choice == null) { autoFailure(getString(emptyMessage)); return@launch }
                 val (queue, position) = choice
                 val selection = queue.current
@@ -320,21 +316,7 @@ class QuranPlaybackService : Service() {
                     autoFailure(getString(R.string.quran_auto_unavailable_surah, library.name(selection)))
                     return@launch
                 }
-                autoReview.leaveForListening()
-                autoMode = true
-                autoSettings = QuranAutoStore.settings(this@QuranPlaybackService)
-                autoQueue = queue
-                autoQueueFinished = false
-                emptyCarLibrary = false
-                playlist = null
-                returnPlace = null
-                backHome = false
-                finishedList = null
-                repeat = null
-                repeatRound = 1
-                preferences.edit().remove(KEY_FINISHED_SURAH).apply()
-                updateAutoQueue()
-                load(selection.reciterId, selection.surah, null, autoPlay = true, positionMs = position)
+                startAutoPlayback(queue, autoPlay = true, positionMs = position)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -345,10 +327,56 @@ class QuranPlaybackService : Service() {
         }
     }
 
+    private fun startAutoPlayback(queue: QuranAutoQueue, autoPlay: Boolean, positionMs: Long? = null, ayah: Int? = null) {
+        autoReview.leaveForListening()
+        autoMode = true
+        autoSettings = QuranAutoStore.settings(this)
+        autoQueue = queue
+        autoQueueFinished = false
+        playlist = null
+        returnPlace = null
+        backHome = false
+        finishedList = null
+        repeat = null
+        repeatRound = 1
+        preferences.edit().remove(KEY_FINISHED_SURAH).apply()
+        load(queue.current.reciterId, queue.current.surah, ayah, autoPlay, positionMs)
+    }
+
+    private fun switchAutoReciter() {
+        val current = QuranAutoBrowse.listeningSelection(QuranAudioController.state.value) ?: return
+        val request = generation
+        autoSearchJob = scope.launch {
+            val library = withContext(Dispatchers.IO) {
+                runCatching { QuranAutoLibrary.load(applicationContext) }
+                    .onFailure { android.util.Log.w("QuranAuto", "Cannot check reciter availability", it) }.getOrNull()
+            }
+            autoSearchJob = null
+            if (library == null || request != generation ||
+                current != QuranAutoBrowse.listeningSelection(QuranAudioController.state.value)) return@launch
+            autoLibrary = library
+            val target = library.otherReciters(current).firstOrNull()
+            if (target == null) { updateSession(); return@launch }
+            refreshPosition()
+            val state = QuranAudioController.state.value
+            val ayah = state.ayah ?: recording?.ayahAt(state.positionMs)
+            val source = if (autoQueue?.source == QuranAutoSource.Catalogue) QuranAutoSource.Catalogue else QuranAutoSource.Downloaded
+            persistPosition()
+            startAutoPlayback(library.queue(target, source), autoPlay = playWhenReady, ayah = ayah)
+        }
+    }
+
     private fun resumeAuto() {
+        refreshPosition()
+        val current = QuranAudioController.state.value
+        val currentQueue = autoQueue?.takeIf {
+            autoMode && prepared && it.current == QuranAutoBrowse.listeningSelection(current)
+        }
         prepareAuto { library ->
-            val place = library.resume ?: library.ready.sortedWith(compareBy<QuranAutoBrowse.Selection> { it.reciterId }
-                .thenBy { it.surah }).firstOrNull()?.let { QuranAutoPlace(it) } ?: return@prepareAuto null
+            if (currentQueue != null && currentQueue.current in library.ready) {
+                return@prepareAuto currentQueue to current.positionMs
+            }
+            val place = library.resume ?: library.firstReady()?.let { QuranAutoPlace(it) } ?: return@prepareAuto null
             val savedQueue = QuranAutoStore.queue(this)?.takeIf { it.current == place.selection }
             (savedQueue ?: library.queue(place.selection, QuranAutoSource.Downloaded)) to place.positionMs
         }
@@ -418,23 +446,6 @@ class QuranPlaybackService : Service() {
         repeatRound = 1
         publish(QuranAudioController.state.value.copy(error = null))
         refreshSpeed()
-        session.setQueue(emptyList())
-    }
-
-    private fun updateAutoQueue() {
-        val queue = autoQueue ?: return
-        session.setQueue(queue.items.mapIndexed { index, item -> MediaSession.QueueItem(
-            MediaDescription.Builder().setMediaId(QuranAutoBrowse.mediaId(item, queue.source))
-                .setTitle("${item.surah}. ${surahNameOf(item.surah)}")
-                .setSubtitle(QuranAudioController.reciter(item.reciterId).shortName)
-                .setIconUri(QuranAutoBrowse.iconUri(this)).build(), index.toLong(),
-        ) })
-        session.setQueueTitle(when (queue.source) {
-            QuranAutoSource.Catalogue -> getString(R.string.quran_auto_reciters)
-            QuranAutoSource.Downloaded -> getString(R.string.quran_auto_downloaded)
-            QuranAutoSource.Favorites -> getString(R.string.quran_auto_favorites)
-            QuranAutoSource.Recent -> getString(R.string.quran_auto_recent)
-        })
     }
 
     private fun stopAuto() {
@@ -498,8 +509,8 @@ class QuranPlaybackService : Service() {
                 if (autoMode) pausePlayback(userInitiated = true)
             }
         }
-        fun libraryReady(hasAudio: Boolean) {
-            emptyCarLibrary = !hasAudio
+        fun libraryReady(library: QuranAutoLibrary) {
+            autoLibrary = library
             updateSession()
         }
     }
@@ -566,8 +577,7 @@ class QuranPlaybackService : Service() {
                     QuranAutoSearch.Command.ReviewNotebook -> autoReview.start(QuranAutoReview.NOTEBOOK_ID)
                     QuranAutoSearch.Command.ReviewContinue -> autoReview.start(QuranAutoReview.CONTINUE_ID)
                     QuranAutoSearch.Command.Downloaded -> prepareAuto { library ->
-                        library.ready.sortedWith(compareBy<QuranAutoBrowse.Selection> { it.reciterId }.thenBy { it.surah })
-                            .firstOrNull()?.let { library.queue(it, QuranAutoSource.Downloaded) to 0L }
+                        library.firstReady()?.let { library.queue(it, QuranAutoSource.Downloaded) to 0L }
                     }
                     QuranAutoSearch.Command.Favorites -> prepareAuto(R.string.quran_auto_no_favorites) { library ->
                         library.favorites.firstOrNull { it in library.ready }?.let { library.queue(it, QuranAutoSource.Favorites) to 0L }
@@ -735,7 +745,6 @@ class QuranPlaybackService : Service() {
                 if (request != generation) return@launch
                 recordings = allRecordings
                 surahNames = names
-                if (autoMode) updateAutoQueue()
                 val track = allRecordings[surah - 1]
                 // «سورة … كلها» is kept for every surah listened to, unless chosen verses or a drill are recited, or this
                 // surah's counted passes are over: its rest goes on as ordinary recitation, after a restart too.
@@ -802,7 +811,11 @@ class QuranPlaybackService : Service() {
                         restoredEndHandled = null
                     }
                     else if (playWhenReady) startPrepared()
-                    else { refreshPosition(); leaveForeground() }
+                    else {
+                        refreshPosition()
+                        if (autoMode) persistPosition()
+                        leaveForeground()
+                    }
                 }
                 media.setOnSeekCompleteListener { loaded ->
                     if (player !== loaded || request != generation) return@setOnSeekCompleteListener
@@ -1573,7 +1586,7 @@ class QuranPlaybackService : Service() {
         if (reviewControls) { session.setPlaybackState(autoReview.playbackState()); return }
         val current = QuranAudioController.state.value
         val car = autoMode || carClients > 0
-        val empty = car && emptyCarLibrary && current.surah == null
+        val empty = car && autoLibrary?.ready?.isEmpty() == true && current.surah == null
         lastSessionSecond = current.positionMs / 1_000L
         val status = when {
             current.error != null || current.notDownloaded || empty -> PlaybackState.STATE_ERROR
@@ -1594,12 +1607,18 @@ class QuranPlaybackService : Service() {
                     else autoQueue?.next() != null || autoQueue == null && current.surah < 114) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
                 if (if (list != null) playlistIndex > 0 || playlistRound > 1
                     else autoQueue?.previous() != null || autoQueue == null && current.surah > 1) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
-                if (autoQueue != null) actions = actions or PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM
             } else actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
         }
         val builder = PlaybackState.Builder().setActions(actions)
             .setState(status, current.positionMs, if (current.playing) 1f else 0f)
-        autoQueue?.takeIf { car }?.let { builder.setActiveQueueItemId(it.index.toLong()) }
+        if (car) {
+            val nextReciter = QuranAutoBrowse.listeningSelection(current)?.let { autoLibrary?.otherReciters(it)?.firstOrNull() }
+            if (nextReciter != null) {
+                builder.addCustomAction(PlaybackState.CustomAction.Builder(ACTION_NEXT_RECITER,
+                    getString(R.string.quran_auto_next_reciter, QuranAudioController.reciter(nextReciter.reciterId).shortName),
+                    R.drawable.ic_quran_headphones).build())
+            }
+        }
         if (car && current.surah != null) {
             builder.addCustomAction(PlaybackState.CustomAction.Builder(ACTION_REWIND,
                 getString(R.string.quran_auto_rewind), android.R.drawable.ic_media_rew).build())
@@ -1933,6 +1952,7 @@ class QuranPlaybackService : Service() {
         /** The lock screen's repeat button: a session custom action, never an intent. */
         private const val ACTION_REWIND = "com.tunisianprayertimes.quran.AUTO_REWIND"
         private const val ACTION_FAVORITE = "com.tunisianprayertimes.quran.AUTO_FAVORITE"
+        private const val ACTION_NEXT_RECITER = "com.tunisianprayertimes.quran.AUTO_NEXT_RECITER"
         private const val ACTION_CONTINUE = "com.tunisianprayertimes.quran.AUTO_CONTINUE"
         private const val ACTION_AUTO_RESUME = "com.tunisianprayertimes.quran.AUTO_RESUME"
         private const val ACTION_TOGGLE_REPEAT = "com.tunisianprayertimes.quran.TOGGLE_REPEAT"

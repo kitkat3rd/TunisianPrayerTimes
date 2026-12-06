@@ -46,6 +46,7 @@ import com.tunisianprayertimes.SilenceAccessSettings
 import com.tunisianprayertimes.mosque.MosqueSettingsActivity
 import com.tunisianprayertimes.mosque.SilenceOwner
 import com.tunisianprayertimes.ui.AppModalBottomSheet
+import com.tunisianprayertimes.ui.BackgroundLocationDisclosure
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +54,7 @@ internal fun FeatureAccessNotice(issues: List<FeatureAccessIssue>, modifier: Mod
     if (issues.isEmpty()) return
     val context = LocalContext.current
     var reviewing by rememberSaveable { mutableStateOf(false) }
+    var showBackgroundLocationDisclosure by rememberSaveable { mutableStateOf(false) }
     val features = remember(issues) { issues.map { it.feature }.distinct() }
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -104,7 +106,9 @@ internal fun FeatureAccessNotice(issues: List<FeatureAccessIssue>, modifier: Mod
                     Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
                 }
                 val (action, channelId) = destination
-                TextButton(onClick = { openFeatureAccess(context, action, channelId) }) {
+                TextButton(onClick = {
+                    openFeatureAccess(context, action, channelId) { showBackgroundLocationDisclosure = true }
+                }) {
                     Text(stringResource(action.label))
                 }
             }
@@ -113,6 +117,9 @@ internal fun FeatureAccessNotice(issues: List<FeatureAccessIssue>, modifier: Mod
             }
         }
     }
+    if (showBackgroundLocationDisclosure) {
+        BackgroundLocationDisclosure(onDone = { showBackgroundLocationDisclosure = false })
+    }
 }
 
 private val AccessAction.label: Int get() = when (this) {
@@ -120,13 +127,19 @@ private val AccessAction.label: Int get() = when (this) {
     AccessAction.WAKE_RULE -> R.string.manual_rule_settings
     AccessAction.DND -> R.string.manual_dnd_open_settings
     AccessAction.DEVICE_LOCATION -> R.string.mosque_location_settings
+    AccessAction.BACKGROUND_LOCATION -> R.string.travel_allow_background
     AccessAction.EXACT_ALARMS -> R.string.wake_access_exact_action
     AccessAction.FULL_SCREEN -> R.string.feature_access_full_screen_settings
     AccessAction.NOTIFICATIONS -> R.string.feature_access_notification_settings
     AccessAction.APP_DETAILS -> R.string.prayer_open_app_settings
 }
 
-private fun openFeatureAccess(context: Context, action: AccessAction, channelId: String?) {
+private fun openFeatureAccess(
+    context: Context,
+    action: AccessAction,
+    channelId: String?,
+    onBackgroundLocation: () -> Unit,
+) {
     val app = Uri.fromParts("package", context.packageName, null)
     when (action) {
         AccessAction.MOSQUE_SETUP -> SilenceAccessSettings.openAppSettingsPage(context, MosqueSettingsActivity.setupIntent(context))
@@ -136,6 +149,7 @@ private fun openFeatureAccess(context: Context, action: AccessAction, channelId:
         AccessAction.NOTIFICATIONS -> SilenceAccessSettings.openAppSettingsPage(context, NotificationAccess.settingsIntent(context, channelId))
         AccessAction.APP_DETAILS -> SilenceAccessSettings.openAppSettingsPage(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
         AccessAction.DEVICE_LOCATION -> SilenceAccessSettings.openAppSettingsPage(context, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        AccessAction.BACKGROUND_LOCATION -> onBackgroundLocation()
         AccessAction.FULL_SCREEN -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             SilenceAccessSettings.openAppSettingsPage(context, Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app))
         }

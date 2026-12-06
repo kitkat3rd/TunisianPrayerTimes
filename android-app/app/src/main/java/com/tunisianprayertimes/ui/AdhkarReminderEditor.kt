@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -322,8 +321,7 @@ import org.json.JSONObject
                 // Balances the back button so the title is centred on the sheet.
                 Spacer(Modifier.size(48.dp))
             }
-            // The guard keeps a scroll that reaches the top from dragging the sheet towards dismissal.
-            Column(Modifier.weight(1f).nestedScroll(rememberSheetScrollGuard(formScroll)).verticalScroll(formScroll)
+            Column(Modifier.weight(1f).verticalScroll(formScroll)
                 .padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 // After a refused «حفظ» the card that still needs a choice is outlined, and the form shows it.
                 val dhikrMissing = saveAttempted && collection == null && selectedEntry == null

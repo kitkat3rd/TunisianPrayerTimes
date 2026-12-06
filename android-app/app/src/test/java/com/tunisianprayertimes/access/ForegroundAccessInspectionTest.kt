@@ -33,7 +33,6 @@ class ForegroundAccessInspectionTest {
     @Test fun openingAndReturningCheckOnceEvenWithoutAPrayerWindow() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         PrefsManager.setEnabled(app, false)
-        PrefsManager.setAutoLocationUpdateEnabled(app, false)
         PrefsManager.setCallEndVibrationEnabled(app, true)
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(true)

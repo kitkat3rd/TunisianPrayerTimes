@@ -18,6 +18,19 @@ internal data class QuranAutoLibrary(
     fun track(selection: QuranAutoBrowse.Selection) = tracks[selection.reciterId]?.getOrNull(selection.surah - 1)
     fun name(selection: QuranAutoBrowse.Selection) = surahs.getOrNull(selection.surah - 1)?.name.orEmpty()
 
+    fun firstReady(): QuranAutoBrowse.Selection? = ready.minWithOrNull(
+        compareBy<QuranAutoBrowse.Selection> { it.reciterId }.thenBy { it.surah },
+    )
+
+    fun otherReciters(current: QuranAutoBrowse.Selection): List<QuranAutoBrowse.Selection> {
+        val reciters = QuranAudioController.reciters
+        val index = reciters.indexOfFirst { it.id == current.reciterId }
+        if (index < 0) return emptyList()
+        return (reciters.drop(index + 1) + reciters.take(index))
+            .map { current.copy(reciterId = it.id) }
+            .filter { it in ready }
+    }
+
     fun queue(selection: QuranAutoBrowse.Selection, source: QuranAutoSource): QuranAutoQueue {
         val items = when (source) {
             QuranAutoSource.Catalogue -> surahs.map { QuranAutoBrowse.Selection(selection.reciterId, it.number) }

@@ -14,11 +14,11 @@ import java.time.ZoneId
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * A change of the phone's time zone (plan 6.8, D20). With auto-location on, a last-location fix within 3 s goes
- * through the travel comparison at once; a slower fix is left to this job, which tries a fresh one. With no fix
+ * A change of the phone's time zone (plan 6.8, D20). A last-location fix within 3 s goes through the
+ * travel comparison at once; a slower fix is left to this job, which tries a fresh one. With no fix
  * from either, and the phone now in another time zone than the saved place's (even one with the same UTC offset:
  * Tunis and Paris share UTC+1 in winter, not their prayer times), the job posts one notification that opens the
- * city picker. It never guesses a city from the zone alone; without auto-location nothing moves.
+ * city picker. It never guesses a city from the zone alone.
  * Without the background-location permission no fix can come while no screen of the app is open, so the receiver
  * posts that notification itself, without the wait or the job.
  */
@@ -42,8 +42,7 @@ class TravelPlaceWorker(context: Context, params: WorkerParameters) : CoroutineW
 
         /** The receiver's half (6.8): a quick last-location fix, or this job when none comes in time. */
         suspend fun checkAfterZoneChange(context: Context) {
-            if (!PrefsManager.isAutoLocationUpdateEnabled(context) || !PrefsManager.isBackgroundTravelEnabled(context) ||
-                !PrefsManager.canUsePlaceForAutomation(context)) return
+            if (!PrefsManager.canUsePlaceForAutomation(context)) return
             if (!DelegationLocator.hasBackgroundLocationPermission(context)) {
                 if (placeZoneDiffers(context)) notifyChoosePlace(context)
                 return

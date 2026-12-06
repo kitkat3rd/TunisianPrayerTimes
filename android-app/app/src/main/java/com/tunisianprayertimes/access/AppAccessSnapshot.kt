@@ -24,6 +24,7 @@ internal data class AppAccessSnapshot(
     val silenceIssues: List<Int>?,
     val issues: List<FeatureAccessIssue>,
     val platform: PlatformAccess? = null,
+    val travelIssues: List<FeatureAccessIssue> = emptyList(),
 )
 
 internal data class PlatformAccess(
@@ -59,9 +60,9 @@ internal suspend fun readAppAccess(
         addAll(readAccessPart("silence repair actions") { silenceAccessIssues(app, silenceIssues.orEmpty()) }.orEmpty())
         addAll(readAccessPart("adhan and reminders") { PrayerReminderAccess.issues(app) }.orEmpty())
         addAll(readAccessPart("wake alarms") { WakeFeatureAccess.issues(app, storedWakeAlarms) }.orEmpty())
-        addAll(readAccessPart("automatic city updates") { TravelFeatureAccess.issues(app) }.orEmpty())
     }
-    AppAccessSnapshot(silenceIssues, issues.distinct(), platform)
+    val travelIssues = readAccessPart("automatic city updates") { TravelFeatureAccess.issues(app) }.orEmpty()
+    AppAccessSnapshot(silenceIssues, issues.distinct(), platform, travelIssues)
 }
 
 /** A failed settings/store read leaves that part unknown, and the other checks can still finish. */

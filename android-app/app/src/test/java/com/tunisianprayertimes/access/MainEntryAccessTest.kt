@@ -39,7 +39,6 @@ class MainEntryAccessTest {
         SharedAndroid.init(app)
         PrefsManager.markFirstLaunchDone(app)
         PrefsManager.setEnabled(app, false)
-        PrefsManager.setAutoLocationUpdateEnabled(app, false)
         PrefsManager.setCallEndVibrationEnabled(app, true)
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(app).denyPermissions(Manifest.permission.READ_PHONE_STATE)

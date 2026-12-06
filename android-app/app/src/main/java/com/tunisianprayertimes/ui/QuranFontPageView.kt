@@ -233,11 +233,25 @@ internal val QuranVectorFrameInside = QuranHighlightRect(475f / 6608f, 595f / 10
 /** The size of the text on the vector page without its frame ([QuranVectorCrop]), the printed page being 1. */
 internal val QuranFramelessScale = 1f / (QuranVectorCrop.right - QuranVectorCrop.left)
 
-/**
- * The sizes the zoom offers with the vector book: the printed page, the page without its frame (its text filling the
- * width), then rows of its words, larger and larger.
- */
-internal val QuranVectorTextScales = listOf(1f, QuranFramelessScale, 1.4f, 1.7f, 2f, 2.5f, 3f)
+internal val QuranTextScaleRange = 1f..3f
+internal const val QuranLargeTextScale = 1.6f
+
+/** Match the integer percentages on the slider, using the exact crop scale at its fit-width stop. */
+internal fun quranSliderTextScale(value: Float): Float {
+    val percent = (value.coerceIn(QuranTextScaleRange) * 100).roundToInt()
+    return if (percent == (QuranFramelessScale * 100).roundToInt()) QuranFramelessScale else percent / 100f
+}
+
+/** The reader's place in the original page and, when available, the word at the top of the reflowed view. */
+internal class QuranReadingPosition {
+    var pageTop = 0f
+    var unit = -1
+
+    fun fromPrinted(top: Float) {
+        pageTop = top
+        unit = -1
+    }
+}
 
 /** A page whose words go into rows: its units ([page]) and how one is drawn. */
 internal interface QuranRowsArt {
@@ -478,6 +492,7 @@ internal fun QuranReflowView(
     /** The surahs whose heading on this page opens their card, with their names: TalkBack reaches them as actions. */
     headingNames: Map<Int, String> = emptyMap(),
     onTafsirPage: (() -> Unit)? = null,
+    readingPosition: QuranReadingPosition? = null,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -543,9 +558,14 @@ internal fun QuranReflowView(
                 QuranVerseReference(u.surah, u.ayah) in verses
         }
         fun covered(i: Int) = page.units[i].kind == QuranUnitKind.Word && inside(i, hiddenVerses)
-        // Not saved with the page: a page jumped away from (the pages beside it never composed) and back opens at its
-        // top, as one swiped away from does.
-        val list = remember { LazyListState() }
+        val topUnit = remember {
+            intArrayOf(readingPosition?.let { position ->
+                if (position.unit >= 0) position.unit
+                else page.units.indexOfFirst { it.drawn && it.bottom > position.pageTop * page.height }
+            } ?: -1)
+        }
+        fun rowForUnit(unit: Int) = reflow.rows.indexOfFirst { row -> row.placed.any { it.unit == unit } }
+        val list = remember { LazyListState(rowForUnit(topUnit[0]).coerceAtLeast(0)) }
         /**
          * The rows wholly in view, clear of the header and of what covers the foot (the column's padding); a row taller
          * than that room while its box fills it (the phone on its side at the largest sizes), at the page's ends too.
@@ -598,20 +618,26 @@ internal fun QuranReflowView(
         }
         // The words at the top of the view stay there when the rows are made again (another size, another width): the
         // first unit of the first row in view, looked for in the new rows. Unless a verse is kept in view, which decides.
-        val topUnit = remember { intArrayOf(-1) }
         val rowsShown = remember { arrayOfNulls<Any>(1) }
-        LaunchedEffect(reflow) {
+        LaunchedEffect(reflow, active) {
             val before = rowsShown[0]
             rowsShown[0] = reflow
             val unit = topUnit[0]
             if (before != null && before !== reflow && unit >= 0 && keptRows.isEmpty()) {
-                val row = reflow.rows.indexOfFirst { r -> r.placed.any { it.unit == unit } }
+                val row = rowForUnit(unit)
                 if (row >= 0) list.scrollToItem(row)
             }
             // Then the anchor follows the reader's scrolling: kept while the top row still holds it, so that each step
             // of the size starts from the same word, not from its row's first one.
-            snapshotFlow { list.firstVisibleItemIndex }.collect { i ->
-                reflow.rows.getOrNull(i)?.let { r -> if (r.placed.none { it.unit == topUnit[0] }) r.placed.firstOrNull()?.let { topUnit[0] = it.unit } }
+            snapshotFlow { list.firstVisibleItemIndex }.collect { index ->
+                val row = reflow.rows.getOrNull(index) ?: return@collect
+                if (row.placed.none { it.unit == topUnit[0] }) {
+                    topUnit[0] = row.placed.firstOrNull()?.unit ?: -1
+                }
+                val position = readingPosition?.takeIf { active } ?: return@collect
+                val word = page.units.getOrNull(topUnit[0]) ?: return@collect
+                position.unit = topUnit[0]
+                position.pageTop = word.top.toFloat() / page.height
             }
         }
         // Read in rows: a verse counts once the rows holding its words have been in view a while (QuranRowsSeen), from

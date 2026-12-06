@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tunisianprayertimes.quran.audio.QuranAudioController
 import com.tunisianprayertimes.quran.audio.QuranAutoBrowse
+import com.tunisianprayertimes.quran.audio.QuranAutoReview
 import com.tunisianprayertimes.quran.audio.QuranAutoStore
 import com.tunisianprayertimes.quran.assets.QuranAssets
 import java.util.concurrent.CountDownLatch
@@ -28,22 +29,16 @@ class QuranAutoInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
 
-    @Test fun androidAutoCanBrowseRecitersAndEverySurah() = withBrowser { browser ->
+    @Test fun androidAutoCanPlayEverySurahFromListeningAndBrowseFavorites() = withBrowser { browser ->
         val root = awaitChildren(browser, QuranAutoBrowse.ROOT_ID)
-        assertEquals(listOf(QuranAutoBrowse.HOME_PARENT_ID, QuranAutoBrowse.DOWNLOADED_PARENT_ID,
-            QuranAutoBrowse.FAVORITES_PARENT_ID, QuranAutoBrowse.RECITERS_PARENT_ID), root.map { it.mediaId })
+        assertEquals(listOf(QuranAutoBrowse.HOME_PARENT_ID, QuranAutoReview.PARENT_ID, QuranAutoBrowse.FAVORITES_PARENT_ID),
+            root.map { it.mediaId })
         assertTrue(root.all { it.flags and MediaBrowser.MediaItem.FLAG_PLAYABLE == 0 })
-        val reciters = awaitChildren(browser, QuranAutoBrowse.RECITERS_PARENT_ID)
-        assertEquals(3, reciters.size)
-        assertTrue(reciters.all { it.flags and MediaBrowser.MediaItem.FLAG_BROWSABLE != 0 })
-        val surahs = awaitChildren(browser, QuranAutoBrowse.reciterParentId("hosary-qaloun"))
-        assertEquals(114, surahs.size)
-        assertEquals("quran/reciter/hosary-qaloun/surah/1", surahs.first().mediaId)
-        assertEquals("quran/reciter/hosary-qaloun/surah/114", surahs.last().mediaId)
-        assertTrue(surahs.all { it.flags and MediaBrowser.MediaItem.FLAG_PLAYABLE != 0 })
-        val downloaded = awaitChildren(browser, QuranAutoBrowse.DOWNLOADED_PARENT_ID)
-        assertTrue(downloaded.all { it.description.extras!!.getLong(QuranAutoBrowse.DOWNLOAD_STATUS) == 2L })
-        assertTrue(downloaded.all { QuranAutoBrowse.request(it.mediaId!!)!!.source.id == "downloaded" })
+        val surahs = awaitChildren(browser, QuranAutoBrowse.HOME_PARENT_ID).filter { it.mediaId != QuranAutoBrowse.RESUME_PLAY_ID }
+        assertEquals((1..114).toList(), surahs.map { QuranAutoBrowse.selectionFromMedia(it.mediaId!!)!!.surah })
+        assertTrue(surahs.all { it.isPlayable && !it.isBrowsable })
+        val favorites = awaitChildren(browser, QuranAutoBrowse.FAVORITES_PARENT_ID)
+        assertTrue(favorites.all { it.isPlayable && QuranAutoBrowse.request(it.mediaId!!)!!.source.id == "favorites" })
     }
 
     @Test fun voicePlaybackSelectsTheRequestedReciterAndSurah() = withBrowser { browser ->
@@ -86,8 +81,8 @@ class QuranAutoInstrumentedTest {
             await { QuranAudioController.state.value.surah == 1 && QuranAudioController.state.value.playing && !QuranAudioController.state.value.loading }
             accepted(controller) { controller.transportControls.skipToNext() }
             await { QuranAudioController.state.value.surah == 67 && QuranAudioController.state.value.playing && !QuranAudioController.state.value.loading }
-            assertTrue(controller.queue!!.size >= 2)
-            assertEquals("quran/list/downloaded/hosary-qaloun/surah/67", controller.queue!![1].description.mediaId)
+            assertTrue(controller.queue.isNullOrEmpty())
+            assertEquals(0L, controller.playbackState!!.actions and PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)
             controller.transportControls.seekTo(20_000L)
             await { QuranAudioController.state.value.positionMs in 19_900L..23_000L && QuranAudioController.state.value.playing && !QuranAudioController.state.value.loading }
             controller.transportControls.rewind()
