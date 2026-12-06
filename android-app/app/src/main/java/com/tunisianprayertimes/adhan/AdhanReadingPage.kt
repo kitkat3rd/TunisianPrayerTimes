@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +28,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -57,15 +60,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun AdhanReadingPage(alert: AdhanAlert, voice: AdhanVoice, modifier: Modifier, controls: @Composable () -> Unit) {
+internal fun AdhanReadingPage(alert: AdhanAlert, voice: AdhanVoice, modifier: Modifier, onStop: () -> Unit) {
     val transcript = remember(voice) { AdhanTranscript(voice) }
     val lines = transcript.lines.map { stringResource(it) }
+    val onVolumeChange = alert.onVolumeChange
     val lineStyle = LocalTextStyle.current.copy(fontSize = 26.sp, lineHeight = 42.sp, textAlign = TextAlign.Center)
     val title = stringResource(
         R.string.adhan_notification_title,
@@ -122,12 +127,19 @@ internal fun AdhanReadingPage(alert: AdhanAlert, voice: AdhanVoice, modifier: Mo
                     with(density) { tallestPair.toDp() } + LINE_VERTICAL_PADDING * 4 + LINE_SPACING +
                         TRANSCRIPT_PADDING * 2 + FOLLOW_BUTTON_HEIGHT
                 }
-                val artworkHeight = minOf(
-                    maxHeight * 0.30f,
-                    maxWidth / BACKGROUND_WIDTH_PER_HEIGHT * ARTWORK_VISIBLE_SHARE,
-                    maxHeight - readingHeight,
+                fun artworkHeight(width: Dp, height: Dp) = minOf(
+                    height * 0.30f,
+                    width / BACKGROUND_WIDTH_PER_HEIGHT * ARTWORK_VISIBLE_SHARE,
+                    height - readingHeight,
                     200.dp,
                 )
+
+                val sideArtworkHeight = artworkHeight(maxWidth - ADHAN_VOLUME_TOUCH_SIZE - VOLUME_ARTWORK_GAP, maxHeight)
+                val sideVolumeChange = onVolumeChange?.takeIf {
+                    maxWidth >= MIN_SIDE_VOLUME_WIDTH && sideArtworkHeight >= MIN_SIDE_ARTWORK_HEIGHT
+                }
+                val volumeHeight = if (onVolumeChange != null) ADHAN_VOLUME_TOUCH_SIZE else 0.dp
+                val fullWidthArtworkHeight = artworkHeight(maxWidth, maxHeight - volumeHeight)
 
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -169,10 +181,26 @@ internal fun AdhanReadingPage(alert: AdhanAlert, voice: AdhanVoice, modifier: Mo
                             ) { Text(stringResource(R.string.adhan_resume_following)) }
                         }
                     }
-                    if (artworkHeight >= 72.dp) AdhanReadingArtwork(artworkHeight)
+                    if (sideVolumeChange != null) {
+                        // Keep the slider on the left of the minaret in both layout directions.
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(VOLUME_ARTWORK_GAP),
+                            ) {
+                                AdhanVerticalVolume(alert.volume, sideVolumeChange, Modifier.height(sideArtworkHeight))
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                    AdhanReadingArtwork(sideArtworkHeight)
+                                }
+                            }
+                        }
+                    } else {
+                        if (fullWidthArtworkHeight >= 72.dp) AdhanReadingArtwork(fullWidthArtworkHeight)
+                        if (onVolumeChange != null) AdhanHorizontalVolume(alert.volume, onVolumeChange)
+                    }
                 }
             }
-            controls()
+            if (onVolumeChange != null) AdhanStopButton(onStop)
         }
     }
 }
@@ -203,6 +231,9 @@ private fun AdhanReadingArtwork(height: Dp) {
 
 // Leave a little sky above the finial for the transition into the page background.
 private const val ARTWORK_VISIBLE_SHARE = 1f - DRAWING_TOP_IN_IMAGE + 0.05f
+private val MIN_SIDE_VOLUME_WIDTH = 328.dp
+private val MIN_SIDE_ARTWORK_HEIGHT = 144.dp
+private val VOLUME_ARTWORK_GAP = 12.dp
 private val LINE_HORIZONTAL_PADDING = 14.dp
 private val LINE_VERTICAL_PADDING = 6.dp
 private val LINE_SPACING = 4.dp

@@ -57,7 +57,6 @@
     <string name="mosque_allow_exact">السماح بالتنبيهات الدقيقة</string>
     <string name="mosque_allow_notifications">السماح بإشعارات التحقّق من الموقع</string>
     <string name="mosque_location_settings">تشغيل موقع الهاتف</string>
-    <string name="mosque_app_settings">إعدادات التطبيق والبطارية</string>
     <string name="mosque_battery_guidance_title">متابعة المسجد في الخلفية</string>
     <string name="mosque_background_autostart">التشغيل التلقائي في الخلفية</string>
     <string name="mosque_background_autostart_help">فعّل «%1$s» في قائمة شاومي حتى تبدأ متابعة المسجد عند موعد الصلاة وبعد تحديث التطبيق.</string>

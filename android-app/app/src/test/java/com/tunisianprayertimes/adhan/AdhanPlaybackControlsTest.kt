@@ -96,6 +96,7 @@ class AdhanPlaybackControlsTest {
     }
 
     @Test
+    @Config(qualifiers = "ar-rTN-w320dp-h800dp-mdpi")
     fun theArabicScreenRaisesVolumeToTheRightAndKeepsStopBelowTheSlider() {
         compose.mainClock.autoAdvance = false
         val volume = mutableFloatStateOf(1f)
@@ -115,7 +116,9 @@ class AdhanPlaybackControlsTest {
         compose.mainClock.advanceTimeByFrame()
         val slider = compose.onNodeWithContentDescription("مستوى صوت الأذان").assertIsDisplayed()
         val stop = compose.onNodeWithText("إيقاف").assertIsDisplayed()
-        assertTrue(stop.fetchSemanticsNode().boundsInRoot.top >= slider.fetchSemanticsNode().boundsInRoot.bottom)
+        val sliderBounds = slider.fetchSemanticsNode().boundsInRoot
+        assertTrue(sliderBounds.width > sliderBounds.height)
+        assertTrue(stop.fetchSemanticsNode().boundsInRoot.top >= sliderBounds.bottom)
         slider.performTouchInput { click(center) }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
@@ -133,5 +136,45 @@ class AdhanPlaybackControlsTest {
         assertFalse(stopped)
         stop.performClick()
         assertTrue(stopped)
+    }
+
+    @Test
+    fun theVerticalSliderRaisesVolumeUpwardAndSitsToTheLeftOfStopInArabic() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        compose.mainClock.autoAdvance = false
+        val volume = mutableFloatStateOf(0.5f)
+        val alert = AdhanAlert(
+            AdhanScheduler.Occurrence(Prayer.FAJR, LocalDate.now(), System.currentTimeMillis()),
+            sounding = true, voice = AdhanVoice.FAJR_MARWAN_QASSAS,
+            startedAtUptimeMillis = SystemClock.uptimeMillis() - 12_000,
+            onVolumeChange = { volume.floatValue = it },
+        )
+        compose.setContent {
+            TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    AdhanAlertScreen(alert.copy(volume = volume.floatValue)) {}
+                }
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val slider = compose.onNodeWithContentDescription(context.getString(R.string.adhan_playback_volume)).assertIsDisplayed()
+        val stop = compose.onNodeWithText(context.getString(R.string.adhan_notification_stop)).assertIsDisplayed()
+        val sliderBounds = slider.fetchSemanticsNode().boundsInRoot
+        val stopBounds = stop.fetchSemanticsNode().boundsInRoot
+        assertTrue(sliderBounds.height > sliderBounds.width)
+        assertEquals(48f, sliderBounds.width, 0.01f)
+        assertTrue(sliderBounds.right < stopBounds.center.x)
+        assertTrue(sliderBounds.bottom <= stopBounds.top)
+
+        slider.performTouchInput { swipe(center, topCenter) }
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        assertEquals(1f, volume.floatValue, 0f)
+        slider.performTouchInput { swipe(topCenter, bottomCenter) }
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        assertEquals(0f, volume.floatValue, 0f)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+        assertEquals(0.5f, volume.floatValue, 0f)
     }
 }

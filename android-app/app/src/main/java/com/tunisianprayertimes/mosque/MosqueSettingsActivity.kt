@@ -493,9 +493,9 @@ private fun MosqueSettingsScreen(
                                 }),
                                 onClick = { resumeSetup = enabled; page = MosqueSettingsPage.Setup },
                             )
-                            if (combined) {
+                            if (autostart != null) {
                                 PrayerSettingsDivider()
-                                MosqueBackgroundSettingsLinks(autostart)
+                                MosqueBackgroundAutostartLink(autostart)
                             }
                             PrayerSettingsDivider()
                             PrayerSettingsLink(

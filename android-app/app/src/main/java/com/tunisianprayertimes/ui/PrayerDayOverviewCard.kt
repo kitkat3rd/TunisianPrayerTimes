@@ -205,10 +205,6 @@ internal fun PrayerDayOverviewCard(
                     val sunriseY = layout.point(layout.sunriseAngle).y
                     val sunsetX = layout.point(layout.sunsetAngle).x
                     val sunsetY = layout.point(layout.sunsetAngle).y
-                    val sunriseSunX = layout.sunriseSun.x
-                    val sunriseSunY = layout.sunriseSun.y
-                    val sunsetSunX = layout.sunsetSun.x
-                    val sunsetSunY = layout.sunsetSun.y
                     val sunsetPanelBorderX = layout.sunsetBorderEnd.x
                     val sunsetPanelBorderY = layout.sunsetBorderEnd.y
                     val secondThirdX = layout.point(layout.secondThirdAngle).x
@@ -240,9 +236,6 @@ internal fun PrayerDayOverviewCard(
                         val circleRightPx = (circleCenterX + circleRadius) * scaleX
                         val sunrisePoint = Offset(sunriseX * scaleX, sunriseY * scaleY)
                         val sunsetPoint = Offset(sunsetX * scaleX, sunsetY * scaleY)
-                        val sunriseSunCenter = Offset(sunriseSunX * scaleX, sunriseSunY * scaleY)
-                        val sunsetSunCenter = Offset(sunsetSunX * scaleX, sunsetSunY * scaleY)
-                        val noonSunCenter = layout.noonSun?.let { Offset(it.x * scaleX, it.y * scaleY) }
                         val midnightMoonCenter = layout.moon?.let { Offset(it.x * scaleX, it.y * scaleY) }
                         val secondThirdPoint = Offset(secondThirdX * scaleX, secondThirdY * scaleY)
                         val finalThirdPoint = Offset(finalThirdX * scaleX, finalThirdY * scaleY)
@@ -296,25 +289,6 @@ internal fun PrayerDayOverviewCard(
                                 lineTo(0f, size.height)
                             }
                             close()
-                        }
-                        fun drawHorizonSun(center: Offset, color: Color) {
-                            for (ray in 0..8) {
-                                val angle = PI + ray * PI / 8.0
-                                drawLine(
-                                    color = color.copy(alpha = 0.60f),
-                                    start = Offset(
-                                        center.x + 14f * scaleX * cos(angle).toFloat(),
-                                        center.y + 14f * scaleY * sin(angle).toFloat(),
-                                    ),
-                                    end = Offset(
-                                        center.x + 23f * scaleX * cos(angle).toFloat(),
-                                        center.y + 23f * scaleY * sin(angle).toFloat(),
-                                    ),
-                                    strokeWidth = 1.7f * scaleY,
-                                )
-                            }
-                            drawCircle(color.copy(alpha = 0.33f), radius = 18f * scaleX, center = center)
-                            drawCircle(color, radius = 11f * scaleX, center = center)
                         }
                         fun drawCloud(anchorX: Float, anchorY: Float, cloudScale: Float, alpha: Float = 0.36f) {
                             val cloudScalePx = scaleX * cloudScale
@@ -652,8 +626,6 @@ internal fun PrayerDayOverviewCard(
                                 endY = sunsetPoint.y + 18f * scaleY,
                             ),
                         )
-                        drawHorizonSun(sunriseSunCenter, Color(0xFFFFB84D))
-                        drawHorizonSun(sunsetSunCenter, Color(0xFFFF7A3D))
                         drawCloud(24f * scaleX, 54f * scaleY, 0.70f, alpha = 0.24f)
                         drawCloud(size.width - 120f * scaleX, 70f * scaleY, 0.64f, alpha = 0.20f)
                         drawPath(lowerNightField, Color(0xFF12375D))
@@ -792,7 +764,6 @@ internal fun PrayerDayOverviewCard(
 
                         }
                         midnightMoonCenter?.let { drawCrescent(it) }
-                        noonSunCenter?.let { drawHorizonSun(it, Color(0xFFFFB84D)) }
                         drawCircle(
                             color = Color.White.copy(alpha = 0.76f),
                             radius = circleRadiusPx,

@@ -91,7 +91,7 @@ internal fun MosqueSetupSettings(
                 R.string.mosque_observation_notifications_blocked ->
                     SetupRow(R.string.mosque_open_observation_notifications, issue, onNotifications)
                 R.string.mosque_needs_location -> SetupRow(R.string.mosque_location_settings, onClick = onLocation)
-                R.string.mosque_background_restricted -> SetupRow(R.string.mosque_app_settings, issue, onAppSettings)
+                R.string.mosque_background_restricted -> continue
                 R.string.mosque_no_areas, R.string.mosque_too_many_areas, R.string.mosque_store_unavailable ->
                     SetupRow(R.string.mosque_areas_title, issue, onAreas)
                 R.string.mosque_needs_android -> {
@@ -122,16 +122,22 @@ internal fun MosqueSetupSettings(
         }
     }
 
+    if (combined) {
+        PrayerSettingsGroup {
+            MosqueBackgroundSettingsLinks(
+                autostart = autostart,
+                batteryRestricted = R.string.mosque_background_restricted in issues,
+            )
+        }
+    }
+
     // Keep system settings accessible when a permission prompt cannot be shown again.
     val system = buildList {
         if (!enrollmentFailed || !supportsRules) add(SetupRow(R.string.mosque_allow_dnd, onClick = onDnd))
         if (supportsRules && !enrollmentFailed) add(SetupRow(R.string.mosque_prepare_rules, onClick = onPrepareRules))
-        add(SetupRow(R.string.mosque_app_settings, onClick = onAppSettings))
+        add(SetupRow(R.string.prayer_open_app_settings, onClick = onAppSettings))
     }.filter { row -> required.none { it.title == row.title } }
     if (showSystemShortcuts && system.isNotEmpty()) SetupGroup(R.string.mosque_setup_phone_settings, system)
-    if (combined) {
-        PrayerSettingsGroup { MosqueBackgroundSettingsLinks(autostart) }
-    }
 }
 
 private data class SetupRow(val title: Int, val detail: Int? = null, val onClick: (() -> Unit)? = null)

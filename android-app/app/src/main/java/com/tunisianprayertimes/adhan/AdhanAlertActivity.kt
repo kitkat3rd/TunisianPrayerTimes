@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -78,6 +80,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -273,9 +276,7 @@ internal fun AdhanAlertScreen(alert: AdhanAlert, onCancel: () -> Unit) {
             when (shown.page) {
                 AlertPage.DUA -> PostAdhanDua(requireNotNull(shown.dua), onCancel, Modifier.height(contentHeight))
                 AlertPage.READING -> key(shown.occurrence, shown.voice) {
-                    AdhanReadingPage(shown, requireNotNull(shown.voice), Modifier.fillMaxSize()) {
-                        shown.onVolumeChange?.let { AdhanPlaybackControls(shown.volume, it, onCancel) }
-                    }
+                    AdhanReadingPage(shown, requireNotNull(shown.voice), Modifier.fillMaxSize(), onStop = onCancel)
                 }
                 AlertPage.NOTICE -> AdhanAlertContent(shown, seconds, share, onCancel, Modifier.height(contentHeight))
             }
@@ -363,7 +364,8 @@ private fun AdhanAlertContent(alert: AdhanAlert, seconds: Long, share: Float, on
         }
         if (alert.onVolumeChange != null) {
             Spacer(Modifier.height(12.dp))
-            AdhanPlaybackControls(alert.volume, alert.onVolumeChange, onStop = onCancel)
+            AdhanHorizontalVolume(alert.volume, alert.onVolumeChange)
+            AdhanStopButton(onCancel)
         } else if (alert.countingDown) {
             Spacer(Modifier.height(36.dp))
             Button(
@@ -383,38 +385,86 @@ private fun AdhanAlertContent(alert: AdhanAlert, seconds: Long, share: Float, on
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AdhanPlaybackControls(volume: Float, onVolumeChange: (Float) -> Unit, onStop: () -> Unit) {
-    val volumeLabel = stringResource(R.string.adhan_playback_volume)
-    val colors = SliderDefaults.colors(activeTrackColor = Gold, inactiveTrackColor = Gold.copy(alpha = 0.32f))
+internal fun AdhanHorizontalVolume(volume: Float, onVolumeChange: (Float) -> Unit) {
     // Keep the scale and its gestures aligned with the fixed mute (left) and loud (right) endpoints.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
-            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().height(ADHAN_VOLUME_TOUCH_SIZE),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.ic_volume_low), contentDescription = null, modifier = Modifier.size(22.dp), tint = Ink)
-            Slider(
-                value = volume,
-                onValueChange = onVolumeChange,
-                modifier = Modifier.weight(1f).semantics { contentDescription = volumeLabel },
-                thumb = { Box(Modifier.size(16.dp).background(Ink, CircleShape)) },
-                track = { state ->
-                    SliderDefaults.Track(
-                        sliderState = state, modifier = Modifier.height(4.dp), colors = colors,
-                        thumbTrackGapSize = 0.dp, drawStopIndicator = null,
-                    )
-                },
-            )
-            Icon(painterResource(R.drawable.ic_volume_on), contentDescription = null, modifier = Modifier.size(22.dp), tint = Ink)
+            AdhanVolumeIcon(R.drawable.ic_volume_low)
+            AdhanVolumeSlider(volume, onVolumeChange, Modifier.weight(1f))
+            AdhanVolumeIcon(R.drawable.ic_volume_on)
         }
     }
+}
+
+@Composable
+internal fun AdhanVerticalVolume(volume: Float, onVolumeChange: (Float) -> Unit, modifier: Modifier) {
+    Column(
+        modifier.width(ADHAN_VOLUME_TOUCH_SIZE),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        AdhanVolumeIcon(R.drawable.ic_volume_on)
+        AdhanVolumeSlider(
+            volume, onVolumeChange,
+            Modifier.weight(1f).fillMaxWidth().layout { measurable, constraints ->
+                // Swap the measured axes so the track and its touch area both fit the gutter.
+                val slider = measurable.measure(
+                    Constraints(
+                        minWidth = constraints.minHeight, maxWidth = constraints.maxHeight,
+                        minHeight = constraints.minWidth, maxHeight = constraints.maxWidth,
+                    ),
+                )
+                val offset = (slider.width - slider.height) / 2
+                layout(slider.height, slider.width) {
+                    slider.placeWithLayer(-offset, offset) { rotationZ = -90f }
+                }
+            },
+        )
+        AdhanVolumeIcon(R.drawable.ic_volume_low)
+    }
+}
+
+@Composable
+private fun AdhanVolumeIcon(drawable: Int) {
+    Icon(painterResource(drawable), contentDescription = null, modifier = Modifier.size(22.dp), tint = Ink)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdhanVolumeSlider(volume: Float, onVolumeChange: (Float) -> Unit, modifier: Modifier) {
+    val volumeLabel = stringResource(R.string.adhan_playback_volume)
+    val colors = SliderDefaults.colors(activeTrackColor = Gold, inactiveTrackColor = Gold.copy(alpha = 0.32f))
+    Slider(
+        value = volume,
+        onValueChange = onVolumeChange,
+        modifier = modifier.semantics { contentDescription = volumeLabel },
+        thumb = {
+            Box(Modifier.size(width = 16.dp, height = ADHAN_VOLUME_TOUCH_SIZE), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(16.dp).background(Ink, CircleShape))
+            }
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state, modifier = Modifier.height(4.dp), colors = colors,
+                thumbTrackGapSize = 0.dp, drawStopIndicator = null,
+            )
+        },
+    )
+}
+
+@Composable
+internal fun AdhanStopButton(onStop: () -> Unit) {
     TextButton(onClick = onStop, colors = ButtonDefaults.textButtonColors(contentColor = Ink)) {
         Text(stringResource(R.string.adhan_notification_stop), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
     }
 }
+
+internal val ADHAN_VOLUME_TOUCH_SIZE = 48.dp
 
 /** Before the adhan: the seconds inside a hairline gold ring that empties with them. */
 @Composable
