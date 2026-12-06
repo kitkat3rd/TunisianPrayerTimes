@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
 import com.tunisianprayertimes.adhkar.MushafPassages
 import com.tunisianprayertimes.remembrance.AdviceCatalogue.Disposition
+import java.text.Normalizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -23,43 +24,85 @@ class AdviceCatalogueTest {
     private val catalogue = AdviceCatalogue.get(context)
 
     @Test
+    fun sharingReligiousLearningAdviceKeepsItsStableCardAndHadith() {
+        val card = AdviceCard("C242", "اجعل لغيرك نصيبًا ممّا تعلّمتَ من دينك", "صحيح البخاري ٣٤٦١")
+        assertEquals(card, catalogue.regular.single { it.source == card.source })
+        assertEquals(card, catalogue.forNotification(card.id))
+        val evidence = AdviceEvidenceIndex.forCard(context, card).single()
+        assertTrue(evidence.text.contains("بَلِّغُوا عَنِّي وَلَوْ آيَةً"))
+        assertEquals("صحيح البخاري 3461", evidence.citation.adviceCitation())
+        assertFalse(evidence.quran)
+    }
+
+    @Test
+    fun unityAdviceKeepsItsStableCardAndQalounExcerpt() {
+        val card = AdviceCard("C364", "كُن سببًا في وحدة المسلمين، لا في تفرّقهم", "سورة آل عمران، الآية ١٠٣")
+        assertEquals(card, catalogue.regular.single { it.source == card.source })
+        assertEquals(card, catalogue.forNotification(card.id))
+        assertEquals("3:103:0-5", MushafPassages.SOURCES.getValue(card.id))
+        assertEquals(
+            AdviceEvidence(requireNotNull(MushafPassages.verses(card.id)), card.source, true),
+            AdviceEvidenceIndex.forCard(context, card).single(),
+        )
+    }
+
+    @Test
+    fun altruismAdviceKeepsItsStableCardAndQalounVerse() {
+        val card = AdviceCard("C200", "آثِر غيرك، ولو كنتَ محتاجًا", "سورة الحشر، الآية ٩")
+        assertEquals(card, catalogue.regular.single { it.source == card.source })
+        assertEquals(card, catalogue.forNotification(card.id))
+        assertEquals("59:9:0-30", MushafPassages.SOURCES.getValue(card.id))
+        assertEquals(
+            AdviceEvidence(requireNotNull(MushafPassages.verses(card.id)), card.source, true),
+            AdviceEvidenceIndex.forCard(context, card).single(),
+        )
+    }
+
+    @Test
     fun respiteForTheWrongdoerIsActiveWithExactOfflineEvidence() {
         val expected = AdviceCard("bukhari_4686", "الله يُمهل الظالم، ولا يغفل عن ظلمه", "صحيح البخاري 4686")
         val active = catalogue.regular.single { it.source.adviceCitation() == expected.source }
         assertEquals(expected, active)
         assertEquals(expected, catalogue.forNotification(expected.id))
-        assertEquals(
-            AdviceEvidence("«إِنَّ اللَّهَ لَيُمْلِي لِلظَّالِمِ، حَتَّى إِذَا أَخَذَهُ لَمْ يُفْلِتْهُ»", expected.source, false),
-            AdviceEvidenceIndex.forCard(context, active).single(),
-        )
+        val evidence = AdviceEvidenceIndex.forCard(context, active).single()
+        assertEquals(expected.source, evidence.citation)
+        assertFalse(evidence.quran)
+        val text = evidence.text.withoutVowels()
+        assertTrue(text.startsWith("عن أبي موسى"))
+        assertTrue(text.contains("إن الله ليملي للظالم، حتى إذا أخذه لم يفلته"))
+        assertTrue(text.endsWith("إن أخذه أليم شديد﴾."))
     }
 
     @Test
-    fun forgivenessAdviceShowsTheApprovedNarrationWithOnlyInnerQuotationMarks() {
+    fun forgivenessAdviceShowsJundubsFullNarrationWithInnerQuotationMarks() {
         val expected = AdviceCard("muslim_2621", "لا تقل: لن يغفر الله لفلان", "صحيح مسلم 2621")
         val active = catalogue.regular.single { it.source.adviceCitation() == expected.source }
         assertEquals(expected, active)
         assertEquals(expected, catalogue.forNotification(active.id))
-        assertEquals(
-            AdviceEvidence("أخبر النبي ﷺ أن رجلًا قال: «وَاللَّهِ لَا يَغْفِرُ اللَّهُ لِفُلَانٍ». فقال الله تعالى: «مَنْ ذَا الَّذِي يَتَأَلَّى عَلَيَّ أَنْ لَا أَغْفِرَ لِفُلَانٍ؟ فَإِنِّي قَدْ غَفَرْتُ لِفُلَانٍ وَأَحْبَطْتُ عَمَلَكَ».", expected.source, false),
-            AdviceEvidenceIndex.forCard(context, active).single(),
-        )
+        val evidence = AdviceEvidenceIndex.forCard(context, active).single()
+        assertEquals(expected.source, evidence.citation)
+        assertFalse(evidence.quran)
+        val text = evidence.text.withoutVowels()
+        assertTrue(text.startsWith("عن جندب، أن رسول الله ﷺ حدث أن رجلا قال: «والله لا يغفر الله لفلان»"))
+        assertTrue(text.endsWith("وأحبطت عملك». أو كما قال."))
     }
 
     @Test
-    fun concealingFaultsAdviceKeepsItsIdAndDistinctMuslim2699Excerpt() {
+    fun adviceFromBothPartsOfMuslim2699ShowsTheCompleteReport() {
         val expected = AdviceCard("C315", "استر عيبَ أخيك، يسترك الله", "صحيح مسلم 2699")
         assertEquals(expected, catalogue.regular.single { it.id == expected.id })
         assertEquals(expected, catalogue.forNotification(expected.id))
-        assertEquals(
-            AdviceEvidence("«وَمَنْ سَتَرَ مُسْلِمًا سَتَرَهُ اللَّهُ فِي الدُّنْيَا وَالْآخِرَةِ»", expected.source, false),
-            AdviceEvidenceIndex.forCard(context, expected).single(),
-        )
+        val evidence = AdviceEvidenceIndex.forCard(context, expected).single()
+        assertEquals(expected.source, evidence.citation)
+        assertFalse(evidence.quran)
+        val text = evidence.text.withoutVowels()
+        assertTrue(text.contains("من نفس عن مؤمن كربة"))
+        assertTrue(text.contains("ومن ستر مسلما ستره الله في الدنيا والآخرة"))
+        assertTrue(text.endsWith("ومن بطأ به عمله لم يسرع به نسبه»."))
         val relievingHardship = catalogue.regular.single { it.id == "C184" }
         assertEquals("خفّف عن غيرك شدّته", relievingHardship.title)
         assertEquals(expected.source, relievingHardship.source.adviceCitation())
-        assertNotEquals(AdviceEvidenceIndex.forCard(context, expected).single().text,
-            AdviceEvidenceIndex.forCard(context, relievingHardship).single().text)
+        assertEquals(evidence.text, AdviceEvidenceIndex.forCard(context, relievingHardship).single().text)
     }
 
     @Test
@@ -68,11 +111,11 @@ class AdviceCatalogueTest {
         assertEquals(expected, catalogue.regular.single { it.id == expected.id })
         assertEquals(listOf(expected), catalogue.rotation.filter { "5991" in it.source.adviceCitation() })
         assertEquals(expected, catalogue.forNotification(expected.id))
-        assertEquals(
-            AdviceEvidence("«لَيْسَ الْوَاصِلُ بِالْمُكَافِئِ، وَلَكِنِ الْوَاصِلُ الَّذِي إِذَا قُطِعَتْ رَحِمُهُ وَصَلَهَا»",
-                expected.source, false),
-            AdviceEvidenceIndex.forCard(context, expected).single(),
-        )
+        val evidence = AdviceEvidenceIndex.forCard(context, expected).single()
+        assertEquals(expected.source, evidence.citation)
+        assertFalse(evidence.quran)
+        assertEquals("«لَيْسَ الْوَاصِلُ بِالْمُكَافِئِ، وَلَكِنِ الْوَاصِلُ الَّذِي إِذَا قُطِعَتْ رَحِمُهُ وَصَلَهَا»"
+            .let { Normalizer.normalize(it, Normalizer.Form.NFC) }, evidence.text)
     }
 
     @Test
@@ -85,24 +128,30 @@ class AdviceCatalogueTest {
     fun everyReachableCardHasEvidenceAndCorrectionsUseTheCitedText() {
         val reachable = (catalogue.entries.keys + listOf("surah_asr", "az_zumar_29_30"))
             .mapNotNull(catalogue::forNotification)
-        assertEquals(408, reachable.size)
+        assertEquals(401, reachable.size)
         val evidence = reachable.associate { it.id to AdviceEvidenceIndex.forCard(context, it) }
         assertEquals(emptyList<String>(), evidence.filterValues { it.isEmpty() }.keys.toList())
-        assertEquals(AdviceEvidence("«لا تغضب»", "صحيح البخاري، ٦١١٦", false), evidence.getValue("A030").single())
+        val anger = evidence.getValue("A030").single()
+        assertEquals("صحيح البخاري، ٦١١٦", anger.citation)
+        assertTrue(anger.text.withoutVowels().endsWith("أوصني. قال: «لا تغضب». فردد مرارا، قال: «لا تغضب»."))
+        val trials = evidence.getValue("T009").single().text.withoutVowels()
+        assertTrue(trials.contains("أي الناس أشد بلاء؟"))
+        assertTrue(trials.contains("فيبتلى الرجل على حسب دينه"))
+        assertTrue(trials.endsWith("حتى يتركه يمشي على الأرض ما عليه خطيئة»."))
         assertEquals(AdviceEvidence(requireNotNull(MushafPassages.verses("C141")), "سورة البقرة، الآية ١٥٢", true),
             evidence.getValue("C141").single())
-        assertTrue(evidence.getValue("C304").single().text.contains("فَلْيَتَحَلَّلْهُ"))
+        assertTrue(evidence.getValue("C304").single().text.withoutVowels().endsWith("أخذ من سيئات صاحبه فحمل عليه»."))
         assertEquals(listOf("جامع الترمذي، ٢٣٠٧", "سورة الحشر، الآية ١٨"),
             evidence.getValue("tirmidhi_2307").map { it.citation })
         assertEquals(listOf(false, true), evidence.getValue("tirmidhi_2307").map { it.quran })
         val workerCard = catalogue.featured.single { it.id == "C288" }
         assertEquals(AdviceCard("C288", "أعطِ العامل أجره كاملًا", "صحيح البخاري ٢٢٢٧"), workerCard)
-        assertTrue(evidence.getValue("C288").single().text.contains("ولم يعطه أجره"))
+        assertTrue(evidence.getValue("C288").single().text.withoutVowels().endsWith("ولم يعط أجره»."))
     }
 
     @Test
     fun allSignedOffIdsAreAccountedForAndOnlyEligibleCardsRotate() {
-        val fullDeletes = setOf("C430", "C436")
+        val fullDeletes = setOf("C409", "C430", "C436")
         val current = DeathRemembranceTexts.ALL.map { it.id }.toSet()
         val historical = setOf("tirmidhi_2307")
         val newEditorialCards = setOf("muslim_2621", "bukhari_4686")
@@ -111,22 +160,24 @@ class AdviceCatalogueTest {
         assertEquals(
             mapOf(
                 Disposition.Featured to 30,
-                Disposition.Active to 290,
+                Disposition.Active to 282,
                 Disposition.Merged to 84,
                 Disposition.Excluded to 2,
-                Disposition.Removed to 92,
+                Disposition.Removed to 100,
             ),
             catalogue.entries.values.groupingBy { it.disposition }.eachCount(),
         )
-        assertEquals(320, catalogue.rotation.map { it.id }.toSet().size)
-        assertEquals(320, catalogue.rotation.map { it.title }.toSet().size)
+        assertEquals(312, catalogue.rotation.map { it.id }.toSet().size)
+        assertEquals(312, catalogue.rotation.map { it.title }.toSet().size)
+        listOf("C127", "C154", "C397", "C414").forEach { id ->
+            assertEquals(Disposition.Removed, catalogue.entries.getValue(id).disposition)
+        }
         val eligible = catalogue.rotation.map { it.id }.toSet()
         assertEquals(eligible, catalogue.entries.filterValues {
             it.disposition in setOf(Disposition.Featured, Disposition.Active)
         }.keys)
         val bordering = listOf(
             AdviceCard("C402", "تصدّق عن والديك بعد وفاتهما", "صحيح البخاري، ١٣٨٨"),
-            AdviceCard("C409", "اشرح مظلمتك لمن يقدر على إنصافك", "صحيح البخاري، ٥٣٦٤"),
             AdviceCard("C413", "الصبر لا يعني كتمان الألم", "صحيح البخاري، ٥٦٦٦"),
         )
         bordering.forEach { assertEquals(it, catalogue.rotation.single { card -> card.id == it.id }) }
@@ -181,4 +232,6 @@ class AdviceCatalogueTest {
         assertEquals(catalogue.rotation.toSet(), cycle.toSet())
         assertEquals(cycle.first(), catalogue.forDelivery(cycle.size.toLong()))
     }
+
+    private fun String.withoutVowels() = replace(Regex("[\\u064B-\\u0652]"), "")
 }

@@ -2,7 +2,6 @@ package com.tunisianprayertimes.ui
 
 import android.os.Build
 import android.view.HapticFeedbackConstants
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
@@ -41,8 +40,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -76,7 +73,7 @@ import kotlin.math.sign
 
 /**
  * Calm reading surface: dhikr text first, a compact counter with increment/undo and
- * circular previous/next that stay fixed while long text scrolls. Source, explanation,
+ * circular previous/next that stay fixed while long text scrolls. Citations, explanation,
  * and session progress are deliberately secondary; rare actions live in the overflow menu.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -393,13 +390,6 @@ import kotlin.math.sign
                                 else -> "احتساب تكرار واحد للصيغة الحالية"
                             },
                             onActivate = ::activateDhikr,
-                            sourceCountDescription = when {
-                                grouped -> "تُقال الأذكار الثلاثة معًا 33 مرة، ثم يُقال التهليل مرة واحدة فتتمّ المائة."
-                                entry.steps.isNotEmpty() -> "تُحسب الصيغ الأربع ذكرًا واحدًا: التسبيح 33، والتحميد 33، والتكبير 33، ثم التهليل مرة واحدة."
-                                entry.custom -> "العدد الافتراضي: " + latinNumber(entry.defaultCount)
-                                occurrence != null || (reminder != null && reminder.collection == null) -> "هدف التذكير: " + latinNumber(target) + ". يمكنك تغييره دون تعديل عدد التكرار الافتراضي للذكر."
-                                else -> "عدد التكرار الافتراضي: " + latinNumber(entry.defaultCount) + ". إذا لم يحدد المصدر عددًا، فهذا العدد يساعدك على العدّ ولا يقيّد تكرار الذكر."
-                            },
                             showExplanation = showExplanation, onToggleExplanation = { showExplanation = !showExplanation },
                             explanationRequester = explanationRequester,
                             onWordings = { wordings = true })
@@ -552,14 +542,13 @@ private fun DhikrPage(
     entry: DhikrEntry, sourceEntry: DhikrEntry, count: Int, complete: Boolean, skipped: Boolean, textSize: Int,
     scroll: ScrollState, scrollEnabled: Boolean = true, modifier: Modifier = Modifier,
     live: Boolean = false,
-    activateLabel: String? = null, onActivate: () -> Unit = {}, sourceCountDescription: String = "",
+    activateLabel: String? = null, onActivate: () -> Unit = {},
     showExplanation: Boolean = false, onToggleExplanation: () -> Unit = {},
     explanationRequester: BringIntoViewRequester? = null,
     onWordings: () -> Unit = {},
     grouped: Boolean = false, orderEnabled: Boolean = true, onTasbihOrder: (Boolean) -> Unit = {},
 ) {
     val p = LocalAdhkarPalette.current
-    // The compact citation stays beside the reading; the full source details are part of الشرح.
     val citations = remember(entry.custom, sourceEntry.reference) {
         if (entry.custom) sourceEntry.reference else dhikrCitations(sourceEntry.reference)
     }
@@ -645,10 +634,7 @@ private fun DhikrPage(
             textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         val hasNarration = sourceEntry.narration.isNotBlank()
         val hasExplanation = sourceEntry.explanation.isNotBlank()
-        val hasSources = sourceEntry.reference.isNotBlank() || sourceEntry.sourceNote.isNotBlank() ||
-            sourceEntry.sourceNotice.isNotBlank() || sourceEntry.sourceLinks.isNotEmpty() ||
-            sourceCountDescription.isNotBlank() || entry.custom
-        val hasDetails = hasNarration || hasExplanation || hasSources
+        val hasDetails = hasNarration || hasExplanation
         if (hasDetails || entry.variants.size > 1) {
             Spacer(Modifier.height(12.dp))
             // A chip that does not fit moves to the next line rather than squeezing its label.
@@ -656,17 +642,15 @@ private fun DhikrPage(
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (entry.variants.size > 1) ReaderToggleChip(R.drawable.ic_adhkar_list, "الصيغ الواردة",
                     "الصيغ", "adhkar_variants", live, onWordings)
-                if (hasDetails) ReaderToggleChip(R.drawable.ic_adhkar_info, "الشرح والمصادر",
-                    if (showExplanation) "إخفاء الشرح" else "الشرح", "adhkar_explanation_toggle", live, onToggleExplanation)
+                if (hasDetails) ReaderToggleChip(R.drawable.ic_adhkar_info,
+                    "الشرح", if (showExplanation) "إخفاء الشرح" else "الشرح", "adhkar_explanation_toggle", live, onToggleExplanation)
             }
             if (showExplanation && hasDetails) {
                 Spacer(Modifier.height(12.dp))
-                // Narration and meaning come first; provenance and counting details stay in the same card.
                 Surface(shape = RoundedCornerShape(18.dp), color = AdhkarSurface,
                     border = BorderStroke(1.dp, AdhkarBorder), modifier = Modifier.fillMaxWidth()
                         .then(explanationRequester?.let { Modifier.bringIntoViewRequester(it) } ?: Modifier)
                         // Reading the expanded details must not trigger the page-wide counter action.
-                        // Child source buttons still handle their own taps; scrolling/swiping can cancel a tap.
                         .pointerInput(Unit) { detectTapGestures(onTap = {}) }
                         .semantics(mergeDescendants = true) {}
                         .testTag("adhkar_explanation")) {
@@ -682,49 +666,11 @@ private fun DhikrPage(
                             DhikrExplanation(sourceEntry.id, sourceEntry.explanation, modifier = Modifier.fillMaxWidth(), color = p.forest,
                                 fontSize = 15.sp, lineHeight = 30.sp)
                         }
-                        if (hasSources) {
-                            if (hasNarration || hasExplanation) HorizontalDivider(
-                                Modifier.padding(vertical = 8.dp), color = AdhkarBorder)
-                            DhikrSourceDetails(sourceEntry, sourceCountDescription)
-                        }
                     }
                 }
             }
         }
         Spacer(Modifier.height(24.dp))
-    }
-}
-
-/** Full provenance and count context are revealed by the single الشرح control. */
-@Composable
-private fun DhikrSourceDetails(entry: DhikrEntry, countDescription: String) {
-    val p = LocalAdhkarPalette.current
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    Column(Modifier.fillMaxWidth().testTag("adhkar_source_details"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("المصدر وعدد التكرار", color = AdhkarHeading, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        if (entry.custom) Text("هذا ذكر أضفته بنفسك، ويُعرض نصّه كما كتبته.",
-            color = p.muted, fontSize = 14.sp, lineHeight = 26.sp)
-        if (entry.reference.isNotBlank()) Text(entry.reference,
-            color = AdhkarHeading, fontSize = 14.sp, lineHeight = 26.sp)
-        if (entry.sourceNotice.isNotBlank()) Text(entry.sourceNotice,
-            color = p.muted, fontSize = 14.sp, lineHeight = 26.sp)
-        if (entry.sourceNote.isNotBlank()) Text(entry.sourceNote,
-            color = p.muted, fontSize = 14.sp, lineHeight = 26.sp)
-        entry.sourceLinks.forEach { link ->
-            TextButton(onClick = {
-                runCatching { uriHandler.openUri(link.url) }.onFailure {
-                    Toast.makeText(context, "تعذّر فتح رابط المصدر.", Toast.LENGTH_SHORT).show()
-                }
-            }) {
-                Text(link.label, color = p.primary, fontSize = 14.sp, textAlign = TextAlign.Start)
-            }
-        }
-        if (countDescription.isNotBlank()) Text(countDescription,
-            color = p.muted, fontSize = 14.sp, lineHeight = 27.sp)
-        if (!entry.custom) Text("إصدار النص: " + bidiClock(entry.contentVersion) + " · " + entry.editorialNote,
-            color = p.muted, fontSize = 12.sp, lineHeight = 23.sp)
     }
 }
 

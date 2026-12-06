@@ -514,10 +514,10 @@ private const val RING_TRACK_ALPHA = 0.28f
  * The background: gold ink line art of a mosque with a Kairouan-style minaret, generated with OpenAI's
  * gpt-image-2.6-sunburst on 2026-11-15 and chosen by the owner (prompt in docs/adhan-at-prayer-time.md), 1024 × 1536.
  */
-private const val BACKGROUND_WIDTH_PER_HEIGHT = 1024f / 1536f
+internal const val BACKGROUND_WIDTH_PER_HEIGHT = 1024f / 1536f
 
 /** Where the drawing starts in the image (the minaret's finial), from the top. */
-private const val DRAWING_TOP_IN_IMAGE = 0.58f
+internal const val DRAWING_TOP_IN_IMAGE = 0.58f
 
 /** The image's top share that fades into the plain paper above it. */
 private const val SEAM_FADE_SHARE = 0.2f

@@ -116,16 +116,16 @@ private fun RemembranceReading(item: AdviceCard) {
     Text(item.title, color = AppStrongAccent, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.fillMaxWidth().semantics { heading(); liveRegion = LiveRegionMode.Polite })
     if (evidence.isEmpty()) AdviceCitation(item.source)
-    evidence.forEach { excerpt ->
+    evidence.forEach { source ->
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (excerpt.quran) {
-                MushafPassage(excerpt.text, QuranMushafText.plain(excerpt.text), 17.sp, 31.sp,
+            if (source.quran) {
+                MushafPassage(source.text, QuranMushafText.plain(source.text), 17.sp, 31.sp,
                     AppStrongAccent, Modifier.fillMaxWidth())
             } else {
-                Text(excerpt.text, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont,
+                Text(source.text, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont,
                     fontSize = 17.sp, lineHeight = 30.sp, color = TextDark)
             }
-            AdviceCitation(excerpt.citation)
+            AdviceCitation(source.citation)
         }
     }
 }

@@ -23,7 +23,7 @@ internal object ReportAdvice {
         addC337()
         addC361()
         addC385()
-        addC409()
+        addC410()
         addC433()
     }
 
@@ -166,7 +166,7 @@ internal object ReportAdvice {
         ))
         add(Remembrance(
             id = "A003", quran = false,
-            title = "صلِّ في وقتها",
+            title = "حافظ على الصلاة في وقتها",
             deed = "إذا خطّطت ليومك، فانظر متى تصلّي بين مواعيدك. فالصلاة في وقتها من أحبّ الأعمال إلى الله.",
             text = "الصلاة على وقتها.",
             reference = "صحيح البخاري، 527",
@@ -4999,20 +4999,7 @@ internal object ReportAdvice {
         ))
     }
 
-    private fun MutableList<Remembrance>.addC409() {
-        add(Remembrance(
-            id = "C409", quran = false,
-            title = "اشرح مظلمتك لمن يقدر على إنصافك",
-            deed = "إذا احتجت إلى من ينصفك، فاشرح له ما وقع بقدر ما يحتاج إلى معرفته. تستطيع أن تذكر الشخص المعنيّ حين يتوقّف ردّ حقّك على ذلك.",
-            text = "إن أبا سفيان رجل شحيح",
-            reference = "رياض الصالحين، 1535 · صحيح البخاري، 5364",
-            attribution = "من كلام هند وهي تستفتي النبي ﷺ",
-            sourceUrl = "https://riyadh.islamenc.com/ar/page/260",
-            sourceNote = "ذكرت هند شحّ زوجها لتسأل عن النفقة. عقد النووي الباب لصور منها التظلّم والاستفتاء، فيُقتصر على ما يخدم الغرض.",
-            sourceLinks = listOf(
-                DhikrSourceLink("صحيح البخاري، 5364", "https://sunnah.com/bukhari:5364"),
-            ),
-        ))
+    private fun MutableList<Remembrance>.addC410() {
         add(Remembrance(
             id = "C410", quran = false,
             title = "سلّم حين تغادر المجلس",

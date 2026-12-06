@@ -111,6 +111,9 @@ class DeathRemembranceNotificationTest {
             AdviceCard("bukhari_4686", "الله يُمهل الظالم، ولا يغفل عن ظلمه", "صحيح البخاري 4686"),
             AdviceCard("C413", "الصبر لا يعني كتمان الألم", "صحيح البخاري، ٥٦٦٦"),
             AdviceCard("C144", "خُذ بما يهديك إليه القرآن", "سورة الزمر، الآية 17 · رواية قالون"),
+            AdviceCard("C200", "آثِر غيرك، ولو كنتَ محتاجًا", "سورة الحشر، الآية ٩"),
+            AdviceCard("C242", "اجعل لغيرك نصيبًا ممّا تعلّمتَ من دينك", "صحيح البخاري ٣٤٦١"),
+            AdviceCard("C364", "كُن سببًا في وحدة المسلمين، لا في تفرّقهم", "سورة آل عمران، الآية ١٠٣"),
             AdviceCard("C212", "أحسِن إلى من أساء إليك", "سورة فصلت، الآية 33 · رواية قالون"),
             AdviceCard("tabarani_5941", "تذكّر الموت", "الطبراني 5941"),
             AdviceCard("C208", "تذكّر الموت", "جامع الترمذي، 2307"),
@@ -157,10 +160,10 @@ class DeathRemembranceNotificationTest {
     }
 
     @Test
-    fun titleExcerptAndCitationRemainReadableAtLargeTextSize() {
+    fun titleFullEvidenceAndCitationRemainReachableAtLargeTextSize() {
         RuntimeEnvironment.setFontScale(2f)
         val catalogue = AdviceCatalogue.get(ApplicationProvider.getApplicationContext<Context>())
-        for (id in listOf("C273", "T013", "T018")) {
+        for (id in listOf("C273", "T013", "T018", "T009", "T011")) {
             assertReadingOnCard(exactTap(id), requireNotNull(catalogue.forNotification(id)))
         }
     }
@@ -179,6 +182,7 @@ class DeathRemembranceNotificationTest {
                 compose.onNodeWithText(it.text).performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText(it.citation.adviceCitation()).performScrollTo().assertIsDisplayed()
             }
+            compose.onNodeWithText("إغلاق").assertIsDisplayed()
             if (item.id == "C141") compose.onNodeWithText("سورة البقرة، الآية 152").assertIsDisplayed()
             if (item.id == "C288") compose.onNodeWithText("صحيح البخاري 2227").assertIsDisplayed()
             DeathRemembranceTexts.forId(item.id)?.let { original ->

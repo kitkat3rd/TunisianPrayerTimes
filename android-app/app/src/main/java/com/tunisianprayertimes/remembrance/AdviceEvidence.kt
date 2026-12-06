@@ -7,7 +7,7 @@ import com.tunisianprayertimes.quran.QuranRepository
 
 internal data class AdviceEvidence(val text: String, val citation: String, val quran: Boolean)
 
-/** The checked links between editorial cards and their Arabic source excerpts. */
+/** The offline sources shown with editorial cards. */
 internal object AdviceEvidenceIndex {
     private data class Link(val kind: String, val value: String, val citation: String?)
     private var links: Map<String, List<Link>>? = null
@@ -28,14 +28,12 @@ internal object AdviceEvidenceIndex {
                 "passage" -> MushafPassages.verses(link.value)
                 "verses" -> verseRange(context, link.value)
                 "shared" -> DeathRemembranceTexts.forId(link.value)?.takeUnless { it.quran }?.text
-                "quote", "narrated" -> link.value
+                    ?.takeIf(String::isNotBlank)?.let { "«${it.trimEnd('.').removeSurrounding("«", "»")}»" }
+                "hadith" -> link.value
                 else -> error("Unknown advice evidence kind: ${link.kind}")
             }
-            text?.takeIf(String::isNotBlank)?.let { raw ->
-                // A narrated excerpt already marks the direct speech within it.
-                val excerpt = if (quran || link.kind == "narrated") raw
-                    else "«${raw.trimEnd('.').removeSurrounding("«", "»")}»"
-                AdviceEvidence(excerpt, link.citation ?: card.source, quran)
+            text?.takeIf(String::isNotBlank)?.let {
+                AdviceEvidence(it, link.citation ?: card.source, quran)
             }
         }
 
