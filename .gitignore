@@ -135,8 +135,33 @@ android-app/app/build/
 /test-data-local/
 
 # New files under the root scripts/ and docs/ stay local; files already committed there stay tracked.
-/scripts/
-/docs/
+/scripts/*
+!/scripts/device_checks/
+/scripts/device_checks/*
+!/scripts/device_checks/mosque_routes.py
+!/scripts/device_checks/mosque-qa.init.gradle
+!/scripts/device_checks/mosque-location-fixture/
+!/scripts/quran_tafsir/
+/scripts/quran_tafsir/*
+!/scripts/quran_tafsir/*.py
+!/scripts/quran_tafsir/tests/
+/scripts/quran_tafsir/tests/*
+!/scripts/quran_tafsir/tests/*.py
+!/scripts/quran-data/
+/scripts/quran-data/*
+!/scripts/quran-data/tafsir-stage.json
+!/scripts/quran-data/tafsir-catalog.json
+!/scripts/quran-data/tafsir-juzayy-reading-targets.json
+!/scripts/mushaf_text/
+/scripts/mushaf_text/*
+!/scripts/mushaf_text/mushaf_text.py
+!/scripts/mushaf_text/build_passages.py
+!/scripts/mushaf_text/advice_passages.tsv
+/docs/*
+!/docs/quran-tafsir-sources.md
+
+# Tafsir texts are generated from private inputs into the variant build directory.
+/android-app/app/src/*/assets/quran/tafsir/
 
 native_listing_page
 
