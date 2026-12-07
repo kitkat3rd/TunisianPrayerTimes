@@ -93,6 +93,7 @@ import kotlin.math.sign
     snackbar: SnackbarHostState,
     onRestartAfterPrayer: (() -> Unit)? = null,
     onTasbihOrder: (Boolean, Int) -> Unit = { _, _ -> },
+    onCloseMorningOrEvening: () -> Unit = onDismiss,
 ) {
     val p = LocalAdhkarPalette.current
     val entry = state.findDhikr(session.itemId) ?: return
@@ -528,7 +529,13 @@ import kotlin.math.sign
             onDismiss = { raisingGoal = false })
         if (closingCard && closing != null) DhikrClosingCard(closing,
             readingTitle = reminder?.let { reminderTitle(it, state) }?.ifBlank { null } ?: entry.title,
-            onDismiss = { closingCard = false })
+            onDismiss = { closingCard = false },
+            onClose = {
+                closingCard = false
+                if (session.category == DhikrCategory.MORNING || session.category == DhikrCategory.EVENING) {
+                    onCloseMorningOrEvening()
+                }
+            })
     }
 }
 

@@ -35,7 +35,7 @@ class SilenceReceiver : BroadcastReceiver() {
             "action" to action, "prayer" to occurrencePrayer, "day" to occurrenceDay?.toString(), "reason" to reason)
 
         when (action) {
-            SilenceScheduler.ACTION_MOSQUE_OBSERVE -> {
+            SilenceScheduler.ACTION_MOSQUE_OBSERVE, SilenceScheduler.ACTION_MOSQUE_OBSERVE_RETRY -> {
                 if (!PrefsManager.isEnabled(context) || !MosqueSilenceSettings.combined(context)) return ignore("mosque_mode_disabled")
                 val prayer = occurrencePrayer ?: return ignore("missing_prayer")
                 val day = occurrenceDay ?: return ignore("missing_prayer_day")
@@ -43,7 +43,16 @@ class SilenceReceiver : BroadcastReceiver() {
                 val now = SilenceScheduler.now()
                 if (SilenceScheduler.isDismissed(context, prayer, day)) return ignore("dismissed")
                 if (now >= w.start) return ignore("silence_window_already_started")
-                if (now.toEpochMilli() < MosquePeriods.earlyStart(w)) return ignore("before_observation_window")
+                val early = MosquePeriods.earlyStart(w)
+                val retry = action == SilenceScheduler.ACTION_MOSQUE_OBSERVE_RETRY
+                if (retry && scheduledAt != early) return ignore("observation_start_changed")
+                if (now.toEpochMilli() < early) {
+                    if (!retry && scheduledAt == early && early < w.start.toEpochMilli()) {
+                        SilenceScheduler.retryMosqueObservation(context, w)
+                        return
+                    }
+                    return ignore("before_observation_window")
+                }
                 val scope = MosquePeriods.from(listOf(w), now.toEpochMilli())
                 if (scope.observation == null) return ignore("outside_observation_window")
                 MosqueSilenceMonitor.reconcile(context, canStart = true) {

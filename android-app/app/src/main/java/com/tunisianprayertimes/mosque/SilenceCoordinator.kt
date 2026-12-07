@@ -280,9 +280,13 @@ object SilenceCoordinator {
     }
     fun switchMode(context: Context, mode: AutomaticSilenceMode): Boolean = synchronized(serial) {
         if (mode == AutomaticSilenceMode.TIME_AND_MOSQUE && !MosqueSilenceSettings.usesOwnedRules(context)) return@synchronized false
-        if (MosqueSilenceSettings.mode(context) == mode) return@synchronized true
-        releaseAuto(context)
-        MosqueSilenceSettings.saveMode(context, mode, backgroundUseExplained = mode == AutomaticSilenceMode.TIME_AND_MOSQUE)
+        val changed = MosqueSilenceSettings.mode(context) != mode
+        if (!changed && PrefsManager.isAutomaticSilenceRequested(context)) return@synchronized true
+        if (changed) releaseAuto(context)
+        // Selecting mosque detection again authorizes a fresh visit. Prayer skips and Android rule
+        // overrides have their own records. Clear the observation barrier before publishing the new mode.
+        if (mode == AutomaticSilenceMode.TIME_AND_MOSQUE && !AdaptiveMosqueMonitor.rearm(context)) return@synchronized false
+        !changed || MosqueSilenceSettings.saveMode(context, mode, backgroundUseExplained = mode == AutomaticSilenceMode.TIME_AND_MOSQUE)
     }
 
     /** System-protected broadcast; IDs must be one of the exact pre-journaled app-owned rules. */

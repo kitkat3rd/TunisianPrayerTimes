@@ -40,6 +40,17 @@ class QuranAutoStoreTest {
         assertFalse(effective.continueAfterSurah)
     }
 
+    @Test fun playbackButtonCyclesThroughAllModesIncludingPreviouslySavedRepeatSettings() {
+        val continuous = QuranAutoSettings()
+        val repeating = continuous.nextPlaybackMode()
+        assertTrue(repeating.repeatSurah)
+        val single = repeating.nextPlaybackMode()
+        assertFalse(single.repeatSurah)
+        assertFalse(single.continueQueue)
+        assertEquals(continuous, single.nextPlaybackMode())
+        assertEquals(single, QuranAutoSettings(repeatSurah = true, continueQueue = false).nextPlaybackMode())
+    }
+
     @Test fun savedQueueRetainsItsExactOrderAndIndex() {
         val items = listOf(QuranAutoBrowse.Selection("hosary-qaloun", 67), QuranAutoBrowse.Selection("ayoub-qaloun", 1))
         val queue = QuranAutoQueue(items, 1, QuranAutoSource.Favorites)

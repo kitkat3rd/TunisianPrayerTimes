@@ -11,11 +11,13 @@ import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.SilenceModeController
 import com.tunisianprayertimes.SilenceReceiver
 import com.tunisianprayertimes.SilenceScheduler
+import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import com.tunisianprayertimes.mosque.presence.PresenceState
 import com.tunisianprayertimes.mosque.presence.GeoPoint
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import com.tunisianprayertimes.silence.SilenceWindow
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +34,75 @@ import org.robolectric.annotation.Config
 @Config(sdk = [30], application = Application::class, shadows = [AvailablePlayServices::class],
     instrumentedPackages = ["com.google.android.gms.common"])
 class MosqueGraceContinuityTest : MosqueGraceFixture() {
+    @Test fun earlyDhuhrWakeAndModeSwitchRecoverBeforePrayerStarts() {
+        PrefsManager.setConfig(context, Prayer.DHUHR, PrayerSilenceConfig(delayMinutes = 5, endOffsetMinutes = 30))
+        window = requireNotNull(SilenceScheduler.windowOf(context, Prayer.DHUHR, LocalDate.of(2026, 6, 1)))
+        val early = MosquePeriods.earlyStart(window)
+        wall = Instant.ofEpochMilli(early - 78_312)
+        SilenceScheduler.scheduleAll(context)
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
+        fun alarm(action: String, time: Long) = alarms.scheduledAlarms.single {
+            shadowOf(it.operation).savedIntent.action == action && it.triggerAtTime == time
+        }
+        fun deliver(intent: Intent) = SilenceReceiver().onReceive(context, Intent(intent))
+        val observe = alarm(SilenceScheduler.ACTION_MOSQUE_OBSERVE, early)
+        deliver(shadowOf(observe.operation).savedIntent)
+        assertNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertFalse(requested())
+        val retryAction = SilenceScheduler.ACTION_MOSQUE_OBSERVE_RETRY
+        val retry = alarm(retryAction, early)
+        assertEquals(early, requireNotNull(retry.alarmClockInfo).triggerTime)
+        val retryIntent = Intent(shadowOf(retry.operation).savedIntent)
+
+        // Even a second early delivery cannot recursively schedule another alarm.
+        context.getSystemService(AlarmManager::class.java).cancel(requireNotNull(retry.operation))
+        deliver(retryIntent)
+        assertFalse(alarms.scheduledAlarms.any { shadowOf(it.operation).savedIntent.action == retryAction })
+        assertNull(AdaptiveMosqueMonitor.reconcile(context))
+
+        deliver(shadowOf(observe.operation).savedIntent)
+        wall = Instant.ofEpochMilli(early + 1)
+        SilenceScheduler.scheduleAll(context)
+        deliver(shadowOf(alarm(retryAction, early).operation).savedIntent)
+        val firstVisit = requireNotNull(AdaptiveMosqueMonitor.reconcile(context)).token
+        assertTrue(SilenceCoordinator.switchMode(context, AutomaticSilenceMode.TIME_ONLY))
+        assertTrue(SilenceCoordinator.switchMode(context, AutomaticSilenceMode.TIME_AND_MOSQUE))
+        MosqueSilenceMonitor.reconcile(context, canStart = true)
+        token = requireNotNull(AdaptiveMosqueMonitor.reconcile(context)).token
+        assertTrue(token != firstVisit)
+        assertNull(MosqueSilenceMonitor.plan(context, firstVisit))
+
+        val start = window.start.toEpochMilli()
+        val startOffset = Duration.between(window.end, window.start).seconds
+        at(startOffset)
+        deliver(shadowOf(alarm("com.tunisianprayertimes.ACTION_SILENCE", start).operation).savedIntent)
+        fix(startOffset + 1, inside = false)
+        assertFalse(requested())
+        fix(startOffset + 5)
+        assertTrue(requested())
+    }
+
+    @Test fun switchingMosqueDetectionBackOnHonorsAnExplicitPrayerSkip() {
+        begin(Prayer.DHUHR)
+        MosqueSilenceMonitor.skip(context, setOf(MosquePrayerActions.key(window)))
+        assertTrue(SilenceCoordinator.switchMode(context, AutomaticSilenceMode.TIME_ONLY))
+        assertTrue(SilenceCoordinator.switchMode(context, AutomaticSilenceMode.TIME_AND_MOSQUE))
+        MosqueSilenceMonitor.reconcile(context, canStart = true)
+        assertTrue(SilenceScheduler.isDismissed(context, window.prayer, window.prayerDay))
+        assertNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertFalse(requested())
+    }
+
+    @Test fun enablingTheMasterSwitchRestartsTheAlreadySelectedMosqueMethod() {
+        begin(Prayer.DHUHR)
+        PrefsManager.setEnabled(context, false)
+        assertNull(plan())
+        assertTrue(PrefsManager.activateConfiguredSilence(context, AutomaticSilenceMode.TIME_AND_MOSQUE, firstRun = false))
+        val fresh = requireNotNull(AdaptiveMosqueMonitor.reconcile(context, canStart = true))
+        assertTrue(token != fresh.token)
+        assertFalse(requested())
+    }
+
     @Test fun changingAnotherSavedAreaKeepsTheVisitorAndInvalidatesTheOldProvider() {
         begin()
         confirm()

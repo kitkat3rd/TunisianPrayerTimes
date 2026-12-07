@@ -227,10 +227,13 @@ internal fun QuranSearchSheet(
         collapse.hiddenPx = 0f
         scope.launch { search.listState.scrollToItem(0) }
     }
-    // A long list is narrowed by chapter; the most hit chapters come first.
-    val chapters = remember(search.results) {
+    // Keep the 12 chapters with the most matches, displayed in mushaf order.
+    val chapters = remember(search.results, catalog) {
+        val surahNumbers = catalog.surahs.associate { it.name to it.number }
         search.results.groupingBy { it.surahName }.eachCount().entries
-            .sortedWith(compareBy({ -it.value }, { it.key })).take(12)
+            .sortedWith(compareBy({ -it.value }, { it.key }))
+            .take(12)
+            .sortedBy { surahNumbers.getValue(it.key) }
     }
     AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
         Column(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp)) {

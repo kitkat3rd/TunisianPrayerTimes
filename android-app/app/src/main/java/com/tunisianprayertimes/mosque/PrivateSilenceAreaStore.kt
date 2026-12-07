@@ -2,6 +2,7 @@ package com.tunisianprayertimes.mosque
 
 import android.content.Context
 import android.util.AtomicFile
+import androidx.annotation.VisibleForTesting
 import com.tunisianprayertimes.mosque.presence.GeoPoint
 import com.tunisianprayertimes.mosque.presence.SilenceArea
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
@@ -17,6 +18,8 @@ data class SilenceAreaRead(val areas: List<SavedSilenceArea>, val available: Boo
 object PrivateSilenceAreaStore {
     private const val MAX_AREAS = 80
     private const val MAX_FILE_BYTES = 2_000_000
+    // Ignore the old user preference on read. Device fixtures can still request stronger evidence explicitly.
+    private const val TEST_STRONGER_EVIDENCE = "testRequireStrongerEvidence"
     internal const val MAX_VERTICES = 256
     internal const val MAX_RINGS_OR_PARTS = 16
     private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "mosque-silence-areas.json"))
@@ -42,7 +45,7 @@ object PrivateSilenceAreaStore {
                     val name = item.getString("name").trim()
                     require(name.isNotEmpty() && name.length <= 100)
                     SavedSilenceArea(name, SilenceArea(id, item.getLong("revision"), shapes, item.optBoolean("enabled", false),
-                        item.optBoolean("requireStrongerEvidence", false)), item.optString("catalogueBase").takeIf { it.isNotBlank() })
+                        item.optBoolean(TEST_STRONGER_EVIDENCE, false)), item.optString("catalogueBase").takeIf { it.isNotBlank() })
                 }.getOrElse { rejected++; null }
             }
             SilenceAreaRead(areas, true, rejected)
@@ -91,6 +94,7 @@ object PrivateSilenceAreaStore {
         }
     }
 
+    @VisibleForTesting(otherwise = VisibleForTesting.NONE)
     fun setStricter(context: Context, id: String, stricter: Boolean) {
         mutate(context) { all -> all.map { if (it.geometry.id == id) it.copy(geometry = it.geometry.copy(
             requireStrongerEvidence = stricter, revision = it.geometry.revision + 1)) else it } }
@@ -111,7 +115,7 @@ object PrivateSilenceAreaStore {
         val json = JSONObject().put("version", 1).put("areas", JSONArray().apply {
             areas.forEach { saved -> put(JSONObject().put("id", saved.geometry.id).put("name", saved.name)
                 .put("revision", saved.geometry.revision).put("enabled", saved.geometry.enabled)
-                .put("requireStrongerEvidence", saved.geometry.requireStrongerEvidence)
+                .put(TEST_STRONGER_EVIDENCE, true.takeIf { saved.geometry.requireStrongerEvidence })
                 .put("catalogueBase", saved.catalogueBase).put("polygons", polygonsJson(saved.geometry.polygons))) }
         })
         atomicWrite(file(context), json.toString())

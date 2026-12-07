@@ -69,11 +69,12 @@ class QuranPageOverlayScrollTest {
             Box(Modifier.fillMaxSize()) {
                 QuranPageImage(
                     page = QuranPage(1, assetPath, emptyList()), active = true, pagesReady = true,
-                    highlightRects = emptyList(), foundRects = emptyList(), hifzRects = emptyList(), selectedRects = emptyList(),
+                    marks = QuranPageMarks(
+                        hiddenRects = if (eraserOn.value) listOf(QuranHighlightRect(0f, 0f, 1f, 1f)) else emptyList(),
+                    ),
                     keepVisible = emptyList(), scrollBehindOverlay = overlayOpen.value,
                     bottomInsetPx = { if (overlayOpen.value) 400 else 0 },
                     verseAt = { _, y -> tappedY = y; null }, rectsOf = { emptyList() },
-                    hiddenRects = if (eraserOn.value) listOf(QuranHighlightRect(0f, 0f, 1f, 1f)) else emptyList(),
                     erasing = eraserOn.value, lineAt = { _, _ -> QuranHighlightRect(0f, 0f, 1f, 1f) },
                     onTafsirPage = onTafsirPage,
                     onErased = { erased = true },

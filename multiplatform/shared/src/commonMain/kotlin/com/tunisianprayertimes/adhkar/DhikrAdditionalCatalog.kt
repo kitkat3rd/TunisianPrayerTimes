@@ -38,7 +38,7 @@ internal object DhikrAdditionalCatalog {
         ),
         DhikrEntry(
             id = "bika_asbahna",
-            title = "الافتقار إلى الله في الحياة والموت (صباحًا)",
+            title = "الافتقار إلى الله في الحياة والموت",
             text = "اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وَإِلَيْكَ النُّشُورُ.",
             reference = BIKA_REFERENCE,
             defaultCount = 1,

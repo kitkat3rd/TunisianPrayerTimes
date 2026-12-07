@@ -37,6 +37,7 @@ object SilenceScheduler {
     private const val ACTION_SILENCE = "com.tunisianprayertimes.ACTION_SILENCE"
     private const val ACTION_UNSILENCE = "com.tunisianprayertimes.ACTION_UNSILENCE"
     internal const val ACTION_MOSQUE_OBSERVE = "com.tunisianprayertimes.ACTION_MOSQUE_OBSERVE"
+    internal const val ACTION_MOSQUE_OBSERVE_RETRY = "com.tunisianprayertimes.ACTION_MOSQUE_OBSERVE_RETRY"
     private const val ACTION_DELEGATION_CHECK = "com.tunisianprayertimes.ACTION_DELEGATION_CHECK"
     private const val ACTION_RESCHEDULE = "com.tunisianprayertimes.ACTION_RESCHEDULE"
     internal const val EXTRA_PRAYER = "extra_prayer"
@@ -253,8 +254,11 @@ object SilenceScheduler {
                     } else {
                         recordUnarmed(context, ACTION_MOSQUE_OBSERVE, window.prayer, window.prayerDay, early)
                     }
-                } else cancelPrayerAlarm(context, ACTION_MOSQUE_OBSERVE, window.prayer, window.prayerDay)
-            } else cancelPrayerAlarm(context, ACTION_MOSQUE_OBSERVE, window.prayer, window.prayerDay)
+                } else if (nowMillis >= start || early >= start) {
+                    cancelMosqueObservation(context, window.prayer, window.prayerDay)
+                }
+                // While early observation is due, a refresh must leave its pending wake available.
+            } else cancelMosqueObservation(context, window.prayer, window.prayerDay)
             scheduleDelegationCheckIfNeeded(context, nowMillis, window)
             if (nowMillis in start until end) {
                 currentlyInSilenceWindow = true
@@ -318,7 +322,7 @@ object SilenceScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         for (prayer in Prayer.entries) {
             for (slot in 0 until DAY_SLOTS) {
-                for (action in listOf(ACTION_SILENCE, ACTION_UNSILENCE, ACTION_DELEGATION_CHECK, ACTION_MOSQUE_OBSERVE)) cancelCode(context, action, requestCode(action, prayer, slot))
+                for (action in listOf(ACTION_SILENCE, ACTION_UNSILENCE, ACTION_DELEGATION_CHECK, ACTION_MOSQUE_OBSERVE, ACTION_MOSQUE_OBSERVE_RETRY)) cancelCode(context, action, requestCode(action, prayer, slot))
             }
         }
         cancelLegacyAlarms(context)
@@ -339,6 +343,17 @@ object SilenceScheduler {
         }
         (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
             .cancel(createReschedulePendingIntent(context, LEGACY_POST_FINAL_WINDOW_RESCHEDULE_REQUEST_CODE))
+    }
+
+    internal fun retryMosqueObservation(context: Context, window: SilenceWindow) {
+        // Some devices batch the idle wake before the requested boundary. Use the same alarm-clock
+        // delivery as the prayer start for one retry. A normal schedule refresh has a separate identity.
+        try {
+            scheduleExactAlarm(context, MosquePeriods.earlyStart(window), ACTION_MOSQUE_OBSERVE_RETRY,
+                window.prayer, window.prayerDay)
+        } catch (error: SecurityException) {
+            Log.w(TAG, "Exact alarm access changed while scheduling the mosque observation retry", error)
+        }
     }
 
     private fun scheduleExactAlarm(context: Context, triggerAtMillis: Long, action: String, prayer: Prayer, day: LocalDate) {
@@ -402,8 +417,13 @@ object SilenceScheduler {
     private fun cancelPrayerAlarms(context: Context, prayer: Prayer, day: LocalDate) {
         cancelPrayerAlarm(context, ACTION_SILENCE, prayer, day)
         cancelPrayerAlarm(context, ACTION_UNSILENCE, prayer, day)
-        cancelPrayerAlarm(context, ACTION_MOSQUE_OBSERVE, prayer, day)
+        cancelMosqueObservation(context, prayer, day)
         cancelPrayerAlarm(context, ACTION_DELEGATION_CHECK, prayer, day)
+    }
+
+    private fun cancelMosqueObservation(context: Context, prayer: Prayer, day: LocalDate) {
+        cancelPrayerAlarm(context, ACTION_MOSQUE_OBSERVE, prayer, day)
+        cancelPrayerAlarm(context, ACTION_MOSQUE_OBSERVE_RETRY, prayer, day)
     }
 
     private fun cancelPrayerAlarm(context: Context, action: String, prayer: Prayer, day: LocalDate) =
@@ -424,6 +444,7 @@ object SilenceScheduler {
         ACTION_SILENCE -> SLOT_CODE_BASE + (prayer.ordinal * 2) * DAY_SLOTS + slot
         ACTION_UNSILENCE -> SLOT_CODE_BASE + (prayer.ordinal * 2 + 1) * DAY_SLOTS + slot
         ACTION_MOSQUE_OBSERVE -> 82_000 + prayer.ordinal * DAY_SLOTS + slot
+        ACTION_MOSQUE_OBSERVE_RETRY -> 82_100 + prayer.ordinal * DAY_SLOTS + slot
         ACTION_DELEGATION_CHECK -> DELEGATION_CHECK_REQUEST_CODE_BASE + prayer.ordinal * DAY_SLOTS + slot
         else -> error("no request code for $action")
     }

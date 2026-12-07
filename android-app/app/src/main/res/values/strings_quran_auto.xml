@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="quran_auto_now_playing">%1$s · %2$s</string>
+    <string name="quran_auto_mode_queue">تشغيل متواصل. اضغط لتكرار السورة</string>
+    <string name="quran_auto_mode_repeat">تكرار السورة. اضغط للتوقّف بعد السورة</string>
+    <string name="quran_auto_mode_single">التوقّف بعد السورة. اضغط للتشغيل المتواصل</string>
     <string name="quran_auto_download_required">حين يكون ذلك آمنًا، نزّل تلاوة السورة على الهاتف، ثم أعد المحاولة.</string>
     <string name="quran_auto_search_no_match">لم نعثر على التلاوة المطلوبة. جرّب اسم السورة أو رقمها واسم القارئ.</string>
     <string name="quran_auto_search_failed">تعذّر البحث عن التلاوة. أعد المحاولة.</string>

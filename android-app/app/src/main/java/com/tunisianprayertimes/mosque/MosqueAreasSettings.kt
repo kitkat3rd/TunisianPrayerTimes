@@ -37,14 +37,12 @@ import com.tunisianprayertimes.ui.PrayerSilencePalette
 @Composable
 internal fun MosqueAreasSettings(
     areas: SilenceAreaRead,
-    combined: Boolean,
     hasDraft: Boolean,
     onAdd: () -> Unit,
     onResumeDraft: () -> Unit,
     onEdit: (SavedSilenceArea) -> Unit,
     onDelete: (SavedSilenceArea) -> Unit,
     onEnabledChange: (SavedSilenceArea, Boolean) -> Unit,
-    onStrictChange: (SavedSilenceArea, Boolean) -> Unit,
     onExport: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -103,14 +101,6 @@ internal fun MosqueAreasSettings(
                         checked = area.geometry.enabled,
                         onCheckedChange = { onEnabledChange(area, it) },
                     )
-                    if (combined) {
-                        PrayerSettingsDivider()
-                        PrayerSettingsSwitch(
-                            title = stringResource(R.string.mosque_adaptive_strict),
-                            checked = area.geometry.requireStrongerEvidence,
-                            onCheckedChange = { onStrictChange(area, it) },
-                        )
-                    }
                     CatalogueUpdateAction(area)
                     PrayerSettingsDivider()
                     Row(

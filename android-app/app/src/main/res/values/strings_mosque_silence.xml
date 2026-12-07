@@ -151,7 +151,6 @@
     <string name="mosque_release_pending">لم يتأكد إيقاف وضع الإسكات في الهاتف. راجع إعدادات عدم الإزعاج؛ سيعيد التطبيق محاولة سحب إسكاتِه عند توفر الوصول.</string>
     <string name="mosque_adaptive_early">يتحقق التطبيق من موقعك قبل بدء فترة الإسكات.</string>
     <string name="mosque_adaptive_fallback">الإسكات حسب الجدول لأن الموقع غير متاح.</string>
-    <string name="mosque_adaptive_strict">الإسكات بعد تأكيد التوقّف داخل المسجد</string>
     <string name="mosque_adaptive_skip">تخطّي %1$s</string>
     <string name="mosque_adaptive_manual">إسكات يدوي حتى نهاية %1$s</string>
     <string name="mosque_adaptive_undo">التراجع عن الإسكات اليدوي لهذه الصلاة</string>

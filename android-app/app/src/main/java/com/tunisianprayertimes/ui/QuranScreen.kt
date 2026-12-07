@@ -2525,9 +2525,8 @@ private fun QuranReader(
     // «حجم الخط» closes with Back before anything under it: its bar is drawn over the review's card.
     BackHandler(enabled = sizing, onBack = ::closeTextSizer)
 
-    CompositionLocalProvider(LocalQuranExposure provides { exposed ->
-        noteReviewExposure(exposed)
-    }) {
+    val exposure = LocalQuranExposure provides { exposed -> noteReviewExposure(exposed) }
+    CompositionLocalProvider(exposure) {
     Box(
         Modifier.fillMaxSize().pointerInput(Unit) {
             // Any touch keeps the screen awake for a while; nothing is consumed here.
@@ -2795,33 +2794,35 @@ private fun QuranReader(
                         settled = index == pager.settledPage,
                         onScreen = onScreen,
                         pagesReady = pagesReady,
-                        highlightRects = highlights?.rectangles(number, playback.surah, recitedAyah).orEmpty(),
-                        foundRects = if (highlights != null && found != null) found.verses.flatMap { highlights.rectangles(number, it.surah, it.ayah) } else emptyList(),
-                        hiddenRects = highlights?.covers(number, hidden.flatMap { highlights.rectangles(number, it.surah, it.ayah) }).orEmpty(),
-                        numberHoles = numberHoles,
-                        // The verse asked, covered in the points' colour: the card asks what comes after the verse before
-                        // it, and the square after its question stands for this cover.
-                        askedRects = if (reviewVerse != null && reviewHere && reviewCovered) {
-                            // A passage, all its verses on this page.
-                            highlights?.covers(number, reviewPoint?.span.orEmpty().flatMap { highlights.rectangles(number, it.surah, it.ayah) }).orEmpty()
-                        } else emptyList(),
-                        hifzRects = if (reviewVerse != null && reviewHere) {
-                            // Shown, in the points' colour.
-                            if (reviewCovered) emptyList() else reviewPoint?.span.orEmpty().flatMap { highlights?.rectangles(number, it.surah, it.ayah).orEmpty() }
-                        } else if (reviewActive) {
-                            // No other point is marked while the review goes: the ones to come are covered.
-                            emptyList()
-                        } else if (hifzSettings.markers && highlights != null && catalog != null && pointsByVerse.isNotEmpty()) {
-                            // Hidden while the verse is recited, found or selected: one tint at a time.
-                            val recited = playback.surah?.let { s -> recitedAyah?.let { QuranVerseReference(s, it) } }
-                            // Points still to hold: a held one keeps its checks, not its mark.
-                            catalog.versesOnPage(number).filter { v ->
-                                v.ayah > 0 && pointsByVerse[v.reference]?.any { !it.mastered } == true && v.reference != recited &&
-                                    v.reference != selection && found?.verses?.contains(v.reference) != true &&
-                                    passageStart?.let { p -> v.surah == p.surah && v.ayah in p.ayah..(passageLast ?: p.ayah) } != true
-                            }.flatMap { highlights.rectangles(number, it.surah, it.ayah) }
-                        } else emptyList(),
-                        selectedRects = selected,
+                        marks = QuranPageMarks(
+                            highlightRects = highlights?.rectangles(number, playback.surah, recitedAyah).orEmpty(),
+                            foundRects = if (highlights != null && found != null) found.verses.flatMap { highlights.rectangles(number, it.surah, it.ayah) } else emptyList(),
+                            hiddenRects = highlights?.covers(number, hidden.flatMap { highlights.rectangles(number, it.surah, it.ayah) }).orEmpty(),
+                            numberHoles = numberHoles,
+                            // The verse asked, covered in the points' colour: the card asks what comes after the verse before
+                            // it, and the square after its question stands for this cover.
+                            askedRects = if (reviewVerse != null && reviewHere && reviewCovered) {
+                                // A passage, all its verses on this page.
+                                highlights?.covers(number, reviewPoint?.span.orEmpty().flatMap { highlights.rectangles(number, it.surah, it.ayah) }).orEmpty()
+                            } else emptyList(),
+                            hifzRects = if (reviewVerse != null && reviewHere) {
+                                // Shown, in the points' colour.
+                                if (reviewCovered) emptyList() else reviewPoint?.span.orEmpty().flatMap { highlights?.rectangles(number, it.surah, it.ayah).orEmpty() }
+                            } else if (reviewActive) {
+                                // No other point is marked while the review goes: the ones to come are covered.
+                                emptyList()
+                            } else if (hifzSettings.markers && highlights != null && catalog != null && pointsByVerse.isNotEmpty()) {
+                                // Hidden while the verse is recited, found or selected: one tint at a time.
+                                val recited = playback.surah?.let { s -> recitedAyah?.let { QuranVerseReference(s, it) } }
+                                // Points still to hold: a held one keeps its checks, not its mark.
+                                catalog.versesOnPage(number).filter { v ->
+                                    v.ayah > 0 && pointsByVerse[v.reference]?.any { !it.mastered } == true && v.reference != recited &&
+                                        v.reference != selection && found?.verses?.contains(v.reference) != true &&
+                                        passageStart?.let { p -> v.surah == p.surah && v.ayah in p.ayah..(passageLast ?: p.ayah) } != true
+                                }.flatMap { highlights.rectangles(number, it.surah, it.ayah) }
+                            } else emptyList(),
+                            selectedRects = selected,
+                        ),
                         fillWidth = pageFillsWidth,
                         scrollBehindOverlay = reviewOnPage || sizing,
                         textScale = textScale,
@@ -3344,7 +3345,10 @@ private fun QuranReader(
             )
         }
     }
+    }
 
+    // Compose the page and its sheets in separate lambdas to keep D8's register use down.
+    CompositionLocalProvider(exposure) {
     if (tafsir.pickerPage > 0 && catalog != null && tafsir.offered && !reviewMode && !reviewActive && panel == null) {
         QuranTafsirVersePicker(
             verses = catalog.versesOnPage(tafsir.pickerPage).map { it.reference }.filter { it.ayah > 0 || it.surah == 1 },
@@ -4475,6 +4479,22 @@ private fun rememberQuranPageRows(
     return QuranPageRows(wanted, if (!wanted) null else vectorRows)
 }
 
+/** Verse highlights and review covers in the page's coordinate space. */
+internal data class QuranPageMarks(
+    val highlightRects: List<QuranHighlightRect> = emptyList(),
+    /** The verses a search result found; where the page fills the width, scrolled to once a visit. */
+    val foundRects: List<QuranHighlightRect> = emptyList(),
+    /** Verses with a hifz point: a light violet tint and a dashed outline. */
+    val hifzRects: List<QuranHighlightRect> = emptyList(),
+    /** «مراجعة»: verses covered by an opaque colour, with their numbers visible through [numberHoles]. */
+    val hiddenRects: List<QuranHighlightRect> = emptyList(),
+    /** «مراجعة»: where each verse's number shows through the cover; a tap on one opens that verse. */
+    val numberHoles: Map<QuranVerseReference, QuranHighlightRect> = emptyMap(),
+    /** The day's review: the verse asked, among [hiddenRects], covered in the points' colour with their dashed outline. */
+    val askedRects: List<QuranHighlightRect> = emptyList(),
+    val selectedRects: List<QuranHighlightRect> = emptyList(),
+)
+
 @Composable
 internal fun QuranPageImage(
     page: QuranPage,
@@ -4488,21 +4508,7 @@ internal fun QuranPageImage(
     onScreen: Boolean = true,
     /** False while the pages are still to be downloaded; the page decodes again once they arrive. */
     pagesReady: Boolean,
-    highlightRects: List<QuranHighlightRect>,
-    /** The verses a search result found; where the page fills the width, scrolled to once a visit. */
-    foundRects: List<QuranHighlightRect>,
-    /** Verses with a hifz point: a light violet tint and a dashed outline. */
-    hifzRects: List<QuranHighlightRect>,
-    /**
-     * «مراجعة»: verses covered by an opaque colour, with their numbers left visible through [numberHoles].
-     * The finger erases the cover line by line: see [erasing].
-     */
-    hiddenRects: List<QuranHighlightRect> = emptyList(),
-    /** «مراجعة»: where each verse's number shows through the cover; a tap on one opens that verse. */
-    numberHoles: Map<QuranVerseReference, QuranHighlightRect> = emptyMap(),
-    /** The day's review: the verse asked, among [hiddenRects], covered in the points' colour with their dashed outline. */
-    askedRects: List<QuranHighlightRect> = emptyList(),
-    selectedRects: List<QuranHighlightRect>,
+    marks: QuranPageMarks,
     /**
      * The page fills the width of the view and scrolls up and down in it, from its top: see [quranPageFillsWidth].
      * Otherwise it is fitted whole.
@@ -4534,7 +4540,7 @@ internal fun QuranPageImage(
     restAtTop: Boolean = false,
     /**
      * Where the page fills the width: the verse recited, scrolled to the top of the view when it is out of it, once
-     * each time it changes. [keepVisible] comes first, and [foundRects] after.
+     * each time it changes. [keepVisible] comes first, and [QuranPageMarks.foundRects] after.
      */
     bringIntoView: List<QuranHighlightRect> = emptyList(),
     /** Changes when the same [bringIntoView] is asked for again; read by the rows (large text). */
@@ -4627,8 +4633,8 @@ internal fun QuranPageImage(
         currentVersesUnder(piece).firstOrNull { it in currentEraserLocked }?.also { currentOnEraserLocked(it) }
     val currentOnSwipePages by rememberUpdatedState(onSwipePages)
     val currentOnRead by rememberUpdatedState(onRead)
-    val currentNumberHoles by rememberUpdatedState(numberHoles)
-    val currentHiddenRects by rememberUpdatedState(hiddenRects)
+    val currentNumberHoles by rememberUpdatedState(marks.numberHoles)
+    val currentHiddenRects by rememberUpdatedState(marks.hiddenRects)
     val currentVerseAt by rememberUpdatedState(verseAt)
     val currentHeadingAt by rememberUpdatedState(headingAt)
     val currentOnHeading by rememberUpdatedState(onHeading)
@@ -4842,7 +4848,7 @@ internal fun QuranPageImage(
     val target = when {
         chosen -> keepVisible
         following -> bringIntoView
-        fillWidth -> foundRects
+        fillWidth -> marks.foundRects
         else -> emptyList()
     }
     /** The verse recited and the verse found last scrolled to on this visit to the page. */
@@ -5019,10 +5025,10 @@ internal fun QuranPageImage(
             active = active,
             settled = settled,
             magnification = textScale,
-            highlightRects = highlightRects,
-            foundRects = foundRects,
-            hifzRects = hifzRects,
-            selectedRects = selectedRects,
+            highlightRects = marks.highlightRects,
+            foundRects = marks.foundRects,
+            hifzRects = marks.hifzRects,
+            selectedRects = marks.selectedRects,
             // Kept in view as long as asked, clear of what covers the foot; brought into view once each time it changes
             // (the verse recited while followed, a surah's heading just opened); the verse found once a visit (the rows
             // read foundRects for that), as the page filling the width does.
@@ -5031,8 +5037,8 @@ internal fun QuranPageImage(
             bringKey = bringKey,
             topInsetPx = topInsetPx,
             bottomInsetPx = bottomInsetPx,
-            hiddenRects = hiddenRects,
-            askedRects = askedRects,
+            hiddenRects = marks.hiddenRects,
+            askedRects = marks.askedRects,
             erasing = erasing,
             onErased = { currentOnErased(it) },
             eraserLocked = currentEraserLocked,
@@ -5268,9 +5274,9 @@ internal fun QuranPageImage(
                         )
                     }
                     // «مراجعة»: the cover, and the page painted back over it where the finger erased it.
-                    if (hiddenRects.isNotEmpty()) {
+                    if (marks.hiddenRects.isNotEmpty()) {
                         val holes = Path().apply {
-                            numberHoles.values.forEach { rect ->
+                            marks.numberHoles.values.forEach { rect ->
                                 addOval(androidx.compose.ui.geometry.Rect(
                                     origin + Offset(rect.left * imageWidth, rect.top * imageHeight),
                                     Size((rect.right - rect.left) * imageWidth, (rect.bottom - rect.top) * imageHeight),
@@ -5280,11 +5286,11 @@ internal fun QuranPageImage(
                         // Each rectangle filled through a clip, which snaps to whole pixels as the erased pieces do: a
                         // smoothed edge would leave a faint line of cover along the top or bottom of a piece.
                         clipPath(holes, ClipOp.Difference) {
-                            hiddenRects.forEach { rect ->
+                            marks.hiddenRects.forEach { rect ->
                                 clipRect(
                                     origin.x + rect.left * imageWidth, origin.y + rect.top * imageHeight,
                                     origin.x + rect.right * imageWidth, origin.y + rect.bottom * imageHeight,
-                                ) { drawRect(if (rect in askedRects) QuranAskedMask else QuranReviewMask) }
+                                ) { drawRect(if (rect in marks.askedRects) QuranAskedMask else QuranReviewMask) }
                             }
                         }
                         // The page where QuranFontCanvas draws it, rounded as it rounds, so that it lines up to the pixel.
@@ -5322,7 +5328,7 @@ internal fun QuranPageImage(
                         }
                         erasingUnder?.let { uncover(it, 1f) }
                         // The verse asked: its cover outlined by a fine solid line, a cover, not a selection.
-                        askedRects.forEach { rect ->
+                        marks.askedRects.forEach { rect ->
                             drawRoundRect(
                                 QuranHifzViolet.copy(alpha = 0.8f), origin + Offset(rect.left * imageWidth, rect.top * imageHeight),
                                 Size((rect.right - rect.left) * imageWidth, (rect.bottom - rect.top) * imageHeight), CornerRadius(3.dp.toPx()),
@@ -5333,7 +5339,7 @@ internal fun QuranPageImage(
                     // Only the found, recited and pressed verses are coloured; the rest of the page stays white.
                     // A point's marker is a shape as well as a colour: a light tint and a line under each of its lines,
                     // as a reader underlines, never a frame that reads as a selection. A pressed verse shows only as pressed.
-                    hifzRects.filterNot { it in pressedRects }.forEach { rect ->
+                    marks.hifzRects.filterNot { it in pressedRects }.forEach { rect ->
                         val topLeft = origin + Offset(rect.left * imageWidth, rect.top * imageHeight)
                         val box = Size((rect.right - rect.left) * imageWidth, (rect.bottom - rect.top) * imageHeight)
                         drawRoundRect(QuranHifzViolet.copy(alpha = 0.16f), topLeft, box, CornerRadius(3.dp.toPx()), blendMode = BlendMode.Multiply)
@@ -5342,9 +5348,9 @@ internal fun QuranPageImage(
                         val y = topLeft.y + box.height - stroke / 2f
                         drawLine(QuranHifzViolet, Offset(topLeft.x + inset, y), Offset(topLeft.x + box.width - inset, y), stroke, cap = StrokeCap.Round)
                     }
-                    tint(foundRects, QuranFoundColor)
-                    tint(highlightRects, Color(0x5266BB6A))
-                    tint((selectedRects + pressedRects).distinct(), Color(0x5200695C))
+                    tint(marks.foundRects, QuranFoundColor)
+                    tint(marks.highlightRects, Color(0x5266BB6A))
+                    tint((marks.selectedRects + pressedRects).distinct(), Color(0x5200695C))
                 }
             }
             failed -> QuranPageFailed(onRetry = { attempt++ })

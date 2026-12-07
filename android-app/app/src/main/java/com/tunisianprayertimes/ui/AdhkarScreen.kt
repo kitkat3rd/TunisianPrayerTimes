@@ -508,6 +508,12 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
                     DhikrReader(activity, state, session, now, onDismiss = {
                         readerId = null; readerReminderSource = null
                     },
+                        onCloseMorningOrEvening = {
+                            readerId = null
+                            readerReminderSource = null
+                            showReminders = false
+                            page = "today"
+                        },
                         reminder = readerReminder,
                         onCount = { delta -> mutate({ repo.count(id, delta) }) },
                         onMove = { direction -> mutate({ repo.move(id, direction) }) },

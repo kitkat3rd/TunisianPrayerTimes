@@ -221,6 +221,9 @@ internal object AdaptiveMosqueMonitor {
             state.getLong("blocked_silence_start", -1) == periods.silence?.start
     }
 
+    fun rearm(c: Context): Boolean =
+        prefs(c).edit().remove("adaptive_blocked_start").remove("blocked_silence_start").commit()
+
     fun reconcile(c: Context, canStart: Boolean = false, deliberate: Boolean = false, burst: Boolean = false,
         transition: Int? = null, evidenceFix: PresenceFix? = null, evidenceSession: Long? = null,
         recoverUnavailable: Boolean = false): MosqueObservationPlan? {
@@ -274,7 +277,7 @@ internal object AdaptiveMosqueMonitor {
             else SilenceCoordinator.set(c, SilenceOwner.MOSQUE, false)
             return null
         }
-        if (deliberate && canStart) prefs(c).edit().remove("adaptive_blocked_start").remove("blocked_silence_start").commit()
+        if (deliberate && canStart) rearm(c)
         val enabledAreas = requireNotNull(savedAreas).areas.filter { it.geometry.enabled }
         val areas = enabledAreas.map { it.geometry }
         var r = current

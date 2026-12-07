@@ -340,6 +340,8 @@ private fun MosqueSettingsScreen(
                         return@launch
                     }
                     activationCommitted = true
+                    if (chosen == AutomaticSilenceMode.TIME_AND_MOSQUE)
+                        MosqueSilenceMonitor.reconcile(context, canStart = true)
                     if (!wasRequested) AnalyticsTracker.autoSilenceStateChanged(context, true)
                 }
                 if (ownsCurrentChoice(chosen)) schedulingActivation = true else onBack()
@@ -407,7 +409,11 @@ private fun MosqueSettingsScreen(
         }
         if (SilenceCoordinator.switchMode(context, option)) {
             mode = option
-            reschedule(start = mosque)
+            // Use this visible selection while it can start observation, even if the screen locks
+            // before the asynchronous timetable refresh finishes.
+            if (mosque && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                MosqueSilenceMonitor.reconcile(context, canStart = true)
+            reschedule()
         } else {
             Toast.makeText(context, R.string.mosque_save_failed, Toast.LENGTH_LONG).show()
         }
@@ -593,7 +599,7 @@ private fun MosqueSettingsScreen(
                         }
                     }
                     MosqueSettingsPage.Areas -> MosqueAreasSettings(
-                        areas = areas, combined = combined,
+                        areas = areas,
                         hasDraft = remember(refresh) { PrivateSilenceAreaStore.readDraft(context) != null },
                         onAdd = { openEditor(AreaDraft(null, "", "")) },
                         onResumeDraft = { editor = PrivateSilenceAreaStore.readDraft(context) },
@@ -606,11 +612,6 @@ private fun MosqueSettingsScreen(
                             runCatching { PrivateSilenceAreaStore.setEnabled(context, area.geometry.id, value) }
                                 .onFailure { Toast.makeText(context, R.string.mosque_save_failed, Toast.LENGTH_LONG).show() }
                             refresh++
-                        },
-                        onStrictChange = { area, value ->
-                            runCatching { PrivateSilenceAreaStore.setStricter(context, area.geometry.id, value) }
-                                .onSuccess { reschedule(start = true) }
-                                .onFailure { Toast.makeText(context, R.string.mosque_save_failed, Toast.LENGTH_LONG).show() }
                         },
                         onExport = { exportPreview = PrivateSilenceAreaStore.exportGeoJson(context) },
                     )

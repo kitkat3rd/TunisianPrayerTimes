@@ -95,6 +95,30 @@ class QuranAutoSessionTest {
         } finally { lifecycle.destroy() }
     }
 
+    @Test fun connectingTheCarGroupsTheTrackIdentityAndPublishesOnlyListeningActions() {
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "ayoub-qaloun").commit()
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            val session = mediaSession(service)
+            await { playbackState(session)?.state == PlaybackState.STATE_PAUSED }
+            val metadata = captureMetadata(session)
+            QuranAudioController.publish(QuranAudioController.state.value.copy(ayah = 2))
+            val binder = service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder
+            binder.attachCar()
+            assertEquals("سورة الملك · أيوب الركباوي", metadata.get().description.title.toString())
+            assertEquals(com.tunisianprayertimes.quran.quranAyah(2), metadata.get().description.subtitle.toString())
+            assertEquals("quran_auto_cover", metadata.get().description.iconUri?.lastPathSegment)
+            assertEquals(listOf("AUTO_FAVORITE", "AUTO_PLAYBACK_MODE"),
+                playbackState(session)!!.customActions.map { it.action.substringAfterLast('.') })
+            assertTrue(playbackState(session)!!.actions and PlaybackState.ACTION_REWIND != 0L)
+            binder.detachCar()
+            assertEquals("أيوب الركباوي", metadata.get().description.subtitle.toString())
+            assertEquals("ic_quran_auto_artwork", metadata.get().description.iconUri?.lastPathSegment)
+        } finally { lifecycle.destroy() }
+    }
+
     @Test fun unavailableCarSelectionPreservesTheSuccessfulPlaceAndOffersResume() {
         val saved = context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE)
         saved.edit().putInt(QuranPlaybackService.EXTRA_SURAH, 67)

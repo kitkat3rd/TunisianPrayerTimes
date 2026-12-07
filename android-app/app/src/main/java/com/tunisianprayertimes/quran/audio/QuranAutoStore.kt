@@ -17,6 +17,12 @@ internal data class QuranAutoPlace(
 /** Car preferences never change the reader's practice settings or Hifz records. */
 internal data class QuranAutoSettings(val repeatSurah: Boolean = false, val continueQueue: Boolean = true) {
     fun listening() = QuranListening(surahTimes = if (repeatSurah) 0 else 1, continueAfterSurah = continueQueue)
+
+    fun nextPlaybackMode() = when {
+        repeatSurah -> QuranAutoSettings(continueQueue = false)
+        continueQueue -> QuranAutoSettings(repeatSurah = true)
+        else -> QuranAutoSettings()
+    }
 }
 
 internal enum class QuranAutoSource(val id: String) {

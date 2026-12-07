@@ -204,6 +204,7 @@ import com.tunisianprayertimes.mosque.MosqueSettingsActivity
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.mosque.AdaptiveMosqueMonitor
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
+import com.tunisianprayertimes.mosque.MosqueSilenceMonitor
 import com.tunisianprayertimes.mosque.SilenceOwner
 import com.tunisianprayertimes.SilenceAlarmComputer
 import com.tunisianprayertimes.SilenceMode
@@ -768,6 +769,7 @@ fun MainScreen(
                     return@launch
                 }
                 if (!PrefsManager.activateConfiguredSilence(context, mode, firstRun = false)) return@launch
+                if (mode == AutomaticSilenceMode.TIME_AND_MOSQUE) MosqueSilenceMonitor.reconcile(context, canStart = true)
             } else {
                 PrefsManager.setEnabled(context, false)
             }

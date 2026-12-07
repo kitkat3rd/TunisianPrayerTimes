@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -45,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -459,12 +461,21 @@ private fun AdhanVolumeSlider(volume: Float, onVolumeChange: (Float) -> Unit, mo
 
 @Composable
 internal fun AdhanStopButton(onStop: () -> Unit) {
-    TextButton(onClick = onStop, colors = ButtonDefaults.textButtonColors(contentColor = Ink)) {
-        Text(stringResource(R.string.adhan_notification_stop), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    IconButton(
+        onClick = onStop,
+        modifier = Modifier.sizeIn(minWidth = ADHAN_STOP_TOUCH_SIZE, minHeight = ADHAN_STOP_TOUCH_SIZE),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_stop),
+            contentDescription = stringResource(R.string.adhan_notification_stop),
+            modifier = Modifier.size(32.dp),
+            tint = Ink,
+        )
     }
 }
 
 internal val ADHAN_VOLUME_TOUCH_SIZE = 48.dp
+internal val ADHAN_STOP_TOUCH_SIZE = 48.dp
 
 /** Before the adhan: the seconds inside a hairline gold ring that empties with them. */
 @Composable

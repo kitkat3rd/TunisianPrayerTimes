@@ -70,7 +70,7 @@ class AdhanPlaybackControlsTest {
         follow.assertIsDisplayed().performClick()
         follow.assertDoesNotExist()
         current.assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.adhan_notification_stop)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.adhan_notification_stop)).assertIsDisplayed()
     }
 
     @Test
@@ -97,7 +97,7 @@ class AdhanPlaybackControlsTest {
 
     @Test
     @Config(qualifiers = "ar-rTN-w320dp-h800dp-mdpi")
-    fun theArabicScreenRaisesVolumeToTheRightAndKeepsStopBelowTheSlider() {
+    fun theNarrowArabicScreenKeepsVolumeBesideTheTranscriptAndStopBelowIt() {
         compose.mainClock.autoAdvance = false
         val volume = mutableFloatStateOf(1f)
         var stopped = false
@@ -115,19 +115,24 @@ class AdhanPlaybackControlsTest {
         }
         compose.mainClock.advanceTimeByFrame()
         val slider = compose.onNodeWithContentDescription("مستوى صوت الأذان").assertIsDisplayed()
-        val stop = compose.onNodeWithText("إيقاف").assertIsDisplayed()
+        val stop = compose.onNodeWithContentDescription("إيقاف").assertIsDisplayed()
         val sliderBounds = slider.fetchSemanticsNode().boundsInRoot
-        assertTrue(sliderBounds.width > sliderBounds.height)
-        assertTrue(stop.fetchSemanticsNode().boundsInRoot.top >= sliderBounds.bottom)
+        val stopBounds = stop.fetchSemanticsNode().boundsInRoot
+        val transcriptBounds = compose.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue(sliderBounds.height > sliderBounds.width)
+        assertTrue(sliderBounds.right <= transcriptBounds.left)
+        assertTrue(sliderBounds.top >= transcriptBounds.top && sliderBounds.bottom <= transcriptBounds.bottom)
+        assertEquals(sliderBounds.center.x, stopBounds.center.x, 0.01f)
+        assertTrue(stopBounds.top >= sliderBounds.bottom && stopBounds.bottom <= transcriptBounds.bottom)
         slider.performTouchInput { click(center) }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         assertTrue("Volume after tapping the middle: ${volume.floatValue}", volume.floatValue in 0.4f..0.6f)
-        slider.performTouchInput { swipe(center, center.copy(x = width * 0.75f)) }
+        slider.performTouchInput { swipe(center, center.copy(y = height * 0.25f)) }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
-        assertTrue("Volume after dragging right: ${volume.floatValue}", volume.floatValue in 0.6f..0.9f)
-        slider.performTouchInput { swipe(center.copy(x = width * 0.75f), centerLeft) }
+        assertTrue("Volume after dragging up: ${volume.floatValue}", volume.floatValue in 0.6f..0.9f)
+        slider.performTouchInput { swipe(center.copy(y = height * 0.25f), bottomCenter) }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         assertEquals(0f, volume.floatValue, 0f)
@@ -139,7 +144,7 @@ class AdhanPlaybackControlsTest {
     }
 
     @Test
-    fun theVerticalSliderRaisesVolumeUpwardAndSitsToTheLeftOfStopInArabic() {
+    fun theVerticalSliderRaisesVolumeUpwardAndSitsAboveStopInArabic() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         compose.mainClock.autoAdvance = false
         val volume = mutableFloatStateOf(0.5f)
@@ -158,12 +163,12 @@ class AdhanPlaybackControlsTest {
         }
         compose.mainClock.advanceTimeByFrame()
         val slider = compose.onNodeWithContentDescription(context.getString(R.string.adhan_playback_volume)).assertIsDisplayed()
-        val stop = compose.onNodeWithText(context.getString(R.string.adhan_notification_stop)).assertIsDisplayed()
+        val stop = compose.onNodeWithContentDescription(context.getString(R.string.adhan_notification_stop)).assertIsDisplayed()
         val sliderBounds = slider.fetchSemanticsNode().boundsInRoot
         val stopBounds = stop.fetchSemanticsNode().boundsInRoot
         assertTrue(sliderBounds.height > sliderBounds.width)
         assertEquals(48f, sliderBounds.width, 0.01f)
-        assertTrue(sliderBounds.right < stopBounds.center.x)
+        assertEquals(sliderBounds.center.x, stopBounds.center.x, 0.01f)
         assertTrue(sliderBounds.bottom <= stopBounds.top)
 
         slider.performTouchInput { swipe(center, topCenter) }

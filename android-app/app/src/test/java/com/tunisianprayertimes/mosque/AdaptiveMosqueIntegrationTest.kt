@@ -114,12 +114,21 @@ class AdaptiveMosqueIntegrationTest {
         SilenceScheduler.scheduleAllInternal(c, simulatedTime)
         val previousAlarm = earlyAlarms().minBy { it.triggerAtTime }
         val previousIntent = Intent(shadowOf(previousAlarm.operation).savedIntent)
+        SilenceScheduler.clock = { Instant.ofEpochMilli(previousAlarm.triggerAtTime - 78_000) }
+        SilenceReceiver().onReceive(c, previousIntent)
+        val alarms = shadowOf(c.getSystemService(AlarmManager::class.java))
+        fun retries() = alarms.scheduledAlarms.filter {
+            shadowOf(it.operation).savedIntent.action == SilenceScheduler.ACTION_MOSQUE_OBSERVE_RETRY
+        }
+        val retryIntent = Intent(shadowOf(retries().single().operation).savedIntent)
 
         assertTrue(MosqueSilenceSettings.saveMode(c, AutomaticSilenceMode.TIME_ONLY))
         SilenceScheduler.scheduleAllInternal(c, simulatedTime)
         assertTrue(earlyAlarms().isEmpty())
+        assertTrue(retries().isEmpty())
         SilenceScheduler.clock = { Instant.ofEpochMilli(previousAlarm.triggerAtTime) }
         SilenceReceiver().onReceive(c, previousIntent)
+        SilenceReceiver().onReceive(c, retryIntent)
         assertFalse(MosqueSilenceMonitor.canObserve(c))
         assertFalse(SilenceCoordinator.requested(c, SilenceOwner.MOSQUE))
     }
