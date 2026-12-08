@@ -279,12 +279,18 @@ object DeathReminder {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val endOfDay = moment.day.plusDays(1).atStartOfDay(zone(context)).toInstant()
-        val citation = item.source.adviceCitation()
+        val hadith = AdviceEvidenceIndex.notificationHadith(context, item)
+        val body = hadith?.excerpt ?: item.source.adviceCitation()
+        // The system owns the layout. Use a conservative budget so larger text gets the key passage first.
+        val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
+        val expandedBody = hadith?.report?.takeIf { report ->
+            report.count { it.category != CharCategory.NON_SPACING_MARK } <= 160 / fontScale
+        } ?: body
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setNotificationAppearance(context, R.drawable.ic_adhkar_leaf)
             .setContentTitle(item.title)
-            .setContentText(citation)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(citation))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedBody))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

@@ -51,8 +51,9 @@ internal object QuranAutoStore {
     fun preferredReciter(context: Context): String? = prefs(context).getString("preferred_reciter", null)
         ?.takeIf { id -> QuranAudioController.reciters.any { it.id == id } }
 
-    fun selectReciter(context: Context, reciterId: String) {
-        prefs(context).edit().putString("preferred_reciter", reciterId).apply()
+    /** Null forgets the choice: lists then follow the last listening. */
+    fun selectReciter(context: Context, reciterId: String?) {
+        prefs(context).edit().apply { if (reciterId == null) remove("preferred_reciter") else putString("preferred_reciter", reciterId) }.apply()
         refreshChoices()
     }
 

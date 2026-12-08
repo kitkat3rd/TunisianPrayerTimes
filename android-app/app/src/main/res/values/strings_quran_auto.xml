@@ -2,13 +2,9 @@
 <resources>
     <string name="quran_auto_replay_title">أعد الاستماع إلى سورة %1$s</string>
     <string name="quran_auto_next_title">استمع إلى سورة %1$s</string>
-    <string name="quran_auto_change_voice">اختيار القارئ</string>
-    <string name="quran_auto_browse_voice">اعرض القارئ التالي</string>
-    <string name="quran_auto_confirm_voice">اختر %1$s</string>
-    <string name="quran_auto_choice_position">%1$s · %2$d من %3$d</string>
-    <string name="quran_auto_selected_voice">القارئ المحدّد</string>
-    <string name="quran_auto_voice_future">للسور التالية · هذه التلاوة غير منزّلة</string>
-    <string name="quran_auto_from_start">من بداية السورة</string>
+    <string name="quran_auto_next_reciter">استمع بصوت %1$s</string>
+    <string name="quran_auto_change_reciter">تغيير القارئ</string>
+    <string name="quran_auto_no_other_reciter">لا توجد تلاوة أخرى لهذه السورة على الهاتف</string>
     <string name="quran_auto_mode_queue">تشغيل متواصل. اضغط لتكرار السورة</string>
     <string name="quran_auto_mode_repeat">تكرار السورة. اضغط للتوقّف بعد السورة</string>
     <string name="quran_auto_mode_single">التوقّف بعد السورة. اضغط للتشغيل المتواصل</string>
@@ -27,7 +23,7 @@
     <string name="quran_auto_confirm_download">تحتاج تأكيد التنزيل على الهاتف</string>
     <string name="quran_auto_no_downloads">لا توجد تلاوات جاهزة على الهاتف. حين يكون ذلك آمنًا، افتح المصحف على الهاتف ونزّل التلاوات التي تريدها.</string>
     <string name="quran_auto_no_favorites">لم تختر سورًا للمفضلة بعد. يمكنك إضافتها من شاشة التشغيل.</string>
-    <string name="quran_auto_unavailable_surah">تلاوة سورة %1$s تحتاج تنزيلًا. بقي موضع استماعك السابق محفوظًا. نزّلها على الهاتف حين يكون ذلك آمنًا.</string>
+    <string name="quran_auto_unavailable_surah">تلاوة سورة %1$s بصوت %2$s تحتاج تنزيلًا. بقي موضع استماعك السابق محفوظًا. نزّلها على الهاتف حين يكون ذلك آمنًا.</string>
     <string name="quran_auto_resume_previous">تابع الاستماع السابق</string>
     <string name="quran_auto_rewind">ارجع عشر ثوانٍ</string>
     <string name="quran_auto_favorite_add">أضف السورة إلى المفضلة</string>
@@ -62,7 +58,7 @@
     <string name="quran_auto_review_retry">أعد المحاولة</string>
     <string name="quran_auto_review_dismiss">إخفاء التنبيه</string>
     <string name="quran_auto_review_result">نتيجة المراجعة</string>
-    <string name="quran_auto_review_question_hint">تذكّر أولًا، ثم اضغط 🔊 لسماع الجواب</string>
+    <string name="quran_auto_review_question_hint">تذكّر ثم اسمع الجواب</string>
     <string name="quran_auto_review_assessment_hint">قبل سماع الجواب: ✓ دون مساعدة · ≈ بتردّد · × نسيت</string>
     <string name="quran_auto_review_assisted_hint">≈ تذكّرتها بمساعدة · × لم أتذكّرها</string>
     <string name="quran_auto_review_training_hint">استمع وكرّر، ثم انتقل إلى السؤال التالي</string>

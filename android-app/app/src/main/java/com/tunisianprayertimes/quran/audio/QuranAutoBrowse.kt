@@ -4,6 +4,7 @@ package com.tunisianprayertimes.quran.audio
 
 import android.content.ContentResolver
 import android.content.Context
+import android.media.MediaMetadata
 import android.net.Uri
 import android.os.Bundle
 import android.support.v4.media.MediaBrowserCompat.MediaItem
@@ -17,28 +18,12 @@ import java.util.Locale
 
 /** Stable browsing IDs. Queue context is explicit, so Next follows the list the driver chose. */
 internal object QuranAutoBrowse {
+    private val cover = R.drawable.quran_auto_lit_pages
     const val ROOT_ID = "quran/root"
     const val HOME_PARENT_ID = "quran/home"
     const val FAVORITES_PARENT_ID = "quran/favorites"
     const val RESUME_PLAY_ID = "quran/resume/play"
     const val DOWNLOAD_STATUS = "android.media.extra.DOWNLOAD_STATUS"
-    const val VOICES_ID = "quran/voices"
-    // androidx.car.app.mediaextensions.MetadataExtras, also understood by legacy media browsers.
-    const val SUBTITLE_LINK = "androidx.car.app.mediaextensions.KEY_SUBTITLE_LINK_MEDIA_ID"
-    private const val CHANGE_VOICE = "quran/change-voice/"
-    fun voicesFolder(context: Context) = browsable(context, VOICES_ID,
-        context.getString(R.string.quran_auto_change_voice), "", R.drawable.ic_quran_headphones)
-    data class VoiceChoice(val target: Selection, val fromStart: Boolean, val futureOnly: Boolean = false)
-    data class VoiceOption(val choice: VoiceChoice, val name: String, val detail: String, val selected: Boolean)
-
-    fun voiceChoice(id: String): VoiceChoice? {
-        if (!id.startsWith(CHANGE_VOICE)) return null
-        val choice = id.removePrefix(CHANGE_VOICE)
-        val fromStart = choice.startsWith("start/")
-        val futureOnly = choice.startsWith("future/")
-        val selection = selectionFromMedia(choice.removePrefix("start/").removePrefix("future/")) ?: return null
-        return VoiceChoice(selection, fromStart, futureOnly)
-    }
     private val SurahId = Regex("^quran/reciter/([a-z0-9-]+)/surah/([1-9][0-9]{0,2})$")
     private val ListId = Regex("^quran/list/(downloaded|favorites|recent)/([a-z0-9-]+)/surah/([1-9][0-9]{0,2})$")
 
@@ -63,8 +48,9 @@ internal object QuranAutoBrowse {
 
     fun selectionFromMedia(mediaId: String): Selection? = request(mediaId)?.selection
 
+    /** The recording heard in ordinary listening, also while it loads: the car's buttons stay put through a switch. */
     fun listeningSelection(state: QuranPlaybackState): Selection? = state.surah
-        ?.takeIf { state.playlist == null && !state.loading && !state.notDownloaded && state.error == null }
+        ?.takeIf { state.playlist == null && !state.notDownloaded && state.error == null }
         ?.let { Selection(state.reciterId, it) }
 
     fun rootItems(context: Context): List<MediaItem> = listOf(
@@ -89,39 +75,10 @@ internal object QuranAutoBrowse {
                 val verse = place.ayah ?: library.track(place.selection)?.ayahAt(place.positionMs)
                 val position = verse?.let { "الآية $it" } ?: duration(place.positionMs)
                 add(playable(context, RESUME_PLAY_ID, context.getString(label, library.name(destination)),
-                    if (complete) reciter else "$reciter · $position"))
+                    if (complete) reciter else "$reciter · $position", icon = quranAutoSurahTile(destination.surah)))
             }
         }
         addAll(catalogueItems(context, library, library.surahs))
-    }
-
-    fun voices(context: Context, library: QuranAutoLibrary): List<MediaItem> {
-        val place = library.resume ?: return emptyList()
-        val surah = place.selection.surah
-        return QuranAudioController.reciters.map { reciter ->
-            val option = voiceOption(context, library, place, reciter)
-            val mode = when {
-                option.choice.futureOnly -> "future/"
-                option.choice.fromStart -> "start/"
-                else -> ""
-            }
-            val id = CHANGE_VOICE + mode + surahMediaId(reciter.id, surah)
-            MediaItem(description(context, id, option.name, option.detail, null,
-                if (option.selected) R.drawable.ic_quran_auto_selected_voice else R.drawable.ic_quran_headphones), MediaItem.FLAG_PLAYABLE)
-        }
-    }
-
-    fun voiceOption(context: Context, library: QuranAutoLibrary, place: QuranAutoPlace, reciter: QuranReciter): VoiceOption {
-        val target = place.selection.copy(reciterId = reciter.id)
-        val selected = reciter.id == (library.preferredReciter ?: place.selection.reciterId)
-        val fromStart = target != place.selection && target in library.ready && library.switchPosition(place, target) == null
-        val detail = when {
-            target !in library.ready -> context.getString(R.string.quran_auto_voice_future)
-            selected -> context.getString(R.string.quran_auto_selected_voice)
-            fromStart -> context.getString(R.string.quran_auto_from_start)
-            else -> ""
-        }
-        return VoiceOption(VoiceChoice(target, fromStart, target !in library.ready), reciter.name, detail, selected)
     }
 
     fun searchItems(context: Context, library: QuranAutoLibrary, query: String): List<MediaItem> {
@@ -170,18 +127,17 @@ internal object QuranAutoBrowse {
             track?.durationMs?.let(::duration),
         ).joinToString(" · ")
         val extras = Bundle().apply {
-            putString(SUBTITLE_LINK, VOICES_ID)
             putLong(DOWNLOAD_STATUS, if (ready) 2L else if (pack?.active == true) 1L else 0L)
         }
-        return playable(context, mediaId(selection, source), title, subtitle, extras)
+        return playable(context, mediaId(selection, source), title, subtitle, extras, quranAutoSurahTile(selection.surah))
     }
 
     private fun browsable(context: Context, id: String, title: String, subtitle: String, icon: Int) =
         MediaItem(description(context, id, title, subtitle, null, icon), MediaItem.FLAG_BROWSABLE)
-    fun playable(context: Context, id: String, title: String, subtitle: String, extras: Bundle? = null) =
-        MediaItem(description(context, id, title, subtitle, extras), MediaItem.FLAG_PLAYABLE)
+    fun playable(context: Context, id: String, title: String, subtitle: String, extras: Bundle? = null, icon: Int = cover) =
+        MediaItem(description(context, id, title, subtitle, extras, icon), MediaItem.FLAG_PLAYABLE)
 
-    private fun description(context: Context, id: String, title: String, subtitle: String, extras: Bundle?, icon: Int = R.drawable.ic_quran_auto_artwork) =
+    private fun description(context: Context, id: String, title: String, subtitle: String, extras: Bundle?, icon: Int) =
         MediaDescriptionCompat.Builder().setMediaId(id).setTitle(title).setSubtitle(subtitle).setExtras(extras)
             .setIconUri(iconUri(context, icon)).build()
 
@@ -191,8 +147,21 @@ internal object QuranAutoBrowse {
             else String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
     }
 
-    fun iconUri(context: Context, resource: Int = R.drawable.ic_quran_auto_artwork): Uri {
+    fun iconUri(context: Context, resource: Int = cover): Uri {
         return Uri.Builder().scheme(ContentResolver.SCHEME_ANDROID_RESOURCE).authority(context.packageName)
             .appendPath(context.resources.getResourceTypeName(resource)).appendPath(context.resources.getResourceEntryName(resource)).build()
     }
+}
+
+/** Auto chooses different artwork fields for its full player and compact dashboard card. */
+internal fun MediaMetadata.Builder.setQuranPresentation(
+    context: Context, title: String, subtitle: String?, inCar: Boolean,
+): MediaMetadata.Builder {
+    val artwork = QuranAutoBrowse.iconUri(context).toString()
+    // Isolate Arabic within the host's layout so the subtitle aligns with the title.
+    val displaySubtitle = if (inCar && !subtitle.isNullOrEmpty()) "\u2068$subtitle\u2069" else subtitle
+    return putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
+        .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, displaySubtitle)
+        .putString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, artwork)
+        .putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, artwork)
 }

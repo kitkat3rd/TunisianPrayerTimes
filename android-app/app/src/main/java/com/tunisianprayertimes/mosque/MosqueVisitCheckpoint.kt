@@ -16,6 +16,7 @@ internal data class MosqueVisitCheckpoint(
     val cutoff: Long,
     val continuationEnd: Long,
     val recheckUntil: Long? = null,
+    val interrupted: Boolean = false,
 ) {
     fun matches(area: SilenceArea): Boolean = area.enabled && area.id == areaId && area.revision == areaRevision
 
@@ -24,7 +25,7 @@ internal data class MosqueVisitCheckpoint(
         if (boot < 0) return false
         val record = JSONObject().put("boot", boot).put("area", areaId).put("revision", areaRevision)
             .put("windows", JSONArray(windows)).put("supportedAt", supportedAt).put("cutoff", cutoff)
-            .put("continuationEnd", continuationEnd)
+            .put("continuationEnd", continuationEnd).put("interrupted", interrupted)
         recheckUntil?.let { record.put("recheckUntil", it) }
         return prefs(context).edit().putString(KEY, record.toString()).commit()
     }
@@ -50,7 +51,7 @@ internal data class MosqueVisitCheckpoint(
                 MosqueVisitCheckpoint(record.getString("area"), record.getLong("revision"),
                     (0 until windows.length()).map(windows::getString).toSet(), record.getLong("supportedAt"),
                     record.getLong("cutoff"), record.getLong("continuationEnd"),
-                    record.optLong("recheckUntil", -1).takeIf { it >= 0 })
+                    record.optLong("recheckUntil", -1).takeIf { it >= 0 }, record.optBoolean("interrupted"))
             }.getOrNull()
         }
 

@@ -43,29 +43,18 @@ class QuranAutoInstrumentedTest {
         assertTrue(favorites.all { it.isPlayable && QuranAutoBrowse.request(it.mediaId!!)!!.source.id == "favorites" })
     }
 
-    @Test fun namedReciterSwitchKeepsAyahAndPausedOrPlayingState() = withBrowser { browser ->
+    @Test fun reciterButtonKeepsAyahAndPausedOrPlayingState() = withBrowser { browser ->
         val library = QuranAutoLibrary.load(context)
         val voices = library.ready.filter { it.surah == 1 }
         org.junit.Assume.assumeTrue("Two offline voices for Al-Fatihah required", voices.size >= 2)
         val first = voices[0]
-        val second = voices[1]
+        val second = library.otherReciters(first).first()
+        val third = library.otherReciters(second).first()
         val controller = MediaController(context, browser.sessionToken)
         val controls = controller.transportControls
-        fun choose(target: QuranAutoBrowse.Selection) {
-            controls.sendCustomAction(QuranPlaybackService.ACTION_CHOOSE_VOICE, null)
-            await { controller.playbackState?.customActions?.any { it.action == QuranPlaybackService.ACTION_CONFIRM_VOICE } == true }
-            val name = QuranAudioController.reciter(target.reciterId).name
-            repeat(QuranAudioController.reciters.size) {
-                if (controller.metadata?.description?.title == name) {
-                    controls.sendCustomAction(QuranPlaybackService.ACTION_CONFIRM_VOICE, null)
-                    return
-                }
-                val old = controller.metadata?.description?.title
-                controls.sendCustomAction(QuranPlaybackService.ACTION_BROWSE_VOICE, null)
-                await { controller.metadata?.description?.title != old }
-            }
-            error("Missing reciter $name")
-        }
+        // The car's own choice of reciter comes back after the test; meanwhile only the press can make one.
+        val chosenBefore = QuranAutoStore.preferredReciter(context)
+        QuranAutoStore.selectReciter(context, null)
         try {
             controls.playFromMediaId(QuranAutoBrowse.surahMediaId(first.reciterId, 1), null)
             await { QuranAudioController.state.value.let { it.reciterId == first.reciterId && it.playing && !it.loading } }
@@ -73,24 +62,45 @@ class QuranAutoInstrumentedTest {
             await { !QuranAudioController.state.value.playing }
             controls.seekTo(library.track(first)!!.startOf(3)!! + 300L)
             await { QuranAudioController.state.value.ayah == 3 }
-            val savedVoice = QuranAutoStore.preferredReciter(context)
-            controls.sendCustomAction(QuranPlaybackService.ACTION_CHOOSE_VOICE, null)
-            await { controller.playbackState?.customActions?.any { it.action == QuranPlaybackService.ACTION_CANCEL_VOICE } == true }
-            controls.sendCustomAction(QuranPlaybackService.ACTION_BROWSE_VOICE, null)
-            controls.sendCustomAction(QuranPlaybackService.ACTION_CANCEL_VOICE, null)
-            await { controller.playbackState?.customActions?.any { it.action == QuranPlaybackService.ACTION_CHOOSE_VOICE } == true }
-            assertEquals(first.reciterId, QuranAudioController.state.value.reciterId)
-            assertEquals(savedVoice, QuranAutoStore.preferredReciter(context))
-            choose(second)
+            controls.sendCustomAction(QuranPlaybackService.ACTION_NEXT_RECITER, null)
             await { QuranAudioController.state.value.let { it.reciterId == second.reciterId && it.ayah == 3 && !it.loading } }
             assertFalse(QuranAudioController.state.value.playing)
             assertEquals(second.reciterId, QuranAutoStore.preferredReciter(context))
             assertTrue(kotlin.math.abs(QuranAudioController.state.value.positionMs - library.track(second)!!.startOf(3)!!) < 500L)
             controls.play()
             await { QuranAudioController.state.value.playing }
-            choose(first)
+            controls.sendCustomAction(QuranPlaybackService.ACTION_NEXT_RECITER, null)
+            await { QuranAudioController.state.value.let { it.reciterId == third.reciterId && it.playing && !it.loading } }
+        } finally {
+            controls.pause()
+            QuranAutoStore.selectReciter(context, chosenBefore)
+        }
+    }
+
+    @Test fun voiceRequestForAReciterGoesOnAtTheSameVerse() = withBrowser { browser ->
+        val library = QuranAutoLibrary.load(context)
+        val voices = library.ready.filter { it.surah == 1 }
+        org.junit.Assume.assumeTrue("Two offline voices for Al-Fatihah required", voices.size >= 2)
+        val first = voices[0]
+        val second = library.otherReciters(first).first()
+        val controls = MediaController(context, browser.sessionToken).transportControls
+        val chosenBefore = QuranAutoStore.preferredReciter(context)
+        QuranAutoStore.selectReciter(context, null)
+        try {
+            controls.playFromMediaId(QuranAutoBrowse.surahMediaId(first.reciterId, 1), null)
             await { QuranAudioController.state.value.let { it.reciterId == first.reciterId && it.playing && !it.loading } }
-        } finally { controls.pause() }
+            controls.pause()
+            await { !QuranAudioController.state.value.playing }
+            controls.seekTo(library.track(first)!!.startOf(3)!! + 300L)
+            await { QuranAudioController.state.value.ayah == 3 }
+            controls.playFromSearch("بصوت ${QuranAudioController.reciter(second.reciterId).shortName}", null)
+            await { QuranAudioController.state.value.let { it.reciterId == second.reciterId && it.playing && !it.loading } }
+            assertEquals(3, QuranAudioController.state.value.ayah)
+            assertEquals(second.reciterId, QuranAutoStore.preferredReciter(context))
+        } finally {
+            controls.pause()
+            QuranAutoStore.selectReciter(context, chosenBefore)
+        }
     }
 
     @Test fun voicePlaybackSelectsTheRequestedReciterAndSurah() = withBrowser { browser ->

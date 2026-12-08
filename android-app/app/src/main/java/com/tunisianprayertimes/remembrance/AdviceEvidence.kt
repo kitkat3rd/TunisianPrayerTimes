@@ -7,9 +7,16 @@ import com.tunisianprayertimes.quran.QuranRepository
 
 internal data class AdviceEvidence(val text: String, val citation: String, val quran: Boolean)
 
+internal data class AdviceNotificationHadith(val report: String, val excerpt: String)
+
 /** The offline sources shown with editorial cards. */
 internal object AdviceEvidenceIndex {
-    private data class Link(val kind: String, val value: String, val citation: String?)
+    private data class Link(
+        val kind: String,
+        val value: String,
+        val citation: String?,
+        val notificationExcerpt: String?,
+    )
     private var links: Map<String, List<Link>>? = null
 
     @Synchronized
@@ -17,8 +24,14 @@ internal object AdviceEvidenceIndex {
         links?.let { return it }
         return context.assets.open("advice_evidence.tsv").bufferedReader(Charsets.UTF_8).useLines { rows ->
             rows.filterNot { it.isBlank() || it.startsWith('#') }.map { row -> row.split('\t') }
-                .groupBy({ it[0] }, { Link(it[1], it[2], it.getOrNull(3)) })
+                .groupBy({ it[0] }, { Link(it[1], it[2], it.getOrNull(3), it.getOrNull(4)) })
         }.also { links = it }
+    }
+
+    fun notificationHadith(context: Context, card: AdviceCard): AdviceNotificationHadith? {
+        val link = links(context)[card.id]?.firstOrNull { it.kind == "hadith" } ?: return null
+        val excerpt = link.notificationExcerpt ?: link.value.substringAfter('«').substringBefore('»')
+        return AdviceNotificationHadith(link.value, excerpt)
     }
 
     fun forCard(context: Context, card: AdviceCard): List<AdviceEvidence> =

@@ -224,7 +224,7 @@ internal class QuranAutoReview(
         if (view.phase == HifzSessionPhase.Training || view.canForward) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
         if (view.canBack) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
         val state = PlaybackState.Builder().setActions(actions)
-            .setState(status, if (audio) current.positionMs else 0L, if (audio && current.playing) 1f else 0f)
+            .setState(status, if (audio) current.positionMs else PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (audio && current.playing) 1f else 0f)
         fun add(command: String, label: Int, icon: Int) {
             state.addCustomAction(PlaybackState.CustomAction.Builder("$ACTION_PREFIX${view.token}/$command", context.getString(label), icon).build())
         }
@@ -279,12 +279,16 @@ internal class QuranAutoReview(
             else listOf(progress)
         val description = about.filter { it.isNotEmpty() }.joinToString(" · ")
         return MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, CONTINUE_ID)
-            .putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, subtitle).putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
+            .setQuranPresentation(context, title, subtitle, inCar = true)
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, description)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, description)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, QuranAutoBrowse.iconUri(context).toString())
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, if (owns(current.playlist?.requestId)) current.durationMs else 0L).build()
+            .apply {
+                if (owns(current.playlist?.requestId) && current.durationMs > 0) {
+                    putLong(MediaMetadata.METADATA_KEY_DURATION, current.durationMs)
+                }
+            }.build()
     }
 
     companion object {

@@ -1,6 +1,7 @@
 Quran reader sources
 
 Android Auto player artwork: square crop of the supplied image IMG-20261208-WA0004.jpg.
+Android Auto surah names: outlines traced from the chapter headings in the supplied Qaloun pages.
 
 Reading images: user-supplied Quran_Qaloun_pages, extracted from Quran_Qaloun.pdf.
 Qaloun verse text: https://quranpedia.net/surah/7/{surah}, retrieved 2026-10-02.

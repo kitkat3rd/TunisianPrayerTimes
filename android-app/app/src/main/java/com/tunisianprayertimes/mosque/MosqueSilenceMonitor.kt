@@ -145,8 +145,7 @@ object MosqueSilenceMonitor {
         if (recoveryDone) return
         recoveryDone = true
         val state = prefs(context)
-        val interrupted = MosqueObservationInterruptions.wasObserving(context)
-        MosqueObservationInterruptions.recover(context)
+        val observation = MosqueObservationInterruptions.recover(context)
         // Older versions journaled a boundary-only visit by its silence start. Its samples
         // cannot be reused, and an interrupted or paused visit still needs an explicit recheck.
         if (state.contains("coverage_start")) {
@@ -157,7 +156,7 @@ object MosqueSilenceMonitor {
             }
             edit.commit()
         }
-        val recoveringVisit = AdaptiveMosqueMonitor.recoverVisit(context)
+        val recoveringVisit = AdaptiveMosqueMonitor.recoverVisit(context, observation.unexpectedInterruption)
         val sameBootWindow = state.getString("boot", null) == boot(context) &&
             state.getLong("window_end", 0) > SilenceScheduler.now().toEpochMilli()
         val active = AdaptiveMosqueMonitor.periods(context).silence
@@ -185,7 +184,7 @@ object MosqueSilenceMonitor {
             MosqueObservationService.removeSavedGeofences(context)
         else {
             MosqueObservationService.removeSavedGeofences(context, includeCurrent = false)
-            if (recoveringVisit || interrupted) requestRecheck(context)
+            if (recoveringVisit || observation.wasObserving) requestRecheck(context)
         }
     }
 

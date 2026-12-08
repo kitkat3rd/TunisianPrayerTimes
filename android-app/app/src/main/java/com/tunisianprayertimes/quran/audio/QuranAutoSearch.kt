@@ -16,6 +16,8 @@ internal object QuranAutoSearch {
         data object ReviewNotebook : Command
         data object ReviewContinue : Command
         data class Play(val selection: QuranAutoBrowse.Selection) : Command
+        /** A reciter named without a surah: the listening goes on in that reciter's voice. */
+        data class Reciter(val reciterId: String) : Command
     }
 
     fun command(query: String, title: String?, artist: String?, surahs: List<QuranSurah>,
@@ -37,35 +39,38 @@ internal object QuranAutoSearch {
                 "ارجع عشر ثوان", "ارجع عشره ثواني", "رجع عشره ثواني", "rewind ten seconds", "rewind 10 seconds" -> return Command.Rewind
             }
         }
-        return resolve(query, title, artist, surahs, preferred)?.let(Command::Play)
+        return match(query, title, artist, surahs)?.let { (reciter, surah) ->
+            if (reciter != null && surah == null) Command.Reciter(reciter.id)
+            else Command.Play(QuranAutoBrowse.Selection(reciter?.id ?: preferred.reciterId, surah ?: preferred.surah))
+        }
     }
 
-    fun resolve(
-        query: String,
-        title: String?,
-        artist: String?,
-        surahs: List<QuranSurah>,
-        preferred: QuranAutoBrowse.Selection,
-    ): QuranAutoBrowse.Selection? {
+    /** The reciter and the surah named, either possibly absent; null when the request names something unknown. */
+    private fun match(query: String, title: String?, artist: String?, surahs: List<QuranSurah>): Pair<QuranReciter?, Int?>? {
         val spoken = normalize(query)
         val requestedTitle = normalize(title.orEmpty())
         val requestedArtist = normalize(artist.orEmpty())
         val reciterText = requestedArtist.ifEmpty { spoken }
-        val reciter = QuranAudioController.reciters.firstOrNull { reciter ->
-            aliases(reciter).any { contains(reciterText, normalize(it)) }
-        }
+        // The longest of the reciter's names said, so that all of it is set aside below.
+        val (reciter, said) = QuranAudioController.reciters.firstNotNullOfOrNull { reciter ->
+            aliases(reciter).map(::normalize).filter { contains(reciterText, it) }.maxByOrNull { it.length }?.let { reciter to it }
+        } ?: (null to null)
         if (requestedArtist.isNotEmpty() && reciter == null) return null
         val chapterText = requestedTitle.ifEmpty { spoken }
         val named = surahs.sortedByDescending { normalize(it.name).length }
             .firstOrNull { contains(chapterText, normalize(it.name)) }
-        val number = Regex("(?:^| )(?:سوره |surah |sura |chapter )?([0-9]{1,3})(?: |$)")
+        // «من الآية 5» names a verse, never surah 5.
+        val number = Regex("(?<!الايه|ايه|الايات|ايات|ayah|aya|verse)(?:^| )(?:سوره |surah |sura |chapter )?([0-9]{1,3})(?: |$)")
             .find(chapterText)?.groupValues?.get(1)?.toIntOrNull()
         if (number != null && number !in 1..114) return null
         val surah = named?.number ?: number?.takeIf { n -> surahs.any { it.number == n } }
         if (requestedTitle.isNotEmpty() && surah == null) return null
         if (contains(chapterText, "سوره") && surah == null) return null
         if (surah == null && reciter == null && spoken.isNotEmpty() && spoken !in GeneralRequests) return null
-        return QuranAutoBrowse.Selection(reciter?.id ?: preferred.reciterId, surah ?: preferred.surah)
+        // A reciter named alone: any other word, such as a surah name not known, makes the request not understood.
+        if (reciter != null && surah == null && requestedArtist.isEmpty() && requestedTitle.isEmpty() &&
+            " $spoken ".replace(" $said ", " ").split(' ').any { it.isNotEmpty() && it !in ReciterRequestWords }) return null
+        return reciter to surah
     }
 
     private fun normalize(text: String): String = normalizeQuranSearch(text).map { char ->
@@ -74,13 +79,28 @@ internal object QuranAutoSearch {
 
     private fun contains(text: String, phrase: String): Boolean = phrase.isNotEmpty() && " $phrase " in " $text "
 
-    private fun aliases(reciter: QuranReciter): List<String> =
-        listOf(reciter.name, reciter.shortName, "ل${reciter.shortName.removePrefix("ا")}", "ب${reciter.shortName}") + when (reciter.id) {
-        "hosary-qaloun" -> listOf("حصري", "محمود الحصري", "husary", "hosary", "hussary")
-        "ayoub-qaloun" -> listOf("أيوب", "الركباوي", "ayoub", "rekbaoui")
-        "trabelsi-qaloun" -> listOf("الطرابلسي", "أحمد الطرابلسي", "trabelsi")
-        else -> emptyList()
+    private fun aliases(reciter: QuranReciter): List<String> {
+        val names = listOf(reciter.name, reciter.shortName) + when (reciter.id) {
+            "hosary-qaloun" -> listOf("حصري", "محمود الحصري", "husary", "hosary", "hussary")
+            "ayoub-qaloun" -> listOf("أيوب", "الركباوي", "ayoub", "rekbaoui")
+            "trabelsi-qaloun" -> listOf("الطرابلسي", "أحمد الطرابلسي", "trabelsi")
+            "moudhafer-qaloun" -> listOf("منير", "مظفر", "moudhafer", "mudhaffar", "muzaffar")
+            else -> emptyList()
+        }
+        // «للحصري», «بالحصري», «لمنير», «بمنير»: the prepositions written joined to an Arabic name.
+        return names + names.filter { it.first() in '؀'..'ۿ' }.flatMap { name ->
+            if (name.startsWith("ال")) listOf("ل" + name.removePrefix("ا"), "ب$name") else listOf("ل$name", "ب$name")
+        }
     }
 
     private val GeneralRequests = setOf("", "قران", "القران", "القران الكريم", "quran", "play quran")
+
+    /** Words a request for a reciter's voice may hold besides the name, normalised. */
+    private val ReciterRequestWords = setOf(
+        "شغل", "شغلي", "شغللي", "اسمع", "اسمعني", "نسمع", "استمع", "سمعني", "اقرا", "اقرالي", "رتل", "كمل", "واصل", "تابع",
+        "حط", "خلي", "بدل", "غير", "حول", "القران", "قران", "الكريم", "القاري", "قاري", "للقاري", "الشيخ", "شيخ", "للشيخ",
+        "بالشيخ", "تلاوه", "التلاوه", "بتلاوه", "صوت", "بصوت", "الصوت", "ب", "ل", "الي", "مع", "من", "لو", "سمحت", "فضلك",
+        "play", "continue", "listen", "to", "the", "quran", "with", "by", "in", "voice", "reciter", "recitation", "sheikh",
+        "shaykh", "please",
+    )
 }

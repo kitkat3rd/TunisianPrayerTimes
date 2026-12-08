@@ -31,8 +31,16 @@ internal data class QuranAutoLibrary(
         return (next ?: original) to 0L
     }
 
-    fun switchPosition(place: QuranAutoPlace, target: QuranAutoBrowse.Selection): Long? =
-        track(place.selection)?.ayahAt(place.positionMs)?.let { track(target)?.startOf(it) }
+    /**
+     * Where [target]'s recording starts the verse heard at [place]. From its opening before the first verse, and once
+     * the surah was heard past its last verse: the new voice recites it from the start, as the same voice would.
+     */
+    fun switchPosition(place: QuranAutoPlace, target: QuranAutoBrowse.Selection): Long {
+        val timings = track(place.selection)?.timings?.takeIf { it.isNotEmpty() } ?: return 0L
+        if (place.completed || place.positionMs <= 0L || place.positionMs >= timings.last().endMs) return 0L
+        val verse = timings.lastOrNull { it.startMs <= place.positionMs }?.ayah ?: return 0L
+        return track(target)?.startOf(verse) ?: 0L
+    }
 
     fun firstReady(): QuranAutoBrowse.Selection? = ready.filter { preferredReciter == null || it.reciterId == preferredReciter }.minWithOrNull(
         compareBy<QuranAutoBrowse.Selection> { it.reciterId }.thenBy { it.surah },
@@ -40,14 +48,16 @@ internal data class QuranAutoLibrary(
 
     fun queueWithReciter(current: QuranAutoBrowse.Selection, reciterId: String, previous: QuranAutoQueue?): QuranAutoQueue {
         val source = previous?.source ?: QuranAutoSource.Downloaded
-        val chapters = when (source) {
-            QuranAutoSource.Catalogue -> surahs.map { it.number }
-            QuranAutoSource.Downloaded -> surahs.map { it.number }.filter {
-                it == current.surah || QuranAutoBrowse.Selection(reciterId, it) in ready
+        fun chosen(surah: Int) = if (surah == current.surah) current else QuranAutoBrowse.Selection(reciterId, surah)
+        val items = when (source) {
+            QuranAutoSource.Catalogue -> surahs.map { chosen(it.number) }
+            QuranAutoSource.Downloaded -> surahs.map { chosen(it.number) }.filter { it == current || it in ready }
+            // A favourite or a recent entry is a recording chosen by the listener: only the one heard changes voice, in
+            // its place in the list. Another entry of that same recording goes, as a queue holds each recording once.
+            QuranAutoSource.Favorites, QuranAutoSource.Recent -> previous!!.items.mapIndexedNotNull { index, item ->
+                if (index == previous.index) current else item.takeIf { it != current }
             }
-            QuranAutoSource.Favorites, QuranAutoSource.Recent -> previous!!.items.map { it.surah }.distinct()
         }
-        val items = chapters.map { if (it == current.surah) current else QuranAutoBrowse.Selection(reciterId, it) }
         return QuranAutoQueue(items, items.indexOf(current), source)
     }
 

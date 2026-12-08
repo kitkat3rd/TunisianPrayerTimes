@@ -38,14 +38,26 @@ class DeathRemembranceNotificationTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test
-    fun scheduledNotificationsUseOnlyTitleAndSourceAndKeepTheirExactDestination() {
+    fun scheduledNotificationsShowHadithsAndKeepTheirExactDestination() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        context.getSharedPreferences("death_remembrance", Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", true).putString("frequency", "daily").commit()
+        val preferences = context.getSharedPreferences("death_remembrance", Context.MODE_PRIVATE)
+        preferences.edit().putBoolean("enabled", true).putString("frequency", "daily").apply()
         val manager = context.getSystemService(NotificationManager::class.java)
-        val featured = AdviceCatalogue.get(context).featured.take(3)
-        val posted = featured.mapIndexed { index, item ->
+        val rotation = AdviceCatalogue.get(context).rotation
+        val repentance = "إِنَّ اللَّهَ عَزَّ وَجَلَّ يَبْسُطُ يَدَهُ بِاللَّيْلِ لِيَتُوبَ مُسِيءُ النَّهَارِ"
+        val cases = listOf(
+            Triple("tirmidhi_2307", "أَكْثِرُوا ذِكْرَ هَاذِمِ اللَّذَّاتِ", true),
+            Triple("al_hashr_18", "سورة الحشر، الآية 18", false),
+            Triple("muslim_2759", repentance, true),
+            Triple("C315", "وَمَنْ سَتَرَ مُسْلِمًا سَتَرَهُ اللَّهُ فِي الدُّنْيَا وَالآخِرَةِ", false),
+            Triple("muslim_2759", repentance, false),
+        )
+        cases.forEachIndexed { index, (id, excerpt, showFullHadith) ->
+            if (index == cases.lastIndex) RuntimeEnvironment.setFontScale(2f)
+            val rotationIndex = rotation.indexOfFirst { it.id == id }
+            val item = rotation[rotationIndex]
+            preferences.edit().putLong("editorial_advice_index", rotationIndex.toLong()).apply()
             val day = LocalDate.of(2026, 12, 1).plusDays(index.toLong())
             val midnight = day.atStartOfDay(ZoneId.of("Africa/Tunis")).toInstant()
             val moment = requireNotNull(DeathReminder.next(context, midnight))
@@ -54,16 +66,10 @@ class DeathRemembranceNotificationTest {
             val notification = manager.activeNotifications.single { it.notification.channelId == DeathReminder.CHANNEL_ID }.notification
             assertEquals("انصحني", manager.getNotificationChannel(DeathReminder.CHANNEL_ID).name)
             assertEquals(item.title, notification.extras.getCharSequence(Notification.EXTRA_TITLE))
-            assertEquals(item.source.adviceCitation(), notification.extras.getCharSequence(Notification.EXTRA_TEXT))
-            assertEquals(item.source.adviceCitation(), notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
-            if (item.id == "tirmidhi_2307") {
-                assertEquals("جامع الترمذي، 2307 · سورة الحشر، الآية 18",
-                    notification.extras.getCharSequence(Notification.EXTRA_TEXT))
-            }
-            notification.contentIntent
-        }
-        featured.zip(posted).forEach { (item, pendingIntent) ->
-            val tap = shadowOf(pendingIntent).savedIntent
+            assertEquals(excerpt, notification.extras.getCharSequence(Notification.EXTRA_TEXT))
+            val expanded = if (showFullHadith) AdviceEvidenceIndex.forCard(context, item).first { !it.quran }.text else excerpt
+            assertEquals(expanded, notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            val tap = shadowOf(notification.contentIntent).savedIntent
             assertEquals(DeathRemembranceActivity::class.java.name, tap.component?.className)
             assertEquals(item.id, tap.getStringExtra(DeathRemembranceActivity.EXTRA_READING_ID))
             assertReadingOnCard(tap, item)

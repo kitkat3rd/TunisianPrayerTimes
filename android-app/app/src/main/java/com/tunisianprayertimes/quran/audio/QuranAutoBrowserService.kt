@@ -21,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,15 +48,18 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
     override fun onCreate() {
         super.onCreate()
         bound = bindService(Intent(this, QuranPlaybackService::class.java), connection, BIND_AUTO_CREATE)
-        scope.launch { QuranAutoStore.changes.collect { refreshLibrary() } }
+        scope.launch { QuranAutoStore.changes.collect { refreshLibrary(); playback?.libraryChanged() } }
         scope.launch {
             val sessions = HifzSessions.get(this@QuranAutoBrowserService)
             sessions.initialize()
             sessions.changes.collect { notifyChildrenChanged(QuranAutoReview.PARENT_ID) }
         }
         scope.launch {
-            val source = withContext(Dispatchers.IO) { QuranAssets.source(applicationContext) }
-            source?.states?.collect { refreshLibrary() }
+            val source = withContext(Dispatchers.IO) { QuranAssets.source(applicationContext) } ?: return@launch
+            launch { source.states.collect { refreshLibrary() } }
+            // The player's reciter button follows which recordings are on the phone, not each step of a download.
+            source.states.map { states -> states.mapValues { it.value.available } }.distinctUntilChanged()
+                .collect { playback?.libraryChanged() }
         }
     }
 
@@ -111,7 +116,8 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
         }
     }
 
-    private fun loadItems(result: Result<MutableList<MediaItem>>, errorMessage: String, load: suspend () -> List<MediaItem>) {
+    /** [load] gives null for a node this browser does not have, e.g. one a car kept from an older version. */
+    private fun loadItems(result: Result<MutableList<MediaItem>>, errorMessage: String, load: suspend () -> List<MediaItem>?) {
         result.detach()
         scope.launch {
             val items = try {
@@ -122,15 +128,11 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
                 Log.e("QuranAuto", errorMessage, error)
                 emptyList()
             }
-            result.sendResult(items.toMutableList())
+            result.sendResult(items?.toMutableList())
         }
     }
 
     override fun onLoadItem(itemId: String, result: Result<MediaItem>) {
-        if (itemId == QuranAutoBrowse.VOICES_ID) {
-            result.sendResult(QuranAutoBrowse.voicesFolder(this))
-            return
-        }
         val request = QuranAutoBrowse.request(itemId)
         if (request == null) { result.sendResult(null); return }
         result.detach()
@@ -150,15 +152,9 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
         }
     }
 
-    private fun loadChildren(parentId: String): List<MediaItem> {
-        if (parentId != QuranAutoBrowse.VOICES_ID && parentId != QuranAutoBrowse.HOME_PARENT_ID && parentId != QuranAutoBrowse.FAVORITES_PARENT_ID) return emptyList()
+    private fun loadChildren(parentId: String): List<MediaItem>? {
+        if (parentId != QuranAutoBrowse.HOME_PARENT_ID && parentId != QuranAutoBrowse.FAVORITES_PARENT_ID) return null
         val library = loadLibrary()
-        if (parentId == QuranAutoBrowse.VOICES_ID) {
-            val state = QuranAudioController.state.value
-            val place = QuranAutoBrowse.listeningSelection(state)?.let { QuranAutoPlace(it, state.positionMs, state.ayah) }
-            val live = if (place != null) library.copy(resume = place) else library
-            return QuranAutoBrowse.voices(this, live)
-        }
         return if (parentId == QuranAutoBrowse.HOME_PARENT_ID) QuranAutoBrowse.homeItems(this, library)
             else QuranAutoBrowse.favoriteItems(this, library)
     }
@@ -170,7 +166,6 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
     }
 
     private fun refreshLibrary() {
-        notifyChildrenChanged(QuranAutoBrowse.VOICES_ID)
         notifyChildrenChanged(QuranAutoBrowse.HOME_PARENT_ID)
         notifyChildrenChanged(QuranAutoBrowse.FAVORITES_PARENT_ID)
     }
