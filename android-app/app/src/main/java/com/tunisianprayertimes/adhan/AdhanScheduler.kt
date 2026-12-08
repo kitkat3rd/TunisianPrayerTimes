@@ -42,7 +42,7 @@ object AdhanScheduler {
      * How long before the adhan the warning comes: time to feel it and press a volume key, even with the phone in a
      * pocket, and short enough to wait for. The owner found one minute too long (2026-11-15).
      */
-    internal const val WARNING_LEAD_MILLIS = 15_000L
+    internal const val WARNING_LEAD_MILLIS = 30_000L
 
     /**
      * Just before the app's time silence begins, when that silence would keep the warning still: Android's total

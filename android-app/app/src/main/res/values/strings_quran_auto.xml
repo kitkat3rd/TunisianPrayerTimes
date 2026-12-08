@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="quran_auto_reciter_and_ayah">%1$s · %2$s</string>
+    <string name="quran_auto_replay_title">أعد الاستماع إلى سورة %1$s</string>
+    <string name="quran_auto_next_title">استمع إلى سورة %1$s</string>
+    <string name="quran_auto_change_voice">اختيار القارئ</string>
+    <string name="quran_auto_browse_voice">اعرض القارئ التالي</string>
+    <string name="quran_auto_confirm_voice">اختر %1$s</string>
+    <string name="quran_auto_choice_position">%1$s · %2$d من %3$d</string>
+    <string name="quran_auto_selected_voice">القارئ المحدّد</string>
+    <string name="quran_auto_voice_future">للسور التالية · هذه التلاوة غير منزّلة</string>
+    <string name="quran_auto_from_start">من بداية السورة</string>
     <string name="quran_auto_mode_queue">تشغيل متواصل. اضغط لتكرار السورة</string>
     <string name="quran_auto_mode_repeat">تكرار السورة. اضغط للتوقّف بعد السورة</string>
     <string name="quran_auto_mode_single">التوقّف بعد السورة. اضغط للتشغيل المتواصل</string>
@@ -9,7 +17,6 @@
     <string name="quran_auto_search_failed">تعذّر البحث عن التلاوة. أعد المحاولة.</string>
     <string name="quran_auto_home">الاستماع</string>
     <string name="quran_auto_home_hint">تشغيل التلاوات ومتابعة الاستماع</string>
-    <string name="quran_auto_next_reciter">القارئ التالي: %1$s</string>
     <string name="quran_auto_favorites">المفضلة</string>
     <string name="quran_auto_favorites_hint">أضف السورة من شاشة التشغيل</string>
     <string name="quran_auto_resume_title">تابع سورة %1$s</string>

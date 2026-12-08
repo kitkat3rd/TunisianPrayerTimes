@@ -126,9 +126,39 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
         }
     }
 
+    override fun onLoadItem(itemId: String, result: Result<MediaItem>) {
+        if (itemId == QuranAutoBrowse.VOICES_ID) {
+            result.sendResult(QuranAutoBrowse.voicesFolder(this))
+            return
+        }
+        val request = QuranAutoBrowse.request(itemId)
+        if (request == null) { result.sendResult(null); return }
+        result.detach()
+        scope.launch {
+            val item = try {
+                withContext(Dispatchers.IO) {
+                    QuranAutoBrowse.listeningItem(this@QuranAutoBrowserService, request.selection,
+                        QuranAutoLibrary.load(this@QuranAutoBrowserService), request.source)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("QuranAuto", "Cannot load browser item $itemId", error)
+                null
+            }
+            result.sendResult(item)
+        }
+    }
+
     private fun loadChildren(parentId: String): List<MediaItem> {
-        if (parentId != QuranAutoBrowse.HOME_PARENT_ID && parentId != QuranAutoBrowse.FAVORITES_PARENT_ID) return emptyList()
+        if (parentId != QuranAutoBrowse.VOICES_ID && parentId != QuranAutoBrowse.HOME_PARENT_ID && parentId != QuranAutoBrowse.FAVORITES_PARENT_ID) return emptyList()
         val library = loadLibrary()
+        if (parentId == QuranAutoBrowse.VOICES_ID) {
+            val state = QuranAudioController.state.value
+            val place = QuranAutoBrowse.listeningSelection(state)?.let { QuranAutoPlace(it, state.positionMs, state.ayah) }
+            val live = if (place != null) library.copy(resume = place) else library
+            return QuranAutoBrowse.voices(this, live)
+        }
         return if (parentId == QuranAutoBrowse.HOME_PARENT_ID) QuranAutoBrowse.homeItems(this, library)
             else QuranAutoBrowse.favoriteItems(this, library)
     }
@@ -140,6 +170,7 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
     }
 
     private fun refreshLibrary() {
+        notifyChildrenChanged(QuranAutoBrowse.VOICES_ID)
         notifyChildrenChanged(QuranAutoBrowse.HOME_PARENT_ID)
         notifyChildrenChanged(QuranAutoBrowse.FAVORITES_PARENT_ID)
     }

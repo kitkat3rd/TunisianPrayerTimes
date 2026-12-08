@@ -22,6 +22,23 @@ internal object QuranAutoBrowse {
     const val FAVORITES_PARENT_ID = "quran/favorites"
     const val RESUME_PLAY_ID = "quran/resume/play"
     const val DOWNLOAD_STATUS = "android.media.extra.DOWNLOAD_STATUS"
+    const val VOICES_ID = "quran/voices"
+    // androidx.car.app.mediaextensions.MetadataExtras, also understood by legacy media browsers.
+    const val SUBTITLE_LINK = "androidx.car.app.mediaextensions.KEY_SUBTITLE_LINK_MEDIA_ID"
+    private const val CHANGE_VOICE = "quran/change-voice/"
+    fun voicesFolder(context: Context) = browsable(context, VOICES_ID,
+        context.getString(R.string.quran_auto_change_voice), "", R.drawable.ic_quran_headphones)
+    data class VoiceChoice(val target: Selection, val fromStart: Boolean, val futureOnly: Boolean = false)
+    data class VoiceOption(val choice: VoiceChoice, val name: String, val detail: String, val selected: Boolean)
+
+    fun voiceChoice(id: String): VoiceChoice? {
+        if (!id.startsWith(CHANGE_VOICE)) return null
+        val choice = id.removePrefix(CHANGE_VOICE)
+        val fromStart = choice.startsWith("start/")
+        val futureOnly = choice.startsWith("future/")
+        val selection = selectionFromMedia(choice.removePrefix("start/").removePrefix("future/")) ?: return null
+        return VoiceChoice(selection, fromStart, futureOnly)
+    }
     private val SurahId = Regex("^quran/reciter/([a-z0-9-]+)/surah/([1-9][0-9]{0,2})$")
     private val ListId = Regex("^quran/list/(downloaded|favorites|recent)/([a-z0-9-]+)/surah/([1-9][0-9]{0,2})$")
 
@@ -59,9 +76,52 @@ internal object QuranAutoBrowse {
     )
 
     fun homeItems(context: Context, library: QuranAutoLibrary): List<MediaItem> = buildList {
-        val resume = library.resume?.takeIf { it.selection in library.ready }
-        if (resume != null) add(listeningItem(context, resume.selection, library, QuranAutoSource.Downloaded, resume = resume))
+        library.resume?.let { place ->
+            val destination = library.resumeDestination(place).first.current
+            if (destination in library.ready) {
+                val complete = library.completed(place)
+                val label = when {
+                    !complete -> R.string.quran_auto_resume_title
+                    destination == place.selection -> R.string.quran_auto_replay_title
+                    else -> R.string.quran_auto_next_title
+                }
+                val reciter = QuranAudioController.reciter(destination.reciterId).name
+                val verse = place.ayah ?: library.track(place.selection)?.ayahAt(place.positionMs)
+                val position = verse?.let { "الآية $it" } ?: duration(place.positionMs)
+                add(playable(context, RESUME_PLAY_ID, context.getString(label, library.name(destination)),
+                    if (complete) reciter else "$reciter · $position"))
+            }
+        }
         addAll(catalogueItems(context, library, library.surahs))
+    }
+
+    fun voices(context: Context, library: QuranAutoLibrary): List<MediaItem> {
+        val place = library.resume ?: return emptyList()
+        val surah = place.selection.surah
+        return QuranAudioController.reciters.map { reciter ->
+            val option = voiceOption(context, library, place, reciter)
+            val mode = when {
+                option.choice.futureOnly -> "future/"
+                option.choice.fromStart -> "start/"
+                else -> ""
+            }
+            val id = CHANGE_VOICE + mode + surahMediaId(reciter.id, surah)
+            MediaItem(description(context, id, option.name, option.detail, null,
+                if (option.selected) R.drawable.ic_quran_auto_selected_voice else R.drawable.ic_quran_headphones), MediaItem.FLAG_PLAYABLE)
+        }
+    }
+
+    fun voiceOption(context: Context, library: QuranAutoLibrary, place: QuranAutoPlace, reciter: QuranReciter): VoiceOption {
+        val target = place.selection.copy(reciterId = reciter.id)
+        val selected = reciter.id == (library.preferredReciter ?: place.selection.reciterId)
+        val fromStart = target != place.selection && target in library.ready && library.switchPosition(place, target) == null
+        val detail = when {
+            target !in library.ready -> context.getString(R.string.quran_auto_voice_future)
+            selected -> context.getString(R.string.quran_auto_selected_voice)
+            fromStart -> context.getString(R.string.quran_auto_from_start)
+            else -> ""
+        }
+        return VoiceOption(VoiceChoice(target, fromStart, target !in library.ready), reciter.name, detail, selected)
     }
 
     fun searchItems(context: Context, library: QuranAutoLibrary, query: String): List<MediaItem> {
@@ -76,10 +136,11 @@ internal object QuranAutoBrowse {
     }
 
     private fun catalogueItems(context: Context, library: QuranAutoLibrary, surahs: List<QuranSurah>): List<MediaItem> {
-        val reciterId = library.resume?.selection?.reciterId ?: QuranAudioController.DEFAULT_RECITER_ID
+        val reciterId = library.preferredReciter ?: library.resume?.selection?.reciterId ?: QuranAudioController.DEFAULT_RECITER_ID
         return surahs.map { surah ->
             val preferred = Selection(reciterId, surah.number)
-            val selection = if (preferred in library.ready) preferred else library.otherReciters(preferred).firstOrNull() ?: preferred
+            val selection = if (library.preferredReciter != null || preferred in library.ready) preferred
+                else library.otherReciters(preferred).firstOrNull() ?: preferred
             listeningItem(context, selection, library, QuranAutoSource.Catalogue)
         }
     }
@@ -88,8 +149,8 @@ internal object QuranAutoBrowse {
         listeningItem(context, it, library, QuranAutoSource.Favorites)
     }
 
-    private fun listeningItem(context: Context, selection: Selection, library: QuranAutoLibrary,
-        source: QuranAutoSource, resume: QuranAutoPlace? = null,
+    fun listeningItem(context: Context, selection: Selection, library: QuranAutoLibrary,
+        source: QuranAutoSource,
     ): MediaItem {
         val ready = selection in library.ready
         val pack = library.packStates[selection]
@@ -101,19 +162,18 @@ internal object QuranAutoBrowse {
             else -> R.string.quran_auto_missing
         }
         val track = library.track(selection)
-        val verse = resume?.ayah ?: resume?.let { track?.ayahAt(it.positionMs) }
         val name = library.name(selection)
-        val title = if (resume != null) context.getString(R.string.quran_auto_resume_title, name) +
-            (verse?.let { " · الآية $it" } ?: "") else context.getString(R.string.quran_auto_surah_title, name, selection.surah)
+        val title = context.getString(R.string.quran_auto_surah_title, name, selection.surah)
         val subtitle = listOfNotNull(
             QuranAudioController.reciter(selection.reciterId).shortName,
             availability?.let(context::getString),
-            (resume?.positionMs ?: track?.durationMs)?.let(::duration),
+            track?.durationMs?.let(::duration),
         ).joinToString(" · ")
         val extras = Bundle().apply {
+            putString(SUBTITLE_LINK, VOICES_ID)
             putLong(DOWNLOAD_STATUS, if (ready) 2L else if (pack?.active == true) 1L else 0L)
         }
-        return playable(context, if (resume != null) RESUME_PLAY_ID else mediaId(selection, source), title, subtitle, extras)
+        return playable(context, mediaId(selection, source), title, subtitle, extras)
     }
 
     private fun browsable(context: Context, id: String, title: String, subtitle: String, icon: Int) =

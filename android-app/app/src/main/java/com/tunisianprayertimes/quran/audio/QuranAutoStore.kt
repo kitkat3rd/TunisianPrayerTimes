@@ -12,6 +12,7 @@ internal data class QuranAutoPlace(
     val positionMs: Long = 0,
     val ayah: Int? = null,
     val savedAtMs: Long = 0,
+    val completed: Boolean = false,
 )
 
 /** Car preferences never change the reader's practice settings or Hifz records. */
@@ -47,6 +48,14 @@ internal object QuranAutoStore {
     val changes = revision.asStateFlow()
     private fun prefs(context: Context) = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
+    fun preferredReciter(context: Context): String? = prefs(context).getString("preferred_reciter", null)
+        ?.takeIf { id -> QuranAudioController.reciters.any { it.id == id } }
+
+    fun selectReciter(context: Context, reciterId: String) {
+        prefs(context).edit().putString("preferred_reciter", reciterId).apply()
+        refreshChoices()
+    }
+
     fun settings(context: Context) = prefs(context).let {
         QuranAutoSettings(it.getBoolean("repeat_surah", false), it.getBoolean("continue_queue", true))
     }
@@ -54,7 +63,7 @@ internal object QuranAutoStore {
     fun setSettings(context: Context, settings: QuranAutoSettings) {
         prefs(context).edit().putBoolean("repeat_surah", settings.repeatSurah)
             .putBoolean("continue_queue", settings.continueQueue).apply()
-        changed()
+        refreshChoices()
     }
 
     fun recent(context: Context): List<QuranAutoPlace> = runCatching {
@@ -62,7 +71,7 @@ internal object QuranAutoStore {
         (0 until minOf(rows.length(), 8)).mapNotNull { i ->
             val row = rows.getJSONObject(i)
             selection(row)?.let { QuranAutoPlace(it, row.optLong("position").coerceAtLeast(0),
-                row.optInt("ayah").takeIf { n -> n > 0 }, row.optLong("savedAt")) }
+                row.optInt("ayah").takeIf { n -> n > 0 }, row.optLong("savedAt"), row.optBoolean("completed")) }
         }.distinctBy { it.selection }
     }.getOrDefault(emptyList())
 
@@ -81,13 +90,14 @@ internal object QuranAutoStore {
         val surah = state.surah ?: return
         if (state.notDownloaded || state.loading || state.error != null) return
         val place = QuranAutoPlace(QuranAutoBrowse.Selection(state.reciterId, surah), state.positionMs,
-            state.ayah, System.currentTimeMillis())
+            state.ayah, System.currentTimeMillis(), state.durationMs > 0 && state.positionMs >= state.durationMs)
         val before = recent(context)
         val next = (listOf(place) + before.filterNot { it.selection == place.selection }).take(8)
         prefs(context).edit().putString("recent", JSONArray(next.map { row ->
             encode(row.selection).put("position", row.positionMs).put("ayah", row.ayah ?: 0).put("savedAt", row.savedAtMs)
+                .put("completed", row.completed)
         }).toString()).apply()
-        if (before.firstOrNull()?.selection != place.selection || !state.playing) changed()
+        if (before.firstOrNull()?.selection != place.selection || !state.playing) refreshChoices()
     }
 
     fun favorites(context: Context): List<QuranAutoBrowse.Selection> = decodeSelections(prefs(context).getString("favorites", null))
@@ -96,7 +106,7 @@ internal object QuranAutoStore {
         val old = favorites(context)
         val next = if (selection in old) old - selection else old + selection
         prefs(context).edit().putString("favorites", JSONArray(next.map(::encode)).toString()).apply()
-        changed()
+        refreshChoices()
     }
 
     fun saveQueue(context: Context, queue: QuranAutoQueue?) {
@@ -129,5 +139,5 @@ internal object QuranAutoStore {
     private fun encode(selection: QuranAutoBrowse.Selection) =
         JSONObject().put("reciter", selection.reciterId).put("surah", selection.surah)
 
-    private fun changed() { revision.update { it + 1 } }
+    fun refreshChoices() { revision.update { it + 1 } }
 }

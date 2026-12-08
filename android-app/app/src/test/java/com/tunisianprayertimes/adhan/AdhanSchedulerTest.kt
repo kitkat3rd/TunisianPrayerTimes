@@ -49,12 +49,12 @@ class AdhanSchedulerTest {
     }
 
     @Test
-    fun theWarningComesFifteenSecondsBeforeUnlessThatTimeHasPassed() {
+    fun theWarningComesThirtySecondsBeforeUnlessThatTimeHasPassed() {
         val adhan = now.toEpochMilli() + 10 * 60_000L
-        assertEquals(15_000L, AdhanScheduler.WARNING_LEAD_MILLIS)
-        assertEquals(adhan - 15_000L, AdhanScheduler.warningAt(adhan, now.toEpochMilli()))
+        assertEquals(30_000L, AdhanScheduler.WARNING_LEAD_MILLIS)
+        assertEquals(adhan - 30_000L, AdhanScheduler.warningAt(adhan, now.toEpochMilli()))
         assertNull(AdhanScheduler.warningAt(adhan, adhan - 10_000L))
-        assertNull(AdhanScheduler.warningAt(adhan, adhan - 15_000L))
+        assertNull(AdhanScheduler.warningAt(adhan, adhan - 30_000L))
     }
 
     @Test

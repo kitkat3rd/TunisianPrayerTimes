@@ -108,9 +108,9 @@ class QuranAutoSessionTest {
             val binder = service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder
             binder.attachCar()
             assertEquals("سورة الملك", metadata.get().description.title.toString())
-            assertEquals("\u2068أيوب الركباوي · ${com.tunisianprayertimes.quran.quranAyah(2)}\u2069", metadata.get().description.subtitle.toString())
+            assertEquals("\u2068أيوب الركباوي\u2069", metadata.get().description.subtitle.toString())
             assertEquals("quran_auto_lit_pages", metadata.get().description.iconUri?.lastPathSegment)
-            assertEquals(listOf("AUTO_FAVORITE", "AUTO_PLAYBACK_MODE"),
+            assertEquals(listOf("AUTO_FAVORITE", "AUTO_CHOOSE_VOICE", "AUTO_PLAYBACK_MODE"),
                 playbackState(session)!!.customActions.map { it.action.substringAfterLast('.') })
             assertTrue(playbackState(session)!!.actions and PlaybackState.ACTION_REWIND != 0L)
             binder.detachCar()

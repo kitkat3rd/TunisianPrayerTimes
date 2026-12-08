@@ -70,8 +70,8 @@ class QuranAutoBrowseTest {
     @Test fun resumeShowsTheActualVerseAndSavedPosition() {
         val resume = QuranAutoBrowse.homeItems(context, fixture()).first()
         assertEquals(QuranAutoBrowse.RESUME_PLAY_ID, resume.mediaId)
-        assertTrue(resume.description.title.toString().contains("الآية 2"))
-        assertTrue(resume.description.subtitle.toString().contains("0:12"))
+        assertEquals("تابع سورة الفاتحة", resume.description.title.toString())
+        assertEquals("محمود خليل الحصري · الآية 2", resume.description.subtitle.toString())
     }
 
     @Test fun listeningPrefersTheLastReciterAndFallsBackToDownloadedAudio() {
@@ -81,9 +81,38 @@ class QuranAutoBrowseTest {
         val library = base.copy(ready = base.ready + last + fallback, resume = QuranAutoPlace(last))
         val home = QuranAutoBrowse.homeItems(context, library)
         assertEquals(QuranAutoBrowse.RESUME_PLAY_ID, home.first().mediaId)
+        assertTrue(home.all { it.isPlayable })
+        val voices = QuranAutoBrowse.voices(context, library)
+        assertEquals(QuranAudioController.reciters.map { it.name }, voices.map { it.description.title })
+        assertEquals("القارئ المحدّد", voices[1].description.subtitle)
+        assertEquals("من بداية السورة", voices.first().description.subtitle)
+        assertEquals(QuranAutoBrowse.VoiceChoice(last, false), QuranAutoBrowse.voiceChoice(voices[1].mediaId!!))
+        assertTrue(QuranAutoBrowse.voiceChoice(voices.first().mediaId!!)!!.fromStart)
         assertEquals(last, QuranAutoBrowse.selectionFromMedia(home[1].mediaId!!))
         assertEquals(fallback, QuranAutoBrowse.selectionFromMedia(home[2].mediaId!!))
         assertEquals(2L, home[2].description.extras!!.getLong(QuranAutoBrowse.DOWNLOAD_STATUS))
+        val preferred = library.copy(preferredReciter = last.reciterId)
+        val otherChapter = QuranAutoBrowse.searchItems(context, preferred, "2").single()
+        assertEquals(last.copy(surah = 2), QuranAutoBrowse.selectionFromMedia(otherChapter.mediaId!!))
+        assertEquals(0L, otherChapter.description.extras!!.getLong(QuranAutoBrowse.DOWNLOAD_STATUS))
+        val previous = library.queue(last, QuranAutoSource.Catalogue)
+        val deferred = preferred.queueWithReciter(last, fallback.reciterId, previous)
+        assertEquals(last, deferred.current)
+        assertEquals(fallback, deferred.next()!!.current)
+    }
+
+    @Test fun completedRecordingOffersReadyNextInItsQueueOrReplaysAtZero() {
+        val library = fixture()
+        val finished = library.resume!!.copy(completed = true)
+        val (next, position) = library.resumeDestination(finished)
+        assertEquals(67, next.current.surah)
+        assertEquals(0L, position)
+        val end = finished.copy(selection = next.current)
+        val replay = library.resumeDestination(end, next)
+        assertEquals(next, replay.first)
+        assertEquals(0L, replay.second)
+        assertTrue(QuranAutoBrowse.homeItems(context, library.copy(resume = end, savedQueue = next))
+            .first().description.title.toString().startsWith("أعد الاستماع"))
     }
 
     @Test fun queueFollowsItsSourceAndNeverSilentlySkipsMissingCatalogueChapters() {

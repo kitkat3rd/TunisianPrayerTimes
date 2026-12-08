@@ -14,13 +14,42 @@ internal data class QuranAutoLibrary(
     val recent: List<QuranAutoPlace>,
     val resume: QuranAutoPlace?,
     val packStates: Map<QuranAutoBrowse.Selection, QuranPackState> = emptyMap(),
+    val savedQueue: QuranAutoQueue? = null,
+    val preferredReciter: String? = null,
 ) {
     fun track(selection: QuranAutoBrowse.Selection) = tracks[selection.reciterId]?.getOrNull(selection.surah - 1)
     fun name(selection: QuranAutoBrowse.Selection) = surahs.getOrNull(selection.surah - 1)?.name.orEmpty()
 
-    fun firstReady(): QuranAutoBrowse.Selection? = ready.minWithOrNull(
+    fun completed(place: QuranAutoPlace): Boolean = place.completed ||
+        track(place.selection)?.let { place.positionMs >= it.durationMs } == true
+
+    /** The browser row and Play must agree about the next recording, even after a process restart. */
+    fun resumeDestination(place: QuranAutoPlace, activeQueue: QuranAutoQueue? = savedQueue): Pair<QuranAutoQueue, Long> {
+        val original = activeQueue?.takeIf { it.current == place.selection } ?: queue(place.selection, QuranAutoSource.Downloaded)
+        if (!completed(place)) return original to place.positionMs
+        val next = original.next()?.takeIf { it.current in ready }
+        return (next ?: original) to 0L
+    }
+
+    fun switchPosition(place: QuranAutoPlace, target: QuranAutoBrowse.Selection): Long? =
+        track(place.selection)?.ayahAt(place.positionMs)?.let { track(target)?.startOf(it) }
+
+    fun firstReady(): QuranAutoBrowse.Selection? = ready.filter { preferredReciter == null || it.reciterId == preferredReciter }.minWithOrNull(
         compareBy<QuranAutoBrowse.Selection> { it.reciterId }.thenBy { it.surah },
     )
+
+    fun queueWithReciter(current: QuranAutoBrowse.Selection, reciterId: String, previous: QuranAutoQueue?): QuranAutoQueue {
+        val source = previous?.source ?: QuranAutoSource.Downloaded
+        val chapters = when (source) {
+            QuranAutoSource.Catalogue -> surahs.map { it.number }
+            QuranAutoSource.Downloaded -> surahs.map { it.number }.filter {
+                it == current.surah || QuranAutoBrowse.Selection(reciterId, it) in ready
+            }
+            QuranAutoSource.Favorites, QuranAutoSource.Recent -> previous!!.items.map { it.surah }.distinct()
+        }
+        val items = chapters.map { if (it == current.surah) current else QuranAutoBrowse.Selection(reciterId, it) }
+        return QuranAutoQueue(items, items.indexOf(current), source)
+    }
 
     fun otherReciters(current: QuranAutoBrowse.Selection): List<QuranAutoBrowse.Selection> {
         val reciters = QuranAudioController.reciters
@@ -62,7 +91,8 @@ internal data class QuranAutoLibrary(
                 }
             }
             return QuranAutoLibrary(QuranRepository.load(context).surahs, tracks, ready,
-                QuranAutoStore.favorites(context), QuranAutoStore.recent(context), QuranAutoStore.lastPlace(context), packStates)
+                QuranAutoStore.favorites(context), QuranAutoStore.recent(context), QuranAutoStore.lastPlace(context),
+                packStates, QuranAutoStore.queue(context), QuranAutoStore.preferredReciter(context))
         }
     }
 }
