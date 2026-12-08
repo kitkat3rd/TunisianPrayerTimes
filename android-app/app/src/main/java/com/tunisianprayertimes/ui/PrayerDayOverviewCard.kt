@@ -216,14 +216,16 @@ internal fun PrayerDayOverviewCard(
                     val timelinePrayerAngles = layout.prayerAngles
                     val timelineAlarmPlacements = layout.alarms
                     val (activeSegmentStartAngle, activeSegmentSweep) = layout.activeArc(data.currentMinuteOfDay)
-                    val currentAngleDegrees = layout.angleOf(data.currentMinuteOfDay)
+                    val liveSunMinute = data.currentMinuteOfDay.takeIf { data.showCurrentTime && data.sunAltitudeDeg != null }
+                    val liveSun = remember(layout, liveSunMinute) { liveSunMinute?.let(layout::liveSun) }
+                    val eventLabels = listOf(layout.sunrise, layout.maghrib, layout.fajr, layout.secondThird, layout.finalThird) +
+                        layout.prayerLabels.map { it.second }
                     // Texts that moved away from their dot, with the colour of the sky they sit on.
-                    val leaderLines = (listOf(layout.fajr, layout.secondThird, layout.finalThird) + layout.prayerLabels.map { it.second })
-                        .mapNotNull { label ->
-                            label.leaderFrom?.let { marker ->
-                                leaderEnds(marker, label.rect)?.let { ends -> ends to layout.onDaySky(label.rect.center) }
-                            }
+                    val leaderLines = eventLabels.mapNotNull { label ->
+                        label.leaderFrom?.let { marker ->
+                            leaderEnds(marker, label.rect)?.let { ends -> ends to layout.onDaySky(label.rect.center) }
                         }
+                    }
 
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val scaleX = size.width / panelWidth
@@ -236,7 +238,7 @@ internal fun PrayerDayOverviewCard(
                         val circleRightPx = (circleCenterX + circleRadius) * scaleX
                         val sunrisePoint = Offset(sunriseX * scaleX, sunriseY * scaleY)
                         val sunsetPoint = Offset(sunsetX * scaleX, sunsetY * scaleY)
-                        val midnightMoonCenter = layout.moon?.let { Offset(it.x * scaleX, it.y * scaleY) }
+                        val crescentCenter = layout.moon?.let { Offset(it.x * scaleX, it.y * scaleY) }
                         val secondThirdPoint = Offset(secondThirdX * scaleX, secondThirdY * scaleY)
                         val finalThirdPoint = Offset(finalThirdX * scaleX, finalThirdY * scaleY)
                         val fajrPoint = Offset(fajrX * scaleX, fajrY * scaleY)
@@ -290,9 +292,34 @@ internal fun PrayerDayOverviewCard(
                             }
                             close()
                         }
-                        fun drawCloud(anchorX: Float, anchorY: Float, cloudScale: Float, alpha: Float = 0.36f) {
+                        // Keep small times clear of the more detailed parts of the illustration.
+                        val artworkClearance = buildList {
+                            add(layout.sunAngleLine)
+                            eventLabels.filterNot { it.inList }.forEach { add(it.rect) }
+                            timelineAlarmPlacements.filter { it.showsLabel }.forEach { alarm ->
+                                add(Rect(alarm.labelX, alarm.labelY, alarm.labelX + alarm.labelWidth, alarm.labelY + alarm.labelHeight))
+                            }
+                            layout.moon?.let { center -> add(Rect(center, DIAL_MOON_RADIUS)) }
+                        }.map { box ->
+                            Rect(box.left * scaleX, box.top * scaleY, box.right * scaleX, box.bottom * scaleY).inflate(3f * scaleX)
+                        }
+                        fun artworkShift(bounds: Rect, direction: Float): Float? =
+                            listOf(0f, 8f, -8f, 16f, -16f, 24f, -24f).asSequence()
+                                .map { it * scaleY * direction }
+                                .firstOrNull { shift ->
+                                    val placed = bounds.translate(Offset(0f, shift))
+                                    placed.top >= 0f && placed.bottom <= size.height && artworkClearance.none { placed.overlaps(it) }
+                                }
+
+                        fun drawCloud(anchorX: Float, preferredY: Float, cloudScale: Float, alpha: Float = 0.36f) {
                             val cloudScalePx = scaleX * cloudScale
-                            val cloudColor = Color.White.copy(alpha = alpha)
+                            val shift = artworkShift(
+                                Rect(anchorX, preferredY - 5f * cloudScalePx, anchorX + 77f * cloudScalePx, preferredY + 45f * cloudScalePx),
+                                direction = -1f,
+                            )
+                            val anchorY = preferredY + (shift ?: 0f)
+                            val opacity = if (shift == null) alpha * 0.45f else alpha
+                            val cloudColor = Color.White.copy(alpha = opacity)
                             val cloudPath = Path().apply {
                                 moveTo(anchorX, anchorY + 28f * cloudScalePx)
                                 cubicTo(
@@ -351,12 +378,12 @@ internal fun PrayerDayOverviewCard(
                             drawPath(cloudPath, cloudColor)
                             drawPath(
                                 path = cloudPath,
-                                color = Color.White.copy(alpha = alpha * 0.50f),
+                                color = Color.White.copy(alpha = opacity * 0.50f),
                                 style = Stroke(width = 1.4f * cloudScalePx),
                             )
                             drawPath(
                                 path = lowerWisp,
-                                color = Color.White.copy(alpha = alpha * 0.62f),
+                                color = Color.White.copy(alpha = opacity * 0.62f),
                                 style = Stroke(width = 1.1f * cloudScalePx),
                             )
                         }
@@ -369,7 +396,7 @@ internal fun PrayerDayOverviewCard(
                             )
                         }
                         fun drawCrescent(center: Offset) {
-                            val moonRadius = 8.5f * scaleX
+                            val moonRadius = DIAL_MOON_RADIUS * scaleX
                             val outerMoonPath = Path().apply {
                                 addOval(
                                     Rect(
@@ -399,15 +426,21 @@ internal fun PrayerDayOverviewCard(
                         }
                         fun drawNightMosqueSilhouette(
                             centerX: Float,
-                            baseY: Float,
+                            preferredBaseY: Float,
                             silhouetteScale: Float,
                             alpha: Float,
                             color: Color = Color(0xFF061D32),
                         ) {
-                            val silhouetteColor = color.copy(alpha = alpha)
-                            val detailColor = Color(0xFF86AFC2).copy(alpha = alpha * 0.22f)
                             val xScale = scaleX * silhouetteScale
                             val yScale = scaleY * silhouetteScale
+                            val shift = artworkShift(
+                                Rect(centerX - 108f * xScale, preferredBaseY - 91f * yScale, centerX + 108f * xScale, preferredBaseY + 12f * yScale),
+                                direction = 1f,
+                            )
+                            val baseY = preferredBaseY + (shift ?: 0f)
+                            val opacity = if (shift == null) alpha * 0.45f else alpha
+                            val silhouetteColor = color.copy(alpha = opacity)
+                            val detailColor = Color(0xFF86AFC2).copy(alpha = opacity * 0.22f)
 
                             fun drawRectangle(leftOffset: Float, topOffset: Float, rightOffset: Float, bottomOffset: Float) {
                                 val rectangle = Path().apply {
@@ -626,24 +659,26 @@ internal fun PrayerDayOverviewCard(
                                 endY = sunsetPoint.y + 18f * scaleY,
                             ),
                         )
-                        drawCloud(24f * scaleX, 54f * scaleY, 0.70f, alpha = 0.24f)
-                        drawCloud(size.width - 120f * scaleX, 70f * scaleY, 0.64f, alpha = 0.20f)
+                        clipPath(daylightField) {
+                            drawCloud(24f * scaleX, 54f * scaleY, 0.70f, alpha = 0.24f)
+                            drawCloud(size.width - 120f * scaleX, 70f * scaleY, 0.64f, alpha = 0.20f)
+                        }
                         drawPath(lowerNightField, Color(0xFF12375D))
                         drawNightMosqueSilhouette(
                             centerX = circleCenter.x - circleRadiusPx * 0.96f,
-                            baseY = circleBottomPx + 82f * scaleY,
+                            preferredBaseY = circleBottomPx + 82f * scaleY,
                             silhouetteScale = 0.78f,
                             alpha = 0.18f,
                         )
                         drawNightMosqueSilhouette(
                             centerX = circleCenter.x + circleRadiusPx * 0.96f,
-                            baseY = circleBottomPx + 84f * scaleY,
+                            preferredBaseY = circleBottomPx + 84f * scaleY,
                             silhouetteScale = 0.78f,
                             alpha = 0.17f,
                         )
                         drawNightMosqueSilhouette(
                             centerX = circleCenter.x,
-                            baseY = size.height - 16f * scaleY,
+                            preferredBaseY = size.height - 16f * scaleY,
                             silhouetteScale = 1.04f,
                             alpha = 0.12f,
                         )
@@ -718,8 +753,10 @@ internal fun PrayerDayOverviewCard(
                                 ),
                             )
                             drawPath(dayPath, Brush.verticalGradient(listOf(Color(0xFFCFF5FF), skyBlue, Color(0xFF75C9EA))))
-                            drawCloud(circleCenter.x - circleRadiusPx * 0.72f, circleTopPx + circleRadiusPx * 0.25f, 0.68f)
-                            drawCloud(circleCenter.x + circleRadiusPx * 0.30f, circleTopPx + circleRadiusPx * 0.23f, 0.72f)
+                            clipPath(dayPath) {
+                                drawCloud(circleCenter.x - circleRadiusPx * 0.72f, circleTopPx + circleRadiusPx * 0.25f, 0.68f)
+                                drawCloud(circleCenter.x + circleRadiusPx * 0.30f, circleTopPx + circleRadiusPx * 0.23f, 0.72f)
+                            }
 
                             // The lines from the centre stop at the two big words instead of crossing them.
                             fun wordPx(word: Rect?) = word?.inflate(2f)?.let { Rect(it.left * scaleX, it.top * scaleY, it.right * scaleX, it.bottom * scaleY) } ?: Rect.Zero
@@ -756,14 +793,14 @@ internal fun PrayerDayOverviewCard(
                             val mosqueBaseY = circleCenter.y + nightHeightPx * 0.78f
                             drawNightMosqueSilhouette(
                                 centerX = circleCenter.x,
-                                baseY = mosqueBaseY,
+                                preferredBaseY = mosqueBaseY,
                                 silhouetteScale = 0.64f,
                                 alpha = 0.62f,
                                 color = Color(0xFF05192B),
                             )
 
                         }
-                        midnightMoonCenter?.let { drawCrescent(it) }
+                        crescentCenter?.let { drawCrescent(it) }
                         drawCircle(
                             color = Color.White.copy(alpha = 0.76f),
                             radius = circleRadiusPx,
@@ -840,24 +877,21 @@ internal fun PrayerDayOverviewCard(
                                 ),
                             )
                         }
-                        if (data.showCurrentTime && data.sunAltitudeDeg != null) {
-                            val radians = currentAngleDegrees * PI / 180.0
-                            val sunCenter = Offset(
-                                x = (circleCenterX + circleRadius * cos(radians).toFloat()) * scaleX,
-                                y = (circleCenterY + circleRadius * sin(radians).toFloat()) * scaleY,
-                            )
+                        liveSun?.let { sun ->
+                            val sunCenter = Offset(sun.center.x * scaleX, sun.center.y * scaleY)
+                            val sunScale = sun.scale * scaleX
                             repeat(8) { ray ->
                                 val rayRadians = ray * PI / 4.0
                                 val unit = Offset(cos(rayRadians).toFloat(), sin(rayRadians).toFloat())
                                 drawLine(
                                     color = Color(0xFFFFC247),
-                                    start = sunCenter + unit * (6.5f * scaleX),
-                                    end = sunCenter + unit * (8.5f * scaleX),
-                                    strokeWidth = 1.3f * scaleX,
+                                    start = sunCenter + unit * (6.5f * sunScale),
+                                    end = sunCenter + unit * (DIAL_SUN_RAY_TIP * sunScale),
+                                    strokeWidth = DIAL_SUN_RAY_STROKE * sunScale,
                                 )
                             }
-                            drawCircle(Color.White, radius = 5.2f * scaleX, center = sunCenter)
-                            drawCircle(Color(0xFFFFC247), radius = 3.5f * scaleX, center = sunCenter)
+                            drawCircle(Color.White, radius = 5.2f * sunScale, center = sunCenter)
+                            drawCircle(Color(0xFFFFC247), radius = 3.5f * sunScale, center = sunCenter)
                         }
                     }
 

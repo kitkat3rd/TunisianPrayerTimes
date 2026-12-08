@@ -1,5 +1,7 @@
 Quran reader sources
 
+Android Auto player artwork: square crop of the supplied image IMG-20261208-WA0004.jpg.
+
 Reading images: user-supplied Quran_Qaloun_pages, extracted from Quran_Qaloun.pdf.
 Qaloun verse text: https://quranpedia.net/surah/7/{surah}, retrieved 2026-10-02.
 Page-boundary metadata: https://tanzil.net/res/text/metadata/quran-data.xml (CC BY).

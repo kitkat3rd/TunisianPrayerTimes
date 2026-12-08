@@ -242,6 +242,16 @@ internal fun quranSliderTextScale(value: Float): Float {
     return if (percent == (QuranFramelessScale * 100).roundToInt()) QuranFramelessScale else percent / 100f
 }
 
+/**
+ * One press of «−» or «+» from [value]: the next whole percent ([stride] 1), or, a long hold having sped up, the next
+ * multiple of [stride] in that direction, so that 123% goes to 125%, then 130%.
+ */
+internal fun quranSteppedTextScale(value: Float, larger: Boolean, stride: Int = 1): Float {
+    val percent = (value * 100).roundToInt()
+    val next = if (larger) (percent / stride + 1) * stride else ((percent + stride - 1) / stride - 1) * stride
+    return quranSliderTextScale(next / 100f)
+}
+
 /** The reader's place in the original page and, when available, the word at the top of the reflowed view. */
 internal class QuranReadingPosition {
     var pageTop = 0f

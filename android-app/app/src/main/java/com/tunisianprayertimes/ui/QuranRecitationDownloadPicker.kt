@@ -95,21 +95,19 @@ internal fun QuranRecitationDownloadPicker(media: QuranMedia) {
         }
     }
     val nameOf = { number: Int -> chapters?.getOrNull(number - 1)?.name ?: number.toString() }
-    val subtitle = if (reciter == null) stringResource(R.string.quran_offline_audio_description) else {
-        val scope = if (selectedSurah == 0) stringResource(R.string.quran_offline_audio_full)
-            else stringResource(R.string.quran_offline_audio_surah, nameOf(selectedSurah))
-        stringResource(R.string.quran_offline_audio_choice, scope, reciter.name)
-    }
     DownloadCard(
         title = stringResource(R.string.quran_offline_audio_title),
         modifier = Modifier.testTag("quran_offline_audio"),
     ) {
-        Text(subtitle, color = TextMuted, style = MaterialTheme.typography.bodyMedium)
         if (reciter == null) {
             Button(onClick = { pickerOpen = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("quran_offline_audio_choose")) {
                 Text(stringResource(R.string.quran_offline_audio_choose))
             }
         } else {
+            val scope = if (selectedSurah == 0) stringResource(R.string.quran_offline_audio_full)
+                else stringResource(R.string.quran_offline_audio_surah, nameOf(selectedSurah))
+            Text(stringResource(R.string.quran_offline_audio_choice, scope, reciter.name),
+                color = TextMuted, style = MaterialTheme.typography.bodyMedium)
             val packs = remember(layout, reciter, selectedSurah) {
                 if (selectedSurah == 0) layout?.audioPacks(reciter.id).orEmpty()
                 else media.recitationPacks(reciter.id, selectedSurah..selectedSurah)

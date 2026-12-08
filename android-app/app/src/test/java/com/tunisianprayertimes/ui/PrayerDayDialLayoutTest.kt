@@ -21,9 +21,8 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * The day dial keeps its texts apart from each other, from the ring and its dots, from the horizon suns, from the
- * midday sun and the crescent, and inside its panel, on the days of a year at three phone widths and every Android
- * font size, with a day of alarms on it. Days come from the shared engine at places with short and very long nights.
+ * The day dial keeps its texts, ring, markers and crescent apart on three phone widths and every Android font size.
+ * Days come from the shared engine at places with short and very long nights, with alarms on each dial.
  */
 class PrayerDayDialLayoutTest {
     private data class Place(val name: String, val latitude: Double, val longitude: Double, val zone: String, val method: String)
@@ -127,19 +126,55 @@ class PrayerDayDialLayoutTest {
     }
 
     @Test
-    fun theSunAndTheCrescentFindASpotOnAlmostEveryDay() {
+    fun theCrescentFindsASpotOnAlmostEveryDay() {
         var days = 0
-        var noSun = 0
         var noMoon = 0
         for (width in widths) for (place in places) for (date in this.days) {
             val data = cardData(place, date) ?: continue
             val layout = layoutDayDial(data, width, sizes(1.15f))
             days++
-            if (layout.noonSun == null) noSun++
             if (layout.moon == null) noMoon++
         }
-        assertTrue("no sun on $noSun of $days days", noSun * 20 <= days)
         assertTrue("no crescent on $noMoon of $days days", noMoon * 20 <= days)
+
+        val winter = requireNotNull(cardData(places[0], LocalDate.of(2027, 12, 21))).copy(timelineAlarms = emptyList())
+        val layout = layoutDayDial(winter, 328f, sizes(1.8f))
+        val moon = requireNotNull(layout.moon)
+        assertTrue("there is room for the crescent inside the winter dial", (moon - Offset(layout.centerX, layout.centerY)).getDistance() < layout.radius)
+    }
+
+    @Test
+    fun winterHorizonLabelsStayNearTheirMarkersAtEnlargedTextSize() {
+        val data = requireNotNull(cardData(places[0], LocalDate.of(2027, 12, 21)))
+        val layout = layoutDayDial(data, 328f, sizes(1.8f))
+        for ((label, angle) in listOf(layout.sunrise to layout.sunriseAngle, layout.maghrib to layout.sunsetAngle)) {
+            val marker = layout.point(angle)
+            val rect = label.rect
+            val nearest = Offset(marker.x.coerceIn(rect.left, rect.right), marker.y.coerceIn(rect.top, rect.bottom))
+            val gap = (nearest - marker).getDistance()
+            assertTrue("label is shown within 45 dp of its ring marker ($gap dp)", !label.inList && gap <= 45f)
+            assertTrue("a separated label has a connector", gap <= 16f || label.leaderFrom == marker)
+        }
+    }
+
+    @Test
+    fun liveSunStaysOnItsClockAngleAndClearsPrayerAndAlarmMarkers() {
+        val data = requireNotNull(cardData(places[0], LocalDate.of(2027, 12, 21)))
+        val layout = layoutDayDial(data, 328f, sizes(1.8f))
+        val center = Offset(layout.centerX, layout.centerY)
+        val eventMinutes = data.timelinePrayers.map { it.minuteOfDay } + data.sunriseMinuteOfDay +
+            data.thirds.drop(1).map { it.startMinuteOfDay }
+        val eventDots = eventMinutes.map { layout.point(layout.angleOf(it)) }
+        val alarms = layout.alarms.map { Offset(it.iconCenterX, it.iconCenterY) }
+        for (minute in eventMinutes + data.timelineAlarms.map { it.minuteOfDay }) {
+            val onRing = layout.point(layout.angleOf(minute)) - center
+            val sun = requireNotNull(layout.liveSun(minute)) { "no sun at minute $minute" }
+            val radial = sun.center - center
+            val reach = DIAL_SUN_RADIUS * sun.scale
+            assertTrue((radial / radial.getDistance() - onRing / onRing.getDistance()).getDistance() < 0.001f)
+            assertTrue(eventDots.all { (sun.center - it).getDistance() >= reach + 5.2f })
+            assertTrue(alarms.all { (sun.center - it).getDistance() >= reach + DIAL_ALARM_RADIUS })
+        }
     }
 
     // ---- What the card would show on [date] at [place], as SunriseAndNightTimesCard builds it ----
@@ -296,21 +331,29 @@ class PrayerDayDialLayoutTest {
             layout.alarms.map { Offset(it.iconCenterX, it.iconCenterY) to DIAL_ALARM_RADIUS }
         texts.forEach { (name, box) -> if (dots.any { (center, radius) -> circleOn(center, radius, box) }) problems += "$where: $name on a marker" }
 
-        val sunriseSun = Rect(layout.sunriseSun.x - DIAL_SUN_REACH, layout.sunriseSun.y - DIAL_SUN_REACH, layout.sunriseSun.x + DIAL_SUN_REACH, layout.sunriseSun.y)
-        texts.forEach { (name, box) ->
-            if (box.overlaps(sunriseSun)) problems += "$where: $name on the sunrise sun"
-            if (circleOn(layout.sunsetSun, DIAL_SUN_REACH, box)) problems += "$where: $name on the sunset sun"
-            layout.noonSun?.let { if (circleOn(it, DIAL_SUN_REACH, box)) problems += "$where: $name on the midday sun" }
-            layout.moon?.let { if (circleOn(it, DIAL_MOON_RADIUS, box)) problems += "$where: $name on the crescent" }
+        layout.moon?.let { moon ->
+            if (onRing(Rect(moon, DIAL_MOON_RADIUS))) problems += "$where: crescent on the ring"
+            if (layout.onDaySky(moon)) problems += "$where: crescent on the day sky"
+            for ((name, box) in texts) {
+                if (circleOn(moon, DIAL_MOON_RADIUS, box)) problems += "$where: $name on the crescent"
+            }
+            val moonBox = Rect(moon, DIAL_MOON_RADIUS)
+            for (angle in listOf(layout.fajrAngle, layout.secondThirdAngle, layout.finalThirdAngle)) {
+                if (segmentHitsRect(center, layout.point(angle), moonBox)) problems += "$where: crescent on a night divider"
+            }
         }
-        layout.noonSun?.let { if (hypot(it.x - center.x, it.y - center.y) < r + 2.7f + DIAL_SUN_REACH) problems += "$where: midday sun on the ring" }
-        layout.moon?.let { if (hypot(it.x - center.x, it.y - center.y) < r + 2.7f + DIAL_MOON_RADIUS) problems += "$where: crescent on the ring" }
 
         // Leader lines cross no other text and no other line.
         val leaders = layout.alarms.filter { it.showsLabel }.mapNotNull { alarm ->
             val box = Rect(alarm.labelX, alarm.labelY, alarm.labelX + alarm.labelWidth, alarm.labelY + alarm.labelHeight)
             alarm.leader?.let { Triple("منبه ${alarm.time}", it, box) }
-        } + (listOf("الفجر" to layout.fajr, "الثلث الثاني" to layout.secondThird, "الثلث الأخير" to layout.finalThird) +
+        } + (listOf(
+            "الشروق" to layout.sunrise,
+            "المغرب" to layout.maghrib,
+            "الفجر" to layout.fajr,
+            "الثلث الثاني" to layout.secondThird,
+            "الثلث الأخير" to layout.finalThird,
+        ) +
             layout.prayerLabels.map { (prayer, label) -> prayer.title to label })
             .filterNot { (_, label) -> label.inList }
             .mapNotNull { (name, label) -> label.leaderFrom?.let { from -> leaderEnds(from, label.rect)?.let { Triple(name, it, label.rect) } } }

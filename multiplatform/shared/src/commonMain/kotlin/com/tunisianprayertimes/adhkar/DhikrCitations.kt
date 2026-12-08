@@ -43,3 +43,29 @@ fun dhikrCitations(reference: String): String {
         if (numbers.isEmpty()) work else work + " " + numbers.joinToString("، ")
     }
 }
+
+fun DhikrEntry.citationForReader(): String =
+    if (custom) reference else readerCitation ?: dhikrCitations(reference)
+
+fun DhikrVariant.citationForReader(): String = readerCitation ?: dhikrCitations(reference)
+
+/** Use the report for the current occasion or repetition count when it changes the source. */
+fun DhikrEntry.sourceForReader(category: DhikrCategory?, target: Int): DhikrEntry = when {
+    id == DhikrCatalog.DAILY_TAHLIL_ID && target >= 100 -> copy(
+        readerCitation = "صحيح البخاري 3293",
+        explanation = "هذا التهليل إفراد لله بالعبادة والملك والحمد، وإقرار بعموم قدرته. من قاله مائة مرة في يوم كانت له عدل عشر رقاب، وكُتبت له مائة حسنة، ومُحيت عنه مائة سيئة، وكان في حرز من الشيطان حتى يمسي؛ ولم يأت أحد بأفضل مما جاء به إلا من عمل أكثر من ذلك.",
+        narration = DhikrNarrations.tahlilHundred,
+    )
+    category == DhikrCategory.SALAH -> when (id) {
+        "ayat_kursi" -> copy(
+            readerCitation = "النسائي في الكبرى 9848",
+            narration = DhikrNarrations.ayatKursiAfterPrayer,
+        )
+        "surah_ikhlas", "surah_falaq", "surah_nas" -> copy(
+            readerCitation = "سنن أبي داود 1523",
+            narration = DhikrNarrations.protectiveSurahsAfterPrayer,
+        )
+        else -> this
+    }
+    else -> this
+}

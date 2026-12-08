@@ -46,7 +46,7 @@ import com.tunisianprayertimes.quran.QuranSearchKind
 import com.tunisianprayertimes.quran.QuranSearchResult
 import com.tunisianprayertimes.quran.QuranVerseReference
 import com.tunisianprayertimes.quran.quranGoTo
-import com.tunisianprayertimes.quran.quranNameKey
+import com.tunisianprayertimes.quran.quranSurahsByName
 import com.tunisianprayertimes.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -201,10 +201,7 @@ internal fun QuranSearchSheet(
     var shown by remember(search.query, search.surah) { mutableIntStateOf(maxOf(FirstResults, search.current + 1)) }
     // Verse references use the text results below, keeping one preview and one highlight path.
     val locations = remember(search.query, catalog, divisions) {
-        val key = quranNameKey(search.query)
-        val namedSurahs = if (key.isEmpty() || key.first().isDigit()) emptyList() else {
-            catalog.surahs.filter { quranNameKey(it.name).contains(key) }.map { QuranGoTo.Surah(it.number) }
-        }
+        val namedSurahs = quranSurahsByName(search.query, catalog.surahs).map { QuranGoTo.Surah(it.number) }
         (quranGoTo(search.query, catalog.surahs, QuranScanCount + 1).filter {
             it !is QuranGoTo.Verse && (it !is QuranGoTo.Hizb || divisions?.hizbStart(it.number) != null)
         } + namedSurahs).distinct()

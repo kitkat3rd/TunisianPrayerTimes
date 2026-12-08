@@ -37,6 +37,8 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -224,6 +226,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.pow
 import kotlin.math.sign
 
 // The first supplied scan includes Fatiha and Baqarah on printed page 2.
@@ -541,6 +544,11 @@ private fun QuranReader(
     val search = rememberQuranSearch(catalog)
     var recentSearches by remember { mutableStateOf(readRecentSearches(prefs)) }
     var zoomed by remember { mutableStateOf(false) }
+    /**
+     * The page zoomed in, the tools went away by themselves: a tap on paper brings them back, and from there a tap hides
+     * and shows them as it does on the page at rest. Zoomed out, they are as that last tap or the reader left them.
+     */
+    var zoomHides by remember { mutableStateOf(false) }
     val page = pages[pager.currentPage]
     val clipboard = LocalClipboard.current
     val snackbar = remember { SnackbarHostState() }
@@ -652,7 +660,7 @@ private fun QuranReader(
     // The review on the page has the whole screen: no header, no player, no bottom bar.
     // Through a State too: D8 lost reads of it in the reader's lambda (2026-10-20).
     val focus by rememberUpdatedState(
-        ((zoomed || focusChosen) && panel == null && (pagesReady || media?.pagesStateKnown != true)) || reviewOnPage,
+        ((zoomHides || focusChosen) && panel == null && (pagesReady || media?.pagesStateKnown != true)) || reviewOnPage,
     )
     val hifzPoints by HifzRepository.points.collectAsStateWithLifecycle()
     var hifzSettings by remember { mutableStateOf(HifzSettings.read(context)) }
@@ -1136,6 +1144,7 @@ private fun QuranReader(
     }
     LaunchedEffect(playback.playing) { if (playback.playing) navigatedSincePause = false }
     LaunchedEffect(pager.currentPage) { zoomed = false }
+    LaunchedEffect(zoomed) { zoomHides = zoomed }
     LaunchedEffect(pager.currentPage) {
         // Keyed on the page alone: a result tapped just now is set before the pager has moved to it. The review's own
         // page turns keep it, for the page it turns back to at its end.
@@ -2900,7 +2909,10 @@ private fun QuranReader(
                                 verse == null -> {
                                     // A tap on paper outside the text clears what was shown over the page; with
                                     // nothing shown, it brings the tools back, and the next one hides them again.
-                                    if (selection == null && chosenSurah == null && rangeFrom == null && !expanded && !zoomed) focusChosen = !focusChosen
+                                    // Zoomed in too: the tools the zoom hid come back first.
+                                    if (selection == null && chosenSurah == null && rangeFrom == null && !expanded) {
+                                        if (zoomHides) { zoomHides = false; focusChosen = false } else focusChosen = !focusChosen
+                                    }
                                     selectionDraft = null
                                     if (expanded) expanded = false
                                 }
@@ -4130,12 +4142,10 @@ private fun QuranTextSizeBar(
                 TextButton(onClick = onDone, modifier = Modifier.testTag("quran_text_done")) { Text("تم") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = { onChoose(quranSliderTextScale(value - 0.05f)) },
-                    enabled = value > QuranTextScaleRange.start,
-                    modifier = Modifier.size(48.dp).testTag("quran_text_smaller").semantics { contentDescription = "تصغير النص" },
-                    contentPadding = PaddingValues(0.dp),
-                ) { Text("−", fontSize = 20.sp) }
+                QuranTextSizeStep(
+                    "−", "تصغير النص", "quran_text_smaller", enabled = value > QuranTextScaleRange.start,
+                    onStep = { stride -> onPreview(quranSteppedTextScale(value, larger = false, stride)) }, onCommit = onCommit,
+                )
                 Slider(
                     value = value,
                     onValueChange = onPreview,
@@ -4147,12 +4157,10 @@ private fun QuranTextSizeBar(
                         stateDescription = "$mode، $percent"
                     },
                 )
-                TextButton(
-                    onClick = { onChoose(quranSliderTextScale(value + 0.05f)) },
-                    enabled = value < QuranTextScaleRange.endInclusive,
-                    modifier = Modifier.size(48.dp).testTag("quran_text_larger").semantics { contentDescription = "تكبير النص" },
-                    contentPadding = PaddingValues(0.dp),
-                ) { Text("+", fontSize = 20.sp) }
+                QuranTextSizeStep(
+                    "+", "تكبير النص", "quran_text_larger", enabled = value < QuranTextScaleRange.endInclusive,
+                    onStep = { stride -> onPreview(quranSteppedTextScale(value, larger = true, stride)) }, onCommit = onCommit,
+                )
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                 for ((label, stop) in listOf(
@@ -4168,6 +4176,56 @@ private fun QuranTextSizeBar(
             }
         }
     }
+}
+
+/**
+ * «−» or «+» of «حجم الخط»: a tap moves the size by one percent; held, it goes on by itself, sooner and sooner, then five
+ * percent at a time ([onStep] given the stride). The page follows each step; the size is kept once the finger lifts.
+ */
+@Composable
+private fun QuranTextSizeStep(
+    symbol: String,
+    description: String,
+    tag: String,
+    enabled: Boolean,
+    onStep: (stride: Int) -> Unit,
+    onCommit: () -> Unit,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    val step by rememberUpdatedState(onStep)
+    val commit by rememberUpdatedState(onCommit)
+    val canStep by rememberUpdatedState(enabled)
+    // The press under way has stepped already: the click that ends it must not step again. TalkBack's double tap and
+    // other clicks without a press step through onClick.
+    val pressStepped = remember { booleanArrayOf(false) }
+    LaunchedEffect(interactions) {
+        interactions.interactions.collectLatest { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    pressStepped[0] = true
+                    step(1)
+                    delay(400)
+                    var repeats = 0
+                    while (canStep) {
+                        step(if (repeats < 12) 1 else 5)
+                        delay((180 * 0.85.pow(repeats)).toLong().coerceAtLeast(45))
+                        repeats++
+                    }
+                }
+                is PressInteraction.Release -> commit()
+                is PressInteraction.Cancel -> { pressStepped[0] = false; commit() }
+            }
+        }
+    }
+    TextButton(
+        onClick = {
+            if (pressStepped[0]) pressStepped[0] = false else { step(1); commit() }
+        },
+        enabled = enabled,
+        interactionSource = interactions,
+        modifier = Modifier.size(48.dp).testTag(tag).semantics { contentDescription = description },
+        contentPadding = PaddingValues(0.dp),
+    ) { Text(symbol, fontSize = 20.sp) }
 }
 
 @Composable
@@ -5178,6 +5236,74 @@ internal fun QuranPageImage(
                         } else pinchAt[0] = Float.NaN
                     } while (event.changes.any { it.pressed })
                     pinchAt[0] = Float.NaN
+                }
+            }
+            // Zoomed in, a swipe across toward a side of the page already in view goes on to the pages, as photos go on
+            // to the next one: the zoom pans the page up to its side, and a swipe that way after it turns the page. Told
+            // as the finger passes the slop, before the zoom just below takes the touch to pan; a hold before the move
+            // leaves it to the eraser, and a second finger to the zoom.
+            .pointerInput(page.number) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val image = bitmap
+                    if (scale <= 1.01f || image == null) return@awaitEachGesture
+                    // How far the page can move across from its middle either way; at a side in view, no further.
+                    val room = ((image.width * fit(image) * scale - size.width) / 2f).coerceAtLeast(0f)
+                    val leftShown = offset.x >= room - 1f
+                    val rightShown = offset.x <= -room + 1f
+                    var tracker = VelocityTracker().apply { addPointerInputChange(down) }
+                    var pressed = down
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null || !change.pressed || change.isConsumed || event.changes.count { it.pressed } != 1) {
+                            return@awaitEachGesture
+                        }
+                        tracker.addPointerInputChange(change)
+                        pressed = change
+                        val way = change.position - down.position
+                        if (way.getDistance() < viewConfiguration.touchSlop) continue
+                        if (change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
+                        if (abs(way.x) <= abs(way.y) || !(if (way.x > 0f) leftShown else rightShown)) return@awaitEachGesture
+                        break
+                    }
+                    // The pages follow the finger and fling as their own drag would, as from the eraser's fast swipe
+                    // (quranEraserTouch): the first move catches up with the finger, past their slop.
+                    pressed.consume()
+                    val moves = Channel<Float>(Channel.UNLIMITED)
+                    val release = CompletableDeferred<Float>()
+                    currentOnSwipePages(moves, release)
+                    val dx = pressed.position.x - down.position.x
+                    moves.trySend(dx - sign(dx) * minOf(abs(dx), viewConfiguration.touchSlop))
+                    var pointer = pressed.id
+                    var velocity = 0f
+                    try {
+                        var takenBack = false
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == pointer }
+                            // The system taking the touch back: no fling, the pages settle on the nearest page.
+                            takenBack = change != null && !change.pressed && change.isConsumed
+                            event.changes.forEach { it.consume() }
+                            if (change == null || takenBack) break
+                            tracker.addPointerInputChange(change)
+                            if (change.pressed) {
+                                moves.trySend(change.positionChangeIgnoreConsumed().x)
+                                continue
+                            }
+                            // Another finger still on the page carries the swipe on, as it does the pages' own drag.
+                            val other = event.changes.firstOrNull { it.pressed } ?: break
+                            pointer = other.id
+                            tracker = VelocityTracker().apply { addPointerInputChange(other) }
+                        }
+                        if (!takenBack) {
+                            val most = viewConfiguration.maximumFlingVelocity
+                            velocity = tracker.calculateVelocity(Velocity(most, most)).x
+                        }
+                    } finally {
+                        moves.close()
+                        release.complete(velocity)
+                    }
                 }
             }
             .transformable(transform, canPan = { scale > 1.01f })

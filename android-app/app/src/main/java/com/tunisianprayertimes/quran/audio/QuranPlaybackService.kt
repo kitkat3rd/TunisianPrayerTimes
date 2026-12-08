@@ -1692,16 +1692,18 @@ class QuranPlaybackService : Service() {
         val carListening = carClients > 0 && current.surah != null && current.playlist == null
         val status = current.error ?: if (autoQueueFinished) getString(R.string.quran_auto_queue_finished)
             else quranStopReason(current) ?: repeatLine(current) ?: current.playlistProgress()
-        val displayTitle = if (carListening && reciter != null)
-            getString(R.string.quran_auto_now_playing, surahTitle(current.surah), reciter.name) else title
-        val subtitle = status ?: if (carListening) verse?.let(::quranAyah) else reciter?.name
-        val artwork = QuranAutoBrowse.iconUri(this, if (carListening) R.drawable.quran_auto_cover else R.drawable.ic_quran_auto_artwork).toString()
+        val displayTitle = if (carListening) surahTitle(current.surah) else title
+        val subtitle = status ?: if (carListening && verse != null && reciter != null)
+            getString(R.string.quran_auto_reciter_and_ayah, reciter.name, quranAyah(verse)) else reciter?.name
+        // Isolate the subtitle's reading direction so Auto aligns its paragraph with the title.
+        val displaySubtitle = if (carListening && !subtitle.isNullOrEmpty()) "\u2068$subtitle\u2069" else subtitle
+        val artwork = QuranAutoBrowse.iconUri(this, if (carListening) R.drawable.quran_auto_lit_pages else R.drawable.ic_quran_auto_artwork).toString()
         session.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, mediaId)
             // «الملك · الآية 8» and the repetition under the title, where the lock screen shows them.
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, displayTitle)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, displaySubtitle)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, if (autoMode) autoQueue?.let { "${it.index + 1} / ${it.items.size} · ${reciter?.shortName.orEmpty()}" }
                 ?: reciter?.riwaya else reciter?.riwaya)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, artwork)

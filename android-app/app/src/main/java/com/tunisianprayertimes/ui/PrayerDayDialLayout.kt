@@ -18,8 +18,9 @@ internal const val DAY_DIAL_HEIGHT = 442f
 private const val DAY_DIAL_HEIGHT_STEP = 40f
 private const val DAY_DIAL_MAX_HEIGHT = DAY_DIAL_HEIGHT + 8 * DAY_DIAL_HEIGHT_STEP
 
-/** The tips of a drawn sun's rays, from its centre (dp). */
-internal const val DIAL_SUN_REACH = 23f
+internal const val DIAL_SUN_RAY_TIP = 8.5f
+internal const val DIAL_SUN_RAY_STROKE = 1.3f
+internal const val DIAL_SUN_RADIUS = DIAL_SUN_RAY_TIP + DIAL_SUN_RAY_STROKE / 2f
 
 /** The crescent's radius (dp). */
 internal const val DIAL_MOON_RADIUS = 8.5f
@@ -60,6 +61,8 @@ internal class DialTextSizes(
  */
 internal data class DialLabel(val rect: Rect, val leaderFrom: Offset? = null, val inList: Boolean = false)
 
+internal data class DialLiveSun(val center: Offset, val scale: Float)
+
 internal data class NightTimelineAlarmPlacement(
     val id: String,
     val alarms: List<NightTimelineAlarm>,
@@ -87,9 +90,8 @@ internal data class NightTimelineAlarmPlacement(
 
 /**
  * Where everything sits on the day dial (dp, panel coordinates). The dial is a 24-hour clock with sunrise at 9
- * o'clock, turning clockwise. Every text is placed against one set of obstacles (the ring, its dots, the horizon
- * suns, the lines where the sky changes colour, the texts placed before it and their leader lines), and the midday
- * sun and the midnight crescent go last, into a spot no text uses, or are left out.
+ * o'clock, turning clockwise. Texts share one set of obstacles with the markers and leader lines. The crescent
+ * fills a clear part of the night sky after the times have been placed.
  */
 internal class DayDialLayout(
     val panelWidth: Float,
@@ -104,8 +106,6 @@ internal class DayDialLayout(
     val fajrAngle: Float,
     val secondThirdAngle: Float,
     val finalThirdAngle: Float,
-    val sunriseSun: Offset,
-    val sunsetSun: Offset,
     val sunsetBorderEnd: Offset,
     val prayerAngles: List<Float>,
     val sunrise: DialLabel,
@@ -122,10 +122,9 @@ internal class DayDialLayout(
     val sunAngleLine: Rect,
     val prayerLabels: List<Pair<NightTimelinePrayer, DialLabel>>,
     val alarms: List<NightTimelineAlarmPlacement>,
-    /** The sun at midday, centre of its rays; null when no free spot was left for it. */
-    val noonSun: Offset?,
-    /** The crescent at the middle of the night; null when no free spot was left for it. */
+    /** The crescent in a clear part of the night sky. */
     val moon: Offset?,
+    private val markerSpace: DialSpace,
     private val angleOfMinute: (Int) -> Float,
     private val segments: List<Pair<Int, Int>>,
     private val fallbackSegment: Pair<Int, Int>,
@@ -159,6 +158,25 @@ internal class DayDialLayout(
             add(Offset(panelWidth, panelHeight))
             add(Offset(0f, panelHeight))
         }
+    }
+
+    /** Keep the live sun at the same clock angle when a marker, label or connector occupies its usual spot. */
+    fun liveSun(minuteOfDay: Int): DialLiveSun? {
+        val angle = angleOf(minuteOfDay)
+        val onRing = point(angle)
+        fun findSpace(scale: Float, maxShift: Int): DialLiveSun? {
+            val reach = DIAL_SUN_RADIUS * scale + 1f
+            if (markerSpace.circleClear(onRing, reach)) return DialLiveSun(onRing, scale)
+            for (shift in 2..maxShift step 2) {
+                val outside = point(angle, radius + shift)
+                if (markerSpace.circleClear(outside, reach)) return DialLiveSun(outside, scale)
+                val inside = point(angle, radius - shift)
+                if (markerSpace.circleClear(inside, reach)) return DialLiveSun(inside, scale)
+            }
+            return null
+        }
+        // A smaller sun can fit between large labels while still pointing to the same minute.
+        return findSpace(1f, 32) ?: findSpace(0.75f, radius.toInt() - 2)
     }
 
     /** The arc between the two events around [minuteOfDay]: its start angle and its clockwise sweep. */
@@ -242,6 +260,7 @@ private fun layoutDayDialIn(
     val radius = if (panelWidth - 86f > 262f) 131f else (panelWidth - 86f) / 2f
     val cx = panelWidth / 2f
     val cy = panelHeight / 2f
+    val center = Offset(cx, cy)
     fun point(angleDegrees: Float, distance: Float = radius): Offset {
         val radians = angleDegrees * PI / 180.0
         return Offset(cx + distance * cos(radians).toFloat(), cy + distance * sin(radians).toFloat())
@@ -249,7 +268,6 @@ private fun layoutDayDialIn(
 
     val sunrisePoint = point(sunriseAngle)
     val sunsetPoint = point(sunsetAngle)
-    val sunriseSun = Offset(sunrisePoint.x - 26f, cy)
     val rayX = (sunsetPoint.x - cx) / radius
     val rayY = (sunsetPoint.y - cy) / radius
     val toBorder = run {
@@ -273,21 +291,9 @@ private fun layoutDayDialIn(
         val half = (size.width / 2f).coerceAtMost(panelWidth / 2f - 12f)
         Rect(cx - half, 14f, cx + half, 14f + size.height)
     }
-    // The setting sun sits halfway along its ray to the panel's edge, or as near halfway as keeps it clear of the
-    // sun's altitude line (on short days the ray climbs to the top of the panel).
-    val sunsetSun = run {
-        val halfway = toBorder / 2f
-        val closest = RING_CLEAR_OUTSIDE + DIAL_SUN_REACH
-        (0..60).asSequence()
-            .flatMap { step -> sequenceOf(halfway - step * 2f, halfway + step * 2f) }
-            .filter { along -> along >= closest }
-            .map { along -> Offset(sunsetPoint.x + rayX * along, sunsetPoint.y + rayY * along) }
-            .firstOrNull { sun -> !circleHitsRect(sun, DIAL_SUN_REACH + 2f, sunAngleLine) }
-            ?: Offset(sunsetPoint.x + rayX * halfway, sunsetPoint.y + rayY * halfway)
-    }
     val sunsetBorderEnd = Offset(sunsetPoint.x + rayX * toBorder, sunsetPoint.y + rayY * toBorder)
     val daySkyOutline = daySkyPolygon(panelWidth, panelHeight, cy, sunrisePoint, sunsetPoint, sunsetBorderEnd)
-    fun onDaySky(spot: Offset): Boolean = onDaySkyAt(spot, Offset(cx, cy), radius, sunriseAngle, sunsetAngle, daySkyOutline)
+    fun onDaySky(spot: Offset): Boolean = onDaySkyAt(spot, center, radius, sunriseAngle, sunsetAngle, daySkyOutline)
 
     val twilightMinutes = minutesBetweenInDay(fajrMinute, data.sunriseMinuteOfDay)
     val twilightSweep = twilightMinutes / (24f * 60f) * 360f
@@ -329,9 +335,6 @@ private fun layoutDayDialIn(
     val eventAngles = listOf(sunriseAngle, sunsetAngle, secondThirdAngle, finalThirdAngle, fajrAngle)
     val nonAlarmMarkerCenters = (eventAngles + prayerAngles).map { angle -> point(angle) }
     nonAlarmMarkerCenters.forEach { center -> space.addCircle(center, MARKER_RADIUS + 1.5f) }
-    // The horizon suns: only the sunrise sun's upper half shows above the horizon line.
-    space.addHard(Rect(sunriseSun.x - DIAL_SUN_REACH, sunriseSun.y - DIAL_SUN_REACH, sunriseSun.x + DIAL_SUN_REACH, sunriseSun.y))
-    space.addHard(Rect(sunsetSun.x - DIAL_SUN_REACH, sunsetSun.y - DIAL_SUN_REACH, sunsetSun.x + DIAL_SUN_REACH, sunsetSun.y + DIAL_SUN_REACH))
     space.addHard(sunAngleLine)
     // Where the sky changes colour (the horizon, the sunset ray and the two lines from the centre), a text across the
     // line would be half on day and half on night: no text sits across them.
@@ -356,17 +359,11 @@ private fun layoutDayDialIn(
     // enough for the ray to cut it; in a taller panel the ray reaches the side first.
     if (segmentHitsRect(sunsetPoint, sunsetBorderEnd, sunAngleLine)) crowdedTexts += SUN_LINE_CUT
 
-    /** A text that moved more than this (dp) from its spot beside its dot is joined to the dot by a line. */
-    fun leaderFor(box: Rect, preferred: Offset, marker: Offset?): Offset? =
-        marker?.takeIf { hypot(box.center.x - preferred.x, box.center.y - preferred.y) > 12f }
-
-    fun keepText(box: Rect, leaderFrom: Offset?): DialLabel {
-        space.addHard(box)
-        if (leaderFrom != null) {
-            leaderEnds(leaderFrom, box)?.let { (from, to) -> space.addSegment(from, to) }
+    // A leader follows a text displaced from its usual spot, or a gap wide enough to make its dot ambiguous.
+    fun leaderFor(box: Rect, preferred: Offset, marker: Offset): Pair<Offset, Offset>? =
+        leaderEnds(marker, box)?.takeIf { (from, to) ->
+            (box.center - preferred).getDistance() > 12f || (to - from).getDistance() >= 7f
         }
-        return DialLabel(box, leaderFrom)
-    }
 
     /**
      * A text at [preferred] or the nearest free spot on [side], with its line when it moved away; null if none. With
@@ -377,17 +374,19 @@ private fun layoutDayDialIn(
         size: DialSize,
         side: RingSide,
         directionDegrees: Float,
-        marker: Offset?,
+        marker: Offset,
         daySky: Boolean? = null,
     ): DialLabel? {
         val box = space.place(clampedCenter(preferred, size), size, side, directionDegrees, maxShift = 150f) { candidate ->
             if (daySky != null && onDaySky(candidate.center) != daySky) return@place false
             // A text that leaves its dot is joined to it by a line, and that line must cross nothing either.
-            val from = leaderFor(candidate, preferred, marker) ?: return@place true
-            val line = leaderEnds(from, candidate) ?: return@place true
+            val line = leaderFor(candidate, preferred, marker) ?: return@place true
             space.segmentClear(line.first, line.second, ignoring = candidate)
         } ?: return null
-        return keepText(box, leaderFor(box, preferred, marker))
+        val leader = leaderFor(box, preferred, marker)
+        space.addHard(box, padding = 5f)
+        leader?.let { (from, to) -> space.addSegment(from, to) }
+        return DialLabel(box, leaderFrom = marker.takeIf { leader != null })
     }
 
     /** No free spot in this panel: the panel is tried taller, and at the tallest the text goes in the list. */
@@ -396,10 +395,16 @@ private fun layoutDayDialIn(
         return DialLabel(boxAt(clampedCenter(preferred, size), size), inList = true)
     }
 
-    fun horizonText(label: String, time: String, sun: Offset): DialLabel {
+    fun horizonText(label: String, time: String, marker: Offset): DialLabel {
         val size = sizes.horizon(label, time)
-        val preferred = Offset(sun.x, sun.y - DIAL_SUN_REACH - 3f - size.height / 2f)
-        return tryText(preferred, size, RingSide.Outside, -90f, marker = null) ?: crowdedText(preferred, size, label)
+        val outward = if (marker.x < cx) -1f else 1f
+        val preferred = Offset(
+            marker.x + outward * (size.width / 2f + RING_CLEAR_OUTSIDE),
+            marker.y - size.height / 2f - 8f,
+        )
+        return tryText(preferred, size, RingSide.Either, -90f, marker, daySky = true)
+            ?: tryText(preferred, size, RingSide.Either, -90f, marker)
+            ?: crowdedText(preferred, size, label)
     }
 
     /**
@@ -429,8 +434,8 @@ private fun layoutDayDialIn(
 
     val maghribTime = data.timelinePrayers.firstOrNull { it.prayer == Prayer.MAGHRIB }?.time ?: data.thirds[0].startTime
     val fajrTime = data.timelinePrayers.firstOrNull { it.prayer == Prayer.FAJR }?.time ?: data.thirds[2].endTime
-    val sunriseLabel = horizonText(DIAL_SUNRISE, data.sunriseTime, sunriseSun)
-    val maghribLabel = horizonText(DIAL_MAGHRIB, maghribTime, sunsetSun)
+    val sunriseLabel = horizonText(DIAL_SUNRISE, data.sunriseTime, sunrisePoint)
+    val maghribLabel = horizonText(DIAL_MAGHRIB, maghribTime, sunsetPoint)
     fun prayerLabelsPlaced() = data.timelinePrayers.zip(prayerAngles)
         .filter { (prayer, _) -> prayer.prayer != Prayer.FAJR && prayer.prayer != Prayer.MAGHRIB }
         .map { (prayer, angleDegrees) ->
@@ -461,38 +466,49 @@ private fun layoutDayDialIn(
         prayerLabels = prayerLabelsPlaced()
     }
     val (finalThirdLabel, secondThirdLabel) = thirds
+    val alarms = if (labelsOnly) emptyList() else placeAlarmLabels(alarmDots, space, radius, center, sizes)
     // The two big words name the halves of the day. The prayer times come first: a word steps aside for them, and on
     // a dial too small for both it is left out.
-    fun placeWord(top: Float, size: DialSize, awayDegrees: Float): Rect? =
-        space.place(Offset(cx, top + size.height / 2f), size, RingSide.Inside, awayDegrees, maxShift = 24f)?.also { space.addHard(it) }
-    val dayWord = if (labelsOnly) null else placeWord(cy - radius + radius * 0.48f, sizes.dayWord, -90f)
-    val nightWord = if (labelsOnly) null else placeWord(cy + radius * 0.22f, sizes.nightWord, 90f)
+    fun placeWord(top: Float, size: DialSize, awayDegrees: Float, daySky: Boolean): Rect? =
+        space.place(Offset(cx, top + size.height / 2f), size, RingSide.Inside, awayDegrees, maxShift = 42f) {
+            onDaySky(it.center) == daySky
+        }?.also { space.addHard(it) }
+    val dayWord = if (labelsOnly) null else placeWord(cy - radius + radius * 0.48f, sizes.dayWord, -90f, daySky = true)
+    val nightWord = if (labelsOnly) null else placeWord(cy + radius * 0.22f, sizes.nightWord, 90f, daySky = false)
     // The wedge's name, like the big words, only names what the picture shows: it stays inside its wedge, from Fajr
     // to sunrise, and is left out where the wedge has no room for it.
     val twilightLabel = if (labelsOnly) null else run {
         val angle = fajrAngle + twilightSweep * 0.52f
         space.place(clampedCenter(point(angle, radius * 0.58f), sizes.twilight), sizes.twilight, RingSide.Inside, angle + 180f, maxShift = 40f) { candidate ->
-            var at = atan2(candidate.center.y - cy, candidate.center.x - cx) * 180f / PI.toFloat()
-            while (at < sunriseAngle) at += 360f
-            at >= fajrAngle && at <= sunriseAngle + 360f
+            dialAngleAt(candidate.center, center, sunriseAngle) in fajrAngle..(sunriseAngle + 360f)
         }?.also { space.addHard(it) }
     }
 
-    val alarms = if (labelsOnly) emptyList() else placeAlarmLabels(alarmDots, space, radius, Offset(cx, cy), sizes)
-
-    // The sun at midday and the crescent at the middle of the night, last: each takes the nearest spot no text uses.
-    val middayAngle = sunriseAngle + daylightSweep / 2f
-    val noonSun = if (labelsOnly) null else space.placeCircle(
-        start = point(middayAngle, radius + RING_CLEAR_OUTSIDE + DIAL_SUN_REACH + 1f),
-        radius = DIAL_SUN_REACH,
-        directionDegrees = middayAngle,
-    )
-    val midnightAngle = sunsetAngle + nightSweep / 2f
-    val moon = if (labelsOnly) null else space.placeCircle(
-        start = point(midnightAngle, radius + RING_CLEAR_OUTSIDE + DIAL_MOON_RADIUS + 12f),
-        radius = DIAL_MOON_RADIUS + 1f,
-        directionDegrees = midnightAngle,
-    )
+    val moon = if (labelsOnly) null else run {
+        val moonSize = 2f * (DIAL_MOON_RADIUS + 3f)
+        val nightRays = listOf(point(secondThirdAngle), point(finalThirdAngle), point(fajrAngle))
+        // Start in the sky between the centre and Isha on a winter dial, then look deeper into the night.
+        val inside = space.place(
+            start = Offset(cx + radius * 0.26f, cy - radius * 0.02f),
+            size = DialSize(moonSize, moonSize),
+            side = RingSide.Inside,
+            directionDegrees = sunsetAngle + nightSweep / 2f,
+            maxShift = radius,
+        ) { box ->
+            dialAngleAt(box.center, center, sunriseAngle) in sunsetAngle..fajrAngle &&
+                nightRays.none { end -> segmentHitsRect(center, end, box) }
+        }
+        // Short nights and large alarm labels can fill the sector. Look lower in the night sky, away from the
+        // ring and the labels that name its thirds.
+        val placed = inside ?: space.place(
+            start = Offset(cx + radius * 0.55f, panelHeight - 36f),
+            size = DialSize(moonSize, moonSize),
+            side = RingSide.Outside,
+            directionDegrees = 180f,
+            maxShift = radius,
+        ) { box -> box.top >= cy + radius + 16f && !onDaySky(box.center) }
+        placed?.center?.also { space.addCircle(it, DIAL_MOON_RADIUS + 1f) }
+    }
 
     return DayDialLayout(
         panelWidth = panelWidth,
@@ -507,8 +523,6 @@ private fun layoutDayDialIn(
         fajrAngle = fajrAngle,
         secondThirdAngle = secondThirdAngle,
         finalThirdAngle = finalThirdAngle,
-        sunriseSun = sunriseSun,
-        sunsetSun = sunsetSun,
         sunsetBorderEnd = sunsetBorderEnd,
         prayerAngles = prayerAngles,
         sunrise = sunriseLabel,
@@ -522,8 +536,8 @@ private fun layoutDayDialIn(
         sunAngleLine = sunAngleLine,
         prayerLabels = prayerLabels,
         alarms = alarms,
-        noonSun = noonSun,
         moon = moon,
+        markerSpace = space,
         angleOfMinute = ::angleOf,
         segments = segments,
         fallbackSegment = data.sunriseMinuteOfDay to maghribMinute,
@@ -922,7 +936,7 @@ internal class DialSpace(
         skyEdges += from to to
     }
 
-    /** A placed text, word or sun. */
+    /** A placed text or word. */
     fun addHard(rect: Rect, padding: Float = 2f) {
         hard += rect.inflate(padding)
     }
@@ -1002,28 +1016,13 @@ internal class DialSpace(
         return null
     }
 
-    /** [place] for a round drawing of [radius] (the suns, the crescent), kept outside the ring. */
-    fun placeCircle(start: Offset, radius: Float, directionDegrees: Float, maxShift: Float = 96f): Offset? {
-        var distance = 0f
-        while (distance <= maxShift) {
-            for (offset in if (distance == 0f) STRAIGHT else FAN) {
-                val radians = (directionDegrees + offset) * PI / 180.0
-                val center = Offset(start.x + distance * cos(radians).toFloat(), start.y + distance * sin(radians).toFloat())
-                if (circleFree(center, radius)) return center
-            }
-            distance += 2f
-        }
-        return null
-    }
-
-    private fun circleFree(center: Offset, r: Float, margin: Float = 2f): Boolean {
+    /** A live marker may touch the ring and pass through the sky boundaries as it travels around the dial. */
+    fun circleClear(center: Offset, r: Float, margin: Float = 2f): Boolean {
         if (center.x - r < margin || center.y - r < margin || center.x + r > width - margin || center.y + r > height - margin) return false
-        if (hypot(center.x - centerX, center.y - centerY) < this.radius + RING_CLEAR_OUTSIDE + r) return false
         return hard.none { circleHitsRect(center, r, it) } &&
             soft.none { circleHitsRect(center, r, it) } &&
             circles.none { (other, otherRadius) -> hypot(other.x - center.x, other.y - center.y) < r + otherRadius } &&
-            segments.none { (from, to) -> distanceToSegment(center, from, to) < r } &&
-            skyEdges.none { (from, to) -> distanceToSegment(center, from, to) < r }
+            segments.none { (from, to) -> distanceToSegment(center, from, to) < r }
     }
 
     private companion object {
@@ -1059,14 +1058,14 @@ private fun onDaySkyAt(
     sunsetAngle: Float,
     daySkyOutline: List<Offset>,
 ): Boolean {
-    val dx = spot.x - center.x
-    val dy = spot.y - center.y
-    if (hypot(dx, dy) <= radius) {
-        var angle = (atan2(dy, dx) * 180f / PI.toFloat())
-        while (angle < sunriseAngle) angle += 360f
-        return angle <= sunsetAngle
-    }
+    if ((spot - center).getDistance() <= radius) return dialAngleAt(spot, center, sunriseAngle) <= sunsetAngle
     return insidePolygon(spot, daySkyOutline)
+}
+
+private fun dialAngleAt(spot: Offset, center: Offset, sunriseAngle: Float): Float {
+    var angle = atan2(spot.y - center.y, spot.x - center.x) * 180f / PI.toFloat()
+    while (angle < sunriseAngle) angle += 360f
+    return angle
 }
 
 private fun insidePolygon(spot: Offset, polygon: List<Offset>): Boolean {

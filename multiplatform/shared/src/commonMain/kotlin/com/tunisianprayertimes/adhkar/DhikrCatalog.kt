@@ -20,7 +20,14 @@ data class DhikrSourceLink(val label: String, val url: String)
  * One authentic wording of a dhikr that has several (see [DhikrVariants]). It is still the same dhikr:
  * a chosen wording replaces only the text, the source and the hadith, never the counts or the reminders.
  */
-data class DhikrVariant(val id: String, val label: String, val text: String, val reference: String, val narration: String)
+data class DhikrVariant(
+    val id: String,
+    val label: String,
+    val text: String,
+    val reference: String,
+    val narration: String,
+    val readerCitation: String? = null,
+)
 
 data class DhikrEntry(
     val id: String,
@@ -54,13 +61,16 @@ data class DhikrEntry(
     val sourceNote: String = "",
     /** Further source evidence; opening a link is always the reader's choice. */
     val sourceLinks: List<DhikrSourceLink> = emptyList(),
+    /** The source selected for the reader when several references are recorded. */
+    val readerCitation: String? = null,
 )
 
 /** The entry read in its wording [variantId]; the entry unchanged for its own wording or an unknown id. */
 fun DhikrEntry.withVariant(variantId: String?): DhikrEntry {
     val variant = variants.drop(1).firstOrNull { it.id == variantId } ?: return this
     return copy(text = variant.text, reference = variant.reference, narration = variant.narration,
-        collectionReferences = emptyMap(), sourceNotice = "", sourceNote = "", sourceLinks = emptyList())
+        collectionReferences = emptyMap(), sourceNotice = "", sourceNote = "", sourceLinks = emptyList(),
+        readerCitation = variant.readerCitation)
 }
 
 /** The wording this entry currently reads, or null when it has only one. */
@@ -117,6 +127,7 @@ object DhikrCatalog {
             title = "لا مانع لما أعطيت",
             text = "لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ، اللَّهُمَّ لَا مَانِعَ لِمَا أَعْطَيْتَ، وَلَا مُعْطِيَ لِمَا مَنَعْتَ، وَلَا يَنْفَعُ ذَا الْجَدِّ مِنْكَ الْجَدُّ.",
             reference = "صحيح البخاري 844؛ صحيح مسلم 593",
+            readerCitation = "صحيح البخاري 844",
             defaultCount = 1,
             categories = setOf(DhikrCategory.SALAH)
         ),
@@ -136,6 +147,7 @@ object DhikrCatalog {
             title = "الصلاة الإبراهيمية",
             text = "اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ، وَعَلَى آلِ مُحَمَّدٍ، كَمَا صَلَّيْتَ عَلَى آلِ إِبْرَاهِيمَ، إِنَّكَ حَمِيدٌ مَجِيدٌ، اللَّهُمَّ بَارِكْ عَلَى مُحَمَّدٍ، وَعَلَى آلِ مُحَمَّدٍ، كَمَا بَارَكْتَ عَلَى آلِ إِبْرَاهِيمَ، إِنَّكَ حَمِيدٌ مَجِيدٌ.",
             reference = "صحيح البخاري 6357؛ صحيح مسلم 406؛ متفق عليه من حديث كعب بن عجرة بهذا اللفظ",
+            readerCitation = "صحيح البخاري 6357",
             defaultCount = 1,
             categories = setOf(DhikrCategory.DAILY)
         ),
@@ -184,6 +196,7 @@ object DhikrCatalog {
             title = "سورة الإخلاص",
             text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\nقُلْ هُوَ اللَّهُ أَحَدٌ ۝1 اللَّهُ الصَّمَدُ ۝2 لَمْ يَلِدْ وَلَمْ يُولَدْ ۝3 وَلَمْ يَكُنْ لَهُ كُفُؤًا أَحَدٌ ۝4",
             reference = SURAH_SOURCES.format("القرآن 112"),
+            readerCitation = "صحيح البخاري 5017",
             defaultCount = 3,
             categories = setOf(DhikrCategory.MORNING, DhikrCategory.EVENING, DhikrCategory.SLEEP, DhikrCategory.SALAH),
             collectionCountOverrides = mapOf(DhikrCategory.SALAH to 1),
@@ -194,6 +207,7 @@ object DhikrCatalog {
             title = "سورة الفلق",
             text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\nقُلْ أَعُوذُ بِرَبِّ الْفَلَقِ ۝1 مِنْ شَرِّ مَا خَلَقَ ۝2 وَمِنْ شَرِّ غَاسِقٍ إِذَا وَقَبَ ۝3 وَمِنْ شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ ۝4 وَمِنْ شَرِّ حَاسِدٍ إِذَا حَسَدَ ۝5",
             reference = SURAH_SOURCES.format("القرآن 113"),
+            readerCitation = "صحيح البخاري 5017",
             defaultCount = 3,
             categories = setOf(DhikrCategory.MORNING, DhikrCategory.EVENING, DhikrCategory.SLEEP, DhikrCategory.SALAH),
             collectionCountOverrides = mapOf(DhikrCategory.SALAH to 1),
@@ -204,6 +218,7 @@ object DhikrCatalog {
             title = "سورة الناس",
             text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\nقُلْ أَعُوذُ بِرَبِّ النَّاسِ ۝1 مَلِكِ النَّاسِ ۝2 إِلَٰهِ النَّاسِ ۝3 مِنْ شَرِّ الْوَسْوَاسِ الْخَنَّاسِ ۝4 الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ ۝5 مِنَ الْجِنَّةِ وَالنَّاسِ ۝6",
             reference = SURAH_SOURCES.format("القرآن 114"),
+            readerCitation = "صحيح البخاري 5017",
             defaultCount = 3,
             categories = setOf(DhikrCategory.MORNING, DhikrCategory.EVENING, DhikrCategory.SLEEP, DhikrCategory.SALAH),
             collectionCountOverrides = mapOf(DhikrCategory.SALAH to 1),
@@ -222,6 +237,7 @@ object DhikrCatalog {
             title = "آية الكرسي",
             text = "اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ ۝253 لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ ۚ لَهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ ۗ مَنْ ذَا الَّذِي يَشْفَعُ عِنْدَهُ إِلَّا بِإِذْنِهِ ۚ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ ۖ وَلَا يُحِيطُونَ بِشَيْءٍ مِنْ عِلْمِهِ إِلَّا بِمَا شَاءَ ۚ وَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالْأَرْضَ ۖ وَلَا يَئُودُهُ حِفْظُهُمَا ۚ وَهْوَ الْعَلِيُّ الْعَظِيمُ ۝254",
             reference = "البقرة 253–254 (قالون، العد المدني الأخير)؛ قبل النوم: صحيح البخاري 2311؛ للصباح والمساء: مستدرك الحاكم 2064؛ بعد الصلاة: السنن الكبرى للنسائي 9848؛ صححهما الألباني في صحيح الترغيب 662 وصحيح الجامع 6464، على الترتيب",
+            readerCitation = "صحيح البخاري 2311",
             contentVersion = "2026-10-25",
             sourceNote = "رواية أُبيّ بن كعب للصباح والمساء في المستدرك 2064 (ط. دار الكتب العلمية، 1/749)، وصححها الألباني في صحيح الترغيب 662. خالفه بعض أهل العلم في تقوية إسنادها؛ فالحكم هنا منسوب إليه، وليس حكاية إجماع. ورواية أبي أمامة بعد الصلاة في السنن الكبرى للنسائي 9848 (9/44)، ونُقل تصحيح الألباني لها في صحيح الجامع 6464. لكل مناسبة روايتها؛ فلا يُستدل بحديث النوم وحده على المناسبتين الأخريين.",
             sourceLinks = listOf(
@@ -275,6 +291,7 @@ object DhikrCatalog {
             title = "آخر آيتين من سورة البقرة",
             text = "آمَنَ الرَّسُولُ بِمَا أُنْزِلَ إِلَيْهِ مِنْ رَبِّهِ وَالْمُؤْمِنُونَ ۚ كُلٌّ آمَنَ بِاللَّهِ وَمَلَائِكَتِهِ وَكُتُبِهِ وَرُسُلِهِ لَا نُفَرِّقُ بَيْنَ أَحَدٍ مِنْ رُسُلِهِ ۚ وَقَالُوا سَمِعْنَا وَأَطَعْنَا ۖ غُفْرَانَكَ رَبَّنَا وَإِلَيْكَ الْمَصِيرُ ۝284\nلَا يُكَلِّفُ اللَّهُ نَفْسًا إِلَّا وُسْعَهَا ۚ لَهَا مَا كَسَبَتْ وَعَلَيْهَا مَا اكْتَسَبَتْ ۗ رَبَّنَا لَا تُؤَاخِذْنَا إِنْ نَسِينَا أَوْ أَخْطَأْنَا ۚ رَبَّنَا وَلَا تَحْمِلْ عَلَيْنَا إِصْرًا كَمَا حَمَلْتَهُ عَلَى الَّذِينَ مِنْ قَبْلِنَا ۚ رَبَّنَا وَلَا تُحَمِّلْنَا مَا لَا طَاقَةَ لَنَا بِهِ ۖ وَاعْفُ عَنَّا وَاغْفِرْ لَنَا وَارْحَمْنَا ۚ أَنْتَ مَوْلَانَا فَانْصُرْنَا عَلَى الْقَوْمِ الْكَافِرِينَ ۝285",
             reference = "البقرة 284–285 (قالون، العد المدني الأخير)؛ صحيح البخاري 5009",
+            readerCitation = "صحيح البخاري 5009",
             defaultCount = 1,
             categories = setOf(DhikrCategory.SLEEP, DhikrCategory.NIGHT)
         ),
@@ -283,6 +300,7 @@ object DhikrCatalog {
             title = "ذكر الله والسلام عند دخول المنزل",
             text = "بِسْمِ اللَّهِ.\nالسَّلَامُ عَلَيْكُمْ.",
             reference = "ذكر الله عند الدخول: صحيح مسلم 2018؛ والسلام على أهل البيت: النور 59 (العد المدني الأخير)",
+            readerCitation = "صحيح مسلم 2018",
             defaultCount = 1,
             categories = setOf(DhikrCategory.HOME)
         ),
@@ -355,6 +373,7 @@ object DhikrCatalog {
             title = "دعاء السفر",
             text = "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ. سُبْحَانَ الَّذِي سَخَّرَ لَنَا هَذَا وَمَا كُنَّا لَهُ مُقْرِنِينَ، وَإِنَّا إِلَى رَبِّنَا لَمُنْقَلِبُونَ. اللَّهُمَّ إِنَّا نَسْأَلُكَ فِي سَفَرِنَا هَذَا الْبِرَّ وَالتَّقْوَى، وَمِنَ الْعَمَلِ مَا تَرْضَى. اللَّهُمَّ هَوِّنْ عَلَيْنَا سَفَرَنَا هَذَا وَاطْوِ عَنَّا بُعْدَهُ. اللَّهُمَّ أَنْتَ الصَّاحِبُ فِي السَّفَرِ، وَالْخَلِيفَةُ فِي الْأَهْلِ. اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنْ وَعْثَاءِ السَّفَرِ، وَكَآبَةِ الْمَنْظَرِ، وَسُوءِ الْمُنْقَلَبِ فِي الْمَالِ وَالْأَهْلِ.",
             reference = "صحيح مسلم 1342؛ ويتضمن الزخرف 12–13 (العد المدني الأخير)",
+            readerCitation = "صحيح مسلم 1342",
             defaultCount = 1,
             categories = setOf(DhikrCategory.DAILY)
         ),
@@ -403,6 +422,7 @@ object DhikrCatalog {
             title = "الاستعاذة بكلمات الله التامات",
             text = "أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ.",
             reference = "صحيح مسلم 2709، 2708",
+            readerCitation = "صحيح مسلم 2709",
             defaultCount = 1,
             categories = setOf(DhikrCategory.MORNING, DhikrCategory.EVENING, DhikrCategory.DAILY)
         )
@@ -433,7 +453,7 @@ object DhikrCatalog {
         "sleep_takbir" to "«الله أكبر»: إثبات أن الله أكبر من كل شيء؛ أربعًا وثلاثين عند النوم، وبه تتم المائة.",
         "sleep_submission" to "«أسلمت وجهي إليك»: استسلمت لك وانقدت، و«فوضت أمري»: توكلت عليك في شأني كله، و«ألجأت ظهري»: أسندته إلى حفظك. والرغبة في ثوابك والرهبة من عقابك، ولا مهرب منك إلا إليك. ومن مات من ليلته مات على الفطرة؛ ويحافظ على لفظ «وبنبيك» كما صحّحه النبي ﷺ للبراء.",
         "sleep_last_two_baqarah" to "من قرأ بهما في ليلة كفتاه؛ قيل: من قيام الليل، وقيل: من الشيطان، وقيل: من الآفات والسوء، ويحتمل الجميع. وفيهما الثناء على انقياد المؤمنين وابتهالهم ورجوعهم إلى الله، ووقتهما الليل بعد غروب الشمس.",
-        "home_enter" to "إذا ذكر العبد الله عند دخول بيته وعند طعامه قال الشيطان: لا مبيت لكم ولا عشاء؛ والسلام على أهل البيت تحية من عند الله مباركة طيبة.",
+        "home_enter" to "تجمع هذه الصيغة بين التسمية عند دخول البيت والسلام على أهله. يبيّن الحديث فضل ذكر الله عند الدخول وعند الطعام، وجاء الحثّ على السلام عند دخول البيوت في سورة النور.",
         "home_leave" to "الخروج باسم الله والتوكل عليه والبراءة من الحول والقوة إلا به؛ فيقال لقائله: هُديت وكُفيت ووُقيت، وتتنحى عنه الشياطين.",
         "before_food" to "التسمية قبل الطعام سبب للبركة ومنع مشاركة الشيطان.",
         "food_forgot_bismillah" to "من نسي التسمية في أوله قالها حين يذكر؛ وذكر الأول والآخر يراد به شمول الطعام كله، لا إخراج وسطه.",
@@ -457,7 +477,8 @@ object DhikrCatalog {
             .map { entry -> DhikrNarrations.byId[entry.id]?.let { entry.copy(narration = it) } ?: entry }
             .map { entry ->
                 val (firstId, firstLabel) = DhikrVariants.first[entry.id] ?: return@map entry
-                entry.copy(variants = listOf(DhikrVariant(firstId, firstLabel, entry.text, entry.reference, entry.narration)) +
+                entry.copy(variants = listOf(DhikrVariant(firstId, firstLabel, entry.text, entry.reference, entry.narration,
+                    entry.readerCitation)) +
                     DhikrVariants.byId[entry.id].orEmpty())
             }
             .associateBy { it.id }

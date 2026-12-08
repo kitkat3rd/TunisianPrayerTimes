@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="quran_offline_audio_title">التلاوة دون إنترنت</string>
-    <string name="quran_offline_audio_description">سورة واحدة أو تلاوة كاملة.</string>
+    <string name="quran_offline_audio_title">تنزيل التلاوة</string>
     <string name="quran_offline_audio_choose">اختيار قارئ</string>
     <string name="quran_offline_audio_change">تغيير الاختيار</string>
     <string name="quran_offline_audio_reciters">اختر القارئ</string>

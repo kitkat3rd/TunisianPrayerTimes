@@ -2,7 +2,6 @@ package com.tunisianprayertimes.quran.audio
 
 import android.content.Context
 import android.media.MediaMetadata
-import android.media.browse.MediaBrowser
 import android.media.session.PlaybackState
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.quran.assets.QuranAssets
@@ -296,7 +295,7 @@ internal class QuranAutoReview(
         const val LISTEN_ID = "quran/hifz/listen"
         const val ACTION_PREFIX = "quran.hifz/"
         fun handles(id: String) = id in setOf(DAILY_ID, NOTEBOOK_ID, CONTINUE_ID, LISTEN_ID)
-        fun choices(context: Context, sessions: HifzSessionCoordinator): List<MediaBrowser.MediaItem> = buildList {
+        fun choices(context: Context, sessions: HifzSessionCoordinator) = buildList {
             fun addItem(id: String, title: Int, subtitle: String) =
                 add(QuranAutoBrowse.playable(context, id, context.getString(title), subtitle))
             addItem(LISTEN_ID, R.string.quran_auto_review_listen, context.getString(R.string.quran_auto_review_listen_hint))

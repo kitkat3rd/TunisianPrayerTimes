@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="quran_auto_now_playing">%1$s · %2$s</string>
+    <string name="quran_auto_reciter_and_ayah">%1$s · %2$s</string>
     <string name="quran_auto_mode_queue">تشغيل متواصل. اضغط لتكرار السورة</string>
     <string name="quran_auto_mode_repeat">تكرار السورة. اضغط للتوقّف بعد السورة</string>
     <string name="quran_auto_mode_single">التوقّف بعد السورة. اضغط للتشغيل المتواصل</string>

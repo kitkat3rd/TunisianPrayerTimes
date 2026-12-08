@@ -103,7 +103,7 @@ import kotlin.math.sign
     val grouped = state.usesGroupedTasbih(session, entry.id)
     val ringCount = if (!grouped) count else if (count < 99) count / 3 else count - 99
     val ringTarget = if (!grouped) target else if (count < 99) 33 else 1
-    val sourceEntry = readerSourceEntry(entry, target)
+    val sourceEntry = entry.sourceForReader(session.category, target)
     val complete = count >= target
     val skipped = entry.id in session.skippedIds
     val occurrence = session.occurrenceId?.let { state.occurrences[it] }
@@ -362,7 +362,7 @@ import kotlin.math.sign
                             // Drawn exactly as it will look once current, so the swipe lands without a jump.
                             val neighbourCount = session.counts[neighbour.id] ?: 0
                             val neighbourTarget = state.target(session, neighbour.id)
-                            DhikrPage(neighbour, readerSourceEntry(neighbour, neighbourTarget), neighbourCount,
+                            DhikrPage(neighbour, neighbour.sourceForReader(session.category, neighbourTarget), neighbourCount,
                                 complete = neighbourCount >= neighbourTarget, skipped = neighbour.id in session.skippedIds,
                                 textSize = state.textSize,
                                 orderEnabled = open,
@@ -495,7 +495,7 @@ import kotlin.math.sign
                             }
                             Text(variant.text, Modifier.fillMaxWidth(), fontFamily = AdhkarReadingFont, fontSize = 18.sp,
                                 lineHeight = 34.sp, color = p.forest, textAlign = TextAlign.Right)
-                            Text(variant.reference, color = p.muted, fontSize = 12.sp, lineHeight = 22.sp)
+                            Text(variant.citationForReader(), color = p.muted, fontSize = 12.sp, lineHeight = 22.sp)
                         }
                     }
                 }
@@ -556,8 +556,8 @@ private fun DhikrPage(
     grouped: Boolean = false, orderEnabled: Boolean = true, onTasbihOrder: (Boolean) -> Unit = {},
 ) {
     val p = LocalAdhkarPalette.current
-    val citations = remember(entry.custom, sourceEntry.reference) {
-        if (entry.custom) sourceEntry.reference else dhikrCitations(sourceEntry.reference)
+    val citation = remember(sourceEntry.custom, sourceEntry.readerCitation, sourceEntry.reference) {
+        sourceEntry.citationForReader()
     }
     val activate = Modifier.clickable(enabled = live && activateLabel != null, onClickLabel = activateLabel, onClick = onActivate)
     // The same tap anywhere on the page, so a short dhikr is not a small target. Without a ripple: a
@@ -629,8 +629,8 @@ private fun DhikrPage(
             }
         }
         Spacer(Modifier.height(20.dp))
-        if (citations.isNotBlank() || entry.custom) {
-            Text(citations.ifBlank { "ذكر أضفته" }, color = p.muted, fontSize = 13.sp,
+        if (citation.isNotBlank() || entry.custom) {
+            Text(citation.ifBlank { "ذكر أضفته" }, color = p.muted, fontSize = 13.sp,
                 textAlign = TextAlign.Center)
         }
         if (sourceEntry.sourceNotice.isNotBlank()) {
@@ -684,14 +684,6 @@ private fun DhikrPage(
 /** The reader's heading; the daily tahlil carries the same name as its reminder. */
 internal fun readerTitle(entry: DhikrEntry): String =
     if (entry.id == TAHLIL_DAILY_ID) "لا إله إلا الله" else entry.title
-
-/** The daily tahlil read a hundred times cites the hundred-times hadith rather than the ten-times one. */
-private fun readerSourceEntry(entry: DhikrEntry, target: Int): DhikrEntry =
-    if (target >= 100 && entry.id == TAHLIL_DAILY_ID) entry.copy(
-        reference = "صحيح البخاري 3293؛ صحيح مسلم 2691",
-        explanation = "هذا التهليل إفراد لله بالعبادة والملك والحمد، وإقرار بعموم قدرته. من قاله مائة مرة في يوم كانت له عدل عشر رقاب، وكُتبت له مائة حسنة، ومُحيت عنه مائة سيئة، وكان في حرز من الشيطان حتى يمسي؛ ولم يأت أحد بأفضل مما جاء به إلا من عمل أكثر من ذلك.",
-        narration = DhikrNarrations.tahlilHundred,
-    ) else entry
 
 /** The reading pane's horizontal offset through one swipe; replaced whenever the current dhikr changes. */
 private class ReaderSwipe(private val width: FloatState) {

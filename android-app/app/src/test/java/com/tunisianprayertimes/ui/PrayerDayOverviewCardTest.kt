@@ -90,8 +90,8 @@ class PrayerDayOverviewCardTest {
         compose.setContent {
             TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                    // The page's 16 dp margins, as in the prayer tab.
-                    Box(Modifier.width(360.dp).padding(horizontal = 16.dp)) {
+                    // A narrow phone with the Prayer tab's 16 dp margins on each side.
+                    Box(Modifier.width(320.dp).padding(horizontal = 16.dp)) {
                         PrayerDayOverviewCard(crowdedFridayInTunis()) {}
                     }
                 }
@@ -116,7 +116,7 @@ class PrayerDayOverviewCardTest {
         }
     }
 
-    /** Friday 23 April 2027 in Tunis: on a 360 dp phone at text size 2.0, Asr and Isha have no room on the dial. */
+    /** A Friday with a run of early alarms, used to exercise the overflow list at the largest text size. */
     private fun crowdedFridayInTunis(): NightTimesCardData {
         fun hm(text: String) = text.substring(0, 2).toInt() * 60 + text.substring(3).toInt()
         fun prayer(p: Prayer, title: String, time: String) = NightTimelinePrayer(p, title, time, hm(time))
