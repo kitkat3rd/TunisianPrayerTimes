@@ -35,6 +35,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.tunisianprayertimes.MainActivityPendingIntents
+import com.tunisianprayertimes.NotificationAccess
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceScheduler
@@ -91,6 +92,15 @@ class AdhanPlaybackService : Service() {
     private var warningVolumes: List<Int>? = null
     private var warningObserver: ContentObserver? = null
     private var warningPrefsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var warningVibrator: Vibrator? = null
+    private val vibrateWarningLater = Runnable {
+        val occurrence = warning ?: return@Runnable
+        if (occurrence.atMillis - System.currentTimeMillis() >= LONG_WARNING_VIBRATION.sum() &&
+            canVibrateWarning(this)
+        ) {
+            warningVibrator = vibrate(this, LONG_WARNING_VIBRATION)
+        }
+    }
     private val endWarningLater = Runnable { endWarning() }
 
     private val endQuietAlertLater = Runnable {
@@ -148,7 +158,7 @@ class AdhanPlaybackService : Service() {
                 val playing = current
                 when {
                     // A late warning must not replace an adhan's playing or quiet notification.
-                    playing != null -> Unit
+                    playing != null || (occurrence != null && occurrence == warning) -> Unit
                     occurrence == null -> {
                         goForeground(null)
                         finish()
@@ -199,16 +209,23 @@ class AdhanPlaybackService : Service() {
         // If the adhan's alarm never comes, the warning still ends.
         val untilAdhan = (occurrence.atMillis - System.currentTimeMillis()).coerceAtLeast(0L)
         main.postDelayed(endWarningLater, untilAdhan + WARNING_END_GRACE_MILLIS)
+        if (Build.MANUFACTURER.equals("OnePlus", ignoreCase = true)) {
+            // OxygenOS can replace the notification's waveform with a short preset. Let it finish before buzzing.
+            main.postDelayed(vibrateWarningLater, WARNING_VIBRATION.sum() + 500L)
+        }
     }
 
     private fun cancelFromWarning(occurrence: AdhanScheduler.Occurrence, confirm: Boolean) {
         AdhanSettings.skip(this, occurrence.prayer, occurrence.prayerDay)
-        if (confirm) confirmCancelled()
         endWarning()
+        if (confirm) confirmCancelled()
     }
 
     /** Ends the warning; with [stopService], the service too unless an adhan is sounding. */
     private fun endWarning(stopService: Boolean = true) {
+        main.removeCallbacks(vibrateWarningLater)
+        warningVibrator?.let { runCatching { it.cancel() } }
+        warningVibrator = null
         main.removeCallbacks(endWarningLater)
         warningObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
         warningObserver = null
@@ -760,6 +777,7 @@ class AdhanPlaybackService : Service() {
 
         /** Three firm pulses, about two seconds: felt in a pocket, short enough not to alarm. */
         private val WARNING_VIBRATION = longArrayOf(0L, 500L, 250L, 500L, 250L, 500L)
+        private val LONG_WARNING_VIBRATION = longArrayOf(0L, 3_000L, 500L, 3_000L, 500L, 3_000L)
 
         /** Two short taps: the cancellation took. */
         private val CANCELLED_VIBRATION = longArrayOf(0L, 60L, 120L, 60L)
@@ -915,8 +933,18 @@ class AdhanPlaybackService : Service() {
             vibrate(context, BEFORE_SILENCE_VIBRATION)
         }
 
+        private fun canVibrateWarning(context: Context): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val filter = manager.currentInterruptionFilter
+            return (filter == NotificationManager.INTERRUPTION_FILTER_ALL ||
+                filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) &&
+                context.getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_SILENT &&
+                NotificationAccess.issue(context, CHANNEL_SOON, NotificationManager.IMPORTANCE_DEFAULT) == null &&
+                manager.getNotificationChannel(CHANNEL_SOON)?.shouldVibrate() == true
+        }
+
         /** With the usage of a notification: Android applies the phone's silent mode, Do Not Disturb and settings. */
-        private fun vibrate(context: Context, pattern: LongArray) {
+        private fun vibrate(context: Context, pattern: LongArray): Vibrator? =
             runCatching {
                 val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     context.getSystemService(VibratorManager::class.java).defaultVibrator
@@ -931,8 +959,8 @@ class AdhanPlaybackService : Service() {
                     @Suppress("DEPRECATION")
                     vibrator.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
                 }
-            }.onFailure { Log.w(TAG, "Could not vibrate", it) }
-        }
+                vibrator
+            }.onFailure { Log.w(TAG, "Could not vibrate", it) }.getOrNull()
 
         /** The fallback warning, if one was posted outside the service. */
         internal fun cancelWarning(context: Context) {
