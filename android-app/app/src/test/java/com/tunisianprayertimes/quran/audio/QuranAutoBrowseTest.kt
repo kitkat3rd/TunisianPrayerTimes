@@ -143,6 +143,38 @@ class QuranAutoBrowseTest {
             fixture().queueWithReciter(hosary(67), "hosary-qaloun", switched))
     }
 
+    @Test fun aVoiceAskedForOnceAFavouriteEndedGoesOnToTheNextFavouriteInThatVoice() {
+        fun hosary(surah: Int) = QuranAutoBrowse.Selection("hosary-qaloun", surah)
+        fun ayoub(surah: Int) = QuranAutoBrowse.Selection("ayoub-qaloun", surah)
+        val favourites = QuranAutoQueue(listOf(hosary(1), hosary(67)), 0, QuranAutoSource.Favorites)
+        val finished = QuranAutoPlace(hosary(1), completed = true)
+        val library = fixture().let { it.copy(ready = it.ready + ayoub(1) + ayoub(67)) }
+        assertEquals(QuranAutoQueue(listOf(hosary(1), ayoub(67)), 1, QuranAutoSource.Favorites) to 0L,
+            library.reciterDestination(finished, "ayoub-qaloun", favourites))
+        // That voice's recording of the next favourite is not on the phone: the surah heard starts again in it.
+        assertEquals(QuranAutoQueue(listOf(ayoub(1), hosary(67)), 0, QuranAutoSource.Favorites) to 0L,
+            library.copy(ready = library.ready - ayoub(67)).reciterDestination(finished, "ayoub-qaloun", favourites))
+    }
+
+    @Test fun aVoiceAskedForOnceADownloadedSurahEndedListsOnlyThatVoicesRecordingsOnThePhone() {
+        fun hosary(surah: Int) = QuranAutoBrowse.Selection("hosary-qaloun", surah)
+        fun ayoub(surah: Int) = QuranAutoBrowse.Selection("ayoub-qaloun", surah)
+        val library = fixture().let { it.copy(ready = it.ready + ayoub(67)) }
+        val downloaded = library.queue(hosary(1), QuranAutoSource.Downloaded)
+        // Al-Fatiha heard to its end, and Ayoub's recording of it is not on the phone: Al-Mulk follows in his voice, with
+        // nothing before it that could not be played.
+        assertEquals(QuranAutoQueue(listOf(ayoub(67)), 0, QuranAutoSource.Downloaded) to 0L,
+            library.reciterDestination(QuranAutoPlace(hosary(1), completed = true), "ayoub-qaloun", downloaded))
+    }
+
+    @Test fun theFirstRecordingOnThePhoneIsThePreferredReciterOrElseTheFirstInTheAppsOrder() {
+        fun voice(reciter: String, surah: Int) = QuranAutoBrowse.Selection(reciter, surah)
+        val library = fixture().copy(ready = setOf(voice("ayoub-qaloun", 1), voice("trabelsi-qaloun", 67), voice("hosary-qaloun", 2)))
+        assertEquals(voice("trabelsi-qaloun", 67), library.copy(preferredReciter = "trabelsi-qaloun").firstReady())
+        assertEquals(voice("hosary-qaloun", 2), library.copy(preferredReciter = "moudhafer-qaloun").firstReady())
+        assertNull(library.copy(ready = emptySet()).firstReady())
+    }
+
     @Test fun completedRecordingOffersReadyNextInItsQueueOrReplaysAtZero() {
         val library = fixture()
         val finished = library.resume!!.copy(completed = true)

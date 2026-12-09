@@ -3,8 +3,10 @@ package com.tunisianprayertimes.quran.audio
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.tunisianprayertimes.quran.QuranVerseReference
+import com.tunisianprayertimes.quran.assets.QuranAssets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,6 +14,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 data class QuranReciter(
     val id: String,
@@ -129,6 +133,13 @@ object QuranAudioController {
     /** Reads another reciter's timings for a place that no service holds. */
     private val idleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * Whether [track]'s recording is on this device; a place whose recording is not waits, paused, for its download.
+     * IO thread. Tests say which of theirs are.
+     */
+    @VisibleForTesting internal var recordingOnDevice: (Context, QuranSurahRecording) -> Boolean =
+        { context, track -> QuranAssets.resolve(context, track.assetPath) != null }
+
     fun reciter(id: String): QuranReciter = reciters.firstOrNull { it.id == id } ?: reciters.first()
 
     @Volatile private var listeningRead = false
@@ -164,6 +175,7 @@ object QuranAudioController {
         synchronized(this) {
             if (initialized) return
             initialized = true
+            followRecordings(context.applicationContext)
             val settings = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
             val chosen = settings.getString(KEY_RECITER, null)?.takeIf { id -> reciters.any { it.id == id } }
             // A browser can keep the service bound before playback starts. Only an actual place means initialization
@@ -193,12 +205,33 @@ object QuranAudioController {
                 repeat = repeat?.first,
                 repeatRound = repeat?.second ?: 0,
                 repeatWindow = repeat?.first?.let { range -> track?.repeatWindow(range) },
+                // As before the restart: a recording deleted since, or one of a reciter chosen with nothing playing and
+                // not downloaded, waits for its download. Never a listening the car can resume.
+                notDownloaded = track?.let { !recordingOnDevice(context, it) } ?: false,
                 restored = true,
                 savedAtMs = saved.getLong(QuranPlaybackService.KEY_SAVED_AT, 0L),
             )
             // A car play command can arrive while timings are being read on this IO thread.
             if (mutableState.compareAndSet(before, restored)) restoredTrack = track
         }
+    }
+
+    /** The recordings on the phone change, by a download or a removal from anywhere: see [recheckWaitingPlace]. */
+    private fun followRecordings(app: Context) = idleScope.launch {
+        val source = runCatching { QuranAssets.source(app) }.getOrNull() ?: return@launch
+        source.states.map { states -> states.mapValues { it.value.available } }.distinctUntilChanged().collect { recheckWaitingPlace(app) }
+    }
+
+    /**
+     * A place kept with no service, waiting for its download: ready to play once its recording is on the phone, from
+     * wherever it came. IO thread.
+     */
+    internal fun recheckWaitingPlace(context: Context) {
+        val before = state.value
+        val surah = before.surah ?: return
+        if (!before.restored || !before.notDownloaded) return
+        val track = runCatching { QuranRecitationTimings.load(context, reciter(before.reciterId))[surah - 1] }.getOrNull() ?: return
+        if (recordingOnDevice(context, track)) mutableState.compareAndSet(before, before.copy(notDownloaded = false))
     }
 
     fun play(context: Context, reciterId: String = state.value.reciterId, surah: Int, ayah: Int? = null) {
@@ -376,7 +409,7 @@ object QuranAudioController {
             // until the new reciter's timings are read; then the verse it holds is found in them.
             idleScope.launch {
                 val loaded = runCatching { QuranRecitationTimings.load(app, reciter(reciterId))[surah - 1] }.getOrNull()
-                val missing = loaded?.let { com.tunisianprayertimes.quran.assets.QuranAssets.resolve(app, it.assetPath) == null } ?: false
+                val missing = loaded?.let { !recordingOnDevice(app, it) } ?: false
                 // Only the reciter chosen last, on the place it was chosen for, decided where the service publishes.
                 val chosen = app.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getString(KEY_RECITER, null)
                 kotlinx.coroutines.withContext(Dispatchers.Main) {

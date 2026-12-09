@@ -126,7 +126,7 @@ class MosqueSettingsScreenTest {
         }
         row(R.string.mosque_allow_precise).assertDoesNotExist()
         row(R.string.mosque_allow_background).assertDoesNotExist()
-        row(R.string.mosque_interruption_battery_action).assertDoesNotExist()
+        row(R.string.mosque_battery_settings).assertDoesNotExist()
         assertFalse(onboardingActivationAvailable())
         assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
         assertOpenedDndForThisApp()
@@ -167,7 +167,7 @@ class MosqueSettingsScreenTest {
         }
         row(R.string.mosque_allow_precise).assertExists()
         row(R.string.mosque_allow_background).assertExists()
-        row(R.string.mosque_interruption_battery_action).assertExists()
+        row(R.string.mosque_battery_settings).assertExists()
         row(R.string.mosque_battery_guidance_body).assertDoesNotExist()
         assertNull(shadowOf(controller.get()).nextStartedActivity)
         assertFalse(onboardingActivationAvailable())
@@ -478,15 +478,7 @@ class MosqueSettingsScreenTest {
         assertTrue(MosqueSilenceSettings.saveMode(context, AutomaticSilenceMode.TIME_AND_MOSQUE))
         MosqueSilenceSettings.acceptBackgroundDisclosure(context)
         openSettings()
-        row(R.string.mosque_interruption_battery_action).assertExists()
-        row(R.string.mosque_battery_guidance_body).assertDoesNotExist()
-        val batteryHelp = context.getString(R.string.info_about_topic, context.getString(R.string.mosque_battery_guidance_title))
-        compose.onNodeWithContentDescription(batteryHelp).performScrollTo().performClick()
-        row(R.string.mosque_battery_guidance_body).assertIsDisplayed()
-        row(R.string.prayer_control_close).performClick()
-        row(R.string.mosque_battery_guidance_body).assertDoesNotExist()
-        assertNull(shadowOf(controller.get()).nextStartedActivity)
-
+        row(R.string.mosque_battery_settings).assertDoesNotExist()
         row(R.string.mosque_mode_combined).assertIsSelected()
             .assertTextEquals(
                 context.getString(R.string.mosque_mode_combined),
@@ -495,6 +487,18 @@ class MosqueSettingsScreenTest {
         compose.onNode(isDialog()).assertDoesNotExist()
         assertTrue(MosqueSilenceSettings.combined(context))
         assertTrue(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
+        row(R.string.mosque_readiness_title).performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(context.getString(R.string.mosque_battery_settings)).fetchSemanticsNodes().isNotEmpty()
+        }
+        row(R.string.mosque_battery_settings).performScrollTo().assertIsDisplayed()
+        row(R.string.mosque_battery_guidance_body).assertDoesNotExist()
+        val batteryHelp = context.getString(R.string.info_about_topic, context.getString(R.string.mosque_battery_settings))
+        compose.onNodeWithContentDescription(batteryHelp).performScrollTo().performClick()
+        row(R.string.mosque_battery_guidance_body).assertIsDisplayed()
+        row(R.string.prayer_control_close).performClick()
+        row(R.string.mosque_battery_guidance_body).assertDoesNotExist()
+        assertNull(shadowOf(controller.get()).nextStartedActivity)
     }
 
     @Test

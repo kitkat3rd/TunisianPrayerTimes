@@ -42,9 +42,35 @@ internal data class QuranAutoLibrary(
         return track(target)?.startOf(verse) ?: 0L
     }
 
-    fun firstReady(): QuranAutoBrowse.Selection? = ready.filter { preferredReciter == null || it.reciterId == preferredReciter }.minWithOrNull(
-        compareBy<QuranAutoBrowse.Selection> { it.reciterId }.thenBy { it.surah },
-    )
+    /**
+     * Where «بصوت …» takes the listening at [place]: the same verse in [reciterId]'s recording, in the same list. Once
+     * the surah was heard to its end, the next one as Play would, in that voice: in a list of favourites or recent
+     * entries, the next entry when that voice's recording of it is on the phone, else this surah again.
+     */
+    fun reciterDestination(place: QuranAutoPlace, reciterId: String, previous: QuranAutoQueue?): Pair<QuranAutoQueue, Long> {
+        val target = place.selection.copy(reciterId = reciterId)
+        val list = previous?.takeIf { it.current == place.selection }
+        val chosen = list?.takeIf { it.source == QuranAutoSource.Favorites || it.source == QuranAutoSource.Recent }
+        if (chosen != null && completed(place)) {
+            val next = chosen.next()
+            val voiced = next?.current?.copy(reciterId = reciterId)?.takeIf { it in ready }
+            return (if (voiced != null) queueWithReciter(voiced, reciterId, next) else queueWithReciter(target, reciterId, chosen)) to 0L
+        }
+        val position = if (target == place.selection) place.positionMs else switchPosition(place, target)
+        val (destination, start) = resumeDestination(QuranAutoPlace(target, position, completed = completed(place)),
+            queueWithReciter(target, reciterId, list))
+        // Gone on to the next surah, a list of what is on the phone holds no recording that is not there: not the surah
+        // heard, in a voice the phone may not have.
+        if (destination.source != QuranAutoSource.Downloaded || destination.current == target) return destination to start
+        return queue(destination.current, QuranAutoSource.Downloaded) to start
+    }
+
+    /** The preferred reciter's first recording on the phone; when that one has none, the first in the app's order. */
+    fun firstReady(): QuranAutoBrowse.Selection? {
+        val reciters = QuranAudioController.reciters.map { it.id }
+        val order = compareBy<QuranAutoBrowse.Selection> { reciters.indexOf(it.reciterId) }.thenBy { it.surah }
+        return ready.filter { it.reciterId == preferredReciter }.minWithOrNull(order) ?: ready.minWithOrNull(order)
+    }
 
     fun queueWithReciter(current: QuranAutoBrowse.Selection, reciterId: String, previous: QuranAutoQueue?): QuranAutoQueue {
         val source = previous?.source ?: QuranAutoSource.Downloaded

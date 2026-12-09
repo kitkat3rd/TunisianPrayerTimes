@@ -17,20 +17,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.ui.AppBackground
-import com.tunisianprayertimes.mosque.MosqueBatteryGuidanceNotice
 import com.tunisianprayertimes.mosque.MosqueInterruptionNotice
-import com.tunisianprayertimes.mosque.rememberMosqueBatteryGuidance
 import com.tunisianprayertimes.mosque.rememberMosqueInterruption
 
 @Composable
 internal fun AppAccessLayout(
     issues: List<FeatureAccessIssue>,
-    mosqueEnabled: Boolean,
+    showMosqueInterruption: Boolean,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val interruption = rememberMosqueInterruption()
-    val showBatteryGuidance = rememberMosqueBatteryGuidance(mosqueEnabled)
-    val hasNotice = issues.isNotEmpty() || interruption != null || showBatteryGuidance
+    val interruption = if (showMosqueInterruption) rememberMosqueInterruption() else null
+    val hasNotice = issues.isNotEmpty() || interruption != null
     Column(
         Modifier.fillMaxSize().background(AppBackground)
             .then(if (hasNotice) Modifier.statusBarsPadding() else Modifier),
@@ -43,7 +40,6 @@ internal fun AppAccessLayout(
             ) {
                 FeatureAccessNotice(issues)
                 if (interruption != null) MosqueInterruptionNotice(interruption)
-                else if (showBatteryGuidance) MosqueBatteryGuidanceNotice()
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f), content = content)

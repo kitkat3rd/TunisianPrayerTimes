@@ -1707,6 +1707,12 @@ private fun QuranReader(
         QuranAudioController.pendingSwitch = null
         if (starter.switchingTo != null) starter.cancelDownload()
     }
+
+    fun clearPendingRecitationDownload(reciterId: String) {
+        if (QuranAudioController.pendingSwitch?.first == reciterId) QuranAudioController.pendingSwitch = null
+        if (starter.pendingPacks.any { it.reciterId == reciterId }) starter.cancel()
+    }
+
     fun saveTextScale() {
         val scale = textScaleChosen
         if (prefs.getFloat("text_scale", 0f) == (scale ?: 0f)) return
@@ -3445,7 +3451,8 @@ private fun QuranReader(
         currentPanel == "downloads" -> if (media != null) QuranDownloadsSheet(
             media = media, mobileData = mobileData,
             onCancelPages = { media.cancelPageDownload(prefs) },
-            onDeleted = { starter.cancel() },
+            onDeleted = ::clearPendingRecitationDownload,
+            onCancelled = ::clearPendingRecitationDownload,
             onDismiss = { panel = null },
         )
         currentPanel == "night" -> QuranNightDialog(

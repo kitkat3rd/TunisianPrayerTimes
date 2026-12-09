@@ -54,7 +54,7 @@ class ForegroundAccessInspectionTest {
                     completed.incrementAndGet()
                 }
             }
-            AppAccessLayout(access.value?.issues.orEmpty(), mosqueEnabled = false) {
+            AppAccessLayout(access.value?.issues.orEmpty(), showMosqueInterruption = false) {
                 Text(tick.intValue.toString())
             }
         }

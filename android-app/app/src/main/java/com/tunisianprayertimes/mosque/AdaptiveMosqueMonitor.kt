@@ -49,7 +49,7 @@ internal object AdaptiveMosqueMonitor {
         val engine: AdaptiveObservation, var log: SilenceDiagnostics.MosqueObservation,
         var observedEnd: Long, var silenceStart: Long? = null,
         var held: HeldVisit? = null, var continuing: Boolean = false,
-        var targets: List<SilenceWindow> = emptyList(), var journal: MosqueObservationInterruption? = null,
+        var targets: List<SilenceWindow> = emptyList(), var observing: Boolean = false,
         var checkpoint: MosqueVisitCheckpoint? = null, var decision: Decision? = null, var cutoffJobEnd: Long? = null)
     private data class Decision(val state: PresenceState, val sampling: AdaptiveObservation.Sampling,
         val desired: Boolean, val arrival: AdaptiveVisitDetector.Arrival?, val provisional: Boolean,
@@ -87,13 +87,14 @@ internal object AdaptiveMosqueMonitor {
         schedule(c, SilenceScheduler.now(), SystemClock.elapsedRealtime()).periods
     }
 
-    fun recoverVisit(c: Context): Boolean {
+    fun recoverVisit(c: Context, interrupted: Boolean): Boolean {
         restartVisit = null
         val saved = MosqueVisitCheckpoint.load(c) ?: return false
         val now = SystemClock.elapsedRealtime()
-        val until = minOf(saved.recheckUntil ?: now + MosqueVisitCheckpoint.RECHECK_MILLIS,
-            saved.supportedAt + MosqueVisitCheckpoint.MAX_SUPPORT_AGE_MILLIS, saved.cutoff)
-        if (now < saved.supportedAt || now >= until || !MosqueSilenceSettings.combined(c) ||
+        val probeUntil = saved.recheckUntil ?: now + MosqueVisitCheckpoint.RECHECK_MILLIS
+        val until = saved.recoveryDeadline(probeUntil)
+        val unexpected = interrupted || saved.interrupted
+        if (now < saved.supportedAt || now >= until && !unexpected || !MosqueSilenceSettings.combined(c) ||
             !PrefsManager.isEnabled(c) || !SilenceCoordinator.mosqueRuleStillActive(c)) return false
         val instant = SilenceScheduler.now()
         val matching = windows(c, instant).filter { MosqueVisitCheckpoint.windowKey(it) in saved.windows }
@@ -106,9 +107,14 @@ internal object AdaptiveMosqueMonitor {
         if (!continuing && matching.none { instant in it }) return false
         val areas = PrivateSilenceAreaStore.read(c)
         if (areas.areas.none { saved.matches(it.geometry) } || MosqueReadiness.issues(c, areas).isNotEmpty()) return false
-        val checking = saved.copy(recheckUntil = until)
+        val checking = saved.copy(recheckUntil = probeUntil, interrupted = unexpected)
+        val visit = RestartVisit(checking, HeldVisit(saved.areaId, matching, saved.continuationEnd), until)
+        if (now >= until) {
+            endFailedRecovery(c, visit, instant, now)
+            return false
+        }
         if (!checking.save(c) || !MosqueSilenceMonitor.armDeadline(c, until)) return false
-        restartVisit = RestartVisit(checking, HeldVisit(saved.areaId, matching, saved.continuationEnd), until)
+        restartVisit = visit
         return true
     }
 
@@ -146,7 +152,7 @@ internal object AdaptiveMosqueMonitor {
         if (r != null) activeMosqueDiagnostics(c)?.stopped(barrier)
         if (r != null) r.log.record(c, "mosque_observation_stopped", "start_ms" to r.observation.start,
             "state" to r.engine.state, "requires_rearm" to barrier)
-        if (r?.journal != null) MosqueObservationInterruptions.finished(c)
+        if (r != null) finishObservation(c, r)
         current = null
     }
     fun dismiss(c: Context, expected: Set<String>) {
@@ -180,16 +186,21 @@ internal object AdaptiveMosqueMonitor {
     }
 
     fun observationLost(c: Context, serviceLost: Boolean) {
-        val collecting = current?.journal != null
+        val collecting = current?.observing == true
+        val checking = restartVisit
         failedStart(c, serviceLost)
         // A failed provider cannot prove an outage. Only an already-owned, confirmed
         // rule can use the finite recheck that also protects an interrupted process.
         stop(c, barrier = false)
-        if (collecting && recoverVisit(c)) {
+        if (collecting && recoverVisit(c, interrupted = true)) {
             prefs(c).edit().remove("adaptive_failed_start").commit()
             MosqueObservationService.cancelNative(c)
             DetectionRecording.stopped(c)
-        } else MosqueSilenceMonitor.stopLocked(c, needsRearm = false)
+        } else {
+            // A second failure can end a visit's recheck before the new request is accepted.
+            if (checking != null) endFailedRecovery(c, checking, SilenceScheduler.now(), SystemClock.elapsedRealtime())
+            MosqueSilenceMonitor.stopLocked(c, needsRearm = false)
+        }
         if (collecting) {
             val now = SystemClock.elapsedRealtime()
             val delay = (lastServiceRetry + 60_000L - now).coerceIn(1_000L, 60_000L)
@@ -207,13 +218,7 @@ internal object AdaptiveMosqueMonitor {
         if (serviceLost) MosqueMetrics.flag(c, "interrupted")
         MosqueMetrics.fault(c, "monitor_start_failed", now)
         activeMosqueDiagnostics(c)?.failedStart()
-        if (r != null) {
-            if (r.journal != null) {
-                MosqueObservationInterruptions.interrupted(c)
-                r.journal = null
-            }
-            prefs(c).edit().putLong("adaptive_failed_start", r.observation.start).commit()
-        }
+        if (r != null) prefs(c).edit().putLong("adaptive_failed_start", r.observation.start).commit()
     }
     private fun blocked(c: Context, periods: MosquePeriods): Boolean {
         val state = prefs(c)
@@ -230,8 +235,7 @@ internal object AdaptiveMosqueMonitor {
         val now = SystemClock.elapsedRealtime()
         val instant = SilenceScheduler.now()
         val wall = instant.toEpochMilli()
-        if (restartVisit?.let { now >= it.until || !SilenceCoordinator.requested(c, SilenceOwner.MOSQUE) } == true)
-            abandonRestart(c, now)
+        if (restartVisit != null && !SilenceCoordinator.requested(c, SilenceOwner.MOSQUE)) abandonRestart(c, now)
         val schedule = schedule(c, instant, now)
         val periods = schedule.periods
         val scope = periods.observation
@@ -258,6 +262,17 @@ internal object AdaptiveMosqueMonitor {
                     restartVisit = null
                     MosqueVisitCheckpoint.clear(c)
                 } else abandonRestart(c, now)
+                return reconcile(c, canStart, deliberate, burst, transition, evidenceFix, evidenceSession)
+            }
+            if (now >= restarting.until) {
+                val scheduled = periods.silence
+                if (scheduled != null && !restarting.checkpoint.receivedUsableLocation &&
+                    SilenceCoordinator.mosqueRuleStillActive(c) && current?.engine?.useFallbackForUnansweredRecovery() == true) {
+                    // This visit already owns silence. Transfer it at its recovery deadline so the
+                    // ordinary no-fix timer cannot lift and then reapply the same mosque rule.
+                    MosqueSilenceMonitor.rememberUnavailableFallback(c, scheduled)
+                    restartVisit = null
+                } else endFailedRecovery(c, restarting, instant, now)
                 return reconcile(c, canStart, deliberate, burst, transition, evidenceFix, evidenceSession)
             }
         }
@@ -290,8 +305,7 @@ internal object AdaptiveMosqueMonitor {
             if (continuous && r.areas != areas && confirmedId != null) {
                 val heldArea = r.areas.firstOrNull { it.id == confirmedId }
                 if (heldArea in areas) {
-                    if (r.journal != null) MosqueObservationInterruptions.finished(c)
-                    r.journal = null
+                    finishObservation(c, r)
                     r.engine.replaceOtherAreas(areas, now)
                     r.areas = areas
                     r.token = UUID.randomUUID().toString()
@@ -466,22 +480,29 @@ internal object AdaptiveMosqueMonitor {
             // finite prayer-scoped wake even if that process dies while GPS is off.
             if (hardLoss || engine.fallback) MosqueSilenceMonitor.requestRecheck(c, 120_000L)
             else MosqueSilenceMonitor.parked(c)
-            if (r.journal != null) {
-                MosqueObservationInterruptions.finished(c)
-                r.journal = null
-            }
+            finishObservation(c, r)
             return null
         }
-        if (r.journal != null) {
-            recordObservation(c, r)
-            MosqueMetrics.started(c, wall)
-        }
+        if (r.observing) MosqueMetrics.started(c, wall)
         return MosqueObservationPlan(r.token, observeEnd, deadline,
             engine.sampling == AdaptiveObservation.Sampling.PRECISE, engine.state, areas,
             engine.generation, minOf(observeEnd, engine.requestEnd ?: observeEnd), engine.watchesMotion)
     }
 
-    private fun abandonRestart(c: Context, now: Long) {
+    private fun endFailedRecovery(c: Context, visit: RestartVisit, instant: Instant, now: Long) {
+        // Loss of the process or provider alone says nothing about the sound setting.
+        // Report only a withdrawal of verified mosque silence during a still-eligible prayer.
+        val affected = if (visit.checkpoint.interrupted && MosqueSilenceSettings.combined(c) &&
+            PrefsManager.isEnabled(c) && SilenceCoordinator.mosqueRuleStillActive(c)) {
+            windows(c, instant).filter { instant in it && it in visit.held.windows }
+        } else emptyList()
+        val stillEligible = affected.isNotEmpty() && PrivateSilenceAreaStore.read(c).let { areas ->
+            areas.areas.any { visit.checkpoint.matches(it.geometry) } && MosqueReadiness.issues(c, areas).isEmpty()
+        }
+        if (abandonRestart(c, now) && stillEligible) MosqueObservationInterruptions.silenceEndedEarly(c, affected)
+    }
+
+    private fun abandonRestart(c: Context, now: Long): Boolean {
         if (restartVisit != null) {
             SilenceDiagnostics.record(c, "mosque_visit_recovery_abandoned")
             restartVisit = null
@@ -490,7 +511,7 @@ internal object AdaptiveMosqueMonitor {
                 it.tick(now)
             }
         }
-        SilenceCoordinator.set(c, SilenceOwner.MOSQUE, false)
+        return SilenceCoordinator.set(c, SilenceOwner.MOSQUE, false)
     }
 
     private fun recordSilencedVisit(c: Context, r: Runtime, hold: HeldVisit?, cutoff: Long) {
@@ -565,15 +586,15 @@ internal object AdaptiveMosqueMonitor {
     }
 
     private fun recordObservation(c: Context, r: Runtime) {
-        val targets = r.targets
-        val observation = MosqueObservationInterruption(r.token,
-            targets.map { it.prayer }.distinct().singleOrNull(),
-            targets.map { it.prayerDay }.distinct().singleOrNull(),
-            r.engine.detector.arrival != null)
-        if (observation != r.journal) {
-            MosqueObservationInterruptions.observing(c, observation)
-            r.journal = observation
-        }
+        if (r.observing) return
+        MosqueObservationInterruptions.observing(c)
+        r.observing = true
+    }
+
+    private fun finishObservation(c: Context, r: Runtime) {
+        if (!r.observing) return
+        MosqueObservationInterruptions.finished(c)
+        r.observing = false
     }
 
     fun observe(c: Context, token: String, generation: Long, fix: PresenceFix, fixTime: Long) {
@@ -606,6 +627,7 @@ internal object AdaptiveMosqueMonitor {
             "departure" to engine.detector.departureOnLastFix.takeIf { used },
             "provisional_until_elapsed_ms" to engine.detector.tentativeUntil, "state" to engine.state)
         val restarting = restartVisit
+        var hasRecentIndoorEstimates = false
         if (used && restarting != null && now < restarting.until &&
             now - fix.elapsedRealtimeMillis <= MAX_DEPARTURE_GAP_MILLIS) {
             val areaId = restarting.checkpoint.areaId
@@ -620,7 +642,29 @@ internal object AdaptiveMosqueMonitor {
                     }
                 }
                 AdaptiveVisitDetector.RestartEvidence.OUTSIDE -> abandonRestart(c, now)
+                AdaptiveVisitDetector.RestartEvidence.INDOOR_ESTIMATES ->
+                    hasRecentIndoorEstimates = fix.elapsedRealtimeMillis >= restarting.until - MAX_DEPARTURE_GAP_MILLIS
                 AdaptiveVisitDetector.RestartEvidence.UNCERTAIN -> Unit
+            }
+        }
+        if (used && restarting != null && restartVisit === restarting) {
+            val saved = restarting.checkpoint
+            val probeUntil = requireNotNull(saved.recheckUntil)
+            val extend = hasRecentIndoorEstimates && restarting.until == saved.supportDeadline &&
+                minOf(probeUntil, saved.cutoff) > restarting.until
+            if (!saved.receivedUsableLocation || extend) {
+                // Remember inconclusive fixes across a kill so they cannot trigger the no-fix handoff.
+                val answered = saved.copy(receivedUsableLocation = true)
+                val checking = if (extend) answered.copy(recoveryGraceGranted = true) else answered
+                val checkpoint = if (checking.save(c)) checking else {
+                    // A failed commit can still update in-memory preferences. Retire that uncommitted grant.
+                    if (extend) answered.save(c)
+                    answered
+                }
+                val until = checkpoint.recoveryDeadline(probeUntil)
+                restartVisit = restarting.copy(checkpoint = checkpoint, until = until)
+                if (until > restarting.until) runtime.log.record(c, "mosque_visit_recovery_extended",
+                    "deadline_elapsed_ms" to until, "previous_deadline_elapsed_ms" to restarting.until)
             }
         }
         MosqueWalkSharing.fix(c, fix, fixTime, used, runtime.areas)
@@ -632,7 +676,7 @@ internal object AdaptiveMosqueMonitor {
             used && (engine.detector.distance <= 0 || engine.detector.tentativeUntil != null),
             SilenceScheduler.now().toEpochMilli())
         // A first native fix can race the asynchronous request-accepted callback.
-        if (used && runtime.journal == null && engine.sampling != AdaptiveObservation.Sampling.PARKED)
+        if (used && engine.sampling != AdaptiveObservation.Sampling.PARKED)
             recordObservation(c, runtime)
         if (used) DetectionRecording.acquiring(c, token, engine, fix = fix)
         val diagnostics = activeMosqueDiagnostics(c)

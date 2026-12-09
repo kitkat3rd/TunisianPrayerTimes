@@ -21,8 +21,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -48,7 +46,7 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
     override fun onCreate() {
         super.onCreate()
         bound = bindService(Intent(this, QuranPlaybackService::class.java), connection, BIND_AUTO_CREATE)
-        scope.launch { QuranAutoStore.changes.collect { refreshLibrary(); playback?.libraryChanged() } }
+        scope.launch { QuranAutoStore.changes.collect { refreshLibrary() } }
         scope.launch {
             val sessions = HifzSessions.get(this@QuranAutoBrowserService)
             sessions.initialize()
@@ -56,10 +54,7 @@ open class QuranAutoBrowserService : MediaBrowserServiceCompat() {
         }
         scope.launch {
             val source = withContext(Dispatchers.IO) { QuranAssets.source(applicationContext) } ?: return@launch
-            launch { source.states.collect { refreshLibrary() } }
-            // The player's reciter button follows which recordings are on the phone, not each step of a download.
-            source.states.map { states -> states.mapValues { it.value.available } }.distinctUntilChanged()
-                .collect { playback?.libraryChanged() }
+            source.states.collect { refreshLibrary() }
         }
     }
 

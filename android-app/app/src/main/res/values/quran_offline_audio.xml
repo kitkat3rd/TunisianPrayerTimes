@@ -1,28 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="quran_offline_audio_title">تنزيل التلاوة</string>
-    <string name="quran_offline_audio_choose">اختيار قارئ</string>
-    <string name="quran_offline_audio_change">تغيير الاختيار</string>
-    <string name="quran_offline_audio_reciters">اختر القارئ</string>
+    <string name="quran_offline_audio_more">نزّل المزيد</string>
+    <string name="quran_offline_audio_complete">محمّلة بالكامل</string>
+    <string name="quran_offline_audio_unavailable">غير محمّلة</string>
+    <string name="quran_offline_audio_partly_available">محمّلة جزئيًا</string>
+    <string name="quran_offline_audio_partial">%1$s من %2$s\u00A0سورة محمّلة</string>
     <string name="quran_offline_audio_full">القرآن كاملًا</string>
     <string name="quran_offline_audio_single">سورة واحدة</string>
     <string name="quran_offline_audio_search">اسم السورة أو رقمها</string>
     <string name="quran_offline_audio_clear">مسح البحث</string>
     <string name="quran_offline_audio_empty">لا توجد سورة تطابق بحثك.</string>
     <string name="quran_offline_audio_surah">سورة %1$s</string>
-    <string name="quran_offline_audio_choice">%1$s بصوت %2$s</string>
     <string name="quran_offline_audio_companions">تُنزَّل هذه السورة%1$s.</string>
     <string name="quran_offline_audio_close">إغلاق</string>
-    <string name="quran_offline_audio_back">تغيير القارئ</string>
+    <string name="quran_offline_audio_back">رجوع</string>
     <string name="quran_offline_audio_available">متاحة للاستماع دون إنترنت</string>
-    <string name="quran_offline_audio_download">تنزيل · %1$s</string>
+    <string name="quran_offline_audio_queued">طُلِب التنزيل</string>
+    <string name="quran_offline_audio_download">نزّل · %1$s</string>
     <string name="quran_offline_audio_retry">إعادة التنزيل (%1$s)</string>
-    <string name="quran_offline_audio_full_metered">أنت على شبكة محدودة البيانات. يُفضَّل تنزيل التلاوة الكاملة عبر Wi-Fi.</string>
+    <string name="quran_offline_audio_full_metered">يبدأ التنزيل على شبكة غير محدودة البيانات، مثل Wi-Fi.</string>
     <string name="quran_offline_audio_progress">جارٍ تنزيل التلاوة · %1$s</string>
-    <string name="quran_offline_audio_preparing">جارٍ تجهيز التلاوة للاستماع…</string>
+    <string name="quran_offline_audio_downloading">جارٍ تنزيل التلاوة…</string>
     <string name="quran_offline_audio_metered">قد يستخدم التنزيل بيانات الهاتف.</string>
     <string name="quran_offline_audio_wait_wifi">بانتظار شبكة Wi-Fi</string>
     <string name="quran_offline_audio_confirm_download">تأكيد التنزيل · %1$s</string>
     <string name="quran_offline_audio_use_mobile">استخدام بيانات الهاتف · %1$s</string>
     <string name="quran_offline_audio_stop_download">إيقاف التنزيل</string>
+    <string name="quran_offline_audio_stop_and_delete">أوقف التنزيل واحذف ما حُمّل</string>
+    <string name="quran_offline_audio_delete_title">حذف التلاوة من الجهاز؟</string>
+    <string name="quran_offline_audio_delete_detail">تتوقّف التلاوة عند حذفها. يمكنك تنزيلها من جديد.</string>
 </resources>

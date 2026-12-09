@@ -39,6 +39,7 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         const val PRECISE_ACCURACY_METERS = 8.0
         /** Seen indoors, and not ruled out for this long, is a visitor. */
         const val STAY_MILLIS = 25_000L
+        const val RESTART_ACCURACY_METERS = 30.0
         /** A phone found indoors is a visitor after this many readings centred inside, this far apart, in this long. */
         const val FOUND_SIGHTINGS = 4
         const val FOUND_SPACING_MILLIS = 20_000L
@@ -55,7 +56,7 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
 
     enum class Arrival { INSIDE, EDGE, EARLIER_PRECISE, WALKED_IN }
     enum class Departure { CLEAR_OUTSIDE, SUSTAINED_OUTSIDE, WALKED_OUT }
-    enum class RestartEvidence { INSIDE, OUTSIDE, UNCERTAIN }
+    enum class RestartEvidence { INSIDE, OUTSIDE, INDOOR_ESTIMATES, UNCERTAIN }
     private data class Reading(val point: GeoPoint, val at: Long, val accuracy: Double, val distance: Double) {
         fun separation(other: Reading): Double {
             val (x, y) = project(point, other.point)
@@ -104,6 +105,14 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
             while (readings.size > 3 && readings[1].at <= r.at - 45_000) readings.removeFirst()
         }
         fun spans(ms: Long) = readings.size >= 3 && readings.last().at - readings.first().at >= ms
+        fun hasRestartIndoorEstimates(): Boolean {
+            if (readings.size < 2) return false
+            val previous = readings[readings.lastIndex - 1]
+            val latest = readings.last()
+            return previous.distance < -previous.margin && latest.distance < -latest.margin &&
+                minOf(previous.accuracy, latest.accuracy) <= RESTART_ACCURACY_METERS
+        }
+
         fun edgeComplete(): Boolean {
             val last = readings.lastOrNull() ?: return false
             val dwell = if (readings.any { it.accuracy > RELIABLE_ACCURACY_METERS }) 25_000L else 15_000L
@@ -743,7 +752,8 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
         restartStopComponent = component
         restartReadingAt = at
         restartStop.add(reading, !component.stricter && reading.indoorEstimate)
-        if (accuracy <= 30 && (reading.accuracyCircleInside || !component.stricter && reading.shallowInterior) ||
+        if (accuracy <= RESTART_ACCURACY_METERS &&
+            (reading.accuracyCircleInside || !component.stricter && reading.shallowInterior) ||
             restartStop.spans(12_000)) {
             if (arrival == null) {
                 arrival = Arrival.INSIDE
@@ -756,8 +766,8 @@ internal class AdaptiveVisitDetector(areas: List<SilenceArea>) {
             }
             return RestartEvidence.INSIDE
         }
-        if (accuracy <= 30 && reading.clearlyOutside) return RestartEvidence.OUTSIDE
-        return RestartEvidence.UNCERTAIN
+        if (accuracy <= RESTART_ACCURACY_METERS && reading.clearlyOutside) return RestartEvidence.OUTSIDE
+        return if (restartStop.hasRestartIndoorEstimates()) RestartEvidence.INDOOR_ESTIMATES else RestartEvidence.UNCERTAIN
     }
 
     /** True for a valid provider reading, even when its uncertainty makes it unusable for arrival. */

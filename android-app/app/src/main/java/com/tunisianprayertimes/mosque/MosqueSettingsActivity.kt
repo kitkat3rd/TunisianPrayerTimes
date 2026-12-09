@@ -443,8 +443,6 @@ private fun MosqueSettingsScreen(
             )
             if (page == MosqueSettingsPage.Areas) {
                 AppInfoButton(stringResource(R.string.mosque_area_privacy_title), stringResource(R.string.mosque_privacy))
-            } else if (page == MosqueSettingsPage.Setup && combined && repairOwner == null) {
-                AppInfoButton(stringResource(R.string.mosque_location_accuracy_title), stringResource(R.string.mosque_provider_note))
             }
         }
         HorizontalDivider(color = PrayerSilencePalette.SoftBorder)

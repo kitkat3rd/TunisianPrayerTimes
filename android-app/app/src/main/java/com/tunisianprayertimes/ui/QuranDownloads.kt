@@ -16,10 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.tunisianprayertimes.R
 import com.tunisianprayertimes.quran.assets.QuranAssets
 import com.tunisianprayertimes.quran.audio.QuranAudioController
 import com.tunisianprayertimes.quran.assets.QuranDownloadProblem
@@ -305,138 +307,166 @@ internal fun quranSize(bytes: Long): String {
 /** Isolated left to right: after Arabic letters, a bare «26%» would read «%26». */
 internal fun quranPercent(fraction: Float): String = ltr(String.format(Locale.ROOT, "%d%%", (fraction * 100).toInt()))
 
-/**
- * The mushaf's pages, until they are on the device: their size and a download button, the
- * download's progress, or why it stopped. Nothing once they are there.
- */
 @Composable
-internal fun QuranPagesDownloadBanner(
+internal fun QuranPagesDownloadRow(
     media: QuranMedia,
     onDownload: (allowMetered: Boolean) -> Unit,
     onUseMobileData: () -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val pages = media.pages ?: return
-    if (!media.pagesStateKnown) return
     val state = media.state(pages)
-    if (state.available) return
-    val progress = media.progress(listOf(pages))
-    Column(modifier.fillMaxWidth().testTag("quran_pages_download")) {
-        // The state beside its button while both fit; the button under it otherwise.
-        BesideOrBelow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), minLeadingEms = 0f, leading = {
-            Text(
-                when (state.status) {
-                    QuranPackStatus.Pending -> "جارٍ بدء تنزيل صفحات المصحف…"
-                    QuranPackStatus.Downloading -> "جارٍ تنزيل صفحات المصحف · ${quranPercent(progress ?: 0f)} من ${quranSize(pages.archive.bytes)}"
-                    QuranPackStatus.Transferring -> "جارٍ تجهيز صفحات المصحف…"
-                    QuranPackStatus.WaitingForWifi -> "صفحات المصحف بانتظار شبكة Wi-Fi"
-                    QuranPackStatus.NeedsConfirmation -> "يحتاج تنزيل صفحات المصحف إلى تأكيد"
-                    QuranPackStatus.Failed -> quranDownloadProblemText(state.problem)
-                    else -> "صفحات المصحف غير محمّلة (${quranSize(pages.archive.bytes)})"
-                },
-                Modifier.padding(vertical = 8.dp), fontSize = 12.sp, color = TextMuted,
+    val size = quranSize(pages.archive.bytes)
+    val progress = media.progress(listOf(pages)) ?: 0f
+    val known = media.pagesStateKnown
+    val summary = if (!known) null else when (state.status) {
+        QuranPackStatus.Available -> "محمّلة · $size"
+        QuranPackStatus.Pending -> "بانتظار بدء التنزيل · $size"
+        QuranPackStatus.Downloading -> "جارٍ التنزيل · ${quranPercent(progress)} من $size"
+        QuranPackStatus.Transferring -> "جارٍ تجهيز الصفحات…"
+        QuranPackStatus.WaitingForWifi -> "بانتظار شبكة ${ltr("Wi-Fi")} · $size"
+        QuranPackStatus.NeedsConfirmation, QuranPackStatus.Missing, QuranPackStatus.Failed -> size
+    }
+    QuranDownloadRow("صفحات المصحف", summary, Modifier.testTag("quran_pages_download"), action = {
+        if (known && state.status == QuranPackStatus.Missing) {
+            OutlinedButton(onClick = { onDownload(true) }, modifier = Modifier.testTag("quran_pages_download_button")) {
+                Text("نزّل")
+            }
+        }
+    }) {
+        if (state.status == QuranPackStatus.Downloading || state.status == QuranPackStatus.Transferring) {
+            LinearProgressIndicator(
+                progress = { if (state.status == QuranPackStatus.Transferring) 1f else progress },
+                modifier = Modifier.fillMaxWidth().height(2.dp).testTag("quran_pages_progress"),
+                color = AppAccent, trackColor = AppBorder,
             )
-        }) {
-            when (state.status) {
-                QuranPackStatus.WaitingForWifi -> TextButton(onClick = onUseMobileData, modifier = Modifier.testTag("quran_pages_mobile_data")) {
-                    Text("استخدم بيانات الهاتف (${quranSize(pages.archive.bytes)})")
+        }
+        when (state.status) {
+            QuranPackStatus.WaitingForWifi, QuranPackStatus.NeedsConfirmation -> {
+                TextButton(onClick = onUseMobileData, modifier = Modifier.testTag("quran_pages_mobile_data")) {
+                    Text(if (state.status == QuranPackStatus.NeedsConfirmation) "تأكيد التنزيل" else "استخدم بيانات الهاتف")
                 }
-                QuranPackStatus.NeedsConfirmation -> TextButton(onClick = onUseMobileData) { Text("تأكيد التنزيل (${quranSize(pages.archive.bytes)})") }
-                QuranPackStatus.Failed -> TextButton(onClick = { onDownload(true) }, modifier = Modifier.testTag("quran_pages_retry")) {
+            }
+            QuranPackStatus.Failed -> {
+                Text(quranDownloadProblemText(state.problem), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { onDownload(true) }, modifier = Modifier.testTag("quran_pages_retry")) {
                     Text("أعد المحاولة")
                 }
-                QuranPackStatus.Missing -> TextButton(onClick = { onDownload(true) }, modifier = Modifier.testTag("quran_pages_download_button")) {
-                    Text("نزّل")
-                }
-                else -> Unit
             }
+            else -> Unit
         }
         if (state.active) {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("quran_pages_cancel")) {
                 Text("إلغاء التنزيل")
             }
         }
-        if (state.status == QuranPackStatus.Downloading || state.status == QuranPackStatus.Transferring) {
-            LinearProgressIndicator(
-                progress = { if (state.status == QuranPackStatus.Transferring) 1f else progress ?: 0f },
-                modifier = Modifier.fillMaxWidth().height(2.dp).testTag("quran_pages_progress"),
-                color = AppAccent, trackColor = AppBorder,
-            )
-        }
     }
 }
 
-/** In the listening sheet: how much of the recitation is on the device, to download all of it or to free the space. */
 @Composable
-internal fun QuranRecitationDownloadsSection(
+internal fun QuranRecitationDownloadRow(
     media: QuranMedia,
     reciterId: String,
-    onDownloadAll: () -> Unit,
+    title: String,
+    onChooseScope: () -> Unit,
     onUseMobileData: (List<QuranPack>) -> Unit,
+    onCancel: (List<QuranPack>) -> Unit,
     onDelete: (List<QuranPack>) -> Unit,
 ) {
-    val layout = media.layout ?: return
-    val packs = layout.audioPacks(reciterId)
+    val packs = media.layout?.audioPacks(reciterId).orEmpty()
     if (packs.isEmpty()) return
-    val downloaded = packs.filter { media.state(it).available }
-    val chapters = downloaded.sumOf { pack -> pack.surahs?.let { it.last - it.first + 1 } ?: 0 }
-    val missing = packs - downloaded.toSet()
-    val summary = media.summary(missing)
+    val missing = media.missing(packs)
+    val downloadedChapters = packs.filter { media.state(it).available }.sumOf { it.surahs?.count() ?: 0 }
+    val totalChapters = packs.sumOf { it.surahs?.count() ?: 0 }
+    val active = missing.filter { media.state(it).active }
+    val waitingStatus = when {
+        active.any { media.state(it).status == QuranPackStatus.NeedsConfirmation } -> QuranPackStatus.NeedsConfirmation
+        active.any { media.state(it).status == QuranPackStatus.WaitingForWifi } -> QuranPackStatus.WaitingForWifi
+        else -> null
+    }
     // Act only on the wait named below: confirming Play must not also enable a CDN pack's mobile data.
-    val waiting = missing.filter {
+    val waiting = active.filter { media.state(it).status == waitingStatus }
+    val inProgress = active.filter {
         val status = media.state(it).status
-        status == summary?.status && (status == QuranPackStatus.WaitingForWifi || status == QuranPackStatus.NeedsConfirmation)
+        status != QuranPackStatus.WaitingForWifi && status != QuranPackStatus.NeedsConfirmation
+    }
+    val failure = missing.map(media::state).firstOrNull { it.status == QuranPackStatus.Failed }
+    val canDownload = missing.any { !media.state(it).active }
+    fun removablePacks() = packs.filter {
+        media.downloaded(it) || media.state(it).active || media.state(it).status == QuranPackStatus.Failed
+    }
+    val canDelete = packs.any {
+        media.downloaded(it) || media.state(it).downloadedBytes > 0L || media.state(it).status == QuranPackStatus.Failed
     }
     var confirmDelete by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().testTag("quran_audio_downloads"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            "التلاوات المحمّلة: $chapters من 114${com.tunisianprayertimes.quran.hifz.HifzReminder.NB}سورة",
-            fontSize = 13.sp, color = TextMuted,
-        )
-        when (summary?.status) {
-            QuranPackStatus.Failed -> Text(quranDownloadProblemText(summary.problem), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-            QuranPackStatus.WaitingForWifi, QuranPackStatus.NeedsConfirmation -> {
-                val needsConfirmation = summary.status == QuranPackStatus.NeedsConfirmation
-                // The state beside its button while both fit; the button under it otherwise.
-                BesideOrBelow(Modifier.fillMaxWidth(), minLeadingEms = 0f, leading = {
-                    Text(if (needsConfirmation) "بانتظار تأكيد التنزيل" else "بانتظار شبكة Wi-Fi", fontSize = 12.sp, color = TextMuted)
-                }) {
-                    TextButton(onClick = { onUseMobileData(waiting) }, modifier = Modifier.testTag("quran_audio_mobile_data")) {
-                        Text(if (needsConfirmation) "تأكيد التنزيل" else "استخدم بيانات الهاتف (${quranSize(waiting.sumOf { it.archive.bytes })})")
-                    }
+    val summary = when {
+        missing.isEmpty() -> stringResource(R.string.quran_offline_audio_complete)
+        downloadedChapters > 0 -> stringResource(R.string.quran_offline_audio_partial, downloadedChapters.toString(), totalChapters.toString())
+        else -> null
+    }
+    QuranDownloadRow(title, summary, Modifier.testTag("quran_audio_downloads"), action = {
+        if (canDownload || canDelete) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (canDownload) {
+                OutlinedButton(onClick = onChooseScope, modifier = Modifier.testTag("quran_audio_choose_scope_$reciterId")) {
+                    Text(if (downloadedChapters > 0 || active.isNotEmpty()) stringResource(R.string.quran_offline_audio_more) else "نزّل")
                 }
             }
-            QuranPackStatus.Pending, QuranPackStatus.Downloading, QuranPackStatus.Transferring -> {
-                val progress = media.progress(packs) ?: 0f
-                Text("جارٍ تنزيل التلاوات · ${quranPercent(progress)}", fontSize = 12.sp, color = TextMuted)
+            if (canDelete) {
+                QuranDownloadRemovalMenu(
+                    title = "تلاوة $title",
+                    removalLabel = if (active.isEmpty()) "حذف التنزيل" else stringResource(R.string.quran_offline_audio_stop_and_delete),
+                    menuTag = "quran_audio_download_options_$reciterId",
+                    removalTag = "quran_audio_delete_downloads",
+                    onRemove = { confirmDelete = true },
+                )
+            }
+        }
+    }) {
+        if (failure != null) {
+            Text(quranDownloadProblemText(failure.problem), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+        }
+        if (inProgress.isNotEmpty()) {
+            // A whole recitation keeps the same total as its packs finish. For several individually
+            // requested packs, the original total is unknown once any have finished.
+            val progress = when {
+                !canDownload -> media.progress(packs)
+                active.size == 1 -> media.progress(active)
+                else -> null
+            }
+            if (progress == null) {
+                Text(stringResource(R.string.quran_offline_audio_downloading), fontSize = 13.sp, color = TextMuted)
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = AppAccent, trackColor = AppBorder)
+            } else {
+                Text(stringResource(R.string.quran_offline_audio_progress, quranPercent(progress)), fontSize = 13.sp, color = TextMuted)
                 LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth(), color = AppAccent, trackColor = AppBorder)
             }
-            else -> Unit
         }
-        // Shown exactly when it would fetch something: packs neither queued nor waiting (incl. failed ones).
-        val fetchable = missing.filterNot { media.state(it).active }
-        if (fetchable.isNotEmpty()) {
-            OutlinedButton(onClick = onDownloadAll, modifier = Modifier.fillMaxWidth().testTag("quran_audio_download_all")) {
-                Text("نزّل كل التلاوات (${quranSize(fetchable.sumOf { it.archive.bytes })})")
+        if (waiting.isNotEmpty()) {
+            val needsConfirmation = waitingStatus == QuranPackStatus.NeedsConfirmation
+            if (!needsConfirmation) {
+                Text(stringResource(R.string.quran_offline_audio_wait_wifi), fontSize = 13.sp, color = TextMuted)
+            }
+            TextButton(onClick = { onUseMobileData(waiting) }, modifier = Modifier.testTag("quran_audio_mobile_data")) {
+                Text(stringResource(
+                    if (needsConfirmation) R.string.quran_offline_audio_confirm_download else R.string.quran_offline_audio_use_mobile,
+                    quranSize(waiting.sumOf { it.archive.bytes }),
+                ))
             }
         }
-        // Downloaded, coming, or failed with a part already on the device: all can go, the download stopping.
-        val removable = packs.filter { media.downloaded(it) || media.state(it).active || media.state(it).status == QuranPackStatus.Failed }
-        if (removable.isNotEmpty()) {
-            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.testTag("quran_audio_delete_downloads")) {
-                Text(if (removable.any { media.state(it).active }) "أوقف التنزيل واحذف ما حُمّل" else "احذف التلاوات المحمّلة")
+        if (active.isNotEmpty()) {
+            TextButton(onClick = { onCancel(active) }, modifier = Modifier.testTag("quran_audio_cancel_download")) {
+                Text(stringResource(R.string.quran_offline_audio_stop_download))
             }
         }
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("حذف التلاوات المحمّلة؟") },
-        text = { Text("تُحذف من الجهاز وتتوقّف التلاوة. يمكنك تنزيلها مرة أخرى متى شئت.", Modifier.verticalScroll(rememberScrollState())) },
+        title = { Text(stringResource(R.string.quran_offline_audio_delete_title)) },
+        text = { Text(stringResource(R.string.quran_offline_audio_delete_detail), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             TextButton(onClick = {
                 confirmDelete = false
-                onDelete(packs.filter { media.downloaded(it) || media.state(it).active || media.state(it).status == QuranPackStatus.Failed })
+                removablePacks().takeIf { it.isNotEmpty() }?.let(onDelete)
             }, modifier = Modifier.testTag("quran_audio_delete_confirm")) {
                 Text("احذف")
             }

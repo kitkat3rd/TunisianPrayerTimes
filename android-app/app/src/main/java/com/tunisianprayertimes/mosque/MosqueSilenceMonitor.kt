@@ -63,9 +63,10 @@ object MosqueSilenceMonitor {
     internal fun rememberUnavailableFallback(context: Context, active: WindowCoverage) {
         val state = prefs(context)
         if (state.getStringSet("fallback_prayers", null) == active.occurrences &&
-            state.getLong("fallback_end_wall", 0) == active.activeEnd) return
+            state.getLong("fallback_end_wall", 0) == active.activeEnd && !state.contains(MosqueVisitCheckpoint.KEY)) return
         val remaining = active.activeEnd - SilenceScheduler.now().toEpochMilli()
-        state.edit().putStringSet("fallback_prayers", active.occurrences)
+        // A cold start must see either the confirmed visit or its scheduled fallback in the same journal.
+        state.edit().remove(MosqueVisitCheckpoint.KEY).putStringSet("fallback_prayers", active.occurrences)
             .putLong("fallback_end_wall", active.activeEnd)
             .putLong("fallback_end_elapsed", SystemClock.elapsedRealtime() + remaining).commit()
     }

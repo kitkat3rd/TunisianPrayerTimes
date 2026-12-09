@@ -14,6 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.R
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicReference
+import org.junit.After
 import org.junit.Before
 import org.junit.Assert.*
 import org.junit.Test
@@ -29,6 +30,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 class QuranAutoSessionTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private val recordingOnDevice = QuranAudioController.recordingOnDevice
 
     @Before fun startWithAColdController() {
         androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(context)
@@ -38,7 +40,11 @@ class QuranAutoSessionTest {
         listOf("initialized", "listeningRead").forEach { name ->
             QuranAudioController::class.java.getDeclaredField(name).apply { isAccessible = true }.setBoolean(null, false)
         }
+        // The places saved here were heard: their recordings are on the phone, unless a test says otherwise.
+        QuranAudioController.recordingOnDevice = { _, _ -> true }
     }
+
+    @After fun restoreTheRecordingsOnThePhone() { QuranAudioController.recordingOnDevice = recordingOnDevice }
 
     @Test fun onlyTheBrowserIsExportedAndExplicitCommandsCannotEraseTheSavedPlace() {
         val manager = context.packageManager
@@ -124,6 +130,7 @@ class QuranAutoSessionTest {
                 reciterButton().icon)
             assertTrue(playbackState(session)!!.actions and PlaybackState.ACTION_REWIND != 0L)
             binder.detachCar()
+            assertNull(autoLibrary.get(service))
             assertEquals("أيوب الركباوي", metadata.get().description.subtitle.toString())
             assertEquals("quran_auto_lit_pages", metadata.get().description.iconUri?.lastPathSegment)
         } finally { lifecycle.destroy() }
@@ -159,9 +166,7 @@ class QuranAutoSessionTest {
             // is held back: quick presses, paused and then playing, each act on the state the last one left while that
             // recording still loads. The fourth reciter has no recording of this surah on the phone, so the round
             // returns to the first.
-            QuranPlaybackService.loadDispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
-                override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) = Unit
-            }
+            QuranPlaybackService.ioDispatcher = heldDispatcher
             for (playing in listOf(false, true)) {
                 field("playWhenReady").setBoolean(service, playing)
                 for (expected in listOf("ayoub-qaloun", "trabelsi-qaloun", "hosary-qaloun")) {
@@ -185,7 +190,218 @@ class QuranAutoSessionTest {
             val generation = field("generation").getLong(service)
             invoke(service, "nextAutoReciter")
             assertEquals(generation, field("generation").getLong(service))
-        } finally { QuranPlaybackService.loadDispatcher = kotlinx.coroutines.Dispatchers.IO; lifecycle.destroy() }
+        } finally { QuranPlaybackService.ioDispatcher = kotlinx.coroutines.Dispatchers.IO; lifecycle.destroy() }
+    }
+
+    @Test fun aReciterPressBeforeTheCarLibraryIsReadWaitsForItUnlessAnotherRequestComesFirst() {
+        val tracks = QuranAudioController.reciters.associate { it.id to QuranRecitationTimings.load(context, it) }
+        fun verse3(reciter: String) = tracks.getValue(reciter)[66].startOf(3)!!
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "hosary-qaloun")
+            .putLong(QuranPlaybackService.EXTRA_POSITION, verse3("hosary-qaloun") + 300L).commit()
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            await { playbackState(mediaSession(service))?.state == PlaybackState.STATE_PAUSED }
+            fun field(name: String) = QuranPlaybackService::class.java.getDeclaredField(name).apply { isAccessible = true }
+            // Nothing read from the disk finishes: the car library stays unread until the test hands one over.
+            QuranPlaybackService.ioDispatcher = heldDispatcher
+            val binder = service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder
+            binder.attachCar()
+            val onPhone = QuranAutoLibrary(listOf(com.tunisianprayertimes.quran.QuranSurah(67, "الملك", 562)), tracks,
+                listOf("hosary-qaloun", "ayoub-qaloun", "trabelsi-qaloun").map { QuranAutoBrowse.Selection(it, 67) }.toSet(),
+                emptyList(), emptyList(), null)
+            invoke(service, "nextAutoReciter")
+            assertEquals("hosary-qaloun", QuranAudioController.state.value.reciterId)
+            binder.libraryReady(onPhone)
+            assertEquals("ayoub-qaloun", QuranAudioController.state.value.reciterId)
+            assertEquals(verse3("ayoub-qaloun"), QuranAudioController.state.value.positionMs)
+            // The car gone, its controls stay on the phone with the car listening, until the phone's Play takes it back.
+            binder.detachCar()
+            assertNotNull(field("autoLibrary").get(service))
+            invoke(service, "usePhoneMode")
+            assertNull(field("autoLibrary").get(service))
+            // The next drive: a press, then the listening asked for from the car, both before the library is read. The
+            // press is not done on top of that request.
+            binder.attachCar()
+            invoke(service, "nextAutoReciter")
+            invoke(service, "resumeAuto")
+            binder.libraryReady(onPhone)
+            assertEquals("ayoub-qaloun", QuranAudioController.state.value.reciterId)
+            assertEquals(0, field("pendingReciterPresses").getInt(service))
+        } finally { QuranPlaybackService.ioDispatcher = kotlinx.coroutines.Dispatchers.IO; lifecycle.destroy() }
+    }
+
+    @Test fun afterACarListeningTheReciterButtonOnThePhoneFollowsTheRecordingsOnIt() {
+        val tracks = QuranAudioController.reciters.associate { it.id to QuranRecitationTimings.load(context, it) }
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "hosary-qaloun").commit()
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            val session = mediaSession(service)
+            await { playbackState(session)?.state == PlaybackState.STATE_PAUSED }
+            fun field(name: String) = QuranPlaybackService::class.java.getDeclaredField(name).apply { isAccessible = true }
+            fun reciterButton() = playbackState(session)!!.customActions.single { it.action == QuranPlaybackService.ACTION_NEXT_RECITER }
+            val binder = service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder
+            binder.attachCar()
+            await { field("autoLibraryJob").get(service) == null }
+            // A car listening, then the car gone: its controls stay on the phone. Only Hosary's Al-Mulk is on it.
+            field("autoMode").setBoolean(service, true)
+            binder.detachCar()
+            val onlyOne = QuranAutoLibrary(listOf(com.tunisianprayertimes.quran.QuranSurah(67, "الملك", 562)), tracks,
+                setOf(QuranAutoBrowse.Selection("hosary-qaloun", 67)), emptyList(), emptyList(), null)
+            binder.libraryReady(onlyOne)
+            assertSame(onlyOne, field("autoLibrary").get(service))
+            assertEquals(R.drawable.ic_quran_auto_reciter_off, reciterButton().icon)
+            // Dimmed, it does nothing and reads nothing.
+            val generation = field("generation").getLong(service)
+            invoke(service, "nextAutoReciter")
+            assertEquals(generation, field("generation").getLong(service))
+            assertNull(field("autoLibraryJob").get(service))
+            // A change on the phone is read again, with no car, and the button follows it.
+            QuranAutoStore.toggleFavorite(context, QuranAutoBrowse.Selection("hosary-qaloun", 67))
+            await { field("autoLibrary").get(service) !== onlyOne && field("autoLibraryJob").get(service) == null }
+            val other = (field("autoLibrary").get(service) as QuranAutoLibrary).otherReciters(QuranAutoBrowse.Selection("hosary-qaloun", 67))
+            assertEquals(if (other.isEmpty()) R.drawable.ic_quran_auto_reciter_off else R.drawable.ic_quran_auto_reciter,
+                reciterButton().icon)
+            // The phone's own listening again: the car's controls go, and what they needed with them.
+            invoke(service, "usePhoneMode")
+            assertNull(field("autoLibrary").get(service))
+        } finally { lifecycle.destroy() }
+    }
+
+    @Test fun theEndOfASurahInContinuousPlayGoesOnAsNextDoes() {
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "hosary-qaloun").commit()
+        QuranAutoStore.setSettings(context, QuranAutoSettings(continueQueue = false))
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            val session = mediaSession(service)
+            await { playbackState(session)?.state == PlaybackState.STATE_PAUSED }
+            fun field(name: String) = QuranPlaybackService::class.java.getDeclaredField(name).apply { isAccessible = true }
+            (service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder).attachCar()
+            val end = QuranAudioController.state.value.durationMs
+            // A listening heard on the phone, put in continuous play by the car's mode button, with no list: at its end
+            // the next surah is asked for, in the Qur'an's order. The files are not on this test's phone: the request is
+            // held under way.
+            invoke(service, "applyAutoPlaybackMode", QuranAutoSettings(continueQueue = true))
+            field("playWhenReady").setBoolean(service, true)
+            QuranPlaybackService.ioDispatcher = heldDispatcher
+            invoke(service, "finishAutoSurah", end)
+            assertNotNull(field("autoSearchJob").get(service))
+            assertEquals(PlaybackState.STATE_CONNECTING, playbackState(session)!!.state)
+            assertFalse(field("autoQueueFinished").getBoolean(service))
+            // In the list kept from the last drive, which ends with it: the listening ends there.
+            invoke(service, "cancelAutoSearch")
+            QuranAutoStore.saveQueue(context, QuranAutoQueue(listOf(QuranAutoBrowse.Selection("hosary-qaloun", 2),
+                QuranAutoBrowse.Selection("hosary-qaloun", 67)), 1, QuranAutoSource.Downloaded))
+            field("playWhenReady").setBoolean(service, true)
+            invoke(service, "finishAutoSurah", end)
+            assertNull(field("autoSearchJob").get(service))
+            assertTrue(field("autoQueueFinished").getBoolean(service))
+            assertFalse(field("playWhenReady").getBoolean(service))
+        } finally { QuranPlaybackService.ioDispatcher = kotlinx.coroutines.Dispatchers.IO; lifecycle.destroy() }
+    }
+
+    @Test fun aStepBackOnAPlaceKeptWithNoRecordingLoadedMovesItAndPlayStartsThere() {
+        val saved = context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE)
+        saved.edit().putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "hosary-qaloun")
+            .putLong(QuranPlaybackService.EXTRA_POSITION, 90_000L).commit()
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            val session = mediaSession(service)
+            await { playbackState(session)?.state == PlaybackState.STATE_PAUSED }
+            (service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder).attachCar()
+            // Restored at the start of a drive: no recording is loaded yet.
+            val job = QuranPlaybackService::class.java.getDeclaredField("autoSearchJob").apply { isAccessible = true }
+            voiceRequest(service, "ارجع دقيقة")
+            await { job.get(service) == null }
+            val state = QuranAudioController.state.value
+            assertEquals(30_000L, state.positionMs)
+            assertTrue(state.restored)
+            assertEquals(30_000L, playbackState(session)!!.position)
+            // Where Play starts, in the car and on the phone.
+            assertEquals(30_000L, QuranAutoStore.lastPlace(context)!!.positionMs)
+            assertEquals(30_000L, saved.getLong(QuranPlaybackService.EXTRA_POSITION, 0))
+        } finally { lifecycle.destroy() }
+    }
+
+    @Test fun aStepBackOnAPlaceKeptWhoseRecordingIsNotOnThePhoneLeavesTheCarsResumePlace() {
+        // Al-Mulk heard in Hosary's voice; then, with nothing playing, Ayoub's chosen on the phone and not downloaded.
+        QuranAutoStore.remember(context, QuranPlaybackState(reciterId = "hosary-qaloun", surah = 67, positionMs = 20_000L))
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "ayoub-qaloun")
+            .putLong(QuranPlaybackService.EXTRA_POSITION, 90_000L).commit()
+        QuranAudioController.recordingOnDevice = { _, track -> track.assetPath.startsWith("quran/audio/hosary/") }
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            val session = mediaSession(service)
+            // After a restart too, the place says that its recording is not on the phone.
+            await { QuranAudioController.state.value.notDownloaded && playbackState(session)?.state == PlaybackState.STATE_ERROR }
+            (service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder).attachCar()
+            val job = QuranPlaybackService::class.java.getDeclaredField("autoSearchJob").apply { isAccessible = true }
+            voiceRequest(service, "ارجع دقيقة")
+            await { job.get(service) == null }
+            assertEquals(30_000L, QuranAudioController.state.value.positionMs)
+            // Play in the car goes on with the last listening heard, not with a recording it cannot play.
+            val resume = QuranAutoStore.lastPlace(context)!!
+            assertEquals(QuranAutoBrowse.Selection("hosary-qaloun", 67), resume.selection)
+            assertEquals(20_000L, resume.positionMs)
+        } finally { lifecycle.destroy() }
+    }
+
+    @Test fun aDrillOnAPlaceWaitingForItsDownloadComesBackToItStillWaiting() {
+        QuranAutoStore.remember(context, QuranPlaybackState(reciterId = "hosary-qaloun", surah = 67, positionMs = 20_000L))
+        val saved = context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE)
+        saved.edit().putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "ayoub-qaloun")
+            .putLong(QuranPlaybackService.EXTRA_POSITION, 90_000L).commit()
+        QuranAudioController.recordingOnDevice = { _, track -> track.assetPath.startsWith("quran/audio/hosary/") }
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            await { QuranAudioController.state.value.notDownloaded }
+            val verse = QuranRepeatRange(com.tunisianprayertimes.quran.QuranVerseReference(2, 1),
+                com.tunisianprayertimes.quran.QuranVerseReference(2, 1), 1)
+            val drill = Intent(context, QuranPlaybackService::class.java).setAction(QuranPlaybackService.ACTION_PLAYLIST)
+                .putExtra(QuranPlaybackService.EXTRA_PLAYLIST, QuranPlaylist("تدريب", listOf(verse), listOf("البقرة 1")).encode())
+                .putExtra(QuranPlaybackService.EXTRA_RECITER, "hosary-qaloun")
+            fun command(action: String) = Intent(context, QuranPlaybackService::class.java).setAction(action)
+            fun waiting() = QuranAudioController.state.value.let { it.surah == 67 && it.notDownloaded && !it.loading && it.playlist == null }
+            // A drill ended early comes back to the place, where it was, still waiting for its download.
+            service.onStartCommand(drill, 0, 1)
+            await { QuranAudioController.state.value.playlist != null }
+            service.onStartCommand(command(QuranPlaybackService.ACTION_REPEAT_OFF), 0, 2)
+            await(::waiting)
+            assertEquals("ayoub-qaloun", QuranAudioController.state.value.reciterId)
+            assertEquals(90_000L, QuranAudioController.state.value.positionMs)
+            // A drill stopped leaves it so too.
+            service.onStartCommand(drill, 0, 3)
+            await { QuranAudioController.state.value.playlist != null }
+            service.onStartCommand(command(QuranPlaybackService.ACTION_STOP), 0, 4)
+            assertTrue(waiting())
+            assertEquals(90_000L, QuranAudioController.state.value.positionMs)
+            // Kept by the phone, and never the car's place to resume.
+            assertEquals(67, saved.getInt(QuranPlaybackService.EXTRA_SURAH, 0))
+            assertEquals("ayoub-qaloun", saved.getString(QuranPlaybackService.EXTRA_RECITER, null))
+            assertEquals(QuranAutoBrowse.Selection("hosary-qaloun", 67), QuranAutoStore.lastPlace(context)!!.selection)
+        } finally { lifecycle.destroy() }
+    }
+
+    @Test fun aPlaceWaitingForItsDownloadIsReadyOnceItsRecordingIsOnThePhone() {
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "ayoub-qaloun").commit()
+        QuranAudioController.recordingOnDevice = { _, _ -> false }
+        QuranAudioController.initialize(context)
+        assertTrue(QuranAudioController.state.value.notDownloaded)
+        // Downloaded from anywhere: the downloads list, or Play in the background.
+        QuranAudioController.recordingOnDevice = { _, _ -> true }
+        QuranAudioController.recheckWaitingPlace(context)
+        assertFalse(QuranAudioController.state.value.notDownloaded)
+        assertEquals(67, QuranAudioController.state.value.surah)
     }
 
     @Test fun unavailableCarSelectionPreservesTheSuccessfulPlaceAndOffersResume() {
@@ -210,6 +426,67 @@ class QuranAutoSessionTest {
             assertEquals(67, QuranAutoStore.lastPlace(context)!!.selection.surah)
             assertTrue(playbackState(session)!!.customActions.any { it.name.toString().contains("الاستماع السابق") })
             assertEquals(PlaybackState.STATE_ERROR, playbackState(session)!!.state)
+            // The same request again fails the same way: the car is not left waiting for it.
+            val job = QuranPlaybackService::class.java.getDeclaredField("autoSearchJob").apply { isAccessible = true }
+            invoke(service, "playAutoMedia", QuranAutoBrowse.surahMediaId("hosary-qaloun", 2))
+            assertEquals(PlaybackState.STATE_CONNECTING, playbackState(session)!!.state)
+            await { job.get(service) == null }
+            assertEquals(PlaybackState.STATE_ERROR, playbackState(session)!!.state)
+        } finally { lifecycle.destroy() }
+    }
+
+    @Test fun nextAtTheEndOfTheListKeptFromTheLastDriveChangesNothing() {
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "hosary-qaloun")
+            .putLong(QuranPlaybackService.EXTRA_POSITION, 12_000L).commit()
+        // The last drive's list ends with the surah kept.
+        QuranAutoStore.saveQueue(context, QuranAutoQueue(listOf(QuranAutoBrowse.Selection("hosary-qaloun", 2),
+            QuranAutoBrowse.Selection("hosary-qaloun", 67)), 1, QuranAutoSource.Downloaded))
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            val session = mediaSession(service)
+            await { playbackState(session)?.state == PlaybackState.STATE_PAUSED }
+            (service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder).attachCar()
+            val actions = playbackState(session)!!.actions
+            assertEquals(0L, actions and PlaybackState.ACTION_SKIP_TO_NEXT)
+            assertNotEquals(0L, actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            // Asked for by voice all the same: nothing after it, and nothing goes wrong.
+            val job = QuranPlaybackService::class.java.getDeclaredField("autoSearchJob").apply { isAccessible = true }
+            voiceRequest(service, "السورة التالية")
+            await { job.get(service) == null }
+            assertNull(QuranAudioController.state.value.error)
+            assertEquals(67, QuranAudioController.state.value.surah)
+            assertEquals(12_000L, QuranAudioController.state.value.positionMs)
+            assertEquals(PlaybackState.STATE_PAUSED, playbackState(session)!!.state)
+        } finally { lifecycle.destroy() }
+    }
+
+    @Test fun aVoiceNextInADrillGoesToItsNextPassageAndKeepsTheListenersPlace() {
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 2).putString(QuranPlaybackService.EXTRA_RECITER, "hosary-qaloun").commit()
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            await { playbackState(mediaSession(service))?.state == PlaybackState.STATE_PAUSED }
+            fun field(name: String) = QuranPlaybackService::class.java.getDeclaredField(name).apply { isAccessible = true }
+            fun verse(ayah: Int) = QuranRepeatRange(com.tunisianprayertimes.quran.QuranVerseReference(2, ayah),
+                com.tunisianprayertimes.quran.QuranVerseReference(2, ayah), 1)
+            val list = QuranPlaylist("تدريب", listOf(verse(1), verse(5)), listOf("البقرة 1", "البقرة 5"))
+            val returnType = QuranPlaybackService::class.java.declaredClasses.first { it.simpleName == "QuranReturnPlace" }
+            val back = returnType.declaredConstructors.first().apply { isAccessible = true }
+                .newInstance("hosary-qaloun", 67, 12_000L, null, false)
+            field("playlist").set(service, list)
+            field("returnPlace").set(service, back)
+            field("repeat").set(service, verse(1))
+            QuranAudioController.publish(QuranAudioController.state.value.copy(playlist = list, repeat = verse(1)))
+            (service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder).attachCar()
+            voiceRequest(service, "السورة التالية")
+            await { field("autoSearchJob").get(service) == null }
+            assertEquals(1, field("playlistIndex").getInt(service))
+            assertSame(list, field("playlist").get(service))
+            assertSame(back, field("returnPlace").get(service))
+            assertNull(QuranAudioController.state.value.error)
         } finally { lifecycle.destroy() }
     }
 
@@ -238,7 +515,7 @@ class QuranAutoSessionTest {
             val list = QuranPlaylist("تدريب", listOf(range), listOf("البقرة"))
             val returnType = QuranPlaybackService::class.java.declaredClasses.first { it.simpleName == "QuranReturnPlace" }
             val back = returnType.declaredConstructors.first().apply { isAccessible = true }
-                .newInstance("hosary-qaloun", 67, 12_000L, null)
+                .newInstance("hosary-qaloun", 67, 12_000L, null, false)
             fun field(name: String) = QuranPlaybackService::class.java.getDeclaredField(name).apply { isAccessible = true }
             field("playlist").set(service, list)
             field("returnPlace").set(service, back)
@@ -271,9 +548,22 @@ class QuranAutoSessionTest {
         } finally { lifecycle.destroy(); QuranAudioController.updateListening(context) { before } }
     }
 
+    /** Never runs what is sent to it: a disk read stays under way for the rest of the test. */
+    private val heldDispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) = Unit
+    }
+
     private fun invoke(service: QuranPlaybackService, name: String, vararg values: Any) {
-        val types = values.map { if (it is Boolean) Boolean::class.javaPrimitiveType!! else it.javaClass }.toTypedArray()
+        val types = values.map {
+            when (it) { is Boolean -> Boolean::class.javaPrimitiveType!!; is Long -> Long::class.javaPrimitiveType!!; else -> it.javaClass }
+        }.toTypedArray()
         QuranPlaybackService::class.java.getDeclaredMethod(name, *types).apply { isAccessible = true }.invoke(service, *values)
+    }
+
+    /** What the Assistant hands over for a request said aloud, with no title or artist picked out of it. */
+    private fun voiceRequest(service: QuranPlaybackService, query: String) {
+        QuranPlaybackService::class.java.getDeclaredMethod("playAutoSearch", String::class.java, android.os.Bundle::class.java)
+            .apply { isAccessible = true }.invoke(service, query, null)
     }
 
     private fun mediaSession(service: QuranPlaybackService): MediaSession =

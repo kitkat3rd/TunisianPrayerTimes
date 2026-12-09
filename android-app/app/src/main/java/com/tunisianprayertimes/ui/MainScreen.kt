@@ -1089,7 +1089,8 @@ fun MainScreen(
         issues = access?.let {
             if (selectedDestination == MainDestination.Today) it.issues + it.travelIssues else it.issues
         }.orEmpty(),
-        mosqueEnabled = autoSilenceEnabled && configuredSilenceMode == AutomaticSilenceMode.TIME_AND_MOSQUE,
+        showMosqueInterruption = selectedDestination == MainDestination.Today && autoSilenceEnabled &&
+            configuredSilenceMode == AutomaticSilenceMode.TIME_AND_MOSQUE,
     ) {
         val appearancePalette = LocalAppAppearance.current
         if (isAdhkar) {

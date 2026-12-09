@@ -1,8 +1,6 @@
 package com.tunisianprayertimes.mosque
 
-import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,14 +22,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceAccessSettings
 import com.tunisianprayertimes.ui.AppInfoButton
 import com.tunisianprayertimes.ui.PrayerSettingsDivider
 import com.tunisianprayertimes.ui.PrayerSettingsLink
-import com.tunisianprayertimes.ui.gregorianDateLabel
+import com.tunisianprayertimes.ui.calendarLocale
 import com.tunisianprayertimes.wake.displayName
+import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
@@ -40,34 +41,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-private const val BATTERY_GUIDANCE_REVIEWED = "battery_guidance_reviewed"
-private fun noticePreferences(context: Context) = context.getSharedPreferences("mosque_presence", Context.MODE_PRIVATE)
-private fun acknowledgeBatteryGuidance(context: Context) {
-    noticePreferences(context).edit().putBoolean(BATTERY_GUIDANCE_REVIEWED, true).apply()
-}
-
-private fun reviewMosqueBatterySettings(context: Context, preferOnePlusManagement: Boolean) {
-    acknowledgeBatteryGuidance(context)
-    SilenceAccessSettings.openAppBattery(context, preferOnePlusManagement)
-}
-
-@Composable
-internal fun rememberMosqueBatteryGuidance(eligible: Boolean): Boolean {
-    if (!eligible) return false
-    val app = LocalContext.current.applicationContext
-    return produceState(false, app) {
-        callbackFlow {
-            val prefs = noticePreferences(app)
-            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == BATTERY_GUIDANCE_REVIEWED || key == null) trySend(Unit)
-            }
-            prefs.registerOnSharedPreferenceChangeListener(listener)
-            trySend(Unit)
-            awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-        }.conflate().map { !noticePreferences(app).getBoolean(BATTERY_GUIDANCE_REVIEWED, false) }
-            .flowOn(Dispatchers.IO).collect { value = it }
-    }.value
-}
+private val noticeDateFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", calendarLocale)
+    .withDecimalStyle(DecimalStyle.STANDARD)
 
 @Composable
 internal fun rememberMosqueInterruption(): MosqueObservationInterruption? {
@@ -86,29 +61,38 @@ internal fun rememberMosqueInterruption(): MosqueObservationInterruption? {
 internal fun MosqueInterruptionNotice(notice: MosqueObservationInterruption, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val occasion = listOfNotNull(notice.prayer?.displayName(context), notice.prayerDay?.let(::gregorianDateLabel))
+    val occasion = listOfNotNull(notice.prayer?.displayName(context), notice.prayerDay?.format(noticeDateFormatter))
         .joinToString(" · ")
-    MosqueBatteryNoticeCard(
-        title = stringResource(R.string.mosque_interruption_title),
-        message = stringResource(if (notice.confirmedVisit) R.string.mosque_interruption_during_visit
-            else R.string.mosque_interruption_during_search),
-        occasion = occasion,
-        modifier = modifier,
-        onDismiss = {
-            acknowledgeBatteryGuidance(context)
-            scope.launch(Dispatchers.IO) { MosqueObservationInterruptions.acknowledge(context, notice.id) }
-        },
-    )
-}
-
-@Composable
-internal fun MosqueBatteryGuidanceNotice(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    MosqueBatteryNoticeCard(
-        title = stringResource(R.string.mosque_battery_guidance_title),
-        modifier = modifier,
-        onDismiss = { acknowledgeBatteryGuidance(context) },
-    )
+    OutlinedCard(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 12.dp, end = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.mosque_interruption_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IconButton(onClick = {
+                    scope.launch(Dispatchers.IO) { MosqueObservationInterruptions.acknowledge(context, notice.id) }
+                }) {
+                    Icon(
+                        painterResource(R.drawable.ic_close), stringResource(R.string.mosque_interruption_dismiss),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (occasion.isNotEmpty()) Text(occasion, style = MaterialTheme.typography.labelMedium)
+            Text(
+                stringResource(R.string.mosque_interruption_message),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+        }
+        PrayerSettingsLink(
+            title = stringResource(R.string.mosque_interruption_settings),
+            onClick = { SilenceAccessSettings.openAppSettingsPage(context, MosqueSettingsActivity.setupIntent(context)) },
+        )
+    }
 }
 
 @Composable
@@ -123,10 +107,7 @@ internal fun MosqueBackgroundAutostartLink(autostart: Intent) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         PrayerSettingsLink(
             title = stringResource(R.string.mosque_background_autostart),
-            onClick = {
-                acknowledgeBatteryGuidance(context)
-                SilenceAccessSettings.openAppSettingsPage(context, autostart)
-            },
+            onClick = { SilenceAccessSettings.openAppSettingsPage(context, autostart) },
             modifier = Modifier.weight(1f),
         )
         AppInfoButton(
@@ -142,52 +123,23 @@ internal fun MosqueBackgroundSettingsLinks(
     batteryRestricted: Boolean = false,
 ) {
     val context = LocalContext.current
-    val preferOnePlusManagement = !batteryRestricted && SilenceAccessSettings.usesOnePlusBatteryManagement()
+    val opensBatteryMenu = !batteryRestricted && SilenceAccessSettings.usesOnePlusBatteryManagement()
     if (autostart != null) {
         MosqueBackgroundAutostartLink(autostart)
         PrayerSettingsDivider()
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val title = stringResource(R.string.mosque_battery_settings)
         PrayerSettingsLink(
-            title = stringResource(R.string.mosque_interruption_battery_action),
-            onClick = { reviewMosqueBatterySettings(context, preferOnePlusManagement) },
+            title = title,
+            onClick = { SilenceAccessSettings.openAppBattery(context, preferOnePlusManagement = opensBatteryMenu) },
             modifier = Modifier.weight(1f),
             summary = if (batteryRestricted) stringResource(R.string.mosque_background_restricted) else null,
         )
         AppInfoButton(
-            title = stringResource(R.string.mosque_battery_guidance_title),
-            text = if (preferOnePlusManagement) {
-                stringResource(R.string.mosque_oneplus_battery_help, stringResource(R.string.app_name))
-            } else {
-                stringResource(R.string.mosque_battery_guidance_body)
-            },
+            title = title,
+            text = stringResource(if (opensBatteryMenu) R.string.mosque_battery_management_help
+                else R.string.mosque_battery_guidance_body),
         )
-    }
-}
-
-@Composable
-private fun MosqueBatteryNoticeCard(
-    title: String,
-    modifier: Modifier,
-    message: String? = null,
-    occasion: String = "",
-    onDismiss: () -> Unit,
-) {
-    OutlinedCard(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        painterResource(R.drawable.ic_close), stringResource(R.string.mosque_interruption_dismiss),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            if (occasion.isNotEmpty()) Text(occasion, style = MaterialTheme.typography.labelMedium)
-            if (message != null) Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(end = 8.dp))
-        }
-        MosqueBackgroundSettingsLinks()
     }
 }

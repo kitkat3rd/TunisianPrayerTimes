@@ -15,10 +15,20 @@ internal data class MosqueVisitCheckpoint(
     val supportedAt: Long,
     val cutoff: Long,
     val continuationEnd: Long,
+    // Older builds stored a deadline already clipped to the support age. Honor it as the probe ceiling too.
     val recheckUntil: Long? = null,
     val interrupted: Boolean = false,
+    val receivedUsableLocation: Boolean = false,
+    val recoveryGraceGranted: Boolean = false,
 ) {
     fun matches(area: SilenceArea): Boolean = area.enabled && area.id == areaId && area.revision == areaRevision
+
+    val supportDeadline get() = supportedAt + MAX_SUPPORT_AGE_MILLIS
+
+    fun recoveryDeadline(probeUntil: Long): Long {
+        val grace = if (recoveryGraceGranted) RECOVERY_GRACE_MILLIS else 0L
+        return minOf(probeUntil, cutoff, supportDeadline + grace)
+    }
 
     fun save(context: Context): Boolean {
         val boot = bootCount(context)
@@ -26,14 +36,17 @@ internal data class MosqueVisitCheckpoint(
         val record = JSONObject().put("boot", boot).put("area", areaId).put("revision", areaRevision)
             .put("windows", JSONArray(windows)).put("supportedAt", supportedAt).put("cutoff", cutoff)
             .put("continuationEnd", continuationEnd).put("interrupted", interrupted)
+            .put("receivedUsableLocation", receivedUsableLocation)
+            .put("recoveryGraceGranted", recoveryGraceGranted)
         recheckUntil?.let { record.put("recheckUntil", it) }
         return prefs(context).edit().putString(KEY, record.toString()).commit()
     }
 
     companion object {
         const val RECHECK_MILLIS = 45_000L
-        const val MAX_SUPPORT_AGE_MILLIS = 5 * 60_000L
-        private const val KEY = "confirmed_silence_checkpoint"
+        private const val MAX_SUPPORT_AGE_MILLIS = 5 * 60_000L
+        private const val RECOVERY_GRACE_MILLIS = 30_000L
+        const val KEY = "confirmed_silence_checkpoint"
 
         private fun prefs(context: Context) = context.getSharedPreferences("mosque_presence", Context.MODE_PRIVATE)
         private fun bootCount(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
@@ -51,7 +64,8 @@ internal data class MosqueVisitCheckpoint(
                 MosqueVisitCheckpoint(record.getString("area"), record.getLong("revision"),
                     (0 until windows.length()).map(windows::getString).toSet(), record.getLong("supportedAt"),
                     record.getLong("cutoff"), record.getLong("continuationEnd"),
-                    record.optLong("recheckUntil", -1).takeIf { it >= 0 }, record.optBoolean("interrupted"))
+                    record.optLong("recheckUntil", -1).takeIf { it >= 0 }, record.optBoolean("interrupted"),
+                    record.optBoolean("receivedUsableLocation"), record.optBoolean("recoveryGraceGranted"))
             }.getOrNull()
         }
 

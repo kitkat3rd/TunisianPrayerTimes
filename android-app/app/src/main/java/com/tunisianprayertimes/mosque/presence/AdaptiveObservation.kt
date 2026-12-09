@@ -468,6 +468,23 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         fallback = false; recoveryStart = null; recoveryOutside = null
     }
 
+    /** A confirmed visit's recovery can hand over silence once its accepted location check goes unanswered. */
+    fun useFallbackForUnansweredRecovery(): Boolean {
+        if (!eligiblePeriod || unavailable || (diagnosticStart == null && !fallback)) return false
+        if (!fallback) finishOutageCheck()
+        requested = true
+        return true
+    }
+
+    private fun finishOutageCheck() {
+        fallback = eligiblePeriod
+        recoveryStart = null; recoveryOutside = null
+        detector.reset()
+        // While the phone is actually silent, a delayed background alarm must not
+        // hide the first usable fix from a provider that comes back on its own.
+        clearSamplingEvidence(if (fallback) Sampling.BALANCED else Sampling.PARKED)
+    }
+
     fun tick(now: Long) {
         detector.tick(now)
         if (detector.arrival == null) {
@@ -486,12 +503,7 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         if (recoveryStart?.let { now >= it + 120_000 } == true) endFallback()
         val diag = diagnosticStart
         if (diag != null && now >= diag + 90_000) {
-            fallback = eligiblePeriod
-            recoveryStart = null; recoveryOutside = null
-            detector.reset()
-            // While the phone is actually silent, a delayed background alarm must not
-            // hide the first usable fix from a provider that comes back on its own.
-            clearSamplingEvidence(if (fallback) Sampling.BALANCED else Sampling.PARKED)
+            finishOutageCheck()
         } else if (diag != null && now >= diag + 45_000 && !retried) {
             retried = true
             change(sampling, force = true)

@@ -512,7 +512,8 @@ internal class HifzSessionCoordinator(
         if (reviewReturn.value != null || reviewPlayed.value) return
         val state = QuranAudioController.state.value
         val surah = state.surah ?: return
-        if (state.playlist != null || state.notDownloaded || state.loading || state.error != null) return
+        // A place waiting for its download is the listener's too, as on the phone: it waits again after the review.
+        if (state.playlist != null || state.loading || state.error != null) return
         reviewReturn.value = listOf(state.reciterId, surah, state.positionMs, state.repeat?.encode(state.repeatRound).orEmpty(), if (state.playing) 1 else 0).joinToString("|")
         if (state.playing) bridge()?.pause()
     }

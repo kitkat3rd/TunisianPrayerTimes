@@ -175,6 +175,7 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         restartDuringConfirmedVisit()
         wakeAfterRestart()
         val before = releases()
+        at(-30)
         shadowOf(context.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
         MosqueSilenceMonitor.reconcile(context)
         assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
@@ -242,11 +243,13 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         AdaptiveMosqueMonitor.serviceGone(context, token)
         assertTrue(requested())
         assertTrue(MosqueSilenceMonitor.stillObserving(context, recheck))
+        assertNull(pending())
         at(-101)
         MosqueControlReceiver().onReceive(context, recheck)
         token = requireNotNull(AdaptiveMosqueMonitor.reconcile(context)).token
         restartFix(-99, 0.0016, 5f)
         assertFalse(requested())
+        assertNull(pending())
         at(1)
         assertFalse(MosqueSilenceMonitor.stillObserving(context, recheck))
     }
@@ -266,14 +269,14 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         assertNull(plan())
     }
 
-    private fun restartDuringConfirmedVisit() {
+    private fun restartDuringConfirmedVisit(restartAt: Long = -75, lastSupportAt: Long = -284) {
         Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
-        begin(secondsBeforeEnd = 300)
-        fix(-300)
-        fix(-292)
-        fix(-284)
+        begin(secondsBeforeEnd = 16 - lastSupportAt)
+        fix(lastSupportAt - 16)
+        fix(lastSupportAt - 8)
+        fix(lastSupportAt)
         assertEquals(PresenceState.VISIT_CONFIRMED, plan()?.state)
-        at(-75)
+        at(restartAt)
         coldStart()
         assertTrue(requested())
     }
@@ -295,8 +298,26 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         MosqueSilenceMonitor.onLocation(context, token, fresh, plan.generation)
     }
 
+    private fun lateRestart(supportDeadline: Long = -216, secondsBeforeSupportDeadline: Long = 13) {
+        restartDuringConfirmedVisit(restartAt = supportDeadline - secondsBeforeSupportDeadline,
+            lastSupportAt = supportDeadline - 300)
+        assertTrue(wakeAfterRestart().highAccuracy)
+        accept()
+    }
+
+    private fun indoorEstimates(supportDeadline: Long = -216) {
+        restartFix(supportDeadline - 6, 0.000185, 35.3f)
+        restartFix(supportDeadline - 2, 0.000184, 24.9f)
+    }
+
+    private fun recoveryAlarmAt(offset: Long) {
+        at(offset)
+        MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
+    }
+
     @Test fun restartKeepsTheRuleOnThroughUncertainFixesAndContinuesOnFreshIndoorEvidence() {
         restartDuringConfirmedVisit()
+        assertNull(pending())
         assertNull(AdaptiveMosqueMonitor.reconcile(context))
         assertTrue(requested())
         assertTrue(wakeAfterRestart().highAccuracy)
@@ -312,6 +333,103 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         at(-30)
         MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
         assertTrue(requested())
+        assertNull(pending())
+    }
+
+    @Test fun aLateRestartKeepsSilenceWhenFreshIndoorEstimatesPrecedeTheSupportDeadline() {
+        // Recreate the Fajr sequence with a synthetic boundary, roughly 20 m of clearance,
+        // and the stronger location arriving just after the five-minute deadline.
+        lateRestart()
+        val before = releases()
+
+        indoorEstimates()
+        assertEquals(PresenceState.ACQUIRING, plan()?.state)
+
+        recoveryAlarmAt(-216)
+        assertTrue("The rule was released while fresh locations still supported the recheck", requested())
+        restartFix(-215, -0.00001, 25f) // An uncertain center just outside the wall.
+        assertTrue(requested())
+
+        restartFix(-213, 0.000183, 12.5f)
+        assertEquals(PresenceState.VISIT_CONFIRMED, plan()?.state)
+        assertTrue(requested())
+        assertEquals(before, releases())
+        assertNull(pending())
+    }
+
+    @Test fun centersNearTheWallDoNotExtendTheSupportDeadline() {
+        lateRestart()
+        restartFix(-222, 0.00002, 35.3f)
+        restartFix(-218, 0.00002, 24.9f)
+
+        recoveryAlarmAt(-216)
+        assertFalse(requested())
+        assertFalse(AdaptiveMosqueMonitor.fallbackRequested(context))
+    }
+
+    @Test fun theExtendedDeadlineSurvivesAnotherKillAndExpiresWithoutConfirmation() {
+        lateRestart(secondsBeforeSupportDeadline = 20)
+        indoorEstimates()
+        recoveryAlarmAt(-216)
+        assertTrue(requested())
+
+        at(-205)
+        coldStart()
+        assertTrue(requested())
+        wakeAfterRestart()
+        accept()
+
+        recoveryAlarmAt(-192)
+        assertTrue(requested())
+        recoveryAlarmAt(-191) // 45 seconds after the first restart.
+        assertFalse(requested())
+        assertFalse(AdaptiveMosqueMonitor.fallbackRequested(context))
+    }
+
+    @Test fun theExtensionEndsThirtySecondsAfterTheSupportDeadline() {
+        lateRestart()
+        indoorEstimates()
+
+        recoveryAlarmAt(-187)
+        assertTrue(requested())
+        recoveryAlarmAt(-186) // 30 seconds after the original support deadline.
+        assertFalse(requested())
+        assertFalse(AdaptiveMosqueMonitor.fallbackRequested(context))
+    }
+
+    @Test fun clearDepartureDuringTheExtendedRecheckReleasesTheRuleImmediately() {
+        lateRestart()
+        indoorEstimates()
+        recoveryAlarmAt(-216)
+        assertTrue(requested())
+
+        restartFix(-215, 0.0016, 5f)
+        assertFalse(requested())
+        assertNull(pending())
+    }
+
+    @Test fun dismissalClearsAnExtendedRecheckAcrossRestart() {
+        lateRestart()
+        indoorEstimates()
+        recoveryAlarmAt(-216)
+        assertTrue(requested())
+
+        MosqueSilenceMonitor.skip(context, setOf(MosquePrayerActions.key(window)))
+        assertFalse(requested())
+        coldStart()
+        assertFalse(requested())
+        assertNull(pending())
+    }
+
+    @Test fun thePrayerCutoffBoundsTheExtendedRecheck() {
+        lateRestart(supportDeadline = -16)
+        indoorEstimates(supportDeadline = -16)
+        recoveryAlarmAt(-16)
+        assertTrue(requested())
+
+        endAlarm()
+        assertFalse(requested())
+        assertNull(pending())
     }
 
     @Test fun restartReleasesOnFreshClearlyOutsideEvidence() {
@@ -319,6 +437,53 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         wakeAfterRestart()
         restartFix(-74, 0.0016, 5f)
         assertFalse(requested())
+        assertNull(pending())
+    }
+
+    @Test fun anUnansweredRestartCheckHandsOffToScheduledSilenceWithoutReleasingTheRule() {
+        restartDuringConfirmedVisit(restartAt = -240)
+        wakeAfterRestart()
+        accept()
+        val before = releases()
+
+        at(-195)
+        MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
+        assertTrue("Automatic silence was released while still waiting for the same location request", requested())
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+        assertNull(MosqueVisitCheckpoint.load(context))
+
+        at(-150)
+        MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+
+        at(-140)
+        coldStart()
+        assertTrue(AdaptiveMosqueMonitor.fallbackRequested(context))
+        assertEquals(before, releases())
+        assertNull(pending())
+
+        endAlarm()
+        assertFalse(requested())
+        assertNull(pending())
+    }
+
+    @Test fun anInconclusiveReadingIsRememberedAcrossRestartAndDoesNotTriggerEarlyFallback() {
+        restartDuringConfirmedVisit(restartAt = -240)
+        wakeAfterRestart()
+        accept()
+        restartFix(-232, 0.00017, 34f)
+        assertEquals(PresenceState.ACQUIRING, plan()?.state)
+        assertTrue(requested())
+
+        at(-225)
+        coldStart()
+        wakeAfterRestart()
+        accept()
+        at(-195)
+        MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
+        assertFalse(requested())
+        assertFalse(AdaptiveMosqueMonitor.fallbackRequested(context))
+        assertEquals(window.prayer, pending()?.prayer)
     }
 
     @Test fun theDeadlineReleasesWithoutAnyFixAndASecondRestartCannotExtendIt() {
@@ -326,6 +491,7 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         at(-50)
         coldStart()
         assertTrue(requested())
+        assertNull(pending())
         at(-31)
         assertNull(AdaptiveMosqueMonitor.reconcile(context))
         assertTrue(requested())
@@ -334,6 +500,54 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
         assertFalse(requested())
         assertNull(MosqueVisitCheckpoint.load(context))
+        val notice = requireNotNull(pending())
+        assertEquals(Prayer.ISHA, notice.prayer)
+        assertEquals(window.prayerDay, notice.prayerDay)
+        coldStart()
+        assertEquals(notice, pending())
+        MosqueObservationInterruptions.acknowledge(context, "older-notice")
+        assertEquals(notice, pending())
+        MosqueObservationInterruptions.acknowledge(context, notice.id)
+        assertNull(pending())
+    }
+
+    @Test fun aSecondProcessLossThatOutlastsTheRecheckCanReportEarlyWithdrawalOnLaunch() {
+        restartDuringConfirmedVisit()
+        at(-29)
+        coldStart()
+        assertFalse(requested())
+        assertEquals(window.prayerDay, pending()?.prayerDay)
+    }
+
+    @Test fun aRestartedProviderThatCannotStartCanReportEarlyWithdrawal() {
+        restartDuringConfirmedVisit()
+        wakeAfterRestart()
+        assertNull(pending())
+        MosqueSilenceMonitor.environmentChanged(context, failed = true)
+        assertFalse(requested())
+        assertEquals(window.prayer, pending()?.prayer)
+    }
+
+    @Test fun packageReplacementByItselfDoesNotReportAnInterruption() {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        begin(secondsBeforeEnd = 180)
+        fix(-180)
+        fix(-172)
+        fix(-164)
+        val state = context.getSharedPreferences("mosque_presence", 0)
+        val active = JSONObject(state.getString("active_location_observation", null)!!)
+        val updatedAt = wall.toEpochMilli()
+        state.edit().putString("active_location_observation", active.put("recordedAt", updatedAt - 1).toString()).commit()
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        info.lastUpdateTime = updatedAt
+        shadowOf(context.packageManager).installPackage(info)
+        coldStart()
+        assertTrue(requested())
+        at(-119)
+        MosqueControlReceiver().onReceive(context, Intent(MosqueControlReceiver.DEADLINE))
+        assertFalse(requested())
+        assertNull(pending())
     }
 
     @Test fun theExistingPrayerCutoffEndsAnUnverifiedRestart() {
@@ -345,6 +559,7 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         assertEquals(SystemClock.elapsedRealtime() + 4_000, wakeAfterRestart().deadlineElapsed)
         endAlarm()
         assertFalse(requested())
+        assertNull(pending())
     }
 
     @Test fun aRestartCannotKeepTemporaryArrivalSilence() {
@@ -389,31 +604,15 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         assertFalse(requested())
     }
 
-    @Test fun activeMonitoringBeforeConfirmationSurvivesRecoveryUntilThatNoticeIsAcknowledged() {
+    @Test fun restartingBeforeAnyConfirmedVisitDoesNotClaimSilenceFailed() {
         begin()
         accept()
         coldStart()
-        val first = requireNotNull(pending())
-        assertEquals(Prayer.ISHA, first.prayer)
-        assertEquals(window.prayerDay, first.prayerDay)
-        assertFalse(first.confirmedVisit)
-        coldStart()
-        assertEquals(first, pending())
-
-        begin(Prayer.MAGHRIB)
-        accept()
-        coldStart()
-        val second = requireNotNull(pending())
-        assertEquals(Prayer.MAGHRIB, second.prayer)
-        assertNotEquals(first.id, second.id)
-        MosqueObservationInterruptions.acknowledge(context, first.id)
-        assertEquals(second, pending())
-        MosqueObservationInterruptions.acknowledge(context, second.id)
-        coldStart()
+        assertFalse(requested())
         assertNull(pending())
     }
 
-    @Test fun aConfirmedContinuationSurvivesAsANoticeAfterRebootWithoutRestoringSilence() {
+    @Test fun anExpiredContinuationDoesNotCreateANoticeAfterReboot() {
         begin()
         confirm()
         endAlarm(3)
@@ -422,10 +621,7 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
         Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, boot + 1)
         coldStart()
-        val notice = requireNotNull(pending())
-        assertEquals(Prayer.ISHA, notice.prayer)
-        assertEquals(window.prayerDay, notice.prayerDay)
-        assertTrue(notice.confirmedVisit)
+        assertNull(pending())
         assertFalse(requested())
         assertNull(AdaptiveMosqueMonitor.periods(context).continuationEnd)
     }
@@ -471,16 +667,16 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         assertNull(pending())
     }
 
-    @Test fun anUnexpectedServiceLossOnlyReportsARequestThatActuallyStarted() {
+    @Test fun losingAProviderBeforeArrivalDoesNotReportSilenceFailed() {
         begin()
         AdaptiveMosqueMonitor.serviceGone(context, token)
         assertNull(pending())
         begin()
         accept()
         AdaptiveMosqueMonitor.serviceGone(context, token)
-        assertFalse(requireNotNull(pending()).confirmedVisit)
+        assertNull(pending())
         coldStart()
-        assertNotNull(pending())
+        assertNull(pending())
     }
 
     @Test fun aNativeFixBeforeRequestAcceptanceStillIdentifiesARealObservation() {
@@ -492,8 +688,9 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
             elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
         }
         MosqueSilenceMonitor.onLocation(context, token, near, requireNotNull(plan()).generation)
+        assertTrue(context.getSharedPreferences("mosque_presence", 0).contains("active_location_observation"))
         coldStart()
-        assertFalse(requireNotNull(pending()).confirmedVisit)
+        assertNull(pending())
     }
 
     @Test fun aCleanPrayerWindowEndDoesNotWarnOnTheNextLaunch() {
@@ -515,6 +712,6 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         assertFalse(requested())
         assertNotNull(plan()) // Still checking nearby locations in this prayer window.
         coldStart()
-        assertFalse(requireNotNull(pending()).confirmedVisit)
+        assertNull(pending())
     }
 }

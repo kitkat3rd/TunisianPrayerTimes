@@ -2,10 +2,20 @@ package com.tunisianprayertimes.ui
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.inspector.WindowInspector
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -14,7 +24,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.tunisianprayertimes.R
+import com.tunisianprayertimes.quran.QuranVerseReference
 import com.tunisianprayertimes.quran.assets.QuranDownloadProblem
 import com.tunisianprayertimes.quran.assets.QuranPack
 import com.tunisianprayertimes.quran.assets.QuranPackArchive
@@ -26,7 +40,7 @@ import com.tunisianprayertimes.quran.assets.QuranPackStatus
 import com.tunisianprayertimes.quran.tafsir.TafsirBook
 import com.tunisianprayertimes.quran.tafsir.TafsirCatalogStatus
 import com.tunisianprayertimes.quran.tafsir.tafsirFixtureRepository
-import com.tunisianprayertimes.quran.QuranVerseReference
+import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -36,7 +50,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -59,8 +75,14 @@ class QuranDownloadsTest {
         override fun refresh() = Unit
     }
 
-    private fun pack(name: String, kind: QuranPack.Kind, surahs: IntRange? = null, bytes: Long = 30_000_000L) = QuranPack(
-        name, kind, QuranPack.Delivery.Play, if (kind == QuranPack.Kind.Audio) "hosary-qaloun" else null, surahs, bytes,
+    private fun pack(
+        name: String,
+        kind: QuranPack.Kind,
+        surahs: IntRange? = null,
+        bytes: Long = 30_000_000L,
+        reciterId: String = "hosary-qaloun",
+    ) = QuranPack(
+        name, kind, QuranPack.Delivery.Play, reciterId.takeIf { kind == QuranPack.Kind.Audio }, surahs, bytes,
         QuranPackArchive("v1/packs/$name-0123456789ab.zip", bytes, "0".repeat(64)), listOf(QuranPackFile("quran/x/$name", bytes)),
     )
 
@@ -159,7 +181,6 @@ class QuranDownloadsTest {
         media.states = mapOf(first.name to QuranPackState.Available, concise.name to QuranPackState.Available)
         val deletedReciters = mutableListOf<String>()
         compose.setContent { QuranDownloadsSheet(media, rememberMobileDataLauncher(), onCancelPages = {}, onDeleted = { deletedReciters += it }, onDismiss = {}) }
-        compose.onNodeWithTag("quran_offline_audio_choose").performScrollTo().assertIsDisplayed()
         assertTrue(source.fetched.isEmpty())
         for (book in books) {
             val card = hasAnyAncestor(hasTestTag("quran_tafsir_card_${book.id}"))
@@ -184,7 +205,8 @@ class QuranDownloadsTest {
         glossaryAction("download").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf(listOf(glossary.name) to true, listOf(glossary.name) to true), source.fetched)
         setGlossary(QuranPackState.Available)
-        glossaryAction("delete").performSemanticsAction(SemanticsActions.OnClick)
+        glossaryAction("download_options").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("quran_tafsir_delete").performSemanticsAction(SemanticsActions.OnClick)
         assertTrue(source.removed.isEmpty())
         compose.onNodeWithTag("quran_tafsir_delete_confirm").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf(glossary.name), source.removed)
@@ -199,10 +221,11 @@ class QuranDownloadsTest {
         assertTrue(media.pagesReady)
         compose.setContent {
             QuranPagesEmptyState(media, onDownload = {}, onUseMobileData = {}, onCancel = {})
-            QuranPagesDownloadBanner(media, onDownload = {}, onUseMobileData = {}, onCancel = {})
+            QuranPagesDownloadRow(media, onDownload = {}, onUseMobileData = {}, onCancel = {})
         }
         compose.onNodeWithTag("quran_pages_empty").assertDoesNotExist()
-        compose.onNodeWithTag("quran_pages_download").assertDoesNotExist()
+        compose.onNodeWithTag("quran_pages_download").assertIsDisplayed()
+        compose.onNodeWithTag("quran_pages_download_button").assertDoesNotExist()
     }
 
     @Test
@@ -219,14 +242,11 @@ class QuranDownloadsTest {
                 onUseMobileData = {},
                 onCancel = { media.cancelPageDownload(prefs) },
             )
-            QuranPagesDownloadBanner(media, onDownload = {}, onUseMobileData = {}, onCancel = {})
         }
         compose.onNodeWithTag("quran_pages_empty").assertDoesNotExist()
-        compose.onNodeWithTag("quran_pages_download").assertDoesNotExist()
         compose.runOnIdle { media.states = mapOf(pages.name to QuranPackState.Missing) }
         assertTrue(media.pagesStateKnown)
         compose.onNodeWithTag("quran_pages_empty").assertIsDisplayed()
-        compose.onNodeWithTag("quran_pages_download").assertIsDisplayed()
         val emptyState = hasAnyAncestor(hasTestTag("quran_pages_empty"))
         compose.onNode(emptyState and hasText(quranSize(pages.archive.bytes), substring = true)).assertIsDisplayed()
         assertTrue(source.fetched.isEmpty())
@@ -360,18 +380,18 @@ class QuranDownloadsTest {
     }
 
     @Test
-    fun pagesBannerOffersTheDownloadThenShowsItsProgressAndProblems() {
+    fun pagesRowOffersTheDownloadThenShowsItsProgressAndProblems() {
         val source = FakeSource().apply { states.value = mapOf(pages.name to QuranPackState.Missing) }
         val media = media(source)
         val downloads = mutableListOf<Boolean>()
-        compose.setContent { QuranPagesDownloadBanner(media, onDownload = { downloads += it }, onUseMobileData = {}, onCancel = {}) }
+        compose.setContent { QuranPagesDownloadRow(media, onDownload = { downloads += it }, onUseMobileData = {}, onCancel = {}) }
 
-        compose.onNodeWithText("صفحات المصحف غير محمّلة", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(quranSize(pages.archive.bytes)).assertIsDisplayed()
         compose.onNodeWithTag("quran_pages_download_button").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf(true), downloads)
 
         media.states = mapOf(pages.name to QuranPackState(QuranPackStatus.Downloading, pages.archive.bytes / 2, pages.archive.bytes))
-        compose.onNodeWithText("جارٍ تنزيل صفحات المصحف", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("جارٍ التنزيل", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("quran_pages_progress").assertIsDisplayed()
 
         media.states = mapOf(pages.name to QuranPackState(QuranPackStatus.WaitingForWifi, 0, pages.archive.bytes))
@@ -382,45 +402,145 @@ class QuranDownloadsTest {
         compose.onNodeWithTag("quran_pages_retry").assertIsDisplayed()
 
         media.states = mapOf(pages.name to QuranPackState.Available)
-        compose.onNodeWithTag("quran_pages_download").assertDoesNotExist()
+        compose.onNodeWithTag("quran_pages_download_button").assertDoesNotExist()
+        compose.onNodeWithText("محمّلة · ${quranSize(pages.archive.bytes)}").assertIsDisplayed()
     }
 
     @Test
-    fun listeningSheetCountsDownloadedChaptersAndDeletesThemAfterConfirming() {
-        val source = FakeSource()
-        val media = media(source).apply {
-            states = mapOf("quran_hosary_01" to QuranPackState.Available, "quran_hosary_02" to QuranPackState.Available)
-        }
-        var downloadAll = 0
-        val deleted = mutableListOf<String>()
-        compose.setContent {
-            QuranRecitationDownloadsSection(media, "hosary-qaloun", onDownloadAll = { downloadAll++ }, onUseMobileData = {},
-                onDelete = { packs -> deleted += packs.map { it.name } })
-        }
-        compose.onNodeWithText("التلاوات المحمّلة: 2 من 114\u00A0سورة").assertIsDisplayed()
-        compose.onNodeWithTag("quran_audio_download_all").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(1, downloadAll)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun eachReciterHasOneDownloadEntryAndCompletedRecitersCanBeDeletedAfterConfirmation() {
+        val (source, deletedReciters) = showReciters(fontScale = 1f, previewSuffix = "standard")
+        savePreview("downloads-standard")
+        val chooseOther = compose.onNodeWithTag("quran_audio_choose_scope_ayoub-qaloun").performScrollTo().assertIsDisplayed()
+        chooseOther.performSemanticsAction(SemanticsActions.OnClick)
+        savePreview("scope-standard")
+        compose.onNodeWithTag("quran_offline_audio_full").performSemanticsAction(SemanticsActions.OnClick)
+        assertTrue(source.fetched.isEmpty())
+        savePreview("confirmation-standard")
+        compose.onNodeWithTag("quran_offline_audio_download").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf(listOf("quran_ayoub_01") to false), source.fetched)
+        compose.onNodeWithTag("quran_offline_audio_picker_close").assertDoesNotExist()
 
+        compose.onNodeWithTag("quran_audio_download_options_hosary-qaloun").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("quran_audio_delete_downloads").performSemanticsAction(SemanticsActions.OnClick)
-        assertTrue(deleted.isEmpty())
+        assertTrue(source.removed.isEmpty())
         compose.onNodeWithTag("quran_audio_delete_confirm").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(listOf("quran_hosary_01", "quran_hosary_02"), deleted)
+        assertEquals(listOf(first.name, second.name, rest.name), source.removed)
+        assertEquals(listOf("hosary-qaloun"), deletedReciters)
     }
 
     @Test
-    fun aDownloadUnderWayCanBeStoppedAndDeleted() {
+    @Config(qualifiers = "ar-rTN-w320dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun downloadAndDeleteControlsStayReachableAtDoubleTextSizeOnAnArabicPhone() {
+        showReciters(fontScale = 2f, previewSuffix = "large")
+        savePreview("downloads-large")
+        val sheet = compose.onNodeWithTag("quran_downloads_sheet").getUnclippedBoundsInRoot()
+        for (tag in listOf("quran_audio_download_options_hosary-qaloun", "quran_audio_choose_scope_ayoub-qaloun")) {
+            val control = compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            val bounds = control.getUnclippedBoundsInRoot()
+            val visible = control.fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag stays between the phone's edges", bounds.left >= sheet.left && bounds.right <= sheet.right)
+            assertTrue("$tag has a 48dp touch target", bounds.bottom - bounds.top >= 48.dp)
+            assertTrue("$tag is vertically visible after scrolling", visible.height + 1 >= (bounds.bottom - bounds.top).value)
+            assertTrue("$tag is horizontally visible after scrolling", visible.width + 1 >= (bounds.right - bounds.left).value)
+        }
+        val longBook = hasAnyAncestor(hasTestTag("quran_tafsir_card_mukhtasar"))
+        compose.onNodeWithTag("quran_tafsir_card_mukhtasar").performScrollTo().assertIsDisplayed()
+        compose.onNode(longBook and hasText(books[1].title)).assertIsDisplayed()
+        compose.onNode(longBook and hasTestTag("quran_tafsir_download_options")).assertIsDisplayed()
+        savePreview("downloads-large-scroll")
+        compose.onNodeWithTag("quran_audio_download_options_hosary-qaloun").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("quran_audio_delete_downloads").assertIsDisplayed()
+        compose.onNodeWithTag("quran_audio_delete_downloads").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("إلغاء").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("quran_audio_choose_scope_ayoub-qaloun").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("quran_offline_audio_full").assertIsDisplayed()
+        savePreview("scope-large")
+        compose.onNodeWithTag("quran_offline_audio_full").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("quran_offline_audio_download").assertIsDisplayed()
+        savePreview("confirmation-large")
+    }
+
+    private fun showReciters(fontScale: Float, previewSuffix: String): Pair<FakeSource, List<String>> {
+        RuntimeEnvironment.setFontScale(fontScale)
         val source = FakeSource()
-        val media = media(source).apply {
-            states = mapOf("quran_hosary_01" to QuranPackState.Available, "quran_hosary_02" to QuranPackState(QuranPackStatus.Downloading, 1L, 100L))
+        val other = pack("quran_ayoub_01", QuranPack.Kind.Audio, 1..114, reciterId = "ayoub-qaloun")
+        val media = QuranMedia(QuranPackLayout(layout.cdn, listOf(pages, first, second, rest, other) + bookPacks), source, emptySet(), tafsirBooks = books).apply {
+            states = mapOf(this@QuranDownloadsTest.pages.name to QuranPackState.Available, first.name to QuranPackState.Available,
+                second.name to QuranPackState.Available, rest.name to QuranPackState.Available,
+                other.name to QuranPackState.Missing, bookPacks[1].name to QuranPackState.Available)
         }
         val deleted = mutableListOf<String>()
-        compose.setContent {
-            QuranRecitationDownloadsSection(media, "hosary-qaloun", onDownloadAll = {}, onUseMobileData = {},
-                onDelete = { packs -> deleted += packs.map { it.name } })
+        showDownloads(media, onDeleted = { deleted += it }, startInDownloads = false)
+        compose.onNodeWithTag("quran_reciter_sheet").assertIsDisplayed()
+        compose.onNodeWithText("نزّل الكل").assertDoesNotExist()
+        savePreview("reciters-$previewSuffix")
+        val manage = compose.onNodeWithTag("quran_manage_downloads").performScrollTo().assertIsDisplayed()
+        savePreview("reciters-$previewSuffix-manage")
+        manage.performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("quran_audio_choose_scope_ayoub-qaloun").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("quran_audio_choose_scope_hosary-qaloun").assertDoesNotExist()
+        compose.onNodeWithTag("quran_offline_audio_choose").assertDoesNotExist()
+        compose.onNodeWithTag("quran_audio_download_all").assertDoesNotExist()
+        return source to deleted
+    }
+
+    @Test
+    fun theReciterCardConfirmsOnlyTheRelevantWaitAndCanCancelTheRemainingDownload() {
+        val source = FakeSource()
+        val media = media(source)
+        media.states = mapOf(pages.name to QuranPackState.Available, first.name to QuranPackState.Available,
+            second.name to QuranPackState(QuranPackStatus.NeedsConfirmation),
+            rest.name to QuranPackState(QuranPackStatus.WaitingForWifi))
+        showDownloads(media)
+        compose.onNodeWithTag("quran_audio_choose_scope_hosary-qaloun").assertDoesNotExist()
+        fun act(tag: String) = compose.onNodeWithTag("quran_audio_$tag").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        act("mobile_data")
+        assertEquals(listOf(second.name), source.confirmed)
+        compose.runOnIdle { media.states += second.name to QuranPackState.Available }
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val partial = context.getString(R.string.quran_offline_audio_partial, "2", "114")
+        compose.onNodeWithText(partial).performScrollTo().assertIsDisplayed()
+        act("mobile_data")
+        assertEquals(listOf(second.name, rest.name), source.confirmed)
+        compose.runOnIdle {
+            media.states += rest.name to QuranPackState(QuranPackStatus.Downloading, 50_000_000L, rest.archive.bytes)
         }
-        compose.onNodeWithText("أوقف التنزيل واحذف ما حُمّل").assertIsDisplayed()
-        compose.onNodeWithTag("quran_audio_delete_downloads").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithTag("quran_audio_delete_confirm").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(listOf("quran_hosary_01", "quran_hosary_02"), deleted)
+        val progress = context.getString(R.string.quran_offline_audio_progress, quranPercent(219f / 269f))
+        compose.onNodeWithText(progress).performScrollTo().assertIsDisplayed()
+        act("cancel_download")
+        assertEquals(listOf(rest.name), source.cancelled)
+        assertTrue(source.removed.isEmpty())
+    }
+
+    private fun showDownloads(media: QuranMedia, onDeleted: (String) -> Unit = {}, startInDownloads: Boolean = true) {
+        compose.setContent {
+            var downloads by remember { mutableStateOf(startInDownloads) }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
+                    if (downloads) {
+                        QuranDownloadsSheet(media, rememberMobileDataLauncher(), onCancelPages = {}, onDeleted = onDeleted, onDismiss = {})
+                    } else {
+                        QuranReciterSheet("hosary-qaloun", media, onSelect = {}, onManage = { downloads = true }, onDismiss = {})
+                    }
+                }
+            }
+        }
+    }
+
+    private fun savePreview(name: String) {
+        val directory = System.getenv("QURAN_DOWNLOAD_PREVIEW_DIR") ?: return
+        compose.waitForIdle()
+        // Draw the modal's Android window because Robolectric cannot dispatch captureToImage's redraw.
+        val bitmap = compose.runOnIdle {
+            val view = WindowInspector.getGlobalWindowViews().last { it.isAttachedToWindow && it.width > 0 && it.height > 0 }
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        }
+        val file = File(directory, "$name.png")
+        requireNotNull(file.parentFile).mkdirs()
+        file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        bitmap.recycle()
     }
 }
