@@ -25,6 +25,7 @@ class QuranAutoBrowseTest {
             items.map { it.mediaId })
         assertTrue(items.all { it.flags and MediaBrowser.MediaItem.FLAG_BROWSABLE != 0 })
         assertTrue(items.none { it.flags and MediaBrowser.MediaItem.FLAG_PLAYABLE != 0 })
+        assertTrue(items.all { it.description.subtitle == null })
     }
 
     @Test
@@ -34,17 +35,11 @@ class QuranAutoBrowseTest {
         assertEquals(library.surahs.map { QuranAutoBrowse.surahMediaId(QuranAudioController.DEFAULT_RECITER_ID, it.number) },
             rows.map { it.mediaId })
         assertTrue(rows.all { it.isPlayable && !it.isBrowsable })
-        assertEquals(listOf("quran_auto_title_001", "quran_auto_title_002", "quran_auto_title_067"),
-            rows.map { it.description.iconUri?.lastPathSegment })
-    }
-
-    @Test fun everyChapterHasItsOwnResolvableArtwork() {
-        for (number in 1..114) {
-            val resource = quranAutoSurahTile(number)
-            assertEquals("quran_auto_title_" + number.toString().padStart(3, '0'),
-                context.resources.getResourceEntryName(resource))
-            assertTrue(context.getDrawable(resource)!!.intrinsicWidth > 0)
-        }
+        assertTrue(rows.all { it.description.iconUri == null })
+        assertEquals("الفاتحة", rows[0].description.title.toString())
+        assertEquals("0:52", rows[0].description.subtitle.toString())
+        assertEquals("البقرة", rows[1].description.title.toString())
+        assertEquals("\u20672:55:24 · غير محمّلة\u2069", rows[1].description.subtitle.toString())
     }
 
     @Test
@@ -71,20 +66,29 @@ class QuranAutoBrowseTest {
     @Test fun favoritesKeepTheirReciterAndListeningDisclosesMissingAudio() {
         val library = fixture()
         val favorite = QuranAutoBrowse.favoriteItems(context, library).single()
-        assertEquals("quran_auto_title_067", favorite.description.iconUri?.lastPathSegment)
+        assertNull(favorite.description.iconUri)
+        assertEquals("\u20679:55 · الحصري\u2069", favorite.description.subtitle.toString())
         assertEquals(QuranAutoBrowse.mediaId(library.favorites.single(), QuranAutoSource.Favorites), favorite.mediaId)
         assertEquals(2L, favorite.description.extras!!.getLong(QuranAutoBrowse.DOWNLOAD_STATUS))
         val catalogue = QuranAutoBrowse.homeItems(context, library.copy(resume = null))
         assertEquals(0L, catalogue[1].description.extras!!.getLong(QuranAutoBrowse.DOWNLOAD_STATUS))
-        assertTrue(catalogue[1].description.subtitle.toString().contains("تحتاج تنزيلًا"))
+    }
+
+    @Test fun searchKeepsTheSameTitleAndIdentifiesTheRecording() {
+        val library = fixture()
+        val listening = QuranAutoBrowse.homeItems(context, library)[1]
+        val result = QuranAutoBrowse.searchItems(context, library, "Al-Fatiha").first()
+        assertEquals(listening.mediaId, result.mediaId)
+        assertEquals(listening.description.title.toString(), result.description.title.toString())
+        assertEquals("\u20670:52 · الحصري\u2069", result.description.subtitle.toString())
     }
 
     @Test fun resumeShowsTheActualVerseAndSavedPosition() {
         val resume = QuranAutoBrowse.homeItems(context, fixture()).first()
         assertEquals(QuranAutoBrowse.RESUME_PLAY_ID, resume.mediaId)
         assertEquals("تابع سورة الفاتحة", resume.description.title.toString())
-        assertEquals("quran_auto_title_001", resume.description.iconUri?.lastPathSegment)
-        assertEquals("محمود خليل الحصري · الآية 2", resume.description.subtitle.toString())
+        assertEquals("quran_auto_lit_pages", resume.description.iconUri?.lastPathSegment)
+        assertEquals("\u2067الآية 2 · الحصري\u2069", resume.description.subtitle.toString())
     }
 
     @Test fun listeningPrefersTheLastReciterAndFallsBackToDownloadedAudio() {
@@ -97,6 +101,8 @@ class QuranAutoBrowseTest {
         assertTrue(home.all { it.isPlayable })
         assertEquals(last, QuranAutoBrowse.selectionFromMedia(home[1].mediaId!!))
         assertEquals(fallback, QuranAutoBrowse.selectionFromMedia(home[2].mediaId!!))
+        assertEquals(QuranAudioController.reciter(fallback.reciterId).shortName,
+            home[2].description.subtitle.toString())
         assertEquals(2L, home[2].description.extras!!.getLong(QuranAutoBrowse.DOWNLOAD_STATUS))
         val preferred = library.copy(preferredReciter = last.reciterId)
         val otherChapter = QuranAutoBrowse.searchItems(context, preferred, "2").single()
@@ -186,7 +192,7 @@ class QuranAutoBrowseTest {
         assertEquals(next, replay.first)
         assertEquals(0L, replay.second)
         assertTrue(QuranAutoBrowse.homeItems(context, library.copy(resume = end, savedQueue = next))
-            .first().description.title.toString().startsWith("أعد الاستماع"))
+            .first().description.title.toString().startsWith("أعد سورة"))
     }
 
     @Test fun queueFollowsItsSourceAndNeverSilentlySkipsMissingCatalogueChapters() {
@@ -213,9 +219,11 @@ class QuranAutoBrowseTest {
 
     private fun fixture(): QuranAutoLibrary {
         val ready = setOf(QuranAutoBrowse.Selection("hosary-qaloun", 1), QuranAutoBrowse.Selection("hosary-qaloun", 67))
+        val reciter = QuranAudioController.reciter("hosary-qaloun")
+        val tracks = mapOf(reciter.id to QuranRecitationTimings.load(context, reciter))
         return QuranAutoLibrary(listOf(com.tunisianprayertimes.quran.QuranSurah(1, "الفاتحة", 1),
             com.tunisianprayertimes.quran.QuranSurah(2, "البقرة", 2), com.tunisianprayertimes.quran.QuranSurah(67, "الملك", 562)),
-            emptyMap(), ready, listOf(QuranAutoBrowse.Selection("hosary-qaloun", 67)), emptyList(),
+            tracks, ready, listOf(QuranAutoBrowse.Selection("hosary-qaloun", 67)), emptyList(),
             QuranAutoPlace(ready.first(), positionMs = 12_000L, ayah = 2))
     }
 

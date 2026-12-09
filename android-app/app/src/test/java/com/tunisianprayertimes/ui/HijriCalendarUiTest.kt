@@ -165,20 +165,6 @@ class HijriCalendarUiTest {
     }
 
     @Test
-    fun timetableSourceAndMappedZoneAreReachableWithoutFillingTheDateHeader() {
-        val method = "رابطة العالم الإسلامي"
-        val zone = "وسط المدينة"
-        show { TimetableSourceDetails(method, officialSource = false, zoneName = zone) }
-        compose.onNodeWithTag("today_calculation_method").assertDoesNotExist()
-        val label = text(R.string.info_about_topic, text(R.string.prayer_timetable_source))
-        compose.onNodeWithContentDescription(label).assertIsDisplayed().performClick()
-        compose.onNodeWithText(text(R.string.today_calculation_method, method)).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.list_zone_line, zone)).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.prayer_control_close)).performClick()
-        compose.onNodeWithTag("times_zone_line").assertDoesNotExist()
-    }
-
-    @Test
     fun narrowLargeTextRowShowsBothDatesWithoutClippingAndKeepsRtlControlsBesideTheDate() {
         publishDates(includeFitr = true)
         var previousClicks = 0

@@ -655,7 +655,6 @@
     <string name="marker_after_midnight">بعد منتصف الليل</string>
     <string name="marker_estimated">تقديري</string>
     <string name="marker_ok">حسنًا</string>
-    <string name="list_zone_line">جدول: %1$s</string>
     <string name="list_place_offset">توقيت المكان: %1$s</string>
     <string name="estimated_short_night">قُدّر وقت %1$s في هذه الليالي القصيرة وفق قاعدة %2$s.</string>
     <string name="estimated_rule_generic">الليالي القصيرة</string>

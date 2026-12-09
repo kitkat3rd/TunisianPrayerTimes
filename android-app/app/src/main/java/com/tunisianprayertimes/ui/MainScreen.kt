@@ -2419,17 +2419,12 @@ private fun PrayerSettingsCard(
                     onDateSelected = { millis -> onSelectedDateChange(millis) }
                 )
             }
-            // 6.11: the official zone the place maps to, and the place's UTC offset when the phone keeps another zone.
-            val listNotes = remember(delegationId, selectedLocalDate, phoneZone, refreshTick) {
-                runCatching { timesListNotes(context, selectedLocalDate, phoneZone) }.getOrNull()
-            }
-            val methodName = remember(delegationId, dailyAnchors.isNotEmpty(), refreshTick) {
-                if (dailyAnchors.isEmpty()) return@remember null
-                if (displayedPlace is PrayerPlace.Inm) context.getString(R.string.today_inm_source)
-                else PrayerTimesRepository.choice(context, displayedPlace)?.let { com.tunisianprayertimes.MethodPresentation.name(it.methodId) }
+            // Show the place's UTC offset when the phone uses another zone.
+            val placeOffset = remember(delegationId, selectedLocalDate, phoneZone, refreshTick) {
+                runCatching { timetablePlaceOffset(context, selectedLocalDate, phoneZone) }.getOrNull()
             }
             pendingMethodRow?.invoke()
-            listNotes?.placeOffset?.let { offset ->
+            placeOffset?.let { offset ->
                 Text(
                     text = stringResource(R.string.today_phone_clock, offset),
                     fontSize = 12.sp,
@@ -2474,20 +2469,11 @@ private fun PrayerSettingsCard(
                 }
                 HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
                 Box {
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        PrayerSettingsLink(
-                            title = stringResource(R.string.timetable_more_settings),
-                            onClick = { moreTimetableSettings = true },
-                            modifier = Modifier.weight(1f).testTag("timetable_more_settings"),
-                        )
-                        if (methodName != null || listNotes?.zoneName != null) {
-                            TimetableSourceDetails(
-                                methodName = methodName,
-                                officialSource = displayedPlace is PrayerPlace.Inm,
-                                zoneName = listNotes?.zoneName,
-                            )
-                        }
-                    }
+                    PrayerSettingsLink(
+                        title = stringResource(R.string.timetable_more_settings),
+                        onClick = { moreTimetableSettings = true },
+                        modifier = Modifier.testTag("timetable_more_settings"),
+                    )
                     DropdownMenu(expanded = moreTimetableSettings, onDismissRequest = { moreTimetableSettings = false }) {
                         // Weekly and upcoming holiday rules remain editable outside their dated timetable.
                         val otherPrayers = listOf(Prayer.JOMOAA, Prayer.DHUHR, Prayer.AID_FITR, Prayer.AID_ADHA)

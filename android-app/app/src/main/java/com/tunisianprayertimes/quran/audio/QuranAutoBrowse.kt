@@ -54,11 +54,11 @@ internal object QuranAutoBrowse {
         ?.let { Selection(state.reciterId, it) }
 
     fun rootItems(context: Context): List<MediaItem> = listOf(
-        browsable(context, HOME_PARENT_ID, context.getString(R.string.quran_auto_home), context.getString(R.string.quran_auto_home_hint), R.drawable.ic_play_arrow),
+        browsable(context, HOME_PARENT_ID, context.getString(R.string.quran_auto_home), R.drawable.ic_play_arrow),
         browsable(context, QuranAutoReview.PARENT_ID, context.getString(R.string.quran_auto_review),
-            context.getString(R.string.quran_auto_review_hint), R.drawable.ic_tab_quran),
+            R.drawable.ic_tab_quran),
         browsable(context, FAVORITES_PARENT_ID, context.getString(R.string.quran_auto_favorites),
-            context.getString(R.string.quran_auto_favorites_hint), R.drawable.ic_quran_auto_favorite),
+            R.drawable.ic_quran_auto_favorite),
     )
 
     fun homeItems(context: Context, library: QuranAutoLibrary): List<MediaItem> = buildList {
@@ -71,11 +71,12 @@ internal object QuranAutoBrowse {
                     destination == place.selection -> R.string.quran_auto_replay_title
                     else -> R.string.quran_auto_next_title
                 }
-                val reciter = QuranAudioController.reciter(destination.reciterId).name
+                val reciter = QuranAudioController.reciter(destination.reciterId).shortName
                 val verse = place.ayah ?: library.track(place.selection)?.ayahAt(place.positionMs)
-                val position = verse?.let { "الآية $it" } ?: duration(place.positionMs)
+                val detail = if (complete) library.track(destination)?.durationMs?.let(::duration)
+                    else verse?.let { context.getString(R.string.quran_auto_resume_verse, it) } ?: duration(place.positionMs)
                 add(playable(context, RESUME_PLAY_ID, context.getString(label, library.name(destination)),
-                    if (complete) reciter else "$reciter · $position", icon = quranAutoSurahTile(destination.surah)))
+                    listeningDetails(detail, reciter)))
             }
         }
         addAll(catalogueItems(context, library, library.surahs))
@@ -89,16 +90,19 @@ internal object QuranAutoBrowse {
         } else {
             quranSurahsByName(query, library.surahs)
         }
-        return catalogueItems(context, library, matches)
+        return catalogueItems(context, library, matches, showReciter = true)
     }
 
-    private fun catalogueItems(context: Context, library: QuranAutoLibrary, surahs: List<QuranSurah>): List<MediaItem> {
+    private fun catalogueItems(context: Context, library: QuranAutoLibrary, surahs: List<QuranSurah>,
+        showReciter: Boolean = false,
+    ): List<MediaItem> {
         val reciterId = library.preferredReciter ?: library.resume?.selection?.reciterId ?: QuranAudioController.DEFAULT_RECITER_ID
         return surahs.map { surah ->
             val preferred = Selection(reciterId, surah.number)
             val selection = if (library.preferredReciter != null || preferred in library.ready) preferred
                 else library.otherReciters(preferred).firstOrNull() ?: preferred
-            listeningItem(context, selection, library, QuranAutoSource.Catalogue)
+            listeningItem(context, selection, library, QuranAutoSource.Catalogue,
+                showReciter = showReciter || selection.reciterId != reciterId)
         }
     }
 
@@ -107,7 +111,7 @@ internal object QuranAutoBrowse {
     }
 
     fun listeningItem(context: Context, selection: Selection, library: QuranAutoLibrary,
-        source: QuranAutoSource,
+        source: QuranAutoSource, showReciter: Boolean = true,
     ): MediaItem {
         val ready = selection in library.ready
         val pack = library.packStates[selection]
@@ -118,28 +122,33 @@ internal object QuranAutoBrowse {
             pack?.active == true -> R.string.quran_auto_downloading
             else -> R.string.quran_auto_missing
         }
-        val track = library.track(selection)
-        val name = library.name(selection)
-        val title = context.getString(R.string.quran_auto_surah_title, name, selection.surah)
-        val subtitle = listOfNotNull(
-            QuranAudioController.reciter(selection.reciterId).shortName,
-            availability?.let(context::getString),
-            track?.durationMs?.let(::duration),
-        ).joinToString(" · ")
+        val duration = library.track(selection)?.durationMs?.let(::duration)
+        val reciter = QuranAudioController.reciter(selection.reciterId).shortName.takeIf { showReciter }
+        val subtitle = listeningDetails(duration, availability?.let(context::getString), reciter)
         val extras = Bundle().apply {
             putLong(DOWNLOAD_STATUS, if (ready) 2L else if (pack?.active == true) 1L else 0L)
         }
-        return playable(context, mediaId(selection, source), title, subtitle, extras, quranAutoSurahTile(selection.surah))
+        return playable(context, mediaId(selection, source), library.name(selection), subtitle, extras, icon = null)
     }
 
-    private fun browsable(context: Context, id: String, title: String, subtitle: String, icon: Int) =
-        MediaItem(description(context, id, title, subtitle, null, icon), MediaItem.FLAG_BROWSABLE)
-    fun playable(context: Context, id: String, title: String, subtitle: String, extras: Bundle? = null, icon: Int = cover) =
+    // Keep the first field first in Arabic even when the head unit lays out the row left to right.
+    private fun listeningDetails(vararg fields: String?): String? {
+        val parts = fields.filterNotNull()
+        return when (parts.size) {
+            0 -> null
+            1 -> parts.single()
+            else -> "\u2067${parts.joinToString(" · ")}\u2069"
+        }
+    }
+
+    private fun browsable(context: Context, id: String, title: String, icon: Int) =
+        MediaItem(description(context, id, title, null, null, icon), MediaItem.FLAG_BROWSABLE)
+    fun playable(context: Context, id: String, title: String, subtitle: String?, extras: Bundle? = null, icon: Int? = cover) =
         MediaItem(description(context, id, title, subtitle, extras, icon), MediaItem.FLAG_PLAYABLE)
 
-    private fun description(context: Context, id: String, title: String, subtitle: String, extras: Bundle?, icon: Int) =
+    private fun description(context: Context, id: String, title: String, subtitle: String?, extras: Bundle?, icon: Int?) =
         MediaDescriptionCompat.Builder().setMediaId(id).setTitle(title).setSubtitle(subtitle).setExtras(extras)
-            .setIconUri(iconUri(context, icon)).build()
+            .setIconUri(icon?.let { iconUri(context, it) }).build()
 
     fun duration(ms: Long): String {
         val seconds = ms.coerceAtLeast(0) / 1000

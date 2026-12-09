@@ -92,13 +92,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -610,9 +613,6 @@ private fun QuranReader(
             withContext(Dispatchers.IO) { runCatching { QuranHighlightRepository.load(context) } }
         }
     }
-    val textSizeLabel by rememberUpdatedState(
-        if (vectorHere) textScaleChosen?.let { ltr("${(it * 100).roundToInt()}%") } ?: "حسب الهاتف" else null
-    )
     /** The sizes «حجم الخط» offers: the printed page, the page without its frame, then rows. */
     /** The vector page without its frame: its text fills the view's width ([QuranVectorCrop]). */
     val framelessPages by rememberUpdatedState(vectorHere && textScale == QuranFramelessScale)
@@ -2597,7 +2597,7 @@ private fun QuranReader(
                         onSearch = { panel = "search" },
                         onKeepAwake = { keepAwake = !keepAwake; prefs.edit().putBoolean("keep_awake", keepAwake).apply() },
                         onNight = { panel = "night" },
-                        textSizeLabel = textSizeLabel,
+                        zoomAvailable = vectorHere,
                         onTextSize = { sizing = true },
                         onFocus = { focusChosen = true },
                         listen = playAction,
@@ -3818,10 +3818,7 @@ private fun QuranHeader(
     onSearch: () -> Unit,
     onKeepAwake: () -> Unit,
     onNight: () -> Unit,
-    /**
-     * «حجم الخط» and the size chosen, where the vector book is here (null: not offered); a tap opens its bar.
-     */
-    textSizeLabel: String?,
+    zoomAvailable: Boolean,
     onTextSize: () -> Unit,
     onFocus: () -> Unit,
     /** What «استمع» does now: the dock's own rule. */
@@ -3839,139 +3836,149 @@ private fun QuranHeader(
     onMarkers: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    // Up to five actions share the bar, so they sit a little smaller than the 48 dp default.
-    val buttonSize = 42.dp
-    // Where you are is read whole: with text too large for the bar, the search goes into the menu, then «حجم الخط».
-    // «مراجعة» and «استمع» stay in the bar.
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val density = LocalDensity.current
-    val barWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    val base = LocalTextStyle.current
-    /** «حجم الخط» is offered: in the bar, where it has room, before the search. */
-    val sizing = textSizeLabel != null
-    // Decided on a name and a line as long as the longest, so that the bar does not change from page to page.
-    val inBar = remember(measurer, barWidth, density, base, sizing) {
-        val needed = maxOf(
-            measurer.measure("العنكبوت ▾", base.merge(androidx.compose.ui.text.TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)), maxLines = 1, softWrap = false).size.width,
-            measurer.measure("604 · الحزب 60", base.merge(androidx.compose.ui.text.TextStyle(fontSize = 12.sp)), maxLines = 1, softWrap = false).size.width,
-        )
-        val room = { buttons: Int -> barWidth - with(density) { (20.dp + buttonSize * buttons).roundToPx() } }
-        ((if (sizing) 5 else 4) downTo 4).firstOrNull { room(it) >= needed } ?: 3
+    val buttonSize = 48.dp
+    val button = Modifier.size(buttonSize)
+    val icon = Modifier.size(21.dp)
+    val searchLabel = stringResource(R.string.quran_reader_search)
+    val zoomLabel = stringResource(R.string.quran_reader_zoom)
+    val searchPadding = 4.dp
+    val baseStyle = LocalTextStyle.current
+    val searchStyle = baseStyle.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium))
+    val measurer = rememberTextMeasurer()
+    val searchWidth = with(LocalDensity.current) {
+        maxOf(buttonSize, measurer.measure(searchLabel, searchStyle, maxLines = 1, softWrap = false).size.width.toDp() + searchPadding * 2)
     }
-    val sizeInBar = sizing && inBar >= 4
-    val searchInBar = inBar >= if (sizing) 5 else 4
-    Row(
-        // Taller only with large text, which would otherwise cut the page's line off.
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(AppBackground).padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(enabled = catalogReady, onClickLabel = "فتح الفهرس", onClick = onLocation)
-                .padding(vertical = 2.dp).testTag("quran_location"),
-        ) {
-            Text("$title ▾", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // With large text the full line would cut off the hizb: the shorter one then. The page's own violet marks
-            // show its points: no count of them here.
-            var compact by remember(subtitle) { mutableStateOf(false) }
-            Text(
-                if (compact) compactSubtitle else subtitle, fontSize = 12.sp, color = TextMuted,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (it.hasVisualOverflow && !compact) compact = true },
-            )
-        }
-        val button = Modifier.size(buttonSize)
-        val icon = Modifier.size(21.dp)
-        // «مراجعة» is used often: one tap in the bar, filled while it is on.
-        Box(
-            button.toggleable(value = reviewMode, enabled = catalogReady, role = Role.Switch, onValueChange = { onReviewMode() })
-                .semantics { contentDescription = "وضع المراجعة" }.testTag("quran_review_mode"),
-            contentAlignment = Alignment.Center,
-        ) {
+    val locationWidth = with(LocalDensity.current) {
+        maxOf(
+            measurer.measure("العنكبوت ▾", baseStyle.merge(TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)), maxLines = 1).size.width,
+            measurer.measure("604 · الحزب 60", baseStyle.merge(TextStyle(fontSize = 12.sp)), maxLines = 1).size.width,
+        ).toDp()
+    }
+    val actions: @Composable () -> Unit = {
+        FlowRow(horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
+            // «مراجعة» is used often: one tap in the bar, filled while it is on.
             Box(
-                Modifier.size(33.dp).clip(CircleShape).background(if (reviewMode) AppAccent else Color.Transparent),
+                button.toggleable(value = reviewMode, enabled = catalogReady, role = Role.Switch, onValueChange = { onReviewMode() })
+                    .semantics { contentDescription = "وضع المراجعة" }.testTag("quran_review_mode"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_quran_review), null, Modifier.size(20.dp),
-                    tint = when { reviewMode -> Color.White; catalogReady -> AppAccent; else -> TextMuted })
-            }
-        }
-        // «استمع» in the bar, rather than a player always there: the dock comes with the recitation this starts. Filled
-        // while it plays, as «مراجعة» is while it is on; a tap then pauses it.
-        IconButton(
-            onClick = onListen, enabled = !listenBusy && listen != QuranPlayAction.None,
-            modifier = button.semantics { contentDescription = if (listenBusy) "جارٍ تجهيز التلاوة" else listenLabel }.testTag("quran_listen"),
-        ) {
-            when {
-                listenBusy -> CircularProgressIndicator(Modifier.size(20.dp), color = AppAccent, strokeWidth = 2.dp)
-                // Listening now: filled, and a tap opens the player; the dock already has the pause.
-                listen == QuranPlayAction.Pause -> Box(
-                    Modifier.size(33.dp).clip(CircleShape).background(AppAccent), contentAlignment = Alignment.Center,
+                Box(
+                    Modifier.size(33.dp).clip(CircleShape).background(if (reviewMode) AppAccent else Color.Transparent),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(19.dp), tint = Color.White)
+                    Icon(painterResource(R.drawable.ic_quran_review), null, Modifier.size(20.dp),
+                        tint = when { reviewMode -> Color.White; catalogReady -> AppAccent; else -> TextMuted })
                 }
-                else -> Icon(
-                    painterResource(R.drawable.ic_quran_headphones), null, icon,
-                    tint = if (listen == QuranPlayAction.None) TextMuted else AppAccent,
-                )
             }
-        }
-        // «حجم الخط»: the page without its frame, then its words larger, a tap away; its bar over the page's foot.
-        if (sizeInBar) IconButton(onClick = onTextSize, modifier = button.testTag("quran_zoom")) {
-            Icon(painterResource(R.drawable.ic_quran_zoom), "حجم الخط", icon, tint = AppAccent)
-        }
-        if (searchInBar) IconButton(onClick = onSearch, enabled = catalogReady, modifier = button.testTag("quran_search")) {
-            Icon(painterResource(R.drawable.ic_adhkar_search), "بحث", icon, tint = if (catalogReady) AppAccent else TextMuted)
-        }
-        Box {
-            IconButton(onClick = { menu = true }, modifier = button.testTag("quran_menu")) {
-                BadgedBox(badge = { if (hifzDue > 0) Badge(containerColor = QuranHifzViolet) }) {
-                    Icon(
-                        painterResource(R.drawable.ic_quran_more_vert),
-                        if (hifzDue > 0) "خيارات القراءة · ${hifzCountLabel(hifzDue)} للمراجعة الآن" else "خيارات القراءة", icon, tint = AppAccent,
+            // «استمع» in the bar, rather than a player always there: the dock comes with the recitation this starts. Filled
+            // while it plays, as «مراجعة» is while it is on; a tap then pauses it.
+            IconButton(
+                onClick = onListen, enabled = !listenBusy && listen != QuranPlayAction.None,
+                modifier = button.semantics { contentDescription = if (listenBusy) "جارٍ تجهيز التلاوة" else listenLabel }.testTag("quran_listen"),
+            ) {
+                when {
+                    listenBusy -> CircularProgressIndicator(Modifier.size(20.dp), color = AppAccent, strokeWidth = 2.dp)
+                    // Listening now: filled, and a tap opens the player; the dock already has the pause.
+                    listen == QuranPlayAction.Pause -> Box(
+                        Modifier.size(33.dp).clip(CircleShape).background(AppAccent), contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(19.dp), tint = Color.White)
+                    }
+                    else -> Icon(
+                        painterResource(R.drawable.ic_quran_headphones), null, icon,
+                        tint = if (listen == QuranPlayAction.None) TextMuted else AppAccent,
                     )
                 }
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                // Those the bar had no room for, first.
-                if (!searchInBar) DropdownMenuItem(
-                    text = { Text("بحث") }, onClick = { menu = false; onSearch() }, enabled = catalogReady,
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_adhkar_search), null, Modifier.size(21.dp), tint = AppAccent) },
-                    modifier = Modifier.testTag("quran_menu_search"),
-                )
-                // A tap on the page's margin hides the tools too; «استمع» took this button's place in the bar.
-                DropdownMenuItem(text = { Text("وضع التركيز") }, onClick = { menu = false; onFocus() }, modifier = Modifier.testTag("quran_focus"))
-                DropdownMenuItem(
-                    text = { Text("إبقاء الشاشة مضاءة") },
-                    trailingIcon = { Switch(checked = keepAwake, onCheckedChange = null) },
-                    onClick = { onKeepAwake() },
-                )
-                DropdownMenuItem(text = { Text("إضاءة القراءة الليلية…") }, onClick = { menu = false; onNight() })
-                if (textSizeLabel != null && !sizeInBar) DropdownMenuItem(
-                    text = { Text("حجم الخط") },
-                    trailingIcon = { Text(textSizeLabel, color = TextMuted, fontSize = 13.sp) },
-                    onClick = { menu = false; onTextSize() },
-                    modifier = Modifier.testTag("quran_menu_text_size"),
-                )
-                // Chosen before listening too, now that no player waits at the foot of the page.
-                DropdownMenuItem(
-                    text = { Text("القارئ") },
-                    trailingIcon = { Text(reciterShortName, color = TextMuted, fontSize = 13.sp) },
-                    onClick = { menu = false; onReciter() },
-                    modifier = Modifier.testTag("quran_menu_reciter"),
-                )
-                DropdownMenuItem(text = { Text("التنزيلات") }, onClick = { menu = false; onDownloads() })
-                DropdownMenuItem(
-                    text = { Text("المراجعة") },
-                    trailingIcon = { if (hifzDue > 0) Badge(containerColor = QuranHifzViolet, contentColor = Color.White) { Text("$hifzDue") } },
-                    onClick = { menu = false; onHifz() }, enabled = catalogReady,
-                )
-                DropdownMenuItem(
-                    text = { Text("إظهار مواضع المراجعة على الصفحات") },
-                    trailingIcon = { Switch(checked = markers, onCheckedChange = null) },
-                    onClick = { onMarkers() },
-                )
-                DropdownMenuItem(text = { Text("إعادة عرض الإرشادات") }, onClick = { menu = false; onHints() })
+            TextButton(
+                onClick = onSearch,
+                enabled = catalogReady,
+                modifier = Modifier.defaultMinSize(minWidth = buttonSize, minHeight = buttonSize).testTag("quran_search"),
+                colors = ButtonDefaults.textButtonColors(contentColor = AppAccent, disabledContentColor = TextMuted),
+                contentPadding = PaddingValues(horizontal = searchPadding),
+            ) {
+                Text(searchLabel, style = searchStyle, maxLines = 1, softWrap = false)
             }
+            Box {
+                IconButton(onClick = { menu = true }, modifier = button.testTag("quran_menu")) {
+                    BadgedBox(badge = { if (hifzDue > 0) Badge(containerColor = QuranHifzViolet) }) {
+                        Icon(
+                            painterResource(R.drawable.ic_quran_more_vert),
+                            if (hifzDue > 0) "خيارات القراءة · ${hifzCountLabel(hifzDue)} للمراجعة الآن" else "خيارات القراءة", icon, tint = AppAccent,
+                        )
+                    }
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    // A tap on the page's margin hides the tools too; «استمع» took this button's place in the bar.
+                    DropdownMenuItem(text = { Text("وضع التركيز") }, onClick = { menu = false; onFocus() }, modifier = Modifier.testTag("quran_focus"))
+                    DropdownMenuItem(
+                        text = { Text("إبقاء الشاشة مضاءة") },
+                        trailingIcon = { Switch(checked = keepAwake, onCheckedChange = null) },
+                        onClick = { onKeepAwake() },
+                    )
+                    DropdownMenuItem(text = { Text("إضاءة القراءة الليلية…") }, onClick = { menu = false; onNight() })
+                    // Chosen before listening too, now that no player waits at the foot of the page.
+                    DropdownMenuItem(
+                        text = { Text("القارئ") },
+                        trailingIcon = { Text(reciterShortName, color = TextMuted, fontSize = 13.sp) },
+                        onClick = { menu = false; onReciter() },
+                        modifier = Modifier.testTag("quran_menu_reciter"),
+                    )
+                    DropdownMenuItem(text = { Text("التنزيلات") }, onClick = { menu = false; onDownloads() })
+                    DropdownMenuItem(
+                        text = { Text("المراجعة") },
+                        trailingIcon = { if (hifzDue > 0) Badge(containerColor = QuranHifzViolet, contentColor = Color.White) { Text("$hifzDue") } },
+                        onClick = { menu = false; onHifz() }, enabled = catalogReady,
+                    )
+                    DropdownMenuItem(
+                        text = { Text("إظهار مواضع المراجعة على الصفحات") },
+                        trailingIcon = { Switch(checked = markers, onCheckedChange = null) },
+                        onClick = { onMarkers() },
+                    )
+                    DropdownMenuItem(text = { Text("إعادة عرض الإرشادات") }, onClick = { menu = false; onHints() })
+                }
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().background(AppBackground).padding(start = 16.dp, end = 4.dp)) {
+        // Keep Search and Zoom one tap away when the location and actions need more room.
+        val zoomWidth = if (zoomAvailable) buttonSize else 0.dp
+        val compactLocationWidth = (maxWidth - zoomWidth).coerceAtLeast(0.dp)
+        val singleRow = maxWidth >= locationWidth + zoomWidth + buttonSize * 3 + searchWidth
+        Column(horizontalAlignment = Alignment.End) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val location = if (singleRow) Modifier.weight(1f) else {
+                    Modifier.widthIn(max = compactLocationWidth)
+                }
+                Column(
+                    location.sizeIn(minWidth = buttonSize, minHeight = buttonSize)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = catalogReady, onClickLabel = "فتح الفهرس", onClick = onLocation)
+                        .padding(vertical = 2.dp).testTag("quran_location"),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("$title ▾", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // With large text the full line would cut off the hizb: the shorter one then. The page's own violet marks
+                    // show its points: no count of them here.
+                    var compact by remember(subtitle) { mutableStateOf(false) }
+                    Text(
+                        if (compact) compactSubtitle else subtitle, fontSize = 12.sp, color = TextMuted,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (it.hasVisualOverflow && !compact) compact = true },
+                    )
+                }
+                if (zoomAvailable) IconButton(
+                    onClick = onTextSize,
+                    modifier = button.semantics { contentDescription = zoomLabel }.testTag("quran_zoom"),
+                ) {
+                    Icon(painterResource(R.drawable.ic_quran_zoom), null, icon, tint = AppAccent)
+                }
+                if (singleRow) actions()
+            }
+            if (!singleRow) actions()
         }
     }
     HorizontalDivider(color = AppBorder)

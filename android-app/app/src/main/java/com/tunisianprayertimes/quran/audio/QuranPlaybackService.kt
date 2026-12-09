@@ -106,6 +106,11 @@ class QuranPlaybackService : Service() {
             else if (autoMode) autoSettings.listening() else QuranAudioController.listening.value
     private val hifzSessions by lazy { HifzSessions.get(this) }
     private val reviewControls get() = (carClients > 0 || hifzSessions.carActive) && autoReview.active
+    private val hasOngoingPlayback: Boolean
+        get() {
+            val current = QuranAudioController.state.value
+            return current.playing || resumeAfterFocusGain || playWhenReady && (current.loading || gapUntil > 0L)
+        }
     private val autoReview by lazy { QuranAutoReview(this, hifzSessions, scope, object : QuranAutoReview.Player {
         override fun foreground() = ensureForeground()
         override fun idle() = leaveForeground()
@@ -342,12 +347,10 @@ class QuranPlaybackService : Service() {
         choose: (QuranAutoLibrary) -> Pair<QuranAutoQueue, Long>?,
     ) {
         cancelAutoSearch()
-        pausePlayback(userInitiated = true)
         ensureForeground()
         val request = generation
-        session.setPlaybackState(PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP)
-            .setState(PlaybackState.STATE_CONNECTING, QuranAudioController.state.value.positionMs, 0f).build())
+        val listening = hasOngoingPlayback
+        if (!listening) showAutoConnecting()
         autoSearchJob = scope.launch {
             try {
                 val (library, choice) = withContext(ioDispatcher) {
@@ -365,6 +368,8 @@ class QuranPlaybackService : Service() {
                         QuranAudioController.reciter(selection.reciterId).shortName))
                     return@launch
                 }
+                pausePlayback(userInitiated = true)
+                if (listening) showAutoConnecting()
                 // A car listening starts: its controls are shown, on the phone too once the car has gone.
                 autoLibrary = library
                 onReady(library, queue)
@@ -377,6 +382,12 @@ class QuranPlaybackService : Service() {
                 autoFailure(getString(R.string.quran_auto_search_failed))
             }
         }
+    }
+
+    private fun showAutoConnecting() {
+        session.setPlaybackState(PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP)
+            .setState(PlaybackState.STATE_CONNECTING, QuranAudioController.state.value.positionMs, 0f).build())
     }
 
     private fun startAutoPlayback(queue: QuranAutoQueue, autoPlay: Boolean, positionMs: Long) {
@@ -522,7 +533,11 @@ class QuranPlaybackService : Service() {
     }
 
     private fun autoFailure(message: String) {
-        // The old prepared player and its position remain recoverable by Play, including after an unknown voice request.
+        if (hasOngoingPlayback) {
+            updateSession(requestError = message)
+            return
+        }
+        // A paused place remains recoverable by Play, including after an unknown voice request.
         pausePlayback(userInitiated = true)
         publish(QuranAudioController.state.value.copy(playing = false, loading = false, error = message))
         updateMetadata(postNotification = false)
@@ -720,15 +735,9 @@ class QuranPlaybackService : Service() {
                 }
                 autoSearchJob = null
                 if (request != generation) { updateSession(); return@launch }
-                // Next, previous, back and the next reciter are the player's buttons: the listening is not paused first,
-                // so it goes on, or stays paused, as it was, also once the Assistant has spoken. Any other request starts
-                // from a pause.
+                // The transport actions keep the existing playing or paused state.
                 val step = command == QuranAutoSearch.Command.Next || command == QuranAutoSearch.Command.Previous ||
                     command == QuranAutoSearch.Command.NextReciter || command is QuranAutoSearch.Command.Rewind
-                if (!step) {
-                    pausePlayback(userInitiated = true)
-                    ensureForeground()
-                }
                 when (command) {
                     null -> autoFailure(getString(R.string.quran_auto_search_no_match))
                     QuranAutoSearch.Command.Resume -> if (reviewControls) autoReview.onPlay() else resumeAuto()
@@ -1768,7 +1777,7 @@ class QuranPlaybackService : Service() {
         current.finishedRepeat?.let { quranRepeatEnded(it, ::surahNameOf, ::verseCountOf) }
             ?: quranRepeatSentence(current, listening, ::surahNameOf, ::verseCountOf)
 
-    private fun updateSession() {
+    private fun updateSession(requestError: String? = null) {
         val current = QuranAudioController.state.value
         val review = reviewControls
         val reserveSlots = carClients > 0 && !review && current.surah != null && current.error == null && !current.notDownloaded
@@ -1779,7 +1788,11 @@ class QuranPlaybackService : Service() {
                 putBoolean("android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT", true)
             } else Bundle.EMPTY)
         }
-        if (review) { session.setPlaybackState(autoReview.playbackState()); return }
+        if (review) {
+            val state = autoReview.playbackState()
+            session.setPlaybackState(if (requestError == null) state else PlaybackState.Builder(state).setErrorMessage(requestError).build())
+            return
+        }
         val car = autoMode || carClients > 0
         val empty = car && autoLibrary?.ready?.isEmpty() == true && current.surah == null
         lastSessionSecond = current.positionMs / 1_000L
@@ -1823,8 +1836,8 @@ class QuranPlaybackService : Service() {
             empty -> getString(R.string.quran_auto_no_downloads)
             else -> null
         }
+        (requestError ?: errorMessage)?.let(builder::setErrorMessage)
         errorMessage?.let {
-            builder.setErrorMessage(it)
             if (car && QuranAutoStore.lastPlace(this) != null) builder.addCustomAction(PlaybackState.CustomAction.Builder(
                 ACTION_AUTO_RESUME, getString(R.string.quran_auto_resume_previous), android.R.drawable.ic_media_play).build())
         }

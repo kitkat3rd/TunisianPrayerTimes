@@ -4,9 +4,6 @@
     <string name="today_unnamed_suggestion">نعرض مواقيت مؤقّتة للمنطقة المقترحة</string>
     <string name="today_confirm_place">تأكيد %1$s</string>
     <string name="today_change_place">تغيير المدينة</string>
-    <string name="today_inm_source">المعهد الوطني للرصد الجوي</string>
-    <string name="prayer_timetable_source">مصدر المواقيت</string>
-    <string name="today_calculation_method">طريقة الحساب: %1$s</string>
     <string name="today_suggested_method">الطريقة المقترحة: %1$s · اختيار الطريقة</string>
     <string name="today_phone_clock">المواقيت بتوقيت هاتفك. توقيت المكان %1$s.</string>
     <string name="hero_prayer_clocks">بتوقيت هاتفك، و⁦%1$s⁩ بتوقيت المكان المختار.</string>

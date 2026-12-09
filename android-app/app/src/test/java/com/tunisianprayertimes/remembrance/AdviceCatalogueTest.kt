@@ -119,6 +119,15 @@ class AdviceCatalogueTest {
     }
 
     @Test
+    fun mosqueWalkingAdviceReusesItsStableIdForMuslim666() {
+        val expected = AdviceCard("yasin_11", "امشِ إلى المسجد، فخُطاك ترفع درجاتك", "صحيح مسلم 666")
+        assertEquals(expected, catalogue.forNotification(expected.id))
+        assertEquals(listOf(expected), catalogue.rotation.filter { it.source.adviceCitation() == expected.source })
+        val report = "عَنْ أَبِي هُرَيْرَةَ، قَالَ: قَالَ رَسُولُ اللهِ ﷺ: «مَن تطهَّر في بيتِه، ثم مشى إلى بيتٍ من بيوتِ الله ليقضيَ فريضةً من فرائضِ الله، كانت خُطوتاه: إحداهما تحطُّ خطيئةً، والأخرى ترفعُ درجةً»."
+        assertEquals(listOf(AdviceEvidence(report, expected.source, false)), AdviceEvidenceIndex.forCard(context, expected))
+    }
+
+    @Test
     fun adviceCitationConvertsOnlyDigitGlyphs() {
         assertEquals("سورة البقرة، الآية 152 · البخاري 2227 · ص 433",
             "سورة البقرة، الآية ١٥٢ · البخاري ۲۲۲۷ · ص 433".adviceCitation())

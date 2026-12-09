@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.engine.RuleName
-import com.tunisianprayertimes.place.PrayerPlace
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -106,19 +105,10 @@ private fun shortNightRuleName(rule: RuleName): String = when (rule) {
     else -> "الليالي القصيرة"
 }
 
-/** The lines above the list (6.11): the official zone the place maps to, and the place's UTC offset when the phone keeps another zone. */
-internal data class TimesListNotes(val zoneName: String?, val placeOffset: String?)
-
-internal fun timesListNotes(context: Context, date: LocalDate, phoneZone: ZoneId = ZoneId.systemDefault()): TimesListNotes {
-    val place = PrayerTimesRepository.place(context)
-    val zoneName = (place as? PrayerPlace.Coordinates)?.let { coords ->
-        runCatching {
-            val times = PrayerTimesRepository.placeTimesFor(context)
-            times.mapping(coords, PrayerTimesRepository.choice(context, coords), date.year)?.zone?.nameAr
-        }.getOrNull()
-    }
-    val noon = ZonedDateTime.of(date, LocalTime.NOON, place.zone).toInstant()
-    return TimesListNotes(zoneName, placeOffsetLabel(place.zone, phoneZone, noon))
+internal fun timetablePlaceOffset(context: Context, date: LocalDate, phoneZone: ZoneId): String? {
+    val placeZone = PrayerTimesRepository.place(context).zone
+    val noon = ZonedDateTime.of(date, LocalTime.NOON, placeZone).toInstant()
+    return placeOffsetLabel(placeZone, phoneZone, noon)
 }
 
 /** The place's UTC offset at [at], e.g. «UTC+4» in an LTR isolate, or null when the phone keeps the same offset (D8). */

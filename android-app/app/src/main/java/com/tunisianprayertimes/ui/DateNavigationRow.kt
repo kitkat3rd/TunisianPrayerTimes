@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -187,38 +184,5 @@ private fun DateDayButton(previous: Boolean, enabled: Boolean, onClick: () -> Un
             drawLine(color, Offset(outerX, size.height * 0.2f), Offset(tipX, size.height * 0.5f), 2.dp.toPx(), StrokeCap.Round)
             drawLine(color, Offset(tipX, size.height * 0.5f), Offset(outerX, size.height * 0.8f), 2.dp.toPx(), StrokeCap.Round)
         }
-    }
-}
-
-@Composable
-internal fun TimetableSourceDetails(methodName: String?, officialSource: Boolean, zoneName: String?) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    val label = stringResource(R.string.prayer_timetable_source)
-    AppInfoButton(
-        title = label,
-        onClick = { open = true },
-        modifier = Modifier.testTag("times_source_details"),
-    )
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(label) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (methodName != null) {
-                        Text(
-                            if (officialSource) methodName else stringResource(R.string.today_calculation_method, methodName),
-                            modifier = Modifier.testTag("today_calculation_method"),
-                        )
-                    }
-                    if (zoneName != null) {
-                        Text(stringResource(R.string.list_zone_line, zoneName), modifier = Modifier.testTag("times_zone_line"))
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { open = false }) { Text(stringResource(R.string.prayer_control_close)) }
-            },
-        )
     }
 }

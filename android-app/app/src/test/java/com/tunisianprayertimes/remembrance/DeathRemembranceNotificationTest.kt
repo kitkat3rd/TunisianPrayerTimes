@@ -49,6 +49,7 @@ class DeathRemembranceNotificationTest {
         val cases = listOf(
             Triple("tirmidhi_2307", "أَكْثِرُوا ذِكْرَ هَاذِمِ اللَّذَّاتِ", true),
             Triple("al_hashr_18", "سورة الحشر، الآية 18", false),
+            Triple("yasin_11", "إحداهما تحطُّ خطيئةً، والأخرى ترفعُ درجةً", true),
             Triple("muslim_2759", repentance, true),
             Triple("C315", "وَمَنْ سَتَرَ مُسْلِمًا سَتَرَهُ اللَّهُ فِي الدُّنْيَا وَالآخِرَةِ", false),
             Triple("muslim_2759", repentance, false),
@@ -72,6 +73,7 @@ class DeathRemembranceNotificationTest {
             val tap = shadowOf(notification.contentIntent).savedIntent
             assertEquals(DeathRemembranceActivity::class.java.name, tap.component?.className)
             assertEquals(item.id, tap.getStringExtra(DeathRemembranceActivity.EXTRA_READING_ID))
+            assertEquals("remembrance://reading/$id", tap.dataString)
             assertReadingOnCard(tap, item)
         }
     }
@@ -107,6 +109,7 @@ class DeathRemembranceNotificationTest {
     @Test
     fun oldExactIdsOpenTheirOwnTitleAndSource() {
         listOf(
+            AdviceCard("yasin_11", "امشِ إلى المسجد، فخُطاك ترفع درجاتك", "صحيح مسلم 666"),
             AdviceCard("A022", "صِلْ أقاربك وإن قطعوك", "صحيح البخاري 5991"),
             AdviceCard("A030", "لا تغضب", "صحيح البخاري، ٦١١٦"),
             AdviceCard("C141", "إذا اشتدَّ همُّك، فالجأ إلى الصلاة", "سورة البقرة، الآية ١٥٢"),
