@@ -65,6 +65,8 @@ public abstract class VerifyQuranPacks extends DefaultTask {
         String lower = path.toLowerCase(java.util.Locale.ROOT).replace('\\', '/');
         return lower.endsWith(".mp3") || lower.endsWith(".webp") || lower.endsWith(".png") || lower.endsWith(".jpg")
             // The mushaf's book (its fonts and page layouts) is a pack too.
-            || lower.endsWith(".otf") || lower.contains("/quran/book/");
+            || lower.endsWith(".otf") || lower.contains("/quran/book/") || lower.endsWith(".db")
+            // So is the vector book: its drawings, its pages and their places.
+            || lower.endsWith(".mv3s") || lower.endsWith(".mvp3") || lower.contains("/quran/vector/");
     }
 }
