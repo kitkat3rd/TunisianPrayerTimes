@@ -42,7 +42,7 @@
     <string name="auto_silence">الإسكات التلقائي أثناء الصلاة</string>
     <string name="call_end_vibration_title">اهتزاز عند انتهاء الإسكات إذا وردت مكالمة</string>
     <string name="auto_location_title">تحديث مدينة المواقيت</string>
-    <string name="background_location_title">استخدام الموقع أثناء إغلاق التطبيق</string>
+    <string name="background_location_title">استخدام الموقع في الخلفية</string>
     <string name="background_location_continue">متابعة</string>
     <string name="background_location_later">لاحقًا</string>
     <string name="manual_silence_title">الإسكات اليدوي</string>
@@ -85,10 +85,10 @@
     <string name="hint_search_delegation">ابحث عن مدينة أو حيّ…</string>
     <string name="label_change">تغيير</string>
     <string name="gps_auto_detect">تحديد الموقع تلقائيًا 📍</string>
-    <string name="gps_locating">جاري تحديد الموقع…</string>
+    <string name="gps_locating">جارٍ تحديد الموقع…</string>
     <string name="gps_unavailable">خدمة الموقع غير متاحة</string>
     <string name="location_permission_denied">يجب منح إذن الموقع لتحديد موقعك تلقائيًا</string>
-    <string name="location_lookup_failed">تعذر تحديد موقعك حاليًا</string>
+    <string name="location_lookup_failed">تعذّر تحديد موقعك الآن.</string>
     <string name="location_no_match">تعذّر تحديد موقعك. اختر مدينة من القائمة.</string>
     <string name="location_channel_name">تغيير الموقع</string>
     <string name="location_changed_to">تم تغيير الموقع إلى %1$s</string>

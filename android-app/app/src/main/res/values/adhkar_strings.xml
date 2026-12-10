@@ -54,7 +54,7 @@
     <string name="adhkar_target_hint">اختر عدد المرات الذي تريد إتمامه في كل فترة.</string>
     <string name="adhkar_days_label">أيام التذكير</string>
     <string name="adhkar_every_day">كل يوم</string>
-    <string name="adhkar_monday">الإثنين</string>
+    <string name="adhkar_monday">الاثنين</string>
     <string name="adhkar_tuesday">الثلاثاء</string>
     <string name="adhkar_wednesday">الأربعاء</string>
     <string name="adhkar_thursday">الخميس</string>

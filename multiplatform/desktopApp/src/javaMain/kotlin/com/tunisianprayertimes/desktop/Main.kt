@@ -1766,7 +1766,7 @@ private fun formatTimeOfDay(targetTimeInMillis: Long): String {
 }
 
 private fun formatArabicDate(cal: Calendar): String {
-    val dayNames = arrayOf("الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+    val dayNames = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
     val monthNames = arrayOf(
         "جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان",
         "جويلية", "أوت", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"

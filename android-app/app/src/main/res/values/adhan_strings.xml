@@ -27,7 +27,7 @@
     <string name="adhan_channel_off">إشعارات «%1$s» متوقفة.</string>
     <string name="adhan_open_channel">إعدادات الإشعار</string>
     <string name="adhan_notifications_off">الإشعارات متوقفة، بما فيها زرّ إيقاف الأذان.</string>
-    <string name="adhan_volume_zero">الأذان صامت لأن صوت الرنين على الصفر.</string>
+    <string name="adhan_volume_zero">لن يُسمع الأذان لأن مستوى صوت الرنين مضبوط على 0.</string>
     <string name="adhan_set_volume">ضبط الصوت</string>
 
     <string name="adhan_notification_title">أذان %1$s</string>
