@@ -1,0 +1,2300 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>TunisianPrayerTimes · Rollout monitor</title>
+    <link rel="stylesheet" href="/dashboard.css" />
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="rail">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i></span
+          ><span>Rollout Monitor</span>
+        </div>
+        <nav id="navigation" aria-label="Reviewer navigation" hidden>
+          <button id="metricsTab" aria-current="page">
+            <span class="navicon" aria-hidden="true">▦</span>Overview
+          </button>
+          <button id="evidenceTab">
+            <span class="navicon" aria-hidden="true">◇</span>Mosque evidence
+          </button>
+          <button id="walkTab">
+            <span class="navicon" aria-hidden="true">⌖</span>Walk maps
+          </button>
+          <button id="queueTab">
+            <span class="navicon" aria-hidden="true">▤</span>Review inbox
+          </button>
+          <button id="questionsTab">
+            <span class="navicon" aria-hidden="true">?</span>Questions
+          </button>
+        </nav>
+        <div class="rail-bottom">
+          <button id="notify" hidden>Enable desktop alerts</button
+          ><a href="/privacy#mosque-reports">Report privacy ↗</a>
+        </div>
+      </aside>
+      <main>
+        <header class="page-head">
+          <div>
+            <span id="fixture" hidden>Synthetic data</span>
+            <h1 id="pageTitle">Rollout overview</h1>
+          </div>
+          <p id="status" role="status">Connecting…</p>
+        </header>
+        <form id="login" class="panel" hidden>
+          <label
+            >Reviewer key<input
+              id="key"
+              type="password"
+              autocomplete="current-password"
+              required
+          /></label>
+          <button class="primary">Open dashboard</button>
+        </form>
+        <div id="app" hidden>
+            <div id="reportScope" class="controlbar">
+              <div id="primaryFilters" class="filters"></div>
+              <button class="quiet" id="clearFilters" hidden>
+                Reset filters
+              </button>
+            </div>
+          <section id="rollout" aria-label="Overview">
+            <div id="alert" role="alert" hidden></div>
+            <div id="regressions" role="status" hidden></div>
+            <section class="panel">
+              <div class="panel-head"><h2>Phone app</h2><small id="appReceipt"></small></div>
+              <p id="appEmpty" class="empty" hidden>No app reports received for this selection.</p>
+              <div id="appMeasures" class="app-grid">
+                <section>
+                  <h3>First timetable</h3>
+                  <div id="funnel" class="scroll"></div>
+                  <details id="timingPanel">
+                    <summary>Time to first timetable</summary>
+                    <div id="timing" class="scroll"></div>
+                  </details>
+                </section>
+                <section>
+                  <h3>Alarm delivery</h3>
+                  <div id="alarms" class="scroll"></div>
+                </section>
+              </div>
+            </section>
+            <div class="controlbar mosque-controls">
+              <h2>Mosque silencing</h2>
+              <div id="prayerFilter" class="filters"></div>
+              <details id="moreFilters">
+                <summary>Mosque filters</summary>
+                <div id="filters" class="filters"></div>
+              </details>
+            </div>
+            <p id="mosqueEmpty" class="empty" hidden>No mosque reports received for this selection.</p>
+            <div id="mosqueMeasures">
+              <div id="cards" class="cards"></div>
+              <div class="overview-grid">
+                <section class="panel chart-panel">
+                  <div class="panel-head"><h2>Activity by prayer</h2></div>
+                  <div class="legend">
+                    <span class="key windows">Prayer windows</span
+                    ><span class="key confirmed">Confirmed visits</span>
+                  </div>
+                  <div id="activity"></div>
+                </section>
+                <section class="panel">
+                  <div class="panel-head">
+                    <h2>Issues to investigate</h2>
+                    <select id="issueType" aria-label="Issue type">
+                      <option value="">All issue types</option>
+                    </select>
+                  </div>
+                  <div id="issues"></div>
+                </section>
+              </div>
+              <details class="panel" id="faultPanel">
+                <summary>
+                  Recent fault and recovery reports <span id="faultCount"></span>
+                </summary>
+                <div id="faults" class="scroll"></div>
+              </details>
+              <section class="panel">
+                <div class="panel-head"><h2>Build performance</h2></div>
+                <div id="builds" class="scroll"></div>
+              </section>
+              <details class="panel">
+                <summary>Mosque diagnostic counters</summary>
+                <div id="counters" class="scroll"></div>
+              </details>
+            </div>
+            <details class="panel">
+              <summary>Week-two mosque setup follow-up</summary>
+              <p id="cohortDates" class="muted"></p>
+              <div id="adoption" class="scroll"></div>
+            </details>
+            <details class="panel">
+              <summary>Report delivery</summary>
+              <h3>Device queue for this selection</h3>
+              <div id="queueHealth" class="scroll"></div>
+              <h3>Service intake across all channels and builds</h3>
+              <div id="intakeHealth" class="scroll"></div>
+            </details>
+          </section>
+          <section id="evidencePanel" aria-label="Mosque evidence" hidden>
+            <section class="panel">
+              <div class="panel-head"><h2>Boundaries to inspect</h2>
+                <label>Public mosque ID<input type="search" id="boundarySearch" maxlength="100" /></label>
+              </div>
+              <p class="muted">Entry fixes clearly outside and exit fixes clearly inside are review signals. The side is an approximate compass direction.</p>
+              <div id="boundaryEvidence" class="scroll"></div>
+              <div class="pager" id="boundaryPager"></div>
+              <h3>Independently labeled boundary trials</h3>
+              <div id="boundaryTrials" class="scroll"></div>
+              <div class="pager" id="boundaryTrialPager"></div>
+              <details id="catalogueCoverage">
+                <summary>Coverage against a local mosque catalogue</summary>
+                <label>Published GeoJSON catalogue<input id="coverageFile" type="file" accept=".geojson,.json" /></label>
+                <p id="coverageStatus" class="muted" role="status">Open a catalogue to count eligible public mosque IDs with evidence in this period.</p>
+              </details>
+            </section>
+            <section class="panel">
+              <div class="panel-head"><h2>Detector field trials</h2>
+                <label>Trial selection<select id="trialSampling">
+                  <option value="random">Labeled trials in preselected windows</option>
+                  <option value="ordinary">Other labeled trials</option>
+                </select></label>
+              </div>
+              <p class="muted">Preselection happens before the outcome. These rates cover trials volunteers labeled and sent.</p>
+              <div id="fieldTrials" aria-live="polite"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-head"><h2>Reported missing buildings</h2>
+                <button id="missingProposals">Open missing proposals</button>
+              </div>
+              <p class="muted">Volunteer map pins received in this period, across all builds and channels.</p>
+              <div id="missingEvidence" class="scroll"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-head"><h2>Independent inventory comparison</h2></div>
+              <label>Open local comparison file<input type="file" id="inventoryFile" accept=".json,application/json" /></label>
+              <p id="inventoryStatus" class="muted" role="status">Prepared with the catalogue comparison tool. The file stays in this browser.</p>
+              <div id="inventoryReview" hidden>
+                <div class="filters">
+                  <label>Inventory status<select id="inventoryKind">
+                    <option value="candidate">Candidate missing buildings</option>
+                    <option value="uncertain">Uncertain matches</option>
+                    <option value="likely_covered">Likely covered</option>
+                    <option value="duplicate">Duplicate records</option>
+                    <option value="unlocated">No location</option>
+                  </select></label>
+                  <label>Find name or source ID<input id="inventoryQuery" type="search" maxlength="160" /></label>
+                </div>
+                <div id="inventoryMatches" class="scroll"></div>
+                <div class="pager" id="inventoryPager"></div>
+              </div>
+            </section>
+          </section>
+          <section id="walkPanel" aria-label="Walk maps" hidden>
+            <div id="walkBrowser"></div>
+            <article id="walkDetail" class="panel record-detail" hidden>
+              <button class="back" id="backToWalks">← Walk results</button>
+              <h2 id="walkTitle" tabindex="-1"></h2>
+              <p id="walkContext" class="muted" hidden></p>
+              <div id="walkCompare" class="actions" hidden></div>
+              <button id="saveWalk" type="button" class="quiet" hidden>Save walk for replay</button>
+              <div id="walkLegend" class="legend"></div>
+              <canvas
+                id="walkMap"
+                width="960"
+                height="440"
+                aria-label="GPS route, detector fixes and mosque outlines"
+              ></canvas>
+              <div class="map-controls">
+                <label
+                  >GPS sample<input
+                    id="walkSample"
+                    type="range"
+                    min="0"
+                    value="0" /></label
+                ><output id="walkPosition"></output
+                ><label class="check"
+                  ><input id="walkZoom" type="checkbox" />Zoom to sample</label
+                >
+              </div>
+              <h3>Walk events</h3>
+              <div id="walkEvents" class="actions"></div>
+            </article>
+          </section>
+          <section id="review" aria-label="Review inbox" hidden>
+            <div id="inboxBrowser"></div>
+            <div id="ticketDetail" hidden>
+              <button class="back" id="backToInbox">← Inbox results</button>
+              <details class="panel">
+                <summary>Reference catalogue for map overlays</summary>
+                <label
+                  >Catalogue file<input
+                    type="file"
+                    id="catalog"
+                    accept=".geojson,.json"
+                /></label>
+              </details>
+              <div id="tickets"></div>
+            </div>
+          </section>
+          <section id="questionPanel" aria-label="Reviewer questions" hidden>
+            <div id="campaigns"></div>
+            <details class="panel">
+              <summary>Create a question</summary>
+              <form id="campaign">
+                <label
+                  >Question in Arabic<input
+                    id="questionTitle"
+                    maxlength="240"
+                    required
+                    dir="auto" /></label
+                ><label
+                  >Answer choices, one per line<textarea
+                    id="questionOptions"
+                    rows="4"
+                    required
+                    dir="auto"
+                  ></textarea></label
+                ><label
+                  >What decision will the answers inform?<input
+                    id="decision"
+                    maxlength="240"
+                    required /></label
+                ><label
+                  >Review owner<input
+                    id="questionOwner"
+                    maxlength="100"
+                    required
+                /></label>
+                <div class="actions">
+                  <label
+                    >Days active<input
+                      type="number"
+                      id="duration"
+                      min="1"
+                      max="90"
+                      value="14" /></label
+                  ><label
+                    >Response target<input
+                      type="number"
+                      id="target"
+                      min="1"
+                      max="10000"
+                      value="100" /></label
+                  ><button class="primary">Publish question</button>
+                </div>
+              </form>
+            </details>
+          </section>
+        </div>
+        <a class="mobile-privacy" href="/privacy#mosque-reports"
+          >Report privacy</a
+        >
+      </main>
+    </div>
+    <script>
+      'use strict';
+      const el = (id) => document.getElementById(id);
+      const synthetic =
+        new URLSearchParams(location.search).get('synthetic') === '1';
+      const element = (tag, text) => {
+        const n = document.createElement(tag);
+        if (text != null) n.textContent = text;
+        return n;
+      };
+      const stamp = (ms) => new Date(ms).toLocaleString();
+      const entry = (s) => s.replaceAll('_', ' ');
+      let all = [],
+        faults = [],
+        catalogue = [],
+        catalogueDigest = '',
+        tickets = [],
+        seen = new Set(),
+        timer = null,
+        loading = false;
+      let lastPeriod = '',
+        lastCutoff = '',
+        through = '',
+        intake = null,
+        watermark = 0,
+        groupCache = new Map();
+      const dayMs = 86400000;
+      const dayOffset = (day, offset) =>
+        new Date(Date.parse(day) + offset * dayMs).toISOString().slice(0, 10);
+      const defaultChannel = 'production';
+      const pageSize = 20;
+      const dims = {
+        channel: 'Channel',
+        build: 'Build',
+        prayer: 'Prayer',
+        manufacturer: 'Manufacturer',
+        device_model: 'Model',
+        android_api_level: 'Android API',
+        day: 'Prayer day',
+      };
+      const selects = {};
+      let activeView = null;
+      async function api(path, options = {}) {
+        if (
+          synthetic &&
+          path.startsWith('/admin/') &&
+          !path.includes('/login') &&
+          !path.includes('/alerts')
+        )
+          path += (path.includes('?') ? '&' : '?') + 'synthetic=1';
+        const r = await fetch(path, options);
+        if (r.status === 403) {
+          activeView = null;
+          el('login').hidden = false;
+          el('navigation').hidden = true;
+          el('notify').hidden = true;
+          el('pageTitle').textContent = 'Reviewer sign-in';
+          el('app').hidden = true;
+          throw Error('Sign in to view rollout data.');
+        }
+        if (!r.ok) throw Error('Request failed (' + r.status + ')');
+        return r.status === 204 ? {} : r.json();
+      }
+      for (const [k, title] of Object.entries(dims)) {
+        const label = element('label', title),
+          s = element('select');
+        s.onchange = render;
+        label.append(s);
+        const host = ['channel', 'build'].includes(k)
+          ? 'primaryFilters' : k === 'prayer' ? 'prayerFilter' : 'filters';
+        el(host).append(label);
+        if (k === 'channel') {
+          s.add(new Option(defaultChannel, defaultChannel));
+          s.value = defaultChannel;
+        }
+        selects[k] = s;
+      }
+      const period = element('select');
+      for (const n of [1, 7, 30, 90]) period.add(new Option(n + ' days', n));
+      period.value = '7';
+      period.onchange = async () => {
+        while (loading) await new Promise((r) => setTimeout(r, 70));
+        load();
+      };
+      const pl = element('label', 'Period');
+      pl.append(period);
+      el('primaryFilters').prepend(pl);
+      el('clearFilters').onclick = () => {
+        Object.entries(selects).forEach(([k, s]) => (s.value = k === 'channel' ? defaultChannel : ''));
+        el('moreFilters').open = false;
+        render();
+      };
+      function table(host, heads, rows) {
+        const box = typeof host === 'string' ? el(host) : host;
+        box.replaceChildren();
+        if (!rows.length) {
+          box.append(element('p', 'No matching reports.'));
+          box.firstChild.className = 'empty';
+          return;
+        }
+        const t = element('table'),
+          hr = t.createTHead().insertRow();
+        heads.forEach((h) => hr.append(element('th', h)));
+        const b = t.createTBody();
+        for (const row of rows) {
+          const tr = b.insertRow();
+          for (const v of row) tr.insertCell().append(v instanceof Node ? v : document.createTextNode(String(v)));
+        }
+        box.append(t);
+      }
+      function matches(r, keys = Object.keys(selects)) {
+        return keys.every(
+          (k) => !selects[k].value || String(r[k]).toLowerCase() === selects[k].value.toLowerCase(),
+        );
+      }
+      function sum(rows) {
+        const counts = {};
+        for (const r of rows)
+          for (const [k, v] of Object.entries(r.counts))
+            counts[k] = (counts[k] || 0) + v;
+        return counts;
+      }
+      function ratio(n, d) {
+        return d >= 10 && n <= d
+          ? n + ' / ' + d + ' (' + ((100 * n) / d).toFixed(1) + '%)'
+          : n + ' / ' + d;
+      }
+      const prayerNames = {
+        FAJR: 'Fajr',
+        DHUHR: 'Dhuhr',
+        ASR: 'Asr',
+        MAGHRIB: 'Maghrib',
+        ISHA: 'Isha',
+        JOMOAA: 'Jumu’ah',
+        AID_FITR: 'Eid al-Fitr',
+        AID_ADHA: 'Eid al-Adha',
+        SHARED: 'Shared',
+        APP: 'App',
+      };
+      const formatPrayer = (p) => prayerNames[p] || p;
+      const reasonNames = {
+        release_overdue: 'Overdue release',
+        release_failed: 'Release failure',
+        activation_failed: 'Activation failure',
+        missed_start: 'Missed start',
+        monitor_start_failed: 'Monitor failed to start',
+        deadline_failed: 'Deadline scheduling failure',
+      };
+      for (const [code, label] of Object.entries(reasonNames))
+        el('issueType').add(new Option(label, code));
+      let issuePage = 0,
+        issueScope = '';
+      el('issueType').onchange = () => {
+        issuePage = 0;
+        render();
+      };
+      function renderActivity(windows) {
+        const host = el('activity');
+        host.replaceChildren();
+        const totals = new Map();
+        for (const r of windows) {
+          const values = totals.get(r.prayer) || [0, 0];
+          values[0] += r.reports;
+          values[1] += r.counts.confirmed_window || 0;
+          totals.set(r.prayer, values);
+        }
+        if (!totals.size) {
+          host.append(element('p', 'No completed windows in this selection.'));
+          host.firstChild.className = 'empty';
+          return;
+        }
+        const max = Math.max(...[...totals.values()].map((v) => v[0]), 1);
+        for (const p of Object.keys(prayerNames).filter((p) => totals.has(p))) {
+          const [n, confirmed] = totals.get(p),
+            row = element('button');
+          row.className = 'prayer-bar';
+          const track = element('span'),
+            volume = element('span'),
+            visits = element('span');
+          track.className = 'bar-track';
+          volume.className = 'bar-volume';
+          visits.className = 'bar-confirmed';
+          volume.style.width = (100 * n) / max + '%';
+          visits.style.width =
+            (100 * Math.min(confirmed, n)) / Math.max(1, n) + '%';
+          track.append(volume);
+          volume.append(visits);
+          row.append(
+            element('span', formatPrayer(p)),
+            track,
+            element('b', n.toLocaleString()),
+          );
+          row.title = n + ' windows, ' + confirmed + ' confirmed visits';
+          row.setAttribute(
+            'aria-label',
+            formatPrayer(p) + ': ' + row.title + '. Filter to this prayer.',
+          );
+          row.onclick = () => {
+            selects.prayer.value = p;
+            render();
+          };
+          host.append(row);
+        }
+      }
+      function renderIssues(windows, faultGroups, feed) {
+        const host = el('issues');
+        host.replaceChildren();
+        const groups = new Map();
+        function add(reason, r, count, source) {
+          if (!count) return;
+          const key = JSON.stringify([
+            reason,
+            r.device_model,
+            r.prayer,
+            r.build,
+            r.channel,
+          ]);
+          const g = groups.get(key) || { reason, r, summary: 0, fault: 0, recent: 0 };
+          g[source] += count;
+          groups.set(key, g);
+        }
+        for (const r of windows)
+          for (const k of Object.keys(reasonNames))
+            add(k, r, r.counts[k] || 0, 'summary');
+        for (const r of faultGroups)
+          for (const k of Object.keys(reasonNames))
+            add(k, r, r.counts[k] || 0, 'fault');
+        for (const f of feed)
+          if (f.kind === 'fault') add(f.reason, f, 1, 'recent');
+        const type = el('issueType').value;
+        const scope = JSON.stringify(
+          Object.values(selects)
+            .map((s) => s.value)
+            .concat(period.value, type),
+        );
+        if (scope !== issueScope) {
+          issuePage = 0;
+          issueScope = scope;
+        }
+        const list = [...groups.values()]
+          .filter((g) => !type || g.reason === type)
+          .sort(
+            (a, b) =>
+              Number(b.reason === 'release_overdue') -
+                Number(a.reason === 'release_overdue') ||
+              Math.max(b.summary, b.fault, b.recent) - Math.max(a.summary, a.fault, a.recent),
+          );
+        issuePage = Math.min(
+          issuePage,
+          Math.max(0, Math.ceil(list.length / 4) - 1),
+        );
+        if (!list.length) {
+          const msg = element(
+            'p',
+            type
+              ? 'No matching issues of this type.'
+              : windows.length
+                ? 'No faults or missed starts reported in this selection.'
+                : 'No issue reports in this selection.',
+          );
+          msg.className = 'clear-state';
+          host.append(msg);
+          return;
+        }
+        list.slice(issuePage * 4, issuePage * 4 + 4).forEach((g) => {
+          const b = element('button');
+          b.className = 'issue';
+          const text = element(
+            'span',
+            reasonNames[g.reason] || entry(g.reason),
+          );
+          text.append(
+            element(
+              'small',
+              formatPrayer(g.r.prayer) +
+                ' · ' +
+                g.r.device_model +
+                ' · Build ' +
+                g.r.build +
+                ' · ' +
+                g.r.channel,
+            ),
+          );
+          const n = element('span', Math.max(g.summary, g.fault, g.recent));
+          n.className = 'issue-count';
+          n.title =
+            g.summary +
+            ' in completed reports · ' + g.fault + ' in fault totals · ' + g.recent + ' in the recent feed';
+          b.append(text, n);
+          b.onclick = () => {
+            for (const k of ['device_model', 'prayer', 'build', 'channel'])
+              selects[k].value = String(g.r[k]);
+            el('faultPanel').open = true;
+            render();
+          };
+          const open = element('button', 'Walks');
+          open.className = 'quiet';
+          open.setAttribute(
+            'aria-label',
+            'Find walks for ' +
+              g.r.device_model +
+              ', ' +
+              formatPrayer(g.r.prayer) +
+              ', build ' +
+              g.r.build,
+          );
+          open.onclick = () => {
+            walkBrowser.applyScope(g.r);
+            navigate('walks');
+          };
+          const row = element('div');
+          row.className = 'issue-row';
+          row.append(b, open);
+          host.append(row);
+        });
+        if (list.length > 4) {
+          const pager = element('div');
+          pager.className = 'pager';
+          pager.append(
+            element(
+              'span',
+              issuePage * 4 +
+                1 +
+                '–' +
+                Math.min(list.length, issuePage * 4 + 4) +
+                ' of ' +
+                list.length +
+                ' groups',
+            ),
+          );
+          const buttons = element('div');
+          buttons.className = 'actions';
+          for (const [label, step] of [
+            ['Previous', -1],
+            ['Next', 1],
+          ]) {
+            const button = element('button', label);
+            button.disabled =
+              issuePage + step < 0 || (issuePage + step) * 4 >= list.length;
+            button.onclick = () => {
+              issuePage += step;
+              renderIssues(windows, faultGroups, feed);
+            };
+            buttons.append(button);
+          }
+          pager.append(buttons);
+          host.append(pager);
+        }
+      }
+      function lastReceipt(rows) {
+        return rows.reduce((last, row) => Math.max(last, row.received || 0), 0);
+      }
+      function renderApp(rows) {
+        const app = rows.filter((row) => row.kind === 'app');
+        const last = lastReceipt(app);
+        el('appReceipt').textContent = last ? 'Last received ' + stamp(last) : '';
+        const measures = app.filter((row) => row.feature !== 'delivery');
+        el('appEmpty').textContent = app.length ? 'No timetable or alarm reports received for this selection.'
+          : 'No app reports received for this selection.';
+        el('appEmpty').hidden = measures.length > 0;
+        el('appMeasures').hidden = measures.length === 0;
+        const onboarding = app.filter((row) => row.feature === 'onboarding');
+        const funnel = sum(onboarding);
+        table('funnel', ['Timetable', 'Count'], onboarding.length ? [
+          ['Eligible starts', funnel.started || 0],
+          ['Suggested / starts', ratio(funnel.suggested || 0, funnel.started || 0)],
+          ['Confirmed / starts', ratio(funnel.confirmed || 0, funnel.started || 0)],
+        ] : []);
+        const bands = [
+          ['0_9s', 'Under 10 s'], ['10_29s', '10–29 s'], ['30_59s', '30–59 s'],
+          ['60_119s', '1–2 min'], ['120_299s', '2–5 min'], ['300s_plus', '5 min or more'],
+        ];
+        el('timingPanel').hidden = !onboarding.length;
+        table('timing', ['Elapsed', 'Suggested', 'Confirmed'], bands.map(([key, label]) =>
+          [label, funnel['suggested_' + key] || 0, funnel['confirmed_' + key] || 0]));
+        const alarmNames = { wake: 'Wake alarm', adhan: 'Adhan' };
+        const features = Object.keys(alarmNames).filter((feature) => app.some((row) => row.feature === feature));
+        const alarms = features.map((feature) => sum(app.filter((row) => row.feature === feature)));
+        const counts = [
+          ['Due', 'due'], ['Receiver on time / due', 'receiver_on_time', true],
+          ['Receiver late / due', 'receiver_late', true], ['Playback started / due', 'playback_started', true],
+          ['Vibration started / due', 'vibration_started', true], ['Suppressed / due', 'suppressed', true],
+          ['Start failed / due', 'failed', true], ['Unresolved / due', 'unresolved', true],
+          ['Scheduling failed', 'schedule_failed'], ['Cancelled before due', 'cancelled'],
+        ];
+        table('alarms', ['Outcome', ...features.map((feature) => alarmNames[feature])],
+          alarms.length ? counts.map(([label, key, perDue]) => [
+            label, ...alarms.map((n) => perDue ? ratio(n[key] || 0, n.due || 0) : n[key] || 0),
+          ]) : []);
+        const queue = app.filter((r) => r.feature === 'delivery');
+        const q = sum(queue);
+        table('queueHealth', ['Expired', 'Evicted', 'Rejected'],
+          queue.length ? [[q.expired || 0, q.evicted || 0, q.rejected || 0]] : []);
+        table('intakeHealth', ['Accepted', 'Duplicate', 'Rejected'],
+          intake ? [[intake.accepted, intake.duplicate, intake.rejected]] : []);
+      }
+
+      function evidenceScope() {
+        return {start:dayOffset(through,1-Number(period.value)),through,channel:selects.channel.value,build:selects.build.value};
+      }
+      function browseEvidence(browser, filters, note, destination) {
+        browser.setFilters(filters, note);
+        navigate(destination);
+      }
+      function evidenceButton(label, action) {
+        const button = element('button', label);
+        button.className = 'quiet';
+        button.onclick = action;
+        return button;
+      }
+      function pageRows(rows, page, pagerId, go) {
+        const pager = el(pagerId);
+        pager.replaceChildren();
+        const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+        const current = Math.min(page, last);
+        pager.hidden = rows.length <= pageSize;
+        if (!pager.hidden) {
+          const offset = current * pageSize;
+          pager.append(element('span', (offset+1) + '–' + Math.min(offset+pageSize, rows.length) + ' of ' + rows.length));
+          const actions = element('div');
+          actions.className = 'actions';
+          const prev = evidenceButton('Previous', () => go(current-1));
+          const next = evidenceButton('Next', () => go(current+1));
+          prev.disabled = current === 0;
+          next.disabled = current === last;
+          actions.append(prev, next);
+          pager.append(actions);
+        }
+        return rows.slice(current * pageSize, (current+1) * pageSize);
+      }
+      const accuracyNames = {le10:'≤10 m',le30:'10–30 m',gt30:'>30 m',unknown:'Unknown'};
+      let boundaryPage = 0, boundaryTrialPage=0, lastEvidenceScope = '', evidenceRequest = 0, evidenceData = null;
+      function renderBoundaries(rows) {
+        const search = el('boundarySearch').value.trim().toLowerCase();
+        if (catalogue.length) {
+          const eligible=catalogue.filter(f=>f.properties?.automaticSilencingEligible===true && ['Polygon','MultiPolygon'].includes(f.geometry?.type));
+          const ids=new Set(rows.filter(r=>r.kind==='boundary').map(r=>r.catalogue_id));
+          const observed=eligible.filter(f=>ids.has(f.id)).length;
+          el('coverageStatus').textContent=observed+' / '+eligible.length+' eligible catalogue IDs have automatic boundary observations in this period · Catalogue '+catalogueDigest;
+        }
+        const groups = new Map();
+        for (const r of rows) {
+          if (r.kind !== 'boundary' || !r.catalogue_id.toLowerCase().includes(search)) continue;
+          const key = JSON.stringify([r.catalogue_id,r.boundary_revision,r.detector,r.transition,r.sector]);
+          const g = groups.get(key) || {record:r, observations:0, signals:0, bands:new Map()};
+          const n = r.counts.observations;
+          g.observations += n;
+          if (r.position === (r.transition === 'entry' ? 'outside' : 'inside')) g.signals += n;
+          const band = r.position + ' · ' + accuracyNames[r.accuracy];
+          g.bands.set(band, (g.bands.get(band) || 0) + n);
+          groups.set(key, g);
+        }
+        const sorted = [...groups.values()].sort((a,b) => b.signals - a.signals || b.observations - a.observations
+          || a.record.catalogue_id.localeCompare(b.record.catalogue_id));
+        const host = el('boundaryEvidence');
+        const visible = pageRows(sorted, boundaryPage, 'boundaryPager', (p) => {boundaryPage=p; render();});
+        if (!visible.length) {
+          host.replaceChildren(element('p', 'No public boundary observations match this selection.'));
+          host.firstChild.className='empty';
+          return;
+        }
+        table('boundaryEvidence', ['Public mosque','Boundary side','Review signals / observations','GPS evidence','Shared walks'], visible.map(g => {
+          const r=g.record;
+          const identity=element('div');
+          identity.className='evidence-identity';
+          identity.append(element('strong',r.catalogue_id),element('small', 'Revision ' + r.boundary_revision + ' · Detector ' + r.detector));
+          const side = r.sector === 'unknown' ? 'Unknown side' : r.sector.toUpperCase();
+          const detail = element('details');
+          detail.append(element('summary','Position and accuracy'));
+          for (const [label,n] of [...g.bands].sort((a,b)=>a[0].localeCompare(b[0])))
+            detail.append(element('div', label + ' · ' + n));
+          const walks = evidenceButton('Find walks', () => {
+            const scope = evidenceScope();
+            const filters = {channel:scope.channel, build:scope.build, catalogue_id:r.catalogue_id,
+              boundary_revision:r.boundary_revision, detector:r.detector};
+            filters[r.transition === 'entry' ? 'entry_sector' : 'exit_sector'] = r.sector;
+            browseEvidence(walkBrowser, filters, r.catalogue_id+' · '+r.transition+' · '+side, 'walks');
+          });
+          return [identity, entry(r.transition)+' · '+side, ratio(g.signals,g.observations), detail, walks];
+        }));
+      }
+      function renderBoundaryTrials(groups) {
+        const search=el('boundarySearch').value.trim().toLowerCase();
+        const mismatchKeys=['field_detector_entry_mismatch','field_rule_pass_mismatch','field_exit_ge60'];
+        const weight=g=>mismatchKeys.reduce((n,k)=>n+(g.counts[k] || 0),0);
+        const sorted=groups.filter(g=>g.catalogue_id.toLowerCase().includes(search))
+          .sort((a,b)=>weight(b)-weight(a) || a.catalogue_id.localeCompare(b.catalogue_id) || b.build-a.build);
+        const visible=pageRows(sorted,boundaryTrialPage,'boundaryTrialPager',p=>{boundaryTrialPage=p;renderBoundaryTrials(groups);});
+        if (!visible.length) {
+          el('boundaryTrials').replaceChildren(element('p','No labeled field trials attributed to a matching public boundary.'));
+          el('boundaryTrials').firstChild.className='empty';
+          return;
+        }
+        table('boundaryTrials',['Public mosque','Trial cohort','Missed entries','Silenced passersby','Late releases ≥60 s','Review'],visible.map(g=>{
+          const identity=element('div');
+          identity.className='evidence-identity';
+          const basis = {observed_owner:'Detector-linked boundary', nearby_candidate:'Nearby candidate boundary'};
+          identity.append(element('strong',g.catalogue_id),element('small','Revision '+g.boundary_revision),
+            element('small',basis[g.boundary_basis] || 'Attribution basis unspecified'));
+          const cohort=(g.sampling==='random'?'Preselected':'Other')+' · '+g.channel+' · Build '+g.build+' · Detector '+g.detector;
+          return [identity,cohort,...mismatchKeys.map(k=>g.counts[k] || 0),
+            evidenceButton('Review '+g.reports+' '+(g.reports===1?'trial':'trials'),()=>reviewFieldCohort(g))];
+        }));
+      }
+      el('boundarySearch').oninput = () => {
+        boundaryPage=boundaryTrialPage=0;
+        render();
+        if (evidenceData) renderBoundaryTrials(evidenceData.boundaryTrials || []);
+      };
+      function reviewFieldCohort(group) {
+        const boundary=group.catalogue_id ? {catalogue_id:group.catalogue_id,boundary_revision:group.boundary_revision,boundary_basis:group.boundary_basis || 'unspecified'} : {};
+        browseEvidence(inboxBrowser, {...evidenceScope(),...boundary,kind:'feedback',question:'field_v2',
+          sampling:group.sampling,channel:group.channel,build:group.build,detector:group.detector},
+          'Labeled field trials · build '+group.build+' · detector '+group.detector, 'inbox');
+      }
+      function renderTrials(groups) {
+        const host = el('fieldTrials');
+        host.replaceChildren();
+        const sampling=el('trialSampling').value;
+        const selected=groups.filter(g=>g.sampling===sampling).sort((a,b)=>b.build-a.build || b.detector-a.detector || a.channel.localeCompare(b.channel));
+        if (!selected.length) {
+          host.append(element('p', sampling === 'random' ? 'No preselected labeled trials received for this selection.' : 'No other labeled trials received for this selection.'));
+          host.firstChild.className='empty';
+          return;
+        }
+        for (const [index, g] of selected.entries()) {
+          const section=element('section');
+          section.className='trial-cohort';
+          const header=element('div');
+          header.className='panel-head';
+          header.append(element('h3',g.channel+' · Build '+g.build+' · Detector '+g.detector),
+            evidenceButton('Review '+g.reports+' labeled '+(g.reports===1?'trial':'trials'),()=>reviewFieldCohort(g)));
+          const box=element('div');
+          box.id='trialMeasures'+index;
+          box.className='scroll';
+          section.append(header,box); host.append(section);
+          const n=k=>g.counts[k] || 0;
+          function measure(label,k) {
+            const known=n(k+'_matched')+n(k+'_mismatch');
+            return [label,known ? ratio(n(k+'_mismatch'),known) : 'No known results',n(k+'_unknown')];
+          }
+          const timed=['lt10','lt30','lt60','ge60'].reduce((v,k)=>v+n('field_exit_'+k),0);
+          const exitLabels = n('field_rule_exit_matched')+n('field_rule_exit_mismatch')+n('field_rule_exit_unknown');
+          table(box.id,['Observed issue','Issues / known results','Unknown or untimed'],[
+            measure('Arrival missed after marked entry','field_detector_entry'),
+            measure('Pass-by detected as arrival','field_detector_pass'),
+            measure('Silencing rule activated during pass-by','field_rule_pass'),
+            measure('Departure missed after marked exit','field_detector_exit'),
+            measure('Rule disagreed with marked exit','field_rule_exit'),
+            ['Rule released ≥60 s after marked exit',timed ? ratio(n('field_exit_ge60'),timed) : 'No timed releases',Math.max(0,exitLabels-timed)],
+          ]);
+        }
+      }
+      function openMissing(status) {
+        const {start,through}=evidenceScope();
+        browseEvidence(inboxBrowser,{kind:'missing',status,start,through},'Missing proposals received '+start+' to '+through,'inbox');
+      }
+      let inventoryReport=null, inventoryPage=0, inventoryRead=0;
+      function renderInventory() {
+        el('inventoryReview').hidden=!inventoryReport;
+        if (!inventoryReport) return;
+        const status=el('inventoryKind').value;
+        const query=el('inventoryQuery').value.trim().toLowerCase();
+        const matches=inventoryReport.rows.filter(r=>r.status===status && (!query || [r.name,r.source_id].join(' ').toLowerCase().includes(query)));
+        const visible=pageRows(matches,inventoryPage,'inventoryPager',p=>{inventoryPage=p;renderInventory();});
+        if (!visible.length) {
+          el('inventoryMatches').replaceChildren(element('p','No inventory records match these filters.'));
+          el('inventoryMatches').firstChild.className='empty';
+          return;
+        }
+        table('inventoryMatches',['Inventory building','Position','Comparison','Nearest catalogue matches'],visible.map(r=>{
+          const identity=element('div');
+          identity.className='evidence-identity';
+          const name=element('strong',r.name || r.source_id);
+          name.dir='auto';
+          identity.append(name,element('small',r.source_id));
+          const nearby=element('div');
+          for (const match of r.nearby) {
+            const line=element('div',[match.name,match.catalogue_id,Math.round(match.distance_m)+' m'].filter(Boolean).join(' · '));
+            line.dir='auto';nearby.append(line);
+          }
+          if (!r.nearby.length) nearby.textContent='None in comparison range';
+          return [identity, r.latitude===null?'Unavailable':r.latitude.toFixed(5)+', '+r.longitude.toFixed(5),
+            entry(r.reason || r.status),nearby];
+        }));
+      }
+      const inventorySelect=el('inventoryKind');
+      const inventoryLabels=Object.fromEntries([...inventorySelect.options].map(o=>[o.value,o.textContent]));
+      inventorySelect.onchange=el('inventoryQuery').oninput=()=>{inventoryPage=0;renderInventory();};
+      el('inventoryFile').onchange=async e=>{
+        const read=++inventoryRead;
+        inventoryReport=null; inventoryPage=0; renderInventory();
+        const file=e.target.files[0];
+        if (!file) return;
+        el('inventoryStatus').textContent='Reading local comparison…';
+        try {
+          const data=JSON.parse(await file.text());
+          if (read!==inventoryRead) return;
+          if (data.format!=='mosque-inventory-review-v1' || !/^[a-f0-9]{16}$/.test(data.catalogue_digest)
+            || typeof data.inventory?.source!=='string' || !/^[a-f0-9]{64}$/.test(data.inventory?.sha256)
+            || !Array.isArray(data.rows) || !data.totals) throw Error();
+          const validPoint=(r)=>(r.longitude===null && r.latitude===null) ||
+            (Number.isFinite(r.longitude) && Math.abs(r.longitude)<=180 && Number.isFinite(r.latitude) && Math.abs(r.latitude)<=90);
+          const totals=Object.fromEntries(Object.keys(inventoryLabels).map(k=>[k,0]));
+          for (const r of data.rows) {
+            if (!r || !Object.hasOwn(totals,r.status) || typeof r.name!=='string' || typeof r.source_id!=='string' || typeof r.reason!=='string'
+              || !validPoint(r) || !Array.isArray(r.nearby) || r.nearby.some(m=>!m || typeof m.catalogue_id!=='string'
+                || !Number.isFinite(m.distance_m) || m.distance_m<0)) throw Error();
+            totals[r.status]++;
+          }
+          if (Object.entries(totals).some(([s,n])=>data.totals[s]!==n)) throw Error();
+          inventoryReport=data;
+          for (const option of inventorySelect.options)
+            option.textContent=inventoryLabels[option.value]+' ('+totals[option.value]+')';
+          el('inventoryStatus').textContent=data.inventory.source+' · '+data.rows.length+' inventory records · Catalogue '+data.catalogue_digest;
+          el('inventoryStatus').title='Inventory SHA-256 '+data.inventory.sha256;
+          el('inventoryQuery').value='';
+          renderInventory();
+        } catch {
+          if (read===inventoryRead) el('inventoryStatus').textContent='Could not read this inventory comparison. Choose a JSON report from the comparison tool.';
+        }
+      };
+      function renderMissing(rows) {
+        if (!rows.length) {
+          el('missingEvidence').replaceChildren(element('p','No missing-building proposals received in this period.'));
+          el('missingEvidence').firstChild.className='empty';
+          return;
+        }
+        table('missingEvidence',['Review status','Proposals','Review'],rows.map(r=>[
+          statusNames[r.status] || r.status,r.reports,evidenceButton('View proposals',()=>openMissing(r.status)),
+        ]));
+      }
+      el('missingProposals').onclick=()=>openMissing('');
+      el('trialSampling').onchange=()=>{ if (evidenceData) renderTrials(evidenceData.trials); };
+      async function loadEvidence(force=false) {
+        if (!through || activeView!=='evidence') return;
+        const filters=evidenceScope(), q=new URLSearchParams(Object.entries(filters).filter(([,v])=>v));
+        const key=q.toString();
+        if (key===lastEvidenceScope && !force) return;
+        if (key!==lastEvidenceScope) {
+          boundaryPage=boundaryTrialPage=0; evidenceData=null;
+          el('boundaryTrials').replaceChildren(element('p','Loading labeled boundaries…'));
+          el('boundaryTrialPager').hidden=true;
+          el('fieldTrials').replaceChildren(element('p','Loading labeled trials…'));
+          el('missingEvidence').replaceChildren(element('p','Loading proposals…'));
+        }
+        lastEvidenceScope=key;
+        const seq=++evidenceRequest;
+        try {
+          const data=await api('/admin/evidence?'+q);
+          if (seq!==evidenceRequest || activeView!=='evidence') return;
+          evidenceData=data;
+          renderTrials(data.trials); renderMissing(data.missing); renderBoundaryTrials(data.boundaryTrials || []);
+          for (const g of data.trials)
+            if (![...selects.build.options].some(o=>o.value===String(g.build))) selects.build.add(new Option(g.build,g.build));
+        } catch (e) {
+          if (seq===evidenceRequest) {
+            lastEvidenceScope=''; evidenceData=null;
+            el('boundaryTrials').replaceChildren(element('p',e.message));
+            el('fieldTrials').replaceChildren(element('p',e.message));
+            el('missingEvidence').replaceChildren(element('p',e.message));
+          }
+        }
+      }
+      function render() {
+        if (!through) return;
+        const periodStart = dayOffset(through, 1 - Number(period.value));
+        const selected = all.filter((r) => r.day >= periodStart && r.day <= through && matches(r, ['channel', 'build']));
+        if (activeView === 'evidence') {
+          loadEvidence();
+          renderBoundaries(selected);
+        }
+        renderApp(selected);
+        const rows = selected.filter((r) => r.kind !== 'app' && r.kind !== 'boundary' && matches(r));
+        const summaries = rows.filter((r) => r.kind === 'summary');
+        const windows = summaries.filter((r) => r.prayer !== 'SHARED' && r.prayer !== 'APP');
+        const c = sum(summaries);
+        const recentFaults = faults.filter((r) => r.received >= Date.parse(periodStart));
+        const shown = recentFaults.filter((r) => matches(r));
+        const last = Math.max(lastReceipt(selected), lastReceipt(recentFaults.filter((r) => matches(r, ['channel', 'build']))));
+        el('status').textContent = activeView === 'evidence'
+          ? 'Review period '+periodStart+' to '+through
+          : last ? 'Last received ' + stamp(last) : 'No reports received for this selection.';
+        el('mosqueEmpty').hidden = rows.length + shown.length > 0;
+        el('mosqueMeasures').hidden = !el('mosqueEmpty').hidden;
+        const overdue = shown.filter((r) => r.reason === 'release_overdue');
+        const faultGroups = rows.filter((r) => r.kind === 'fault');
+        const overdueFaults = sum(faultGroups).release_overdue || 0;
+        el('alert').textContent = overdue.length
+          ? 'Overdue mosque rule · ' +
+            overdue[0].manufacturer +
+            ' ' +
+            overdue[0].device_model +
+            ' · ' +
+            stamp(overdue[0].received)
+          : overdueFaults ? 'Overdue mosque release reports in this selection · ' + overdueFaults : '';
+        el('alert').hidden = !overdue.length && !overdueFaults;
+        el('clearFilters').hidden = !Object.entries(selects).some(
+          ([k, s]) => s.value !== (k === 'channel' ? defaultChannel : ''),
+        );
+        const more = Object.entries(selects).filter(
+          ([k, s]) => !['channel', 'build', 'prayer'].includes(k) && s.value,
+        ).length;
+        el('moreFilters').querySelector('summary').textContent = more
+          ? 'Mosque filters (' + more + ')'
+          : 'Mosque filters';
+        const windowCount = windows.reduce((n, r) => n + r.reports, 0);
+        const partials = rows.filter((r) => r.kind === 'partial' && r.prayer !== 'SHARED')
+          .reduce((n, r) => n + r.reports, 0);
+        const cards = [
+          ['Prayer windows', windowCount, partials ? 'Completed reports · ' + partials + ' partial' : 'Completed reports'],
+          [
+            'Confirmed visits',
+            c.confirmed_window || 0,
+            'Windows with confirmed arrival',
+          ],
+          [
+            'Activation failures',
+            c.activation_failed || 0,
+            (c.activation_ok || 0) +
+              (c.activation_failed || 0) +
+              ' activation attempts',
+          ],
+          [
+            'Overdue releases',
+            c.release_overdue || 0,
+            'Past the release deadline',
+          ],
+        ];
+        el('cards').replaceChildren();
+        for (const [label, value, context] of cards) {
+          const card = element('div');
+          card.className = 'card';
+          card.append(
+            element('span', label),
+            element('strong', value.toLocaleString()),
+            element('small', context),
+          );
+          el('cards').append(card);
+        }
+        const cohortStart = dayOffset(through, -21);
+        const cohortEnd = dayOffset(through, -15);
+        const cohort = all.filter((r) => r.kind === 'setup' && r.day >= cohortStart && r.day <= cohortEnd
+          && matches(r, ['channel', 'build', 'manufacturer', 'device_model', 'android_api_level']));
+        const adoption = sum(cohort);
+        el('cohortDates').textContent = 'Selection dates ' + cohortStart + ' to ' + cohortEnd;
+        table('adoption', ['Observed outcome', 'Count'], adoption.setup_selected || adoption.setup_followup ? [
+          ['Selections', adoption.setup_selected || 0],
+          ['Follow-ups / selections', ratio(adoption.setup_followup || 0, adoption.setup_selected || 0)],
+          ['Ready within seven days / follow-ups', ratio(adoption.setup_completed7 || 0, adoption.setup_followup || 0)],
+          ['Still enabled in week two / follow-ups', ratio(adoption.setup_still_enabled || 0, adoption.setup_followup || 0)],
+        ] : []);
+        renderActivity(windows);
+        renderIssues(summaries, faultGroups, shown);
+        el('faultCount').textContent = '(' + shown.length + ' recent)';
+        table(
+          'faults',
+          [
+            'Received',
+            'Prayer',
+            'Build',
+            'Reason',
+            'Manufacturer',
+            'Model',
+            'API',
+            'Delivery age',
+          ],
+          shown.map((f) => [
+            stamp(f.received),
+            f.prayer,
+            f.build,
+            entry(f.reason),
+            f.manufacturer,
+            f.device_model,
+            f.android_api_level,
+            f.age,
+          ]),
+        );
+        const groups = new Map();
+        for (const r of summaries) {
+          const key = [r.build, r.channel, r.prayer].join(' · ');
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(r);
+        }
+        table(
+          'builds',
+          [
+            'Build · channel · prayer',
+            'Window reports',
+            'Missed / expected',
+            'Write errors / attempts',
+            'Release errors / attempts',
+            'Overdue',
+          ],
+          [...groups]
+            .sort((a, b) => b[1][0].build - a[1][0].build)
+            .map(([k, rs]) => {
+              const n = sum(rs);
+              return [
+                k,
+                rs[0].prayer === 'SHARED' || rs[0].prayer === 'APP' ? '—' : rs.reduce((v, x) => v + x.reports, 0),
+                ratio(
+                  n.missed_start || 0,
+                  (n.expected || 0) - (n.skipped_expected || 0),
+                ),
+                ratio(
+                  n.activation_failed || 0,
+                  (n.activation_failed || 0) + (n.activation_ok || 0),
+                ),
+                ratio(
+                  n.release_failed || 0,
+                  (n.release_ok || 0) + (n.release_failed || 0),
+                ),
+                n.release_overdue || 0,
+              ];
+            }),
+        );
+        const regressions = [];
+        const byPrayer = new Map();
+        for (const r of summaries) {
+          const k = r.channel + ' ' + r.prayer;
+          const builds = byPrayer.get(k) || new Map();
+          if (!builds.has(r.build)) builds.set(r.build, []);
+          builds.get(r.build).push(r);
+          byPrayer.set(k, builds);
+        }
+        function wilson(n, d, sign) {
+          const z = 1.96,
+            p = n / d;
+          return (
+            (p +
+              (z * z) / (2 * d) +
+              sign * z * Math.sqrt((p * (1 - p)) / d + (z * z) / (4 * d * d))) /
+            (1 + (z * z) / d)
+          );
+        }
+        for (const [k, bs] of byPrayer) {
+          const versions = [...bs.keys()].sort((a, b) => b - a);
+          if (versions.length < 2) continue;
+          const a = sum(bs.get(versions[0])),
+            b = sum(bs.get(versions[1]));
+          for (const [label, key, den] of [
+            [
+              'missed starts',
+              'missed_start',
+              (x) => (x.expected || 0) - (x.skipped_expected || 0),
+            ],
+            [
+              'activation failures',
+              'activation_failed',
+              (x) => (x.activation_ok || 0) + (x.activation_failed || 0),
+            ],
+            [
+              'release failures',
+              'release_failed',
+              (x) => (x.release_ok || 0) + (x.release_failed || 0),
+            ],
+          ]) {
+            const ac = a[key] || 0,
+              bc = b[key] || 0,
+              ad = den(a),
+              bd = den(b);
+            if (
+              ad >= 20 &&
+              bd >= 20 &&
+              ac <= ad &&
+              bc <= bd &&
+              wilson(ac, ad, -1) > wilson(bc, bd, 1)
+            )
+              regressions.push(
+                k +
+                  ' · ' +
+                  label +
+                  ' · build ' +
+                  versions[0] +
+                  ' ' +
+                  ratio(ac, ad) +
+                  ' vs ' +
+                  versions[1] +
+                  ' ' +
+                  ratio(bc, bd),
+              );
+          }
+        }
+        el('regressions').textContent = regressions.join(' • ');
+        el('regressions').hidden = !regressions.length;
+        const detail = sum(
+          rows.filter((r) => r.kind === 'summary' || r.kind === 'setup'),
+        );
+        table(
+          'counters',
+          ['Counter', 'Total'],
+          Object.entries(detail)
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(([k, v]) => [entry(k), v]),
+        );
+      }
+      async function load() {
+        if (loading) return;
+        loading = true;
+        try {
+          const requestedPeriod = period.value;
+          const reset = lastPeriod !== requestedPeriod;
+          const fetchDays = Math.max(Number(requestedPeriod), 22);
+          const batch = [];
+          let after = reset ? 0 : watermark,
+            until,
+            cutoff,
+            endDay,
+            newIntake,
+            feed;
+          do {
+            const q = new URLSearchParams({
+              days: fetchDays,
+              intakeDays: requestedPeriod,
+              since: after,
+            });
+            if (until !== undefined) q.set('until', until);
+            const d = await api('/admin/metrics?' + q);
+            if (until === undefined) {
+              feed = d.faults;
+              endDay = d.through || dayOffset(d.start, fetchDays - 1);
+              newIntake = d.intake || null;
+            }
+            until = d.until;
+            cutoff = d.start;
+            batch.push(...d.totals);
+            after = d.next;
+          } while (after !== null);
+          if (period.value !== requestedPeriod) return;
+          const feedChanged =
+            feed.length !== faults.length ||
+            feed.some((r, i) => r.id !== faults[i]?.id);
+          if (
+            !reset &&
+            !batch.length &&
+            !feedChanged &&
+            lastCutoff === cutoff &&
+            through === endDay &&
+            JSON.stringify(intake) === JSON.stringify(newIntake) &&
+            activeView &&
+            !el('app').hidden
+          ) {
+            watermark = until;
+            return;
+          }
+          if (reset) groupCache.clear();
+          for (const r of batch) groupCache.set(r.key, r);
+          for (const [key, r] of groupCache)
+            if (r.day < cutoff) groupCache.delete(key);
+          all = [...groupCache.values()];
+          faults = feed;
+          watermark = until;
+          lastPeriod = requestedPeriod;
+          lastCutoff = cutoff;
+          through = endDay;
+          intake = newIntake;
+          for (const f of faults) {
+            if (
+              f.reason === 'release_overdue' &&
+              !seen.has(f.id) &&
+              'Notification' in window &&
+              Notification.permission === 'granted'
+            )
+              new Notification('Overdue mosque silence', {
+                body: f.prayer + ' · ' + f.manufacturer + ' ' + f.device_model,
+                tag: f.id,
+              });
+            seen.add(f.id);
+          }
+          for (const [k, s] of Object.entries(selects)) {
+            const v = s.value;
+            const values = new Map();
+            if (k === 'channel')
+              for (const ch of ['production', 'beta', 'dev']) values.set(ch, ch);
+            for (const r of [...all, ...faults])
+              if (r[k] != null) values.set(String(r[k]).toLowerCase(), String(r[k]));
+            if (v) values.set(v.toLowerCase(), v);
+            s.replaceChildren(new Option('All', ''));
+            for (const x of [...values.values()].sort())
+              s.add(new Option(x, x));
+            if (v && [...s.options].some((o) => o.value === v)) s.value = v;
+          }
+          render();
+          el('app').hidden = false;
+          el('navigation').hidden = false;
+          el('notify').hidden = false;
+          el('fixture').hidden = !synthetic;
+          if (!activeView) routeLocation();
+          el('login').hidden = true;
+        } catch (e) {
+          el('status').textContent = e.message;
+        } finally {
+          loading = false;
+        }
+      }
+      el('login').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await api('/admin/login', {
+            method: 'POST',
+            body: JSON.stringify({ key: el('key').value }),
+          });
+          el('key').value = '';
+          await load();
+        } catch (err) {
+          el('status').textContent = err.message;
+        }
+      };
+      el('notify').onclick = async () => {
+        try {
+          if (!('serviceWorker' in navigator) || !('PushManager' in window))
+            throw Error(
+              'This browser supports alerts while the dashboard is open.',
+            );
+          const permission = await Notification.requestPermission();
+          if (permission !== 'granted')
+            throw Error('Desktop alerts were not enabled.');
+          await navigator.serviceWorker.register('/alerts-sw.js');
+          const registration = await navigator.serviceWorker.ready;
+          const cfg = await api('/admin/alerts');
+          if (!cfg.publicKey)
+            throw Error('Push is unavailable for this deployment.');
+          const bytes = Uint8Array.from(
+            atob(cfg.publicKey.replaceAll('-', '+').replaceAll('_', '/')),
+            (c) => c.charCodeAt(0),
+          );
+          const sub =
+            (await registration.pushManager.getSubscription()) ||
+            (await registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: bytes,
+            }));
+          await api('/admin/alerts', {
+            method: 'POST',
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          });
+          el('status').textContent =
+            'Desktop alerts enabled, including when the dashboard is closed.';
+        } catch (err) {
+          el('status').textContent = err.message;
+        }
+      };
+      const sections = {
+        overview: ['rollout', 'metricsTab', 'Rollout overview'],
+        evidence: ['evidencePanel','evidenceTab','Mosque evidence'],
+        walks: ['walkPanel', 'walkTab', 'Walk maps'],
+        inbox: ['review', 'queueTab', 'Review inbox'],
+        questions: ['questionPanel', 'questionsTab', 'Questions'],
+      };
+      const statusNames = {
+        received: 'Needs review',
+        held: 'Awaiting reply',
+        accepted: 'Accepted',
+        published: 'Published',
+        declined: 'Declined',
+        duplicate: 'Duplicate',
+        closed: 'Closed',
+      };
+      const walkOutcomes = {
+        error: 'Failed action',
+        released: 'Release recorded',
+        activated: 'Activation only',
+        observed: 'Observation only',
+      };
+      const kindNames = {
+        feedback: 'Feedback',
+        missing: 'Missing mosque',
+        boundary: 'Boundary correction',
+        privacy: 'Privacy question',
+      };
+      const walkSelections = {
+        reference: 'Reference',
+        incident: 'Reported incident',
+        comparison: 'Follow-up comparison',
+        field_sample: 'Random field sample',
+      };
+      const walkSectors = {
+        n: 'North', ne: 'Northeast', e: 'East', se: 'Southeast',
+        s: 'South', sw: 'Southwest', w: 'West', nw: 'Northwest', unknown: 'Unknown',
+      };
+      function walkDirections(walk) {
+        return [
+          walkSectors[walk.entry_sector] && 'Entry ' + walkSectors[walk.entry_sector].toLowerCase(),
+          walkSectors[walk.exit_sector] && 'Exit ' + walkSectors[walk.exit_sector].toLowerCase(),
+        ].filter(Boolean);
+      }
+      function makeBrowser(kind) {
+        const walks = kind === 'walks',
+          host = el(walks ? 'walkBrowser' : 'inboxBrowser');
+        const panel = element('div');
+        panel.className = 'panel';
+        host.append(panel);
+        const controls = element('div');
+        controls.className = 'browse-controls';
+        panel.append(controls);
+        const inputs = {},
+          history = [null];
+        let next = null,
+          request = 0,
+          debounce,
+          loaded = false,
+          extra = {};
+        const search = element('input');
+        search.type = 'search';
+        search.maxLength = 100;
+        search.placeholder = walks
+          ? 'Model, build, date or walk ID'
+          : 'Subject, mosque or submission ID';
+        function control(name, title, node, container = controls) {
+          const l = element('label', title);
+          l.append(node);
+          container.append(l);
+          inputs[name] = node;
+        }
+        function filter(name, title, choices, container = controls) {
+          const select = element('select');
+          select.add(new Option('All', ''));
+          for (const [value, label] of Object.entries(choices))
+            select.add(new Option(label, value));
+          control(name, title, select, container);
+          select.onchange = () => refresh();
+        }
+        control('q', walks ? 'Find walks' : 'Find submissions', search);
+        search.oninput = () => {
+          clearTimeout(debounce);
+          debounce = setTimeout(refresh, 220);
+        };
+        if (walks) {
+          filter(
+            'prayer',
+            'Prayer',
+            Object.fromEntries(
+              Object.entries(prayerNames).filter(([k]) => k !== 'APP'),
+            ),
+          );
+          filter('outcome', 'Walk outcome', walkOutcomes);
+          filter('selection', 'Selection', walkSelections);
+          filter('channel', 'Channel', {
+            dev: 'Development',
+            beta: 'Beta',
+            production: 'Production',
+          });
+          const details = element('details');
+          details.append(element('summary', 'Boundary filters'));
+          const boundaryControls = element('div');
+          boundaryControls.className = 'browse-controls';
+          details.append(boundaryControls);
+          panel.append(details);
+          for (const [name, title, max] of [
+            ['catalogue_id', 'Public mosque ID', 100],
+            ['boundary_revision', 'Boundary revision', 16],
+            ['detector', 'Detector version', 16],
+          ]) {
+            const input = element('input');
+            input.type = 'search';
+            input.maxLength = max;
+            control(name, title, input, boundaryControls);
+            input.oninput = () => {
+              clearTimeout(debounce);
+              debounce = setTimeout(refresh, 220);
+            };
+          }
+          filter('entry_sector', 'Entry sector', walkSectors, boundaryControls);
+          filter('exit_sector', 'Exit sector', walkSectors, boundaryControls);
+        } else {
+          filter('status', 'Review status', statusNames);
+          filter('kind', 'Submission type', kindNames);
+          inputs.status.value = 'received';
+        }
+        const refreshButton = element('button', 'Refresh');
+        refreshButton.onclick = () => refresh();
+        controls.append(refreshButton);
+        const scopeNote = element('div');
+        scopeNote.className = 'scope-note';
+        scopeNote.hidden = true;
+        panel.append(scopeNote);
+        const noteExtraFilters = () => Object.entries(extra).map(
+          ([key, value]) => entry(key) + ' ' + value,
+        ).join(' · ');
+        panel.addEventListener('input', (e) => {
+          if (!Object.values(inputs).includes(e.target) || scopeNote.hidden) return;
+          const note = noteExtraFilters();
+          scopeNote.firstChild.textContent = note;
+          scopeNote.hidden = !note;
+        });
+        const list = element('div');
+        list.id = walks ? 'walkList' : 'inboxList';
+        list.className = 'results';
+        panel.append(list);
+        const pager = element('div');
+        pager.className = 'pager';
+        const count = element('span');
+        count.setAttribute('role', 'status');
+        const actions = element('div');
+        actions.className = 'actions';
+        const prev = element('button', 'Previous'),
+          more = element('button', 'Next');
+        actions.append(prev, more);
+        pager.append(count, actions);
+        panel.append(pager);
+        prev.disabled = more.disabled = true;
+        const refresh = () => {
+          history.splice(1);
+          return read();
+        };
+        prev.onclick = () => {
+          if (history.length > 1) {
+            history.pop();
+            read();
+          }
+        };
+        more.onclick = () => {
+          if (next) {
+            history.push(next);
+            read();
+          }
+        };
+        function line(primary, secondary) {
+          const x = element('span');
+          x.append(element('strong', primary), element('small', secondary));
+          return x;
+        }
+        function setFilters(filters, note = '') {
+          request++;
+          clearTimeout(debounce);
+          history.splice(1);
+          loaded = false;
+          extra = {};
+          for (const [key, node] of Object.entries(inputs)) node.value = filters[key] ?? '';
+          for (const [key, value] of Object.entries(filters)) {
+            if (!inputs[key] && value != null && value !== '') extra[key] = String(value);
+          }
+          scopeNote.replaceChildren();
+          scopeNote.hidden = !note && !Object.keys(extra).length;
+          if (!scopeNote.hidden) {
+            scopeNote.append(element('span', note || noteExtraFilters()));
+            const clear = element('button', 'Clear context');
+            clear.className = 'quiet';
+            clear.onclick = () => { setFilters({}); refresh(); };
+            scopeNote.append(clear);
+          }
+          if (walks) panel.querySelector('details').open =
+            !!(filters.catalogue_id || filters.entry_sector || filters.exit_sector || filters.boundary_revision || filters.detector);
+        }
+        async function read() {
+          clearTimeout(debounce);
+          const run = ++request;
+          loaded = false;
+          prev.disabled = more.disabled = true;
+          const q = new URLSearchParams({ limit: pageSize, ...extra });
+          for (const [k, node] of Object.entries(inputs))
+            if (node.value.trim()) q.set(k, node.value.trim());
+          if (history.at(-1)) q.set('before', history.at(-1));
+          panel.setAttribute('aria-busy', 'true');
+          try {
+            const d = await api(
+              (walks ? '/admin/walks?' : '/admin/inbox?') + q,
+            );
+            if (run !== request) return;
+            next = d.next;
+            loaded = true;
+            list.replaceChildren();
+            for (const row of d.items) {
+              const button = element('button');
+              button.className = 'result';
+              const chip = element(
+                'span',
+                walks ? walkOutcomes[row.outcome] : statusNames[row.status],
+              );
+              chip.className = 'chip';
+              if (
+                ['released', 'published', 'accepted'].includes(
+                  row.outcome || row.status,
+                )
+              )
+                chip.classList.add('good');
+              if (
+                ['error', 'received', 'held'].includes(
+                  row.outcome || row.status,
+                )
+              )
+                chip.classList.add('warn');
+              if (walks)
+                button.append(
+                  line(
+                    [walkSelections[row.selection], formatPrayer(row.prayer)].filter(Boolean).join(' · '),
+                    [row.day, row.points + ' samples', ...walkDirections(row)].join(' · '),
+                  ),
+                  line(row.catalogue_id || row.model,
+                    [row.catalogue_id && row.model, 'Build ' + row.build, row.channel].filter(Boolean).join(' · ')),
+                  chip,
+                );
+              else
+                button.append(
+                  line(
+                    kindNames[row.kind] || row.kind,
+                    row.subject ? entry(row.subject) : row.id.slice(0, 8),
+                  ),
+                  line(
+                    new Date(row.created).toLocaleDateString(),
+                    new Date(row.created).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }),
+                  ),
+                  chip,
+                );
+              const arrow = element('span', '→');
+              arrow.className = 'arrow';
+              arrow.setAttribute('aria-hidden', 'true');
+              button.append(arrow);
+              button.onclick = () =>
+                navigate((walks ? 'walk/' : 'ticket/') + row.id);
+              list.append(button);
+            }
+            if (!d.items.length) {
+              const empty = element(
+                'p',
+                walks
+                  ? 'No shared walks match these filters.'
+                  : 'No submissions match these filters.',
+              );
+              empty.className = 'empty';
+              list.append(empty);
+            }
+            const start = (history.length - 1) * pageSize;
+            count.textContent = d.items.length
+              ? start +
+                1 +
+                '–' +
+                (start + d.items.length) +
+                ' of ' +
+                d.total.toLocaleString() +
+                (walks ? ' shared walks' : ' submissions')
+              : '0 results';
+          } catch (e) {
+            if (run === request) {
+              list.replaceChildren(element('p', e.message));
+              count.textContent = '';
+              next = null;
+            }
+          } finally {
+            if (run === request) {
+              panel.removeAttribute('aria-busy');
+              prev.disabled = history.length === 1;
+              more.disabled = !next;
+            }
+          }
+        }
+        return {
+          refresh,
+          setFilters,
+          show() {
+            if (!loaded) return read();
+          },
+          applyScope(record) {
+            setFilters({
+              prayer: record.prayer, channel: record.channel, model: record.device_model,
+              build: record.build, day: selects.day.value,
+            }, [record.device_model, 'Build ' + record.build, selects.day.value].filter(Boolean).join(' · '));
+          },
+        };
+      }
+      const walkBrowser = makeBrowser('walks'),
+        inboxBrowser = makeBrowser('inbox');
+      let viewRequest = 0;
+      function navigate(hash) {
+        if (location.hash === '#' + hash) routeLocation();
+        else location.hash = hash;
+      }
+      function routeLocation() {
+        if (el('app').hidden) return;
+        const path = location.hash.slice(1);
+        const match = /^(walk|ticket)\/([a-f0-9-]{36})$/i.exec(path);
+        const view = match
+          ? match[1] === 'walk'
+            ? 'walks'
+            : 'inbox'
+          : Object.hasOwn(sections, path)
+            ? path
+            : 'overview';
+        const run = ++viewRequest;
+        activeView = view;
+        el('reportScope').hidden = !['overview', 'evidence'].includes(view);
+        for (const [key, [panel, button, title]] of Object.entries(sections)) {
+          el(panel).hidden = key !== view;
+          if (view === key) {
+            el(button).setAttribute('aria-current', 'page');
+            el('pageTitle').textContent = title;
+          } else el(button).removeAttribute('aria-current');
+        }
+        el('walkDetail').hidden = true;
+        el('ticketDetail').hidden = true;
+        el('walkBrowser').hidden = !!match;
+        el('inboxBrowser').hidden = !!match;
+        if (match) {
+          const walks = view === 'walks',
+            container = el(walks ? 'walkDetail' : 'ticketDetail');
+          container.hidden = false;
+          if (walks) {
+            el('walkTitle').textContent = 'Loading walk…';
+            el('walkContext').hidden = el('walkCompare').hidden = true;
+            el('saveWalk').hidden = true;
+            el('saveWalk').onclick = null;
+            for (const id of [
+              'walkMap',
+              'walkLegend',
+              'walkSample',
+              'walkPosition',
+              'walkZoom',
+              'walkEvents',
+            ])
+              el(id).hidden = true;
+          } else
+            el('tickets').replaceChildren(element('p', 'Loading submission…'));
+          api((walks ? '/admin/walks/' : '/admin/inbox/') + match[2])
+            .then((record) => {
+              if (run !== viewRequest) return;
+              if (walks) {
+                for (const id of [
+                  'walkMap',
+                  'walkLegend',
+                  'walkSample',
+                  'walkPosition',
+                  'walkZoom',
+                  'walkEvents',
+                ])
+                  el(id).hidden = false;
+                showWalk(record);
+                el('walkTitle').focus({ preventScroll: true });
+              } else {
+                tickets = [record];
+                displayTickets();
+              }
+            })
+            .catch((e) => {
+              if (run !== viewRequest) return;
+              const msg = e.message.includes('404')
+                ? 'This record expired or was withdrawn.'
+                : e.message;
+              if (walks) el('walkTitle').textContent = msg;
+              else el('tickets').replaceChildren(element('p', msg));
+            });
+        } else if (view === 'walks') walkBrowser.show();
+        else if (view === 'inbox') inboxBrowser.show();
+        else if (view === 'questions') getCampaigns();
+        else if (view === 'evidence') {
+          lastEvidenceScope = '';
+          render();
+        }
+        else if (lastPeriod && !loading) load();
+      }
+      for (const [key, [, id]] of Object.entries(sections))
+        el(id).onclick = () => navigate(key);
+      el('backToWalks').onclick = () => navigate('walks');
+      el('backToInbox').onclick = () => navigate('inbox');
+      window.addEventListener('hashchange', routeLocation);
+      function showWalk(walk) {
+        el('walkDetail').hidden = false;
+        el('walkTitle').textContent =
+          formatPrayer(walk.prayer) +
+          ' · ' +
+          walk.device_model +
+          ' · ' +
+          walk.day;
+        const context = el('walkContext');
+        context.textContent = [
+          walkSelections[walk.selection], walk.catalogue_id,
+          walk.boundary_revision && 'Boundary ' + walk.boundary_revision,
+          walk.detector && 'Detector ' + walk.detector, ...walkDirections(walk),
+        ].filter(Boolean).join(' · ');
+        context.hidden = !context.textContent;
+        const comparisons = el('walkCompare');
+        comparisons.replaceChildren();
+        if (walk.catalogue_id && walk.boundary_revision && walk.detector) {
+          for (const [key, transition] of [['entry_sector', 'entries'], ['exit_sector', 'exits']]) {
+            const sector = walk[key];
+            if (!walkSectors[sector] || sector === 'unknown') continue;
+            const label = walkSectors[sector].toLowerCase() + ' ' + transition;
+            const button = element('button', 'Compare ' + label);
+            button.onclick = () => {
+              walkBrowser.setFilters({
+                catalogue_id: walk.catalogue_id, boundary_revision: walk.boundary_revision,
+                detector: walk.detector, channel: walk.channel, [key]: sector,
+              }, walk.catalogue_id + ' · ' + label + ' · same boundary and detector');
+              navigate('walks');
+            };
+            comparisons.append(button);
+          }
+        }
+        comparisons.hidden = !comparisons.children.length;
+        const save = el('saveWalk');
+        save.hidden = false;
+        save.onclick = () => {
+          // The authenticated walk detail contains only the submitted fields. Keep this export
+          // independent of receipt credentials and any future reviewer metadata.
+          const fields = {};
+          for (const key of ['prayer', 'started', 'day', 'channel', 'device_model', 'build',
+            'android_api_level', 'points', 'events', 'boundaries', 'selection', 'detector',
+            'catalogue_id', 'boundary_revision', 'entry_sector', 'exit_sector']) {
+            if (Object.hasOwn(walk, key)) fields[key] = walk[key];
+          }
+          const url = URL.createObjectURL(new Blob([JSON.stringify(fields)], { type: 'application/json' }));
+          const link = element('a');
+          link.href = url;
+          link.download = 'mosque-walk-' + walk.day + '.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+        const points = walk.points.slice().sort((a, b) => a[0] - b[0]);
+        const cv = el('walkMap'),
+          ctx = cv.getContext('2d'),
+          slider = el('walkSample'),
+          zoom = el('walkZoom');
+        const rings = walk.boundaries.flatMap(outlines);
+        const origin = points[0],
+          lonScale = Math.cos((origin[2] * Math.PI) / 180) * 111320;
+        const project = ([lon, lat]) => [
+          (lon - origin[1]) * lonScale,
+          (lat - origin[2]) * 111320,
+        ];
+        const positions = points.map((p) => project(p.slice(1, 3))),
+          edges = rings.map((r) => r.map(project));
+        const all = positions.concat(edges.flat());
+        const xs = all.map((p) => p[0]),
+          ys = all.map((p) => p[1]);
+        const xmin = Math.min(...xs),
+          xmax = Math.max(...xs),
+          ymin = Math.min(...ys),
+          ymax = Math.max(...ys);
+        const clock = (t) => new Date(walk.started + t).toLocaleTimeString();
+        const gaps = walk.events
+          .filter((e) => e[1] === 'route_gap')
+          .map((e) => e[0]);
+        const hasRoute = points.some((p) => p[4] === 'route');
+        el('walkLegend').replaceChildren();
+        for (const [label, color] of [
+          ['Mosque outlines (' + walk.boundaries.length + ')', '#14715a'],
+          ['Route', '#2175ad'],
+          ['Detector fix', '#71549b'],
+          ['Rejected fix', '#bf3e32'],
+        ]) {
+          const key = element('span', label);
+          key.className = 'key';
+          key.style.setProperty('--swatch', color);
+          el('walkLegend').append(key);
+        }
+        el('walkLegend').append(
+          element(
+            'small',
+            'Times in ' + Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ),
+        );
+        slider.max = points.length - 1;
+        slider.value = 0;
+        zoom.checked = false;
+        function drawWalk() {
+          const i = Number(slider.value),
+            point = points[i],
+            pos = positions[i];
+          const scale = zoom.checked
+            ? Math.min(cv.width, cv.height) / 120
+            : Math.min(
+                (cv.width - 36) / Math.max(12, xmax - xmin),
+                (cv.height - 36) / Math.max(12, ymax - ymin),
+              );
+          const cx = zoom.checked ? pos[0] : (xmin + xmax) / 2,
+            cy = zoom.checked ? pos[1] : (ymin + ymax) / 2;
+          const screen = (p) => [
+            cv.width / 2 + (p[0] - cx) * scale,
+            cv.height / 2 - (p[1] - cy) * scale,
+          ];
+          ctx.fillStyle = '#f6f5ef';
+          ctx.fillRect(0, 0, cv.width, cv.height);
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#14715a';
+          for (const ring of edges) {
+            ctx.beginPath();
+            ring.forEach((p, j) =>
+              j ? ctx.lineTo(...screen(p)) : ctx.moveTo(...screen(p)),
+            );
+            ctx.stroke();
+          }
+          let last;
+          ctx.beginPath();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#2175ad';
+          points.forEach((p, j) => {
+            if (hasRoute ? p[4] !== 'route' : p[4] === 'rejected') return;
+            const xy = screen(positions[j]);
+            if (
+              last == null ||
+              p[0] - last > 120000 ||
+              gaps.some((t) => t > last && t <= p[0])
+            )
+              ctx.moveTo(...xy);
+            else ctx.lineTo(...xy);
+            last = p[0];
+          });
+          ctx.stroke();
+          points.forEach((p, j) => {
+            const xy = screen(positions[j]);
+            ctx.fillStyle =
+              p[4] === 'route'
+                ? '#2175ad'
+                : p[4] === 'rejected'
+                  ? '#bf3e32'
+                  : '#71549b';
+            ctx.fillRect(xy[0] - 1.5, xy[1] - 1.5, 3, 3);
+          });
+          ctx.beginPath();
+          ctx.arc(...screen(pos), 6, 0, 2 * Math.PI);
+          ctx.strokeStyle = '#111';
+          ctx.stroke();
+          el('walkPosition').textContent =
+            clock(point[0]) +
+            ' · ' +
+            point[4] +
+            (point[3] === null ? '' : ' · accuracy ' + point[3] + ' m');
+        }
+        slider.oninput = zoom.onchange = drawWalk;
+        drawWalk();
+        const host = el('walkEvents');
+        host.replaceChildren();
+        for (const [t, kind] of walk.events.filter(
+          (e) => e[1] !== 'route_gap',
+        )) {
+          const button = element('button', clock(t) + ' · ' + entry(kind));
+          const nearest = points.reduce(
+            (best, p, i) =>
+              Math.abs(p[0] - t) < Math.abs(points[best][0] - t) ? i : best,
+            0,
+          );
+          button.disabled = Math.abs(points[nearest][0] - t) > 15000;
+          button.onclick = () => {
+            slider.value = nearest;
+            drawWalk();
+          };
+          host.append(button);
+        }
+      }
+      function outlines(g) {
+        if (!g) return [];
+        if (g.type === 'Point') return [[g.coordinates]];
+        if (g.type === 'Polygon') return g.coordinates;
+        return g.coordinates.flat();
+      }
+      function draw(g, old) {
+        const cv = element('canvas');
+        cv.width = 680;
+        cv.height = 290;
+        const ctx = cv.getContext('2d'),
+          lines = [...outlines(g), ...outlines(old)],
+          points = lines.flat(),
+          xs = points.map((p) => p[0]),
+          ys = points.map((p) => p[1]);
+        const x = Math.min(...xs),
+          y = Math.min(...ys),
+          scale = Math.min(
+            640 / Math.max(0.0001, Math.max(...xs) - x),
+            250 / Math.max(0.0001, Math.max(...ys) - y),
+          );
+        for (const [geom, col] of [
+          [old, '#8c6b50'],
+          [g, '#087664'],
+        ])
+          for (const line of outlines(geom)) {
+            ctx.strokeStyle = col;
+            ctx.fillStyle = col;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            line.forEach(([lon, lat], i) => {
+              const px = 20 + (lon - x) * scale,
+                py = 270 - (lat - y) * scale;
+              if (line.length === 1) {
+                ctx.arc(px, py, 5, 0, 2 * Math.PI);
+                ctx.fill();
+              } else if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+          }
+        return cv;
+      }
+      function displayTickets() {
+        el('tickets').replaceChildren();
+        for (const t of tickets) {
+          const a = element('article'),
+            f = t.payload || {};
+          a.append(
+            element('h3', entry(t.kind) + ' · ' + t.status),
+            element('small', stamp(t.created) + ' · ' + t.id),
+          );
+          if (f.geometry) {
+            a.append(
+              element(
+                'p',
+                [f.public_name, f.catalogue_id, f.reason, f.shape]
+                  .filter(Boolean)
+                  .join(' · '),
+              ),
+            );
+            const prior = catalogue.find((x) => x.id === f.catalogue_id);
+            a.append(draw(f.geometry, prior?.geometry));
+            if (f.base && catalogueDigest && f.base !== catalogueDigest)
+              a.append(
+                element(
+                  'p',
+                  'The catalogue has changed since this edit. Review against the loaded version.',
+                ),
+              );
+            const pt = outlines(f.geometry)[0][0],
+              near = catalogue
+                .map((x) => {
+                  const p = x.properties?.coordinate;
+                  if (!p) return null;
+                  const dx = (p[0] - pt[0]) * Math.cos((pt[1] * Math.PI) / 180),
+                    dy = p[1] - pt[1];
+                  return { f: x, metres: Math.hypot(dx, dy) * 111000 };
+                })
+                .filter((x) => x && x.metres < 220)
+                .sort((a, b) => a.metres - b.metres)
+                .slice(0, 4);
+            if (t.kind==='missing' && inventoryReport) {
+              const radius=220, neighbours=inventoryReport.rows.filter(r=>r.latitude!==null)
+                .map(r=>({r,metres:111000*Math.hypot((r.longitude-pt[0])*Math.cos(pt[1]*Math.PI/180),r.latitude-pt[1])}))
+                .filter(hit=>hit.metres<radius).sort((a,b)=>a.metres-b.metres).slice(0,4);
+              const note=element('p',neighbours.length?'Nearby independent inventory records · '+neighbours.map(({r,metres})=>
+                [r.name,r.source_id,Math.round(metres)+' m'].filter(Boolean).join(' · ')).join(' / ')
+                :'No located inventory record within '+radius+' m in the loaded comparison.');
+              note.dir='auto';
+              a.append(note);
+            }
+            if (near.length)
+              a.append(
+                element(
+                  'p',
+                  'Nearby catalogue records · ' +
+                    near
+                      .map((x) =>
+                        [
+                          x.f.id,
+                          x.f.properties.nameAr || x.f.properties.name,
+                          Math.round(x.metres) + ' m',
+                        ]
+                          .filter(Boolean)
+                          .join(' '),
+                      )
+                      .join(' / '),
+                ),
+              );
+            const dl = element('button', 'Export suggestion');
+            dl.onclick = () => {
+              const url = URL.createObjectURL(
+                new Blob(
+                  [
+                    JSON.stringify(
+                      {
+                        type: 'Feature',
+                        geometry: f.geometry,
+                        properties: {
+                          submission: t.id,
+                          base: f.base,
+                          catalogue_id: f.catalogue_id,
+                          reason: f.reason,
+                          shape: f.shape,
+                        },
+                      },
+                      null,
+                      2,
+                    ),
+                  ],
+                  { type: 'application/geo+json' },
+                ),
+              );
+              const link = element('a');
+              link.href = url;
+              link.download = t.id + '.geojson';
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            };
+            a.append(dl);
+          } else {
+            const details = element('dl');
+            for (const [key, value] of Object.entries(f)) {
+              if (key === 'technical') continue;
+              details.append(
+                element('dt', entry(key)),
+                element(
+                  'dd',
+                  typeof value === 'string' ? entry(value) : String(value),
+                ),
+              );
+            }
+            a.append(details);
+            if (f.question === 'field_v2' && f.technical) {
+              const stageNames = {entry:'Entered',exit:'Left',pass:'Passed nearby'};
+              const delayNames = {lt10:'Under 10 s',lt30:'10–29 s',lt60:'30–59 s',ge60:'60 s or more'};
+              const counts = f.technical;
+              function pairedResult(prefix) {
+                if (counts[prefix+'_matched']) return 'Matched label';
+                if (counts[prefix+'_mismatch']) return 'Disagreed with label';
+                return 'Unknown';
+              }
+              const stages = Object.keys(stageNames).filter(stage => counts['field_'+stage]);
+              const marks = element('div');
+              marks.className = 'scroll';
+              table(marks,['Volunteer mark','Detector','Silencing rule','Rule delay'],stages.map(stage => {
+                const band=Object.keys(delayNames).find(key=>counts['field_'+stage+'_'+key]);
+                return [stageNames[stage],pairedResult('field_detector_'+stage),pairedResult('field_rule_'+stage),
+                  stage==='pass'?'—':delayNames[band] || 'Unknown'];
+              }));
+              a.append(marks);
+              if (f.boundary_basis === 'nearby_candidate')
+                a.append(element('p','The marked position was near this public boundary. Review the building identity before attributing the result.'));
+            }
+            if (f.technical) {
+              const extra = element('details');
+              extra.append(
+                element('summary', 'Technical counters'),
+                element('pre', JSON.stringify(f.technical, null, 2)),
+              );
+              a.append(extra);
+            }
+          }
+          if (t.clarification)
+            a.append(
+              element('p', 'Contributor clarification · ' + t.clarification),
+            );
+          if (t.reason)
+            a.append(element('p', t.reason + ' ' + (t.version || '')));
+          const decision = element('select');
+          for (const s of [
+            'held',
+            'duplicate',
+            'declined',
+            'accepted',
+            'published',
+            'closed',
+          ])
+            if (s !== 'published' || t.status === 'accepted')
+              decision.add(new Option(statusNames[s] || s, s));
+          const note = element('textarea');
+          note.placeholder = 'Decision or clarification for the contributor';
+          const version = element('input');
+          version.placeholder = 'Published app version';
+          version.hidden = true;
+          decision.setAttribute('aria-label', 'Review decision');
+          note.setAttribute('aria-label', 'Message for contributor');
+          version.setAttribute('aria-label', 'Published app version');
+          decision.onchange = () =>
+            (version.hidden = decision.value !== 'published');
+          const save = element('button', 'Save review');
+          save.className = 'primary';
+          const feedback = element('p');
+          feedback.setAttribute('role', 'status');
+          save.onclick = async () => {
+            if (!note.value.trim()) {
+              feedback.textContent = 'Add a message for the contributor.';
+              note.focus();
+              return;
+            }
+            if (decision.value === 'published' && !version.value.trim()) {
+              feedback.textContent = 'Enter the published app version.';
+              version.focus();
+              return;
+            }
+            save.disabled = true;
+            try {
+              await api('/admin/tickets/' + t.id, {
+                method: 'POST',
+                body: JSON.stringify({
+                  status: decision.value,
+                  reason: note.value,
+                  version: version.value,
+                }),
+              });
+              await inboxBrowser.refresh();
+              navigate('inbox');
+            } catch (e) {
+              feedback.textContent = e.message;
+            } finally {
+              save.disabled = false;
+            }
+          };
+          const editor = element('div');
+          editor.className = 'review-fields';
+          const decisionLabel = element('label', 'Review decision');
+          decisionLabel.append(decision);
+          const noteLabel = element('label', 'Message for contributor');
+          noteLabel.append(note);
+          editor.append(decisionLabel, noteLabel, version, save, feedback);
+          a.append(editor);
+          el('tickets').append(a);
+        }
+        if (!tickets.length)
+          el('tickets').append(element('span', 'No submissions.'));
+      }
+      el('catalog').onchange = el('coverageFile').onchange = async (e) => {
+        try {
+          if (!e.target.files[0]) return;
+          const bytes = await e.target.files[0].arrayBuffer();
+          const parsed = JSON.parse(new TextDecoder().decode(bytes));
+          if(parsed.type!=='FeatureCollection' || !Array.isArray(parsed.features)) throw Error();
+          catalogueDigest = [
+            ...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+          ]
+            .slice(0, 8)
+            .map((x) => x.toString(16).padStart(2, '0'))
+            .join('');
+          catalogue = parsed.features;
+          displayTickets();
+          if (activeView==='evidence') render();
+        } catch {
+          catalogue=[]; catalogueDigest='';
+          el('coverageStatus').textContent=el('status').textContent = 'Could not read the catalogue.';
+        }
+      };
+
+      async function getCampaigns() {
+        try {
+          const d = await api('/admin/questions');
+          el('campaigns').replaceChildren();
+          if (!d.items.length) {
+            const empty = element('p', 'No questions published yet.');
+            empty.className = 'panel empty';
+            el('campaigns').append(empty);
+          }
+          for (const row of d.items) {
+            const a = element('article');
+            a.append(
+              element('h3', row.config.title),
+              element(
+                'p',
+                row.answered +
+                  ' / ' +
+                  row.target +
+                  ' responses · ends ' +
+                  stamp(row.expires),
+              ),
+            );
+            for (const option of row.answers || [])
+              a.append(
+                element(
+                  'p',
+                  row.config.options[option.choice] + ' · ' + option.n,
+                ),
+              );
+            if (
+              row.active &&
+              row.expires > Date.now() &&
+              row.answered < row.target
+            ) {
+              const stop = element('button', 'Stop question');
+              stop.onclick = async () => {
+                await api('/admin/questions', {
+                  method: 'POST',
+                  body: JSON.stringify({ stop: row.id }),
+                });
+                getCampaigns();
+              };
+              a.append(stop);
+            }
+            el('campaigns').append(a);
+          }
+        } catch (e) {
+          el('status').textContent = e.message;
+        }
+      }
+      el('campaign').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await api('/admin/questions', {
+            method: 'POST',
+            body: JSON.stringify({
+              title: el('questionTitle').value,
+              options: el('questionOptions')
+                .value.split('\n')
+                .map((s) => s.trim())
+                .filter(Boolean),
+              decision: el('decision').value,
+              owner: el('questionOwner').value,
+              days: Number(el('duration').value),
+              target: Number(el('target').value),
+            }),
+          });
+          el('campaign').reset();
+          getCampaigns();
+        } catch (err) {
+          el('status').textContent = err.message;
+        }
+      };
+      load();
+      timer = setInterval(() => {
+        if (!document.hidden && !el('app').hidden && ['evidence','overview'].includes(activeView)) {
+          load();
+          if (activeView === 'evidence') loadEvidence(true);
+        }
+      }, 15000);
+    </script>
+  </body>
+</html>

@@ -136,6 +136,7 @@ android-app/app/build/
 
 # New files under the root scripts/ and docs/ stay local; files already committed there stay tracked.
 /scripts/*
+!/scripts/generate-quran-auto-surah-art.py
 !/scripts/device_checks/
 /scripts/device_checks/*
 !/scripts/device_checks/mosque_routes.py
