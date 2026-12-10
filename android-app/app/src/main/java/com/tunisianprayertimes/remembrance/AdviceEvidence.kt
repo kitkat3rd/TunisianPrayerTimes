@@ -9,6 +9,8 @@ internal data class AdviceEvidence(val text: String, val citation: String, val q
 
 internal data class AdviceNotificationHadith(val report: String, val excerpt: String)
 
+internal data class AdviceNotificationQuran(val verses: String, val excerpt: String)
+
 /** The offline sources shown with editorial cards. */
 internal object AdviceEvidenceIndex {
     private data class Link(
@@ -16,7 +18,10 @@ internal object AdviceEvidenceIndex {
         val value: String,
         val citation: String?,
         val notificationExcerpt: String?,
-    )
+    ) {
+        val quran: Boolean get() = kind == "passage" || kind == "verses"
+    }
+    private val verseMedallion = Regex("\u00A0۝[0-9]+")
     private var links: Map<String, List<Link>>? = null
 
     @Synchronized
@@ -24,7 +29,9 @@ internal object AdviceEvidenceIndex {
         links?.let { return it }
         return context.assets.open("advice_evidence.tsv").bufferedReader(Charsets.UTF_8).useLines { rows ->
             rows.filterNot { it.isBlank() || it.startsWith('#') }.map { row -> row.split('\t') }
-                .groupBy({ it[0] }, { Link(it[1], it[2], it.getOrNull(3), it.getOrNull(4)) })
+                .groupBy({ it[0] }, {
+                    Link(it[1], it[2], it.getOrNull(3)?.takeIf(String::isNotBlank), it.getOrNull(4))
+                })
         }.also { links = it }
     }
 
@@ -34,21 +41,37 @@ internal object AdviceEvidenceIndex {
         return AdviceNotificationHadith(link.value, excerpt)
     }
 
+    fun notificationQuran(context: Context, card: AdviceCard): AdviceNotificationQuran? {
+        val link = links(context)[card.id]?.firstOrNull { it.quran } ?: return null
+        val passage = quranEvidenceText(context, link)
+            ?.replace(verseMedallion, "")?.replace('\n', ' ') ?: return null
+        // The advice card may cite only part of a verse. Recover the complete cited verses from the reader.
+        val verses = if (link.kind == "passage") completePassage(context, link.value) ?: passage else passage
+        return AdviceNotificationQuran(verses, link.notificationExcerpt ?: passage)
+    }
+
     fun forCard(context: Context, card: AdviceCard): List<AdviceEvidence> =
         links(context)[card.id].orEmpty().mapNotNull { link ->
-            val quran = link.kind == "passage" || link.kind == "verses"
             val text = when (link.kind) {
-                "passage" -> MushafPassages.verses(link.value)
-                "verses" -> verseRange(context, link.value)
+                "passage", "verses" -> quranEvidenceText(context, link)
                 "shared" -> DeathRemembranceTexts.forId(link.value)?.takeUnless { it.quran }?.text
                     ?.takeIf(String::isNotBlank)?.let { "«${it.trimEnd('.').removeSurrounding("«", "»")}»" }
                 "hadith" -> link.value
                 else -> error("Unknown advice evidence kind: ${link.kind}")
             }
             text?.takeIf(String::isNotBlank)?.let {
-                AdviceEvidence(it, link.citation ?: card.source, quran)
+                AdviceEvidence(it, link.citation ?: card.source, link.quran)
             }
         }
+
+    private fun quranEvidenceText(context: Context, link: Link): String? =
+        if (link.kind == "passage") MushafPassages.verses(link.value) else verseRange(context, link.value)
+
+    private fun completePassage(context: Context, id: String): String? {
+        val spans = MushafPassages.SOURCES[id]?.split(' ') ?: return null
+        return spans.map { it.substringBeforeLast(':') }.distinct()
+            .map { verseRange(context, it) ?: return null }.joinToString(" ")
+    }
 
     private fun verseRange(context: Context, reference: String): String? {
         val surah = reference.substringBefore(':').toInt()

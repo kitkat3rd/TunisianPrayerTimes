@@ -33,12 +33,9 @@
     <string name="quran_auto_continue_off">تابع القائمة بعد هذه السورة</string>
     <string name="quran_auto_review">المراجعة</string>
     <string name="quran_auto_review_daily">مراجعة اليوم</string>
-    <string name="quran_auto_review_daily_hint">الأسئلة المستحقة الآن</string>
     <string name="quran_auto_review_notebook">مراجعة الدفتر</string>
-    <string name="quran_auto_review_notebook_hint">راجع مواضعك بالترتيب المحفوظ</string>
     <string name="quran_auto_review_continue">تابع المراجعة</string>
     <string name="quran_auto_review_listen">مواضعي صوتًا</string>
-    <string name="quran_auto_review_listen_hint">استماع إلى الصواب دون تسجيل إجابات</string>
     <string name="quran_auto_review_empty">دفتر المراجعة فارغ. أضف مواضعك على الهاتف حين يكون ذلك آمنًا.</string>
     <string name="quran_auto_review_listen_waiting">حان سؤالك عن مواضعك، فلن تسمعها قبل أن تجيب. اختر «مراجعة اليوم».</string>
     <string name="quran_auto_review_no_session">لا توجد مراجعة غير منتهية. اختر «مراجعة اليوم» أو «مراجعة الدفتر».</string>

@@ -852,39 +852,36 @@ internal fun QuranReflowView(
                         // The verse colours behind the words, as on the page: one band for words side by side in
                         // the same colour, the spaces between them included.
                         fun tintOf(p: QuranReflowPlaced): Color? = when {
+                            inside(p.unit, hiddenVerses) -> null
                             inside(p.unit, selectedVerses) || p.unit in selectedHeadings -> Color(0x5200695C)
                             inside(p.unit, recitedVerses) -> Color(0x5266BB6A)
                             inside(p.unit, foundVerses) -> QuranFoundColor
                             inside(p.unit, hifzVerses) -> QuranHifzViolet.copy(alpha = 0.16f)
                             else -> null
                         }
-                        fun drawTints() {
-                            var k0 = 0
-                            while (k0 < row.placed.size) {
-                                val tint = tintOf(row.placed[k0])
-                                var k1 = k0
-                                while (k1 + 1 < row.placed.size && tintOf(row.placed[k1 + 1]) == tint) k1++
-                                if (tint != null) {
-                                    var l = Float.MAX_VALUE
-                                    var r = -Float.MAX_VALUE
-                                    for (p in row.placed.subList(k0, k1 + 1)) {
-                                        val span = p.span(page)
-                                        r = maxOf(r, span.endInclusive)
-                                        l = minOf(l, span.start)
-                                    }
-                                    tintPaint.color = tint.toArgb()
-                                    canvas.drawRoundRect(l - tintPad, row.top - rowPad / k, r + tintPad, row.bottom + rowPad / k, tintCorner, tintCorner, tintPaint)
+                        var k0 = 0
+                        while (k0 < row.placed.size) {
+                            val tint = tintOf(row.placed[k0])
+                            var k1 = k0
+                            while (k1 + 1 < row.placed.size && tintOf(row.placed[k1 + 1]) == tint) k1++
+                            if (tint != null) {
+                                var l = Float.MAX_VALUE
+                                var r = -Float.MAX_VALUE
+                                for (p in row.placed.subList(k0, k1 + 1)) {
+                                    val span = p.span(page)
+                                    r = maxOf(r, span.endInclusive)
+                                    l = minOf(l, span.start)
                                 }
-                                k0 = k1 + 1
+                                tintPaint.color = tint.toArgb()
+                                canvas.drawRoundRect(l - tintPad, row.top - rowPad / k, r + tintPad, row.bottom + rowPad / k, tintCorner, tintCorner, tintPaint)
                             }
+                            k0 = k1 + 1
                         }
-                        // «مراجعة»: the covers, then the verse colours over them as over the paper, then every word
-                        // they leave in view; the words they hide are drawn only where the finger erased the cover.
+                        // A visible verse's tint can extend into a cover's padding. Draw the covers above it.
                         for (cover in rowCovers) {
                             coverPaint.color = (if (cover.asked) QuranAskedMask else mask).toArgb()
                             canvas.drawRect(cover.left, top, cover.right, bottom, coverPaint)
                         }
-                        drawTints()
                         for (p in row.placed) if (!covered(p.unit)) drawUnit(canvas, art, p)
                         // Where the finger erased: the row as it is uncovered, clear until the piece's time is up, then
                         // fading back. The piece under the finger waits for it to leave. The clear pieces are drawn
@@ -903,7 +900,6 @@ internal fun QuranReflowView(
                             canvas.clipPath(clip)
                             if (alpha < 1f) canvas.saveLayerAlpha(bounds, (alpha * 255).roundToInt())
                             canvas.drawColor(android.graphics.Color.WHITE)
-                            drawTints()
                             // Only the covered words the clip reaches: a piece is a word or two of the row.
                             for (p in row.placed) {
                                 if (covered(p.unit) && p.span(page).let { it.start < bounds.right && it.endInclusive > bounds.left }) {

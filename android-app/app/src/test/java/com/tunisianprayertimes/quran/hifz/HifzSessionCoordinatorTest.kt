@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.os.Looper
+import com.tunisianprayertimes.R
 import com.tunisianprayertimes.quran.QuranVerseReference
 import com.tunisianprayertimes.quran.audio.*
 import java.io.File
@@ -92,6 +93,25 @@ class HifzSessionCoordinatorTest {
             Thread.sleep(10)
         }
         assertTrue("Shared session did not complete its write", condition())
+    }
+
+    @Test fun carReviewArtworkStaysWithEachActionWhenContinueAppears() {
+        install(point())
+        val sessions = coordinator()
+        val icons = mapOf(
+            QuranAutoReview.LISTEN_ID to R.drawable.quran_auto_review_listen,
+            QuranAutoReview.DAILY_ID to R.drawable.quran_auto_review_daily,
+            QuranAutoReview.NOTEBOOK_ID to R.drawable.quran_auto_review_notebook,
+        )
+        fun checkChoices(expected: Map<String, Int>) {
+            val rows = QuranAutoReview.choices(context, sessions)
+            assertTrue(rows.all { it.isPlayable && !it.isBrowsable })
+            assertEquals(expected.mapValues { QuranAutoBrowse.iconUri(context, it.value) },
+                rows.associate { it.mediaId to it.description.iconUri })
+        }
+        checkChoices(icons)
+        assertTrue(sessions.startDaily())
+        checkChoices(icons + (QuranAutoReview.CONTINUE_ID to R.drawable.quran_auto_review_continue))
     }
 
     @Test fun confirmedDailyAnswerUsesTheExistingGradingAlgorithmAndAdvancesOnce() {

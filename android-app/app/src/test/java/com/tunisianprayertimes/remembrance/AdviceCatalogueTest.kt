@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
 import com.tunisianprayertimes.adhkar.MushafPassages
+import com.tunisianprayertimes.quran.QuranRepository
 import com.tunisianprayertimes.remembrance.AdviceCatalogue.Disposition
 import java.text.Normalizer
 import org.junit.Assert.assertEquals
@@ -40,10 +41,13 @@ class AdviceCatalogueTest {
         assertEquals(card, catalogue.regular.single { it.source == card.source })
         assertEquals(card, catalogue.forNotification(card.id))
         assertEquals("3:103:0-5", MushafPassages.SOURCES.getValue(card.id))
+        val excerpt = requireNotNull(MushafPassages.verses(card.id))
         assertEquals(
-            AdviceEvidence(requireNotNull(MushafPassages.verses(card.id)), card.source, true),
+            AdviceEvidence(excerpt, card.source, true),
             AdviceEvidenceIndex.forCard(context, card).single(),
         )
+        val verse = requireNotNull(QuranRepository.load(context).verse(3, 103))
+        assertEquals(AdviceNotificationQuran(verse.mushafText, excerpt), AdviceEvidenceIndex.notificationQuran(context, card))
     }
 
     @Test
@@ -151,6 +155,17 @@ class AdviceCatalogueTest {
     fun adviceCitationConvertsOnlyDigitGlyphs() {
         assertEquals("سورة البقرة، الآية 152 · البخاري 2227 · ص 433",
             "سورة البقرة، الآية ١٥٢ · البخاري ۲۲۲۷ · ص 433".adviceCitation())
+    }
+
+    @Test
+    fun everyQuranNotificationExcerptQuotesTheCitedVerses() {
+        val quranCards = catalogue.rotation.filter { card -> AdviceEvidenceIndex.forCard(context, card).any { it.quran } }
+        assertTrue(quranCards.isNotEmpty())
+        quranCards.forEach { card ->
+            val quran = requireNotNull(AdviceEvidenceIndex.notificationQuran(context, card)) { card.id }
+            assertTrue("${card.id}: ${quran.excerpt} must occur in ${quran.verses}",
+                quran.excerpt.isNotBlank() && " ${quran.verses} ".contains(" ${quran.excerpt} "))
+        }
     }
 
     @Test

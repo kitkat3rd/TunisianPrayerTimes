@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -2610,7 +2611,7 @@ private fun QuranReader(
                             quranPageLabel(page.number),
                             pageTop?.let { divisions?.thumnOf(it.reference)?.hizb }?.let { "الحزب $it" },
                         ).joinToString(" · "),
-                        // Where the full one does not fit: the page's number alone, never a hizb cut off.
+                        // Keep both numbers when the location shares a row with the tools.
                         compactSubtitle = listOfNotNull(
                             quranShortPageLabel(page.number),
                             pageTop?.let { divisions?.thumnOf(it.reference)?.hizb }?.let { "الحزب $it" },
@@ -3839,7 +3840,7 @@ private class QuranSnackbar(
 
 /** The location in view, opening the index, and the reader's own actions. */
 @Composable
-private fun QuranHeader(
+internal fun QuranHeader(
     title: String,
     subtitle: String,
     compactSubtitle: String,
@@ -3879,18 +3880,33 @@ private fun QuranHeader(
     val searchPadding = 4.dp
     val baseStyle = LocalTextStyle.current
     val searchStyle = baseStyle.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium))
+    val titleStyle = baseStyle.merge(TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+    val subtitleStyle = baseStyle.merge(TextStyle(fontSize = 12.sp))
     val measurer = rememberTextMeasurer()
-    val searchWidth = with(LocalDensity.current) {
-        maxOf(buttonSize, measurer.measure(searchLabel, searchStyle, maxLines = 1, softWrap = false).size.width.toDp() + searchPadding * 2)
+    val actionsWidth = with(LocalDensity.current) {
+        val iconButtons = if (zoomAvailable) 4 else 3
+        val searchWidth = measurer.measure(searchLabel, searchStyle, maxLines = 1, softWrap = false).size.width
+        iconButtons * buttonSize.roundToPx() + maxOf(buttonSize.roundToPx(), searchWidth + 2 * searchPadding.roundToPx())
     }
-    val locationWidth = with(LocalDensity.current) {
-        maxOf(
-            measurer.measure("العنكبوت ▾", baseStyle.merge(TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)), maxLines = 1).size.width,
-            measurer.measure("604 · الحزب 60", baseStyle.merge(TextStyle(fontSize = 12.sp)), maxLines = 1).size.width,
-        ).toDp()
-    }
-    val actions: @Composable () -> Unit = {
-        FlowRow(horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
+    // Use fixed examples so turning a page does not move the tools between rows.
+    val minLocationWidth = maxOf(
+        measurer.measure("العنكبوت ▾", titleStyle, maxLines = 1).size.width,
+        measurer.measure("604 · الحزب 60", subtitleStyle, maxLines = 1).size.width,
+    )
+    val actions: @Composable (Boolean) -> Unit = { separateRow ->
+        FlowRow(
+            modifier = if (separateRow) Modifier.fillMaxWidth() else Modifier,
+            horizontalArrangement = if (separateRow) Arrangement.SpaceBetween else Arrangement.End,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (zoomAvailable) {
+                IconButton(
+                    onClick = onTextSize,
+                    modifier = button.semantics { contentDescription = zoomLabel }.testTag("quran_zoom"),
+                ) {
+                    Icon(painterResource(R.drawable.ic_quran_zoom), null, icon, tint = AppAccent)
+                }
+            }
             // «مراجعة» is used often: one tap in the bar, filled while it is on.
             Box(
                 button.toggleable(value = reviewMode, enabled = catalogReady, role = Role.Switch, onValueChange = { onReviewMode() })
@@ -3976,44 +3992,31 @@ private fun QuranHeader(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().background(AppBackground).padding(start = 16.dp, end = 4.dp)) {
-        // Keep Search and Zoom one tap away when the location and actions need more room.
-        val zoomWidth = if (zoomAvailable) buttonSize else 0.dp
-        val compactLocationWidth = (maxWidth - zoomWidth).coerceAtLeast(0.dp)
-        val singleRow = maxWidth >= locationWidth + zoomWidth + buttonSize * 3 + searchWidth
-        Column(horizontalAlignment = Alignment.End) {
+        val singleRow = constraints.maxWidth >= minLocationWidth + actionsWidth
+        val subtitleFits = !singleRow || measurer.measure(
+            subtitle, subtitleStyle, maxLines = 1, softWrap = false,
+        ).size.width <= constraints.maxWidth - actionsWidth
+        Column {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val location = if (singleRow) Modifier.weight(1f) else {
-                    Modifier.widthIn(max = compactLocationWidth)
-                }
                 Column(
-                    location.sizeIn(minWidth = buttonSize, minHeight = buttonSize)
+                    Modifier.weight(1f).heightIn(min = buttonSize)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = catalogReady, onClickLabel = "فتح الفهرس", onClick = onLocation)
                         .padding(vertical = 2.dp).testTag("quran_location"),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text("$title ▾", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    // With large text the full line would cut off the hizb: the shorter one then. The page's own violet marks
-                    // show its points: no count of them here.
-                    var compact by remember(subtitle) { mutableStateOf(false) }
+                    Text("$title ▾", style = titleStyle, color = AppStrongAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        if (compact) compactSubtitle else subtitle, fontSize = 12.sp, color = TextMuted,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (it.hasVisualOverflow && !compact) compact = true },
+                        if (subtitleFits) subtitle else compactSubtitle, style = subtitleStyle, color = TextMuted,
+                        maxLines = if (singleRow) 1 else 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (zoomAvailable) IconButton(
-                    onClick = onTextSize,
-                    modifier = button.semantics { contentDescription = zoomLabel }.testTag("quran_zoom"),
-                ) {
-                    Icon(painterResource(R.drawable.ic_quran_zoom), null, icon, tint = AppAccent)
-                }
-                if (singleRow) actions()
+                if (singleRow) actions(false)
             }
-            if (!singleRow) actions()
+            if (!singleRow) actions(true)
         }
     }
     HorizontalDivider(color = AppBorder)
@@ -5424,6 +5427,10 @@ internal fun QuranPageImage(
                     val imageWidth = loaded.width * f
                     val imageHeight = loaded.height * f
                     val origin = Offset((this.size.width - imageWidth) / 2f, (this.size.height - imageHeight) / 2f)
+                    fun boundsOf(rect: QuranHighlightRect) = Rect(
+                        origin.x + rect.left * imageWidth, origin.y + rect.top * imageHeight,
+                        origin.x + rect.right * imageWidth, origin.y + rect.bottom * imageHeight,
+                    )
                     fun tint(rects: List<QuranHighlightRect>, color: Color) = rects.forEach { rect ->
                         drawRoundRect(
                             color = color,
@@ -5432,24 +5439,39 @@ internal fun QuranPageImage(
                             cornerRadius = CornerRadius(3.dp.toPx()), blendMode = BlendMode.Multiply,
                         )
                     }
+                    fun drawVerseMarks() {
+                        // The underline marks a review point. A pressed verse shows only as pressed.
+                        marks.hifzRects.filterNot { it in pressedRects }.forEach { rect ->
+                            val topLeft = origin + Offset(rect.left * imageWidth, rect.top * imageHeight)
+                            val box = Size((rect.right - rect.left) * imageWidth, (rect.bottom - rect.top) * imageHeight)
+                            drawRoundRect(QuranHifzViolet.copy(alpha = 0.16f), topLeft, box, CornerRadius(3.dp.toPx()), blendMode = BlendMode.Multiply)
+                            val stroke = 2.dp.toPx()
+                            val inset = 3.dp.toPx().coerceAtMost(box.width / 4f)
+                            val y = topLeft.y + box.height - stroke / 2f
+                            drawLine(QuranHifzViolet, Offset(topLeft.x + inset, y), Offset(topLeft.x + box.width - inset, y), stroke, cap = StrokeCap.Round)
+                        }
+                        tint(marks.foundRects, QuranFoundColor)
+                        tint(marks.highlightRects, Color(0x5266BB6A))
+                        tint((marks.selectedRects + pressedRects).distinct(), Color(0x5200695C))
+                    }
                     // «مراجعة»: the cover, and the page painted back over it where the finger erased it.
-                    if (marks.hiddenRects.isNotEmpty()) {
+                    if (marks.hiddenRects.isEmpty()) {
+                        drawVerseMarks()
+                    } else {
+                        // The verse number stays readable through its hole, without a tint from the hidden verse.
+                        val covered = Path().apply { marks.hiddenRects.forEach { addRect(boundsOf(it)) } }
+                        clipPath(covered, ClipOp.Difference) { drawVerseMarks() }
                         val holes = Path().apply {
-                            marks.numberHoles.values.forEach { rect ->
-                                addOval(androidx.compose.ui.geometry.Rect(
-                                    origin + Offset(rect.left * imageWidth, rect.top * imageHeight),
-                                    Size((rect.right - rect.left) * imageWidth, (rect.bottom - rect.top) * imageHeight),
-                                ))
-                            }
+                            marks.numberHoles.values.forEach { addOval(boundsOf(it)) }
                         }
                         // Each rectangle filled through a clip, which snaps to whole pixels as the erased pieces do: a
                         // smoothed edge would leave a faint line of cover along the top or bottom of a piece.
                         clipPath(holes, ClipOp.Difference) {
                             marks.hiddenRects.forEach { rect ->
-                                clipRect(
-                                    origin.x + rect.left * imageWidth, origin.y + rect.top * imageHeight,
-                                    origin.x + rect.right * imageWidth, origin.y + rect.bottom * imageHeight,
-                                ) { drawRect(if (rect in marks.askedRects) QuranAskedMask else mask) }
+                                val bounds = boundsOf(rect)
+                                clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
+                                    drawRect(if (rect in marks.askedRects) QuranAskedMask else mask)
+                                }
                             }
                         }
                         // The page where QuranFontCanvas draws it, rounded as it rounds, so that it lines up to the pixel.
@@ -5495,21 +5517,6 @@ internal fun QuranPageImage(
                             )
                         }
                     }
-                    // Only the found, recited and pressed verses are coloured; the rest of the page stays white.
-                    // A point's marker is a shape as well as a colour: a light tint and a line under each of its lines,
-                    // as a reader underlines, never a frame that reads as a selection. A pressed verse shows only as pressed.
-                    marks.hifzRects.filterNot { it in pressedRects }.forEach { rect ->
-                        val topLeft = origin + Offset(rect.left * imageWidth, rect.top * imageHeight)
-                        val box = Size((rect.right - rect.left) * imageWidth, (rect.bottom - rect.top) * imageHeight)
-                        drawRoundRect(QuranHifzViolet.copy(alpha = 0.16f), topLeft, box, CornerRadius(3.dp.toPx()), blendMode = BlendMode.Multiply)
-                        val stroke = 2.dp.toPx()
-                        val inset = 3.dp.toPx().coerceAtMost(box.width / 4f)
-                        val y = topLeft.y + box.height - stroke / 2f
-                        drawLine(QuranHifzViolet, Offset(topLeft.x + inset, y), Offset(topLeft.x + box.width - inset, y), stroke, cap = StrokeCap.Round)
-                    }
-                    tint(marks.foundRects, QuranFoundColor)
-                    tint(marks.highlightRects, Color(0x5266BB6A))
-                    tint((marks.selectedRects + pressedRects).distinct(), Color(0x5200695C))
                 }
             }
             failed -> QuranPageFailed(onRetry = { attempt++ })

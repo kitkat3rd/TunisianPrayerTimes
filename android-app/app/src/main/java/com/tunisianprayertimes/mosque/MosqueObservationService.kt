@@ -20,11 +20,9 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.*
-import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.mosque.presence.MAX_WAKE_CIRCLES
-import com.tunisianprayertimes.mosque.presence.PresenceState
 import com.tunisianprayertimes.mosque.presence.mosqueWakeCircles
 import com.tunisianprayertimes.setNotificationAppearance
 
@@ -178,7 +176,6 @@ class MosqueObservationService : Service() {
             if (callback != null) MosqueSilenceMonitor.serviceHeartbeat(this@MosqueObservationService)
             watchMotion(plan.watchesMotion)
             registerGeofences(plan)
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(plan.state))
             handler.postDelayed(this, (plan.deadlineElapsed - SystemClock.elapsedRealtime()).coerceIn(1L, 30_000L))
         }
     }
@@ -186,13 +183,13 @@ class MosqueObservationService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        val channel = NotificationChannel(CHANNEL, getString(R.string.mosque_channel), NotificationManager.IMPORTANCE_LOW).apply {
+        val channel = NotificationChannel(CHANNEL, getString(R.string.mosque_rule_combined), NotificationManager.IMPORTANCE_LOW).apply {
             setSound(null, null); enableVibration(false); setShowBadge(false)
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            else startForeground(NOTIFICATION, notification(null))
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, serviceNotice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            else startForeground(NOTIFICATION, serviceNotice())
             promoted = true
             SilenceDiagnostics.record(this, "mosque_service_foreground")
         } catch (error: RuntimeException) {
@@ -366,50 +363,15 @@ class MosqueObservationService : Service() {
         }
     }
 
-    private fun notification(state: PresenceState?): android.app.Notification {
-        val periods = AdaptiveMosqueMonitor.periods(this)
-        val target = periods.targets.firstOrNull()
-        val actionState = when {
-            periods.continuationEnd != null -> MosquePrayerActions.continuationLabel(this, periods.continuationEnd)
-            state == PresenceState.SCHEDULE_FALLBACK -> getString(R.string.mosque_adaptive_fallback)
-            periods.silence == null -> null
-            state == PresenceState.VISIT_CONFIRMED -> getString(R.string.mosque_adaptive_hold)
-            state == PresenceState.EXITING -> getString(R.string.mosque_status_uncertain)
-            else -> null
-        }
-        val builder = NotificationCompat.Builder(this, CHANNEL)
+    // Post only the notice required for the foreground service. Visit status and controls live in the app.
+    private fun serviceNotice(): android.app.Notification =
+        NotificationCompat.Builder(this, CHANNEL)
             .setNotificationAppearance(this, R.drawable.mosque_silhouette)
-            .setContentTitle(getString(R.string.mosque_channel))
-            .setContentText(actionState)
+            .setContentTitle(getString(R.string.mosque_rule_combined))
             .setContentIntent(PendingIntent.getActivity(this, 81_203, Intent(this, MosqueSettingsActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
-            .setForegroundServiceBehavior(
-                if (actionState == null) NotificationCompat.FOREGROUND_SERVICE_DEFERRED
-                else NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE,
-            )
-        if (periods.continuationEnd != null) {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(actionState))
-        }
-        fun action(code: Int, name: String, title: String, key: String? = null) {
-            val intent = Intent(this, MosqueControlReceiver::class.java).setAction(name)
-            if (key != null) {
-                intent.data = Uri.Builder().scheme("mosque-action").authority("prayer").appendPath(key).build()
-                intent.putExtra("occurrence", key).putStringArrayListExtra("occurrences", arrayListOf(key))
-            }
-            if (name == MosqueControlReceiver.UNDO_MANUAL) intent.putExtra("end",
-                PrefsManager.getManualSilenceEndsAtMillis(this))
-            builder.addAction(0, title, PendingIntent.getBroadcast(this, code, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-        }
-        if (target != null) {
-            val key = MosquePrayerActions.key(target)
-            action(81_204, MosqueControlReceiver.SKIP, getString(R.string.mosque_adaptive_skip, MosquePrayerActions.name(this, target)), key)
-            if (MosquePrayerActions.canUndo(this))
-                action(81_206, MosqueControlReceiver.UNDO_MANUAL, getString(R.string.mosque_adaptive_undo))
-            else if (periods.silence != null)
-                action(81_205, MosqueControlReceiver.MANUAL, getString(R.string.mosque_adaptive_manual, MosquePrayerActions.label(this, target)), key)
-        }
-        return builder.build()
-    }
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+            .build()
 }

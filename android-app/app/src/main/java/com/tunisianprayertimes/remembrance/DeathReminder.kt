@@ -9,8 +9,14 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
 import android.util.Log
+import android.util.TypedValue
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -280,10 +286,12 @@ object DeathReminder {
         )
         val endOfDay = moment.day.plusDays(1).atStartOfDay(zone(context)).toInstant()
         val hadith = AdviceEvidenceIndex.notificationHadith(context, item)
-        val body = hadith?.excerpt ?: item.source.adviceCitation()
+        val quran = if (hadith == null) AdviceEvidenceIndex.notificationQuran(context, item) else null
+        val (collapsedVerse, expandedVerse) = quran?.forNotification(context.resources) ?: (null to null)
+        val body = collapsedVerse ?: hadith?.excerpt ?: item.source.adviceCitation()
         // The system owns the layout. Use a conservative budget so larger text gets the key passage first.
         val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
-        val expandedBody = hadith?.report?.takeIf { report ->
+        val expandedBody = expandedVerse ?: hadith?.report?.takeIf { report ->
             report.count { it.category != CharCategory.NON_SPACING_MARK } <= 160 / fontScale
         } ?: body
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -299,6 +307,23 @@ object DeathReminder {
             .setSilent(true)
             .addAction(0, "أوقف التذكير شهرًا", broadcast(context, ACTION_PAUSE, 1))
         return manager.postReminderIfAllowed(context, NOTIFICATION_ID, builder.build())
+    }
+
+    private fun AdviceNotificationQuran.forNotification(resources: Resources): Pair<String, String> {
+        val metrics = resources.displayMetrics
+        val paint = TextPaint().apply {
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, metrics)
+        }
+        val screenWidth = resources.configuration.screenWidthDp
+        // System notification templates vary by device. Reserve room for their margins, icon, header and action.
+        val collapsedWidth = (screenWidth - 112) * metrics.density
+        val expandedWidth = ((screenWidth - 72) * metrics.density).toInt().coerceAtLeast(1)
+        val layout = StaticLayout.Builder.obtain(verses, 0, verses.length, paint, expandedWidth)
+            .setTextDirection(TextDirectionHeuristics.RTL)
+            .build()
+        val collapsed = if (Layout.getDesiredWidth(verses, paint) <= collapsedWidth) verses else excerpt
+        val expanded = if (layout.height <= 104 * metrics.density) verses else excerpt
+        return collapsed to expanded
     }
 
     private fun broadcast(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(

@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.browse.MediaBrowser
 import androidx.media.utils.MediaConstants
 import androidx.test.core.app.ApplicationProvider
+import com.tunisianprayertimes.quran.QuranRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -20,7 +21,7 @@ class QuranAutoBrowseTest {
 
     @Test
     fun rootChildrenStayBrowsableForCarTabs() {
-        val items = QuranAutoBrowse.rootItems(context)
+        val items = QuranAutoBrowse.rootItems(context, artworkGrid = true)
 
         assertEquals(listOf(QuranAutoBrowse.HOME_PARENT_ID, QuranAutoReview.PARENT_ID, QuranAutoBrowse.FAVORITES_PARENT_ID),
             items.map { it.mediaId })
@@ -30,6 +31,9 @@ class QuranAutoBrowseTest {
         assertEquals(MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
             items.first().description.extras!!.getInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_PLAYABLE))
         assertTrue(items.drop(1).all { it.description.extras == null })
+        val accessible = QuranAutoBrowse.rootItems(context, artworkGrid = false).first()
+        assertEquals(MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+            accessible.description.extras!!.getInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_PLAYABLE))
     }
 
     @Test
@@ -39,12 +43,98 @@ class QuranAutoBrowseTest {
         assertEquals(library.surahs.map { QuranAutoBrowse.surahMediaId(QuranAudioController.DEFAULT_RECITER_ID, it.number) },
             rows.map { it.mediaId })
         assertTrue(rows.all { it.isPlayable && !it.isBrowsable })
-        assertEquals(listOf("quran_auto_title_001", "quran_auto_title_002", "quran_auto_title_067"),
-            rows.map { it.description.iconUri?.lastPathSegment })
+        assertTrue(rows.all { it.description.extras!!.getInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM) ==
+            MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM })
+        assertTrue(rows.all { it.description.iconUri == QuranAutoBrowse.iconUri(context) })
         assertEquals("الفاتحة", rows[0].description.title.toString())
         assertEquals("0:52", rows[0].description.subtitle.toString())
         assertEquals("البقرة", rows[1].description.title.toString())
         assertEquals("\u20672:55:24 · غير محمّلة\u2069", rows[1].description.subtitle.toString())
+    }
+
+    @Test fun mediaPanelSizeDeterminesTheRowLengthIndependentlyOfTheTabLimit() {
+        assertEquals(4, QuranAutoBrowse.gridColumns(750, 370))
+        assertEquals(4, QuranAutoBrowse.gridColumns(800, 400))
+        assertEquals(4, QuranAutoBrowse.gridColumns(853, 400))
+        assertEquals(4, QuranAutoBrowse.gridColumns(931, 444))
+        assertEquals(3, QuranAutoBrowse.gridColumns(780, 500))
+        assertEquals(3, QuranAutoBrowse.gridColumns(780, 720))
+        assertEquals(5, QuranAutoBrowse.gridColumns(1024, 496))
+        assertEquals(5, QuranAutoBrowse.gridColumns(1078, 526))
+        assertEquals(3, QuranAutoBrowse.gridColumns(1138, 560))
+        assertEquals(4, QuranAutoBrowse.gridColumns(1204, 1080))
+        assertNull(QuranAutoBrowse.gridColumns(0, 0))
+        assertNull(QuranAutoBrowse.gridColumns(360, 800))
+    }
+
+    @Test fun arabicGridReadsFromTheRightOnEveryRowWithoutReorderingTheQueue() {
+        val library = fixture().copy(surahs = QuranRepository.load(context).surahs)
+        for (columns in 3..5) {
+            val home = QuranAutoBrowse.homeItems(context, library, columns)
+            assertEquals(QuranAutoBrowse.RESUME_PLAY_ID, home.first().mediaId)
+            val rows = home.drop(1).chunked(columns)
+            assertTrue(rows.all { it.size == columns })
+            assertTrue(rows.dropLast(1).flatten().none { QuranAutoBrowse.isGridSpace(it.mediaId!!) })
+            val spaces = rows.last().takeWhile { QuranAutoBrowse.isGridSpace(it.mediaId!!) }
+            assertEquals((columns - 114 % columns) % columns, spaces.size)
+            assertTrue(spaces.none { it.isBrowsable || it.description.title != null ||
+                QuranAutoBrowse.request(it.mediaId!!) != null })
+            assertEquals(home.size, home.map { it.mediaId }.distinct().size)
+            val readingOrder = rows.flatMap { it.asReversed() }.filterNot { QuranAutoBrowse.isGridSpace(it.mediaId!!) }
+            assertEquals((1..114).toList(), readingOrder.map { item ->
+                val number = QuranAutoBrowse.selectionFromMedia(item.mediaId!!)!!.surah
+                assertEquals(number.toString(), item.description.iconUri!!.pathSegments[1])
+                number
+            })
+            val first = QuranAutoBrowse.request(rows.first().last().mediaId!!)!!
+            val queue = library.queue(first.selection, first.source)
+            assertEquals(1, queue.current.surah)
+            assertEquals(2, queue.next()!!.current.surah)
+            val withoutResume = QuranAutoBrowse.homeItems(context, library.copy(resume = null), columns)
+            assertEquals(home.drop(1).map { it.mediaId }, withoutResume.map { it.mediaId })
+        }
+    }
+
+    @Test fun gridShowsTheNameAndTimeOnceAndKeepsTheRecordingDescription() {
+        val library = fixture()
+        val (resume, _, second, first) = QuranAutoBrowse.homeItems(context, library, columns = 3)
+        assertEquals(QuranAutoBrowse.iconUri(context), resume.description.iconUri)
+        assertEquals(QuranAutoBrowse.surahMediaId("hosary-qaloun", 1), first.mediaId)
+        assertTrue(first.isPlayable && !first.isBrowsable)
+        assertEquals(MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            first.description.extras!!.getInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM))
+        assertNull(first.description.title)
+        assertNull(first.description.subtitle)
+        assertTrue(first.description.description.toString().contains("الفاتحة"))
+        assertTrue(first.description.description.toString().contains("0:52"))
+        assertEquals(QuranAutoArtwork.uri(context, 1, 52_000), first.description.iconUri)
+        assertNull(second.description.title)
+        assertTrue(second.description.description.toString().contains("غير محمّلة"))
+        assertTrue(second.description.description.toString().contains("2:55:24"))
+        assertEquals(QuranAutoArtwork.uri(context, 2, 10_524_000, "غير محمّلة"), second.description.iconUri)
+    }
+
+    @Test fun resumeOnlyAppearsWhenThereIsListeningToContinue() {
+        val library = fixture()
+        val paused = QuranAutoBrowse.homeItems(context, library, columns = 4)
+        val active = QuranAutoBrowse.homeItems(context, library, columns = 4, listening = true)
+        assertEquals(QuranAutoBrowse.RESUME_PLAY_ID, paused.first().mediaId)
+        assertEquals(paused.drop(1).map { it.mediaId }, active.map { it.mediaId })
+        assertTrue(QuranAutoBrowse.listening(QuranPlaybackState(surah = 1, playing = true)))
+        assertTrue(QuranAutoBrowse.listening(QuranPlaybackState(surah = 1, loading = true)))
+        assertTrue(!QuranAutoBrowse.listening(QuranPlaybackState(surah = 1, playing = false)))
+    }
+
+    @Test fun gridArtworkUsesTheLengthOfTheActualRecordingIncludingFallbacks() {
+        val (library, first, other) = twoVoices()
+        val grid = QuranAutoBrowse.homeItems(context, library.copy(resume = null), columns = 4)
+        val changed = QuranAutoBrowse.homeItems(context,
+            library.copy(resume = null, ready = setOf(other)), columns = 4)
+        assertEquals(first, QuranAutoBrowse.selectionFromMedia(grid.last().mediaId!!))
+        assertEquals(other, QuranAutoBrowse.selectionFromMedia(changed.last().mediaId!!))
+        assertEquals(QuranAutoArtwork.uri(context, 1, 25_000), grid.last().description.iconUri)
+        assertEquals(QuranAutoArtwork.uri(context, 1, 30_000, "الركباوي"), changed.last().description.iconUri)
+        assertNull(changed.last().description.title)
     }
 
     @Test
@@ -71,7 +161,7 @@ class QuranAutoBrowseTest {
     @Test fun favoritesKeepTheirReciterAndListeningDisclosesMissingAudio() {
         val library = fixture()
         val favorite = QuranAutoBrowse.favoriteItems(context, library).single()
-        assertEquals("quran_auto_title_067", favorite.description.iconUri?.lastPathSegment)
+        assertEquals(QuranAutoBrowse.iconUri(context), favorite.description.iconUri)
         assertEquals("\u20679:55 · الحصري\u2069", favorite.description.subtitle.toString())
         assertEquals(QuranAutoBrowse.mediaId(library.favorites.single(), QuranAutoSource.Favorites), favorite.mediaId)
         assertEquals(2L, favorite.description.extras!!.getLong(QuranAutoBrowse.DOWNLOAD_STATUS))
@@ -93,7 +183,7 @@ class QuranAutoBrowseTest {
         val resume = QuranAutoBrowse.homeItems(context, fixture()).first()
         assertEquals(QuranAutoBrowse.RESUME_PLAY_ID, resume.mediaId)
         assertEquals("تابع سورة الفاتحة", resume.description.title.toString())
-        assertEquals("quran_auto_title_001", resume.description.iconUri?.lastPathSegment)
+        assertEquals(QuranAutoBrowse.iconUri(context), resume.description.iconUri)
         assertEquals(MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
             resume.description.extras!!.getInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM))
         assertEquals("\u2067الآية 2 · الحصري\u2069", resume.description.subtitle.toString())

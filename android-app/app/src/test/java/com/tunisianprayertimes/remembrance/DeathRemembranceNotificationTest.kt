@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.OfficialDateTestStore
 import com.tunisianprayertimes.RamadanOverrideChecker
 import com.tunisianprayertimes.adhkar.DeathRemembranceTexts
+import com.tunisianprayertimes.quran.QuranRepository
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -48,7 +49,6 @@ class DeathRemembranceNotificationTest {
         val repentance = "إِنَّ اللَّهَ عَزَّ وَجَلَّ يَبْسُطُ يَدَهُ بِاللَّيْلِ لِيَتُوبَ مُسِيءُ النَّهَارِ"
         val cases = listOf(
             Triple("tirmidhi_2307", "أَكْثِرُوا ذِكْرَ هَاذِمِ اللَّذَّاتِ", true),
-            Triple("al_hashr_18", "سورة الحشر، الآية 18", false),
             Triple("yasin_11", "إحداهما تحطُّ خطيئةً، والأخرى ترفعُ درجةً", true),
             Triple("muslim_2759", repentance, true),
             Triple("C315", "وَمَنْ سَتَرَ مُسْلِمًا سَتَرَهُ اللَّهُ فِي الدُّنْيَا وَالآخِرَةِ", false),
@@ -74,6 +74,42 @@ class DeathRemembranceNotificationTest {
             val tap = shadowOf(notification.contentIntent).savedIntent
             assertEquals(DeathRemembranceActivity::class.java.name, tap.component?.className)
             assertEquals(item.id, tap.getStringExtra(DeathRemembranceActivity.EXTRA_READING_ID))
+            assertEquals("remembrance://reading/$id", tap.dataString)
+            assertReadingOnCard(tap, item)
+        }
+    }
+
+    @Test
+    fun scheduledQuranAdviceShowsCompleteVersesOrTitleRelatedExcerpts() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val preferences = context.getSharedPreferences("death_remembrance", Context.MODE_PRIVATE)
+        preferences.edit().putBoolean("enabled", true).putString("frequency", "daily").apply()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val rotation = AdviceCatalogue.get(context).rotation
+        val quran = QuranRepository.load(context)
+        val isra = requireNotNull(quran.verse(17, 53)).mushafText
+        val israExcerpt = "يَقُولُواْ ٱُ۬لَّتِى هِىَ أَحْسَنُۚ"
+        val ikhlas = requireNotNull(quran.verse(112, 1)).mushafText
+        val altruism = "وَيُؤْثِرُونَ عَلَىٰ أَنفُسِهِمْ وَلَوْ كَانَ بِهِمْ خَصَاصَةࣱۚ"
+        val cases = listOf(
+            Triple("al_isra_53", israExcerpt, isra),
+            Triple("C200", altruism, altruism),
+            Triple("C313", ikhlas, ikhlas),
+        )
+        cases.forEachIndexed { index, (id, collapsed, expanded) ->
+            RuntimeEnvironment.setFontScale(if (index == 0) 1f else 2f)
+            val rotationIndex = rotation.indexOfFirst { it.id == id }
+            val item = rotation[rotationIndex]
+            preferences.edit().putLong("editorial_advice_index", rotationIndex.toLong()).apply()
+            val midnight = LocalDate.of(2026, 12, 1).plusDays(index.toLong())
+                .atStartOfDay(ZoneId.of("Africa/Tunis")).toInstant()
+            DeathReminder.refresh(context, requireNotNull(DeathReminder.next(context, midnight)).at)
+
+            val notification = manager.activeNotifications.single { it.notification.channelId == DeathReminder.CHANNEL_ID }.notification
+            assertEquals(collapsed, notification.extras.getCharSequence(Notification.EXTRA_TEXT))
+            assertEquals(expanded, notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            val tap = shadowOf(notification.contentIntent).savedIntent
             assertEquals("remembrance://reading/$id", tap.dataString)
             assertReadingOnCard(tap, item)
         }

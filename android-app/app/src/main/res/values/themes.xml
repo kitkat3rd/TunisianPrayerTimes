@@ -7,6 +7,12 @@
         <item name="android:windowBackground">@color/bg_cream</item>
     </style>
 
+    <!-- Match the warm controls Android Auto derives from the illuminated Qur'an cover. -->
+    <style name="Theme.TunisianPrayerTimes.Auto">
+        <item name="colorAccent">@color/quran_auto_accent</item>
+        <item name="android:colorAccent">@color/quran_auto_accent</item>
+    </style>
+
     <!-- A card drawn over whatever was on screen: the window itself is see-through. -->
     <style name="Theme.TunisianPrayerTimes.Card">
         <item name="android:windowIsTranslucent">true</item>

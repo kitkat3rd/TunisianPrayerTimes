@@ -300,12 +300,13 @@ internal class QuranAutoReview(
         const val ACTION_PREFIX = "quran.hifz/"
         fun handles(id: String) = id in setOf(DAILY_ID, NOTEBOOK_ID, CONTINUE_ID, LISTEN_ID)
         fun choices(context: Context, sessions: HifzSessionCoordinator) = buildList {
-            fun addItem(id: String, title: Int, subtitle: String) =
-                add(QuranAutoBrowse.playable(context, id, context.getString(title), subtitle))
-            addItem(LISTEN_ID, R.string.quran_auto_review_listen, context.getString(R.string.quran_auto_review_listen_hint))
-            if (sessions.hasSession) addItem(CONTINUE_ID, R.string.quran_auto_review_continue, sessions.view().question)
-            addItem(DAILY_ID, R.string.quran_auto_review_daily, context.getString(R.string.quran_auto_review_daily_hint))
-            addItem(NOTEBOOK_ID, R.string.quran_auto_review_notebook, context.getString(R.string.quran_auto_review_notebook_hint))
+            fun addItem(id: String, title: Int, icon: Int, subtitle: String? = null) =
+                add(QuranAutoBrowse.playable(context, id, context.getString(title), subtitle, icon = icon))
+            addItem(LISTEN_ID, R.string.quran_auto_review_listen, R.drawable.quran_auto_review_listen)
+            if (sessions.hasSession) addItem(CONTINUE_ID, R.string.quran_auto_review_continue,
+                R.drawable.quran_auto_review_continue, sessions.view().question)
+            addItem(DAILY_ID, R.string.quran_auto_review_daily, R.drawable.quran_auto_review_daily)
+            addItem(NOTEBOOK_ID, R.string.quran_auto_review_notebook, R.drawable.quran_auto_review_notebook)
         }
     }
 }

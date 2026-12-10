@@ -135,7 +135,6 @@
     <string name="mosque_rule_combined">إسكات الصلاة داخل المسجد</string>
     <string name="mosque_rule_manual">الإسكات اليدوي</string>
     <string name="mosque_rule_wake">الإسكات حتى المنبّه</string>
-    <string name="mosque_channel">استخدام الموقع لإسكات الصلاة</string>
     <string name="mosque_phone_reason">الإسكات مفعّل لوصولك إلى المسجد خلال فترة الصلاة</string>
     <string name="mosque_request_released">أُوقف إسكات التطبيق. قد يستمر الصمت بسبب إعداد آخر.</string>
     <string name="mosque_quran_action">أوقف إسكات التطبيق لتسمع التلاوة. قد يلزم أيضًا إيقاف وضع آخر في إعدادات الهاتف.</string>

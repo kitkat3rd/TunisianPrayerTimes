@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+    <path android:fillColor="@color/quran_auto_review_glow" android:pathData="M0,0H64V64H0Z" />
+    <path android:strokeColor="@color/bg_cream" android:strokeWidth="3.8"
+        android:pathData="M14,39V32A18,18 0,0 1,50 32V39" />
+    <path android:fillColor="@color/quran_auto_accent"
+        android:pathData="M18,31H20Q23,31 23,34V47Q23,50 20,50H18Q12,50 12,44V37Q12,31 18,31Z
+            M46,31H44Q41,31 41,34V47Q41,50 44,50H46Q52,50 52,44V37Q52,31 46,31Z" />
+    <path android:strokeColor="@color/bg_cream" android:strokeLineCap="round" android:strokeWidth="2.8"
+        android:pathData="M27.5,36V40M32,31V45M36.5,34V42" />
+</vector>

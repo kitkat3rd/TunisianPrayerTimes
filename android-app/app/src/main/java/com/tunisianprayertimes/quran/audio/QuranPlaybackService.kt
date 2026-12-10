@@ -208,6 +208,7 @@ class QuranPlaybackService : Service() {
                     if (!resumeAsPlay()) playAutoSearch("", null)
                 }
                 override fun onPlayFromMediaId(mediaId: String, extras: Bundle?) {
+                    if (QuranAutoBrowse.isGridSpace(mediaId)) return
                     cancelAutoSearch()
                     playAutoMedia(mediaId)
                 }
