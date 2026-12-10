@@ -372,20 +372,22 @@ class MosqueObservationService : Service() {
         val actionState = when {
             periods.continuationEnd != null -> MosquePrayerActions.continuationLabel(this, periods.continuationEnd)
             state == PresenceState.SCHEDULE_FALLBACK -> getString(R.string.mosque_adaptive_fallback)
-            periods.observation != null && periods.silence == null -> getString(R.string.mosque_adaptive_early)
-            state == PresenceState.ENTERING -> getString(R.string.mosque_status_entering)
+            periods.silence == null -> null
             state == PresenceState.VISIT_CONFIRMED -> getString(R.string.mosque_adaptive_hold)
             state == PresenceState.EXITING -> getString(R.string.mosque_status_uncertain)
-            else -> getString(R.string.mosque_status_checking)
+            else -> null
         }
         val builder = NotificationCompat.Builder(this, CHANNEL)
-        .setNotificationAppearance(this, R.drawable.mosque_silhouette).setContentTitle(getString(R.string.mosque_observing_title))
-        .setContentText(actionState)
-        .setContentIntent(PendingIntent.getActivity(this, 81_203, Intent(this, MosqueSettingsActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-
-        .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
-        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setNotificationAppearance(this, R.drawable.mosque_silhouette)
+            .setContentTitle(getString(R.string.mosque_channel))
+            .setContentText(actionState)
+            .setContentIntent(PendingIntent.getActivity(this, 81_203, Intent(this, MosqueSettingsActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(
+                if (actionState == null) NotificationCompat.FOREGROUND_SERVICE_DEFERRED
+                else NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE,
+            )
         if (periods.continuationEnd != null) {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(actionState))
         }

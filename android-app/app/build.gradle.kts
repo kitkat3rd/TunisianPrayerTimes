@@ -31,7 +31,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.gms.google-services")
     // Bundles data/prayer-formula and data/official-islamic-dates as assets.
     id("tunisianprayertimes.bundled-data")
     // Google Play delivers the mushaf's pages (the vector book), selected recitations and the five tafsir books on demand.
@@ -78,8 +77,8 @@ android {
         buildConfigField("String", "MOSQUE_CATALOG_VERSION", "\"" + catalogueDigest + "\"")
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 155
-        versionName = "2.144"
+        versionCode = 157
+        versionName = "2.146"
         
         androidResources {
             localeFilters += "ar"
@@ -236,7 +235,4 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
-
-    implementation(platform("com.google.firebase:firebase-bom:34.12.0"))
-    implementation("com.google.firebase:firebase-analytics")
 }

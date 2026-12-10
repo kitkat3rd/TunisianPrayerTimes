@@ -18,12 +18,14 @@ internal fun QuranSurahRecording.previousTarget(
     positionMs: Long,
     /** The verse a silent pause follows: going back hears it again. */
     pausedAfter: Int? = null,
+    /** Past this much of a verse, the same verse again; null, always the verse before, as «الآية السابقة» said asks. */
+    restartAfterMs: Long? = QuranRestartVerseAfterMs,
 ): QuranPreviousTarget {
     pausedAfter?.let { return QuranPreviousTarget.Verse(it) }
     val active = ayahAt(positionMs)
     if (active != null) {
         val start = startOf(active) ?: 0L
-        if (positionMs - start > QuranRestartVerseAfterMs) return QuranPreviousTarget.Verse(active)
+        if (restartAfterMs != null && positionMs - start > restartAfterMs) return QuranPreviousTarget.Verse(active)
         return if (active > 1) QuranPreviousTarget.Verse(active - 1) else QuranPreviousTarget.PreviousChapter
     }
     // Between verses or in the opening: the last verse that has begun.

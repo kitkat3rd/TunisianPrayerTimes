@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.support.v4.media.MediaBrowserCompat.MediaItem
 import android.support.v4.media.MediaDescriptionCompat
+import androidx.media.utils.MediaConstants
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.quran.QuranSurah
 import com.tunisianprayertimes.quran.assets.QuranPackStatus
@@ -54,7 +55,11 @@ internal object QuranAutoBrowse {
         ?.let { Selection(state.reciterId, it) }
 
     fun rootItems(context: Context): List<MediaItem> = listOf(
-        browsable(context, HOME_PARENT_ID, context.getString(R.string.quran_auto_home), R.drawable.ic_play_arrow),
+        browsable(context, HOME_PARENT_ID, context.getString(R.string.quran_auto_home), R.drawable.ic_play_arrow,
+            Bundle().apply {
+                putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
+                    MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
+            }),
         browsable(context, QuranAutoReview.PARENT_ID, context.getString(R.string.quran_auto_review),
             R.drawable.ic_tab_quran),
         browsable(context, FAVORITES_PARENT_ID, context.getString(R.string.quran_auto_favorites),
@@ -76,7 +81,10 @@ internal object QuranAutoBrowse {
                 val detail = if (complete) library.track(destination)?.durationMs?.let(::duration)
                     else verse?.let { context.getString(R.string.quran_auto_resume_verse, it) } ?: duration(place.positionMs)
                 add(playable(context, RESUME_PLAY_ID, context.getString(label, library.name(destination)),
-                    listeningDetails(detail, reciter)))
+                    listeningDetails(detail, reciter), Bundle().apply {
+                        putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM,
+                            MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+                    }, quranAutoSurahTile(destination.surah)))
             }
         }
         addAll(catalogueItems(context, library, library.surahs))
@@ -128,7 +136,8 @@ internal object QuranAutoBrowse {
         val extras = Bundle().apply {
             putLong(DOWNLOAD_STATUS, if (ready) 2L else if (pack?.active == true) 1L else 0L)
         }
-        return playable(context, mediaId(selection, source), library.name(selection), subtitle, extras, icon = null)
+        return playable(context, mediaId(selection, source), library.name(selection), subtitle, extras,
+            quranAutoSurahTile(selection.surah))
     }
 
     // Keep the first field first in Arabic even when the head unit lays out the row left to right.
@@ -141,8 +150,8 @@ internal object QuranAutoBrowse {
         }
     }
 
-    private fun browsable(context: Context, id: String, title: String, icon: Int) =
-        MediaItem(description(context, id, title, null, null, icon), MediaItem.FLAG_BROWSABLE)
+    private fun browsable(context: Context, id: String, title: String, icon: Int, extras: Bundle? = null) =
+        MediaItem(description(context, id, title, null, extras, icon), MediaItem.FLAG_BROWSABLE)
     fun playable(context: Context, id: String, title: String, subtitle: String?, extras: Bundle? = null, icon: Int? = cover) =
         MediaItem(description(context, id, title, subtitle, extras, icon), MediaItem.FLAG_PLAYABLE)
 

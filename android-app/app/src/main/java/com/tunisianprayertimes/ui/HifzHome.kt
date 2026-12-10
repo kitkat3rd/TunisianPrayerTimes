@@ -649,15 +649,13 @@ private fun HifzSwitch(label: String, checked: Boolean, onChange: (Boolean) -> U
 /** A count as a subject: «موضع واحد», «موضعان», «3 مواضع», «11 موضعًا». */
 internal fun hifzCountLabel(count: Int): String = HifzReminder.pointsLabel(count)
 
-/** Pending questions exposed by reading the page, or by opening just one verse while the others stay hidden. */
+/** Eligible questions whose answers are in the given reading content. */
 internal fun hifzReadingGate(
-    points: List<HifzPoint>, eligibleIds: Set<Long>, pageVerses: Set<QuranVerseReference>, declinedIds: Set<Long>,
-    versesHidden: Boolean = false, revealVerse: QuranVerseReference? = null,
+    points: List<HifzPoint>, eligibleIds: Set<Long>, pageVerses: Set<QuranVerseReference>, declinedIds: Set<Long> = emptySet(),
 ): List<HifzPoint> {
-    val visible = if (versesHidden) setOfNotNull(revealVerse).intersect(pageVerses) else pageVerses
-    if (visible.isEmpty()) return emptyList()
+    if (pageVerses.isEmpty()) return emptyList()
     return points.filter { point ->
-        point.id in eligibleIds && point.id !in declinedIds && point.answerVerses().any { it in visible }
+        point.id in eligibleIds && point.id !in declinedIds && point.answerVerses().any { it in pageVerses }
     }
 }
 

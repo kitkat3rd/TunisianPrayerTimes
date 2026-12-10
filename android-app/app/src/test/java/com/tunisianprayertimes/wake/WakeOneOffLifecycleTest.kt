@@ -101,7 +101,7 @@ class WakeOneOffLifecycleTest {
         assertEquals(WakeAlarmScheduler.Ring(payload.triggerAtMillis, isExtra = true), ringing.ringing)
         assertFalse(ringing.ringWaiting)
 
-        WakeDismissalCoordinator.recordDismissal(context, payload, "test", wakeupCheckCompleted = false)
+        WakeDismissalCoordinator.onDismissed(context, payload)
         queue.handleDismiss(payload.eventId)
         WakeAlarmScheduler.scheduleAll(context)
 
@@ -132,7 +132,7 @@ class WakeOneOffLifecycleTest {
         context.deliverWakeBroadcast(WakeAlarmReceiver(), mainIntent)
         queue.handleIncoming(mainPayload)
         WakeAlarmDeliveryTracker.finish(mainPayload)
-        WakeDismissalCoordinator.recordDismissal(context, mainPayload, "test", wakeupCheckCompleted = false)
+        WakeDismissalCoordinator.onDismissed(context, mainPayload)
         queue.handleDismiss(mainPayload.eventId)
         assertFalse(WakeDismissalCoordinator.removeExpiredOneOffAlarmAfterDismissal(context, mainPayload))
         WakeAlarmScheduler.scheduleAll(context)

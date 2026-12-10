@@ -86,13 +86,6 @@ class SilenceVerifyWorker(
         }
         SilenceScheduler.scheduleAll(app)
         SilenceDiagnostics.record(app, "silence_verification_worker_finished")
-        AnalyticsTracker.scheduleRefreshResult(
-            context = app,
-            source = "silence_worker",
-            result = "success",
-            silencePrayerCount = AnalyticsTracker.silencePrayerCount(app),
-            wakeAlarmCount = AnalyticsTracker.enabledWakeAlarmCount(app),
-        )
         return Result.success()
     }
 }

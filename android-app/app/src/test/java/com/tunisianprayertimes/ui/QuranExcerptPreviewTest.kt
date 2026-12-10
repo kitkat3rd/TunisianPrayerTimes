@@ -137,7 +137,7 @@ class QuranExcerptPreviewTest {
             ) {
                 AdhkarTheme {
                     HifzReviewCard(
-                        state, catalog, null, queue, null, HifzAudioControls({}, {}, {}), emptySet(), 1L, actions,
+                        state, catalog, queue, null, HifzAudioControls({}, {}, {}), emptySet(), 1L, actions,
                         maxHeight = 500.dp, beforeHidden = true, pointInView = true,
                         eraserHint = false, onEraserHintClosed = {}, protectedVerses = protected,
                     )

@@ -45,6 +45,7 @@ import com.tunisianprayertimes.adhan.AdhanScheduler.occurrence
 import com.tunisianprayertimes.adhan.AdhanScheduler.putOccurrence
 import com.tunisianprayertimes.mosque.MosqueAdhkar
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
 import com.tunisianprayertimes.setNotificationAppearance
 import java.time.Instant
@@ -76,7 +77,7 @@ class AdhanPlaybackService : Service() {
     private var volumes: List<Int>? = null
 
     /** The level to restore when a muted recording becomes audible again. */
-    private var lastAudibleVolume = 1f
+    private var lastAudibleVolume = AdhanSettings.DEFAULT_STARTING_VOLUME
 
     /** The volumes before and just after the key that muted it, so that key's step can be put back. */
     private var muteStep: Pair<List<Int>, List<Int>>? = null
@@ -120,12 +121,12 @@ class AdhanPlaybackService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 Log.d(TAG, "Stopped from the notification")
-                finish()
+                stopCurrentFromUser()
             }
             ACTION_CANCEL -> {
                 // The full-screen page's button or a volume key there: cancel during the warning, stop during the adhan.
                 val warned = warning
-                if (warned != null) cancelFromWarning(warned, confirm = false) else finish()
+                if (warned != null) cancelFromWarning(warned, confirm = false) else stopCurrentFromUser()
             }
             ACTION_MUTE -> {
                 // The page's volume keys while the adhan sounds; they move no volume themselves.
@@ -145,7 +146,15 @@ class AdhanPlaybackService : Service() {
                     return START_NOT_STICKY
                 }
                 // A service started in the foreground must show its notification first, whatever comes next.
-                goForeground(occurrence)
+                try {
+                    goForeground(occurrence)
+                } catch (error: RuntimeException) {
+                    occurrence?.finishDelivery(this, AlarmOutcomes.Outcome.FAILED)
+                    Log.w(TAG, "Could not enter the foreground for the adhan", error)
+                    if (occurrence != null) postQuietNotice(this, occurrence, R.string.adhan_quiet_failed)
+                    finish()
+                    return START_NOT_STICKY
+                }
                 // The adhan's own time: its warning is over.
                 endWarning(stopService = false)
                 when {
@@ -216,7 +225,7 @@ class AdhanPlaybackService : Service() {
     }
 
     private fun cancelFromWarning(occurrence: AdhanScheduler.Occurrence, confirm: Boolean) {
-        AdhanSettings.skip(this, occurrence.prayer, occurrence.prayerDay)
+        AdhanSettings.skip(this, occurrence)
         endWarning()
         if (confirm) confirmCancelled()
     }
@@ -243,7 +252,13 @@ class AdhanPlaybackService : Service() {
     /** A key on the headset or the session's stop: during the warning it cancels the adhan, during the adhan it stops it. */
     private fun stopFromUser() {
         val warned = warning
-        if (warned != null) cancelFromWarning(warned, confirm = true) else finish()
+        if (warned != null) cancelFromWarning(warned, confirm = true) else stopCurrentFromUser()
+    }
+
+    private fun stopCurrentFromUser() {
+        // A stop while the player is still preparing suppresses playback for this occurrence.
+        current?.finishDelivery(this, AlarmOutcomes.Outcome.SUPPRESSED)
+        finish()
     }
 
     private fun confirmCancelled() = vibrate(this, CANCELLED_VIBRATION)
@@ -262,7 +277,11 @@ class AdhanPlaybackService : Service() {
     }
 
     private fun begin(occurrence: AdhanScheduler.Occurrence) {
-        if (current != null) stopPlayback()
+        current?.let { previous ->
+            // Superseding a player still being prepared prevents that occurrence from starting.
+            previous.finishDelivery(this, AlarmOutcomes.Outcome.SUPPRESSED)
+            stopPlayback()
+        }
         current = occurrence
         generation++
         acquireWakeLock()
@@ -320,7 +339,10 @@ class AdhanPlaybackService : Service() {
         playing.setOnCompletionListener { if (player === playing) showPostAdhanDua(occurrence) }
         playing.setOnErrorListener { _, what, extra ->
             Log.w(TAG, "Player error $what/$extra")
-            if (player === playing) finish()
+            if (player === playing) {
+                occurrence.finishDelivery(this, AlarmOutcomes.Outcome.FAILED)
+                finish()
+            }
             true
         }
         watchPhoneAudio()
@@ -366,19 +388,28 @@ class AdhanPlaybackService : Service() {
             }
             return
         }
-        val level = resume?.volume ?: 1f
+        val level = resume?.volume ?: AdhanSettings.startingVolume(this)
         playing.setVolume(level, level)
-        lastAudibleVolume = level
+        if (level > 0f) lastAudibleVolume = level
         volumes = currentVolumes()
         watchForAlarms(playing)
-        playing.start()
+        try {
+            playing.start()
+        } catch (error: IllegalStateException) {
+            Log.w(TAG, "Could not start the adhan player", error)
+            if (resume == null) showQuietNotice(occurrence, null) else releasePlayer()
+            return
+        }
+        occurrence.finishDelivery(this, AlarmOutcomes.Outcome.PLAYBACK_STARTED)
         main.removeCallbacks(endQuietAlertLater)
         // Open the page even without a warning; an already-open countdown changes in place.
         val openPage = alertState.value?.occurrence != occurrence
         alertState.value = AdhanAlert(
             occurrence, sounding = true, voice = voice,
             startedAtUptimeMillis = resume?.startedAtUptimeMillis ?: SystemClock.uptimeMillis(), volume = level,
-            onVolumeChange = { level -> if (token == generation) setVolumeFromPage(level) },
+            onVolumeChange = { level ->
+                if (token == generation && setVolumeFromPage(level)) AdhanSettings.setStartingVolume(this, level)
+            },
         )
         goForeground(occurrence, fullScreen = openPage)
     }
@@ -404,8 +435,9 @@ class AdhanPlaybackService : Service() {
         val outcome = decide(this, shown.occurrence, forecast = false, inProgress = true)
         if (outcome == Outcome.PLAY) return
         Log.d(TAG, "Phone turned quiet: continuing the adhan silently")
+        val resumeVolume = if (shown.muted && AdhanSettings.startingVolume(this) == 0f) 0f else lastAudibleVolume
         showQuietNotice(
-            shown.occurrence, outcome, shown.voice, shown.startedAtUptimeMillis, playing.duration.toLong(), lastAudibleVolume,
+            shown.occurrence, outcome, shown.voice, shown.startedAtUptimeMillis, playing.duration.toLong(), resumeVolume,
         )
     }
 
@@ -514,11 +546,13 @@ class AdhanPlaybackService : Service() {
     }
 
     /** Restore the ring step if an off-screen key muted the recording and the page makes it audible again. */
-    private fun setVolumeFromPage(level: Float) {
+    private fun setVolumeFromPage(level: Float): Boolean {
         val step = muteStep
-        if (setPlaybackVolume(level) && level > 0f && step != null && currentVolumes() == step.second) {
+        if (!setPlaybackVolume(level)) return false
+        if (level > 0f && step != null && currentVolumes() == step.second) {
             restoreVolumes(step.first)
         }
+        return true
     }
 
     private fun currentVolumes(): List<Int> {
@@ -581,7 +615,7 @@ class AdhanPlaybackService : Service() {
         // An adhan that ends muted puts back the step of the key that muted it, unless the volume moved since.
         muteStep?.let { (before, after) -> if (currentVolumes() == after) restoreVolumes(before) }
         muteStep = null
-        lastAudibleVolume = 1f
+        lastAudibleVolume = AdhanSettings.DEFAULT_STARTING_VOLUME
         playbackCallback?.let { callback ->
             runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(callback) }
         }
@@ -685,8 +719,10 @@ class AdhanPlaybackService : Service() {
         voice: AdhanVoice? = null,
         startedAtUptimeMillis: Long = SystemClock.uptimeMillis(),
         durationMillis: Long = 0L,
-        volume: Float = 1f,
+        volume: Float = AdhanSettings.startingVolume(this),
     ) {
+        val delivery = if (outcome == null) AlarmOutcomes.Outcome.FAILED else AlarmOutcomes.Outcome.SUPPRESSED
+        occurrence.finishDelivery(this, delivery)
         val reason = quietReason(outcome)
         if (reason == null || outcome == Outcome.QUIET_LATE) {
             // A disabled/cancelled or very late adhan must not open a page. A slightly late one keeps its tray notice.

@@ -31,7 +31,8 @@ open class TunisianPrayerTimesApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        AnalyticsTracker.applyCollectionSetting(this)
+        // Clear the retired tracker's exact wake timestamps, including those from abandoned alarms.
+        deleteSharedPreferences("privacy_safe_analytics")
         SilenceDiagnostics.record(this, "process_started", "version" to BuildConfig.VERSION_NAME,
             "sdk" to android.os.Build.VERSION.SDK_INT)
         SilenceDiagnostics.observeAudio(this)
@@ -58,7 +59,6 @@ open class TunisianPrayerTimesApplication : Application() {
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(locationSwitch, locationFilter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(locationSwitch, locationFilter)
         launcherShortcutsSubscription = LauncherShortcuts.observe(this)
-        AnalyticsTracker.installRamadanOverrideReporter(this)
         SilenceController.init(this)
         TimerScheduler.init(this)
         // The reminders of «المراجعة» keep clear of the prayers, and a prayer ends a fresh point's wait.

@@ -4,11 +4,14 @@ import android.app.Application
 import android.app.AlarmManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.mosque.MosqueReportStore
 import java.time.LocalDate
 import java.time.Instant
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,6 +45,34 @@ class AdhanSettingsTest {
         AdhanScheduler.refresh(context, now)
         assertFalse(hasAdhan())
         assertTrue(AdhanSettings.isEnabled(context, Prayer.FAJR))
+    }
+
+    @Test
+    fun registeringWarningsAndRefreshingTheSamePlanKeepsOneDeliveryPerScheduledAdhan() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val store = MosqueReportStore.get(context)
+        store.put("participation", MosqueReportStore.FIRST_PARTY_ON)
+        PrefsManager.initializeFirstRun(context)
+        PrefsManager.markFirstLaunchDone(context)
+        val settings = context.getSharedPreferences("adhan_settings", Context.MODE_PRIVATE)
+        settings.edit().putBoolean("enabled_FAJR", true).putBoolean("warn_before", true).commit()
+        val now = Instant.parse("2026-11-26T00:00:00Z")
+        AdhanScheduler.refresh(context, now)
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
+        val actions = alarms.scheduledAlarms.map { shadowOf(it.operation).savedIntent.action }
+        val expected = actions.count { it == AdhanScheduler.ACTION_ADHAN }
+        assertTrue(expected > 0)
+        assertTrue(AdhanScheduler.ACTION_ADHAN_SOON in actions)
+        fun armedAdhans() = store.keys("SELECT alarm_key FROM alarm_occurrences WHERE feature='adhan' AND armed=1")
+        assertEquals(expected, armedAdhans().size)
+
+        AdhanScheduler.refresh(context, now)
+        assertEquals(expected, armedAdhans().size)
+        settings.edit().putBoolean("enabled_FAJR", false).commit()
+        AdhanScheduler.refresh(context, now)
+        assertTrue(armedAdhans().isEmpty())
+        val cancelled = store.keys("SELECT counts FROM app_counts WHERE feature='adhan'").sumOf { JSONObject(it).optInt("cancelled") }
+        assertEquals(expected, cancelled)
     }
 
     @Before

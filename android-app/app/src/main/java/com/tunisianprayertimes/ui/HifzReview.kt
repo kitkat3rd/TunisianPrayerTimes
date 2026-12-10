@@ -57,7 +57,6 @@ import com.tunisianprayertimes.quran.hifz.HifzGrade
 import com.tunisianprayertimes.quran.hifz.HifzKind
 import com.tunisianprayertimes.quran.hifz.hifzPassageLength
 import com.tunisianprayertimes.quran.hifz.showsAnswerOf
-import com.tunisianprayertimes.quran.hifz.HifzLookAlikes
 import com.tunisianprayertimes.quran.hifz.HifzMasteredStep
 import com.tunisianprayertimes.quran.hifz.HifzPoint
 import com.tunisianprayertimes.quran.hifz.shows
@@ -629,7 +628,10 @@ internal class HifzReviewState private constructor(
     }
 
     /** [outcome]: what the answer does, as said when it is given; shown again when the card is come back to. */
-    fun grade(queue: List<HifzPoint>, actions: HifzReviewActions, grade: HifzGrade, confirmed: Boolean = false, outcome: String = "") {
+    fun grade(
+        queue: List<HifzPoint>, actions: HifzReviewActions, grade: HifzGrade,
+        confirmed: Boolean = false, outcome: String = "", finishAfterGrade: Boolean = false,
+    ) {
         val shown = point(queue) ?: return
         if ((!confirmed && (inputBlocked || !settled())) || !revealed(shown) || training(shown) || answered(shown)) return
         val answer = if (grade == HifzGrade.Held && assisted(shown)) HifzGrade.Hesitated else grade
@@ -641,7 +643,7 @@ internal class HifzReviewState private constructor(
         gradedIds = gradedIds - shown.id + shown.id
         answers = answers + (shown.id to answer)
         outcomes = outcomes + (shown.id to outcome)
-        if (answer != HifzGrade.Held) trainingId = shown.id else next(queue, actions)
+        if (answer != HifzGrade.Held && !finishAfterGrade) trainingId = shown.id else next(queue, actions)
     }
 
     fun drill(point: HifzPoint, actions: HifzReviewActions) {
@@ -712,7 +714,6 @@ internal class HifzReviewState private constructor(
 internal fun HifzReviewSheet(
     state: HifzReviewState,
     catalog: QuranCatalog,
-    lookAlikes: HifzLookAlikes?,
     queue: List<HifzPoint>,
     /** The recitation playing now, shown above the buttons since the sheet hides the player; null for none. */
     audio: HifzAudio?,
@@ -776,7 +777,7 @@ internal fun HifzReviewSheet(
                 )
                 return@Column
             }
-            val fixes = remember(point, lookAlikes) { hifzFixes(catalog, point, lookAlikes) }
+            val fixes = remember(catalog, point) { hifzFixes(catalog, point) }
             val revealed = fixes.isNotEmpty() && state.revealed(point)
             // With large text the answers would fill their window with no button in view: everything scrolls as one then.
             val split = !largeText()
@@ -833,9 +834,7 @@ internal fun HifzReviewSheet(
                     HifzReviewHint(state, point, actions)
                 } else {
                     // The words to mind are said above the answers; a look-alike keeps its comparison here.
-                    // In the drill, the verse and a look-alike's comparison stay, to read along; «لماذا يلتبس؟», read at
-                    // its answer, goes.
-                    HifzFixBody(catalog, fixes, lookAlikes, exactWords = false, practice = false, learningNotes = !state.training(point), note = false)
+                    HifzFixBody(catalog, fixes, exactWords = false, practice = false)
                     HifzReviewAnswerActions(state, point, actions)
                 }
             }
@@ -861,7 +860,6 @@ internal fun HifzReviewSheet(
 internal fun HifzReviewCard(
     state: HifzReviewState,
     catalog: QuranCatalog,
-    lookAlikes: HifzLookAlikes?,
     queue: List<HifzPoint>,
     audio: HifzAudio?,
     audioControls: HifzAudioControls,
@@ -928,7 +926,7 @@ internal fun HifzReviewCard(
                 )
                 return@HifzCardFold
             }
-            val fixes = remember(point, lookAlikes) { hifzFixes(catalog, point, lookAlikes) }
+            val fixes = remember(catalog, point) { hifzFixes(catalog, point) }
             val revealed = fixes.isNotEmpty() && state.revealed(point)
             // The question, or once its answer is shown the verse and its slips, then the answers or the training first
             // in what scrolls, before anything to read: they are what this step asks, in view as the card opens on them,
@@ -970,7 +968,7 @@ internal fun HifzReviewCard(
                     // parts from it, the words to mind. A look-alike's page opens on demand. Not in the drill: read at
                     // the answer a moment ago, it would hold the card over the page the drill is followed on.
                     if (!state.training(point)) HifzFixBody(
-                        catalog, fixes, lookAlikes, ownOnPage = false, otherFolded = true, exactWords = false, practice = false, note = false,
+                        catalog, fixes, ownOnPage = false, otherFolded = true, exactWords = false, practice = false,
                     )
                     HifzReviewAnswerActions(state, point, actions)
                 }
@@ -1000,6 +998,116 @@ internal fun HifzReviewCard(
     }
     if (point != null && state.training(point) && !state.stopping) HifzReviewNoteDialog(state, point, actions)
     if (state.howItWorks) HifzHowItWorksDialog { state.howItWorks = false }
+}
+
+/** A question opened at its cover. The same compact actions fit the page card and the large-text sheet. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun HifzMushafQuestion(
+    state: HifzReviewState,
+    catalog: QuranCatalog,
+    queue: List<HifzPoint>,
+    actions: HifzReviewActions,
+    onPage: Boolean,
+    surahShown: Boolean,
+    beforeHidden: Boolean,
+    protectedVerses: Set<QuranVerseReference>,
+    moreDue: Boolean,
+    canAct: Boolean,
+    freshAgain: String,
+    tomorrow: String,
+    maxHeight: Dp,
+    sessionFeedback: @Composable () -> Unit,
+) {
+    val point = state.point(queue)
+    state.shown(point)
+    val revealed = state.revealed(point)
+    val content: @Composable ColumnScope.() -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            sessionFeedback()
+            if (point == null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.graded > 0) Icon(painterResource(R.drawable.ic_adhkar_check), null, Modifier.size(18.dp), tint = AppStrongAccent)
+                    Text(if (state.graded > 0) "تمّت مراجعة الموضع" else "لا سؤال مستحقّ الآن", color = AppStrongAccent, fontWeight = FontWeight.SemiBold)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(
+                        onClick = actions::dismiss, enabled = canAct,
+                        colors = ButtonDefaults.buttonColors(containerColor = AppStrongAccent),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("hifz_mushaf_return"),
+                    ) { Text("العودة إلى المصحف", textAlign = TextAlign.Center) }
+                    if (moreDue) OutlinedButton(
+                        onClick = actions::more, enabled = canAct,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("hifz_mushaf_continue"),
+                    ) { Text("متابعة المراجعة", textAlign = TextAlign.Center) }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (surahShown) hifzQuestion(catalog, point) else hifzQuestionAbout(catalog, point),
+                        Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
+                    )
+                    IconButton(onClick = actions::dismiss, enabled = canAct, modifier = Modifier.testTag("hifz_mushaf_close")) {
+                        Icon(painterResource(R.drawable.ic_adhkar_close), "العودة إلى المصحف", Modifier.size(16.dp), tint = AppStrongAccent)
+                    }
+                }
+                if (!revealed) {
+                    val previous = point.verse.takeIf { it.ayah > 1 }?.let { it.copy(ayah = it.ayah - 1) }
+                    if (beforeHidden && previous != null && previous !in protectedVerses) {
+                        QuranVerseExcerpt(
+                            catalog, previous, "الآية السابقة، ${hifzVerseAbout(catalog, previous)}",
+                            mark = QuranExcerptMark.None, showPrevious = true, protectedVerses = protectedVerses,
+                            fallback = { HifzReviewCueText(catalog, previous, fontSize = 18.sp) },
+                        )
+                    }
+                    Button(
+                        onClick = { state.reveal(queue, actions) }, enabled = canAct,
+                        colors = ButtonDefaults.buttonColors(containerColor = AppStrongAccent),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_reveal"),
+                    ) { Text("أظهر") }
+                } else {
+                    val fixes = remember(catalog, point) { hifzFixes(catalog, point) }
+                    if (!onPage) QuranVerseExcerpt(
+                        catalog, point.verse, hifzPointAbout(catalog, point), last = point.last, protectedVerses = protectedVerses,
+                    )
+                    fixes.filter { it.mistake.kind != HifzKind.Word || it.mistake.slipWords.isNotEmpty() }
+                        .forEach { HifzAnswerLine(it) }
+                    val assisted = state.assisted(point)
+                    if (assisted) Text("كشفت جزءًا من الآية.", fontSize = 13.sp, color = TextMuted)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (grade in HifzGrade.entries) {
+                            if (assisted && grade == HifzGrade.Held) continue
+                            val label = when (grade) {
+                                HifzGrade.Held -> "دون مساعدة"
+                                HifzGrade.Hesitated -> if (assisted) "بمساعدة" else "بتردّد"
+                                HifzGrade.Again -> "نسيت أو أخطأت"
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val outcome = hifzAnswerOutcome(point, grade, state.counted(point), freshAgain, tomorrow)
+                                    state.grade(queue, actions, grade, outcome = outcome.text(withBack = true, short = false))
+                                },
+                                enabled = canAct, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("hifz_grade_${grade.name.lowercase()}"),
+                            ) { Text(label, textAlign = TextAlign.Center) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (onPage) {
+        QuranFloatingCard(
+            Modifier.widthIn(max = 560.dp).heightIn(max = maxHeight).testTag("hifz_mushaf_question"),
+            scrollKey = point?.id to revealed, content = content,
+        )
+    } else {
+        val canDismiss by rememberUpdatedState(canAct)
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) { it != SheetValue.Hidden || canDismiss }
+        AppModalBottomSheet(onDismissRequest = actions::dismiss, sheetState = sheetState, containerColor = AppBackground) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("hifz_mushaf_question"), content = content)
+        }
+    }
 }
 
 @Composable

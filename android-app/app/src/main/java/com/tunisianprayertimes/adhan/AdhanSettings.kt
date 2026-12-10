@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import java.time.LocalDate
 
 /**
@@ -15,6 +16,8 @@ object AdhanSettings {
     private const val PREFS = "adhan_settings"
     private const val KEY_WARN_BEFORE = "warn_before"
     private const val KEY_SKIPPED = "skipped_occurrences"
+    private const val KEY_STARTING_VOLUME = "starting_volume"
+    internal const val DEFAULT_STARTING_VOLUME = 0.3f
 
     /** The prayers of the settings, in the day's order. On a Friday Jumu'a stands in Dhuhr's place (A18). */
     val prayers: List<Prayer> = listOf(Prayer.FAJR, Prayer.DHUHR, Prayer.JOMOAA, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA)
@@ -25,6 +28,13 @@ object AdhanSettings {
     fun defaultVoice(prayer: Prayer): AdhanVoice = voices(prayer).first()
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    internal fun startingVolume(context: Context): Float =
+        prefs(context).getFloat(KEY_STARTING_VOLUME, DEFAULT_STARTING_VOLUME)
+
+    internal fun setStartingVolume(context: Context, level: Float) {
+        prefs(context).edit().putFloat(KEY_STARTING_VOLUME, level).apply()
+    }
 
     fun isEnabled(context: Context, prayer: Prayer): Boolean =
         prayer in prayers && prefs(context).getBoolean(enabledKey(prayer), false)
@@ -76,10 +86,15 @@ object AdhanSettings {
             // Older cancellations are of no use any more.
             key.substringAfter('@').toLongOrNull()?.let { it >= prayerDay.toEpochDay() - 2 } == true
         }
-        prefs(context).edit().putStringSet(KEY_SKIPPED, (kept + skipKey(prayer, prayerDay)).toSet()).apply()
+        prefs(context).edit().putStringSet(KEY_SKIPPED, (kept + occurrenceKey(prayer, prayerDay)).toSet()).apply()
     }
 
-    fun isSkipped(context: Context, prayer: Prayer, prayerDay: LocalDate): Boolean = skipKey(prayer, prayerDay) in skipped(context)
+    internal fun skip(context: Context, occurrence: AdhanScheduler.Occurrence) {
+        skip(context, occurrence.prayer, occurrence.prayerDay)
+        AlarmOutcomes.cancel(context, "adhan", occurrence.localKey, occurrence.atMillis)
+    }
+
+    fun isSkipped(context: Context, prayer: Prayer, prayerDay: LocalDate): Boolean = occurrenceKey(prayer, prayerDay) in skipped(context)
 
     private fun skipped(context: Context): Set<String> = prefs(context).getStringSet(KEY_SKIPPED, null).orEmpty()
 
@@ -90,7 +105,7 @@ object AdhanSettings {
     fun unregisterListener(context: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) =
         prefs(context).unregisterOnSharedPreferenceChangeListener(listener)
 
-    private fun skipKey(prayer: Prayer, prayerDay: LocalDate) = "${prayer.name}@${prayerDay.toEpochDay()}"
+    internal fun occurrenceKey(prayer: Prayer, prayerDay: LocalDate) = "${prayer.name}@${prayerDay.toEpochDay()}"
 
     /** The line under «الأذان» in the prayer tab's settings: which prayers have it. */
     fun summary(context: Context): String {

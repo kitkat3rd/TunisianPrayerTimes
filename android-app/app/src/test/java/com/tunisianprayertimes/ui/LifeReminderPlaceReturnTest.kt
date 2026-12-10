@@ -21,6 +21,7 @@ import com.tunisianprayertimes.FirstRunPlaceChoice
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.remembrance.AdviceBrowsingSession
+import com.tunisianprayertimes.remembrance.AdviceCatalogue
 import com.tunisianprayertimes.remembrance.AdviceEvidenceIndex
 import com.tunisianprayertimes.remembrance.DeathReminder
 import com.tunisianprayertimes.remembrance.adviceCitation
@@ -43,6 +44,11 @@ class LifeReminderPlaceReturnTest {
     @Test fun anotherAdviceIsAvailableWithRemindersOffAndSurvivesRecreation() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val day = DeathReminder.today(app).toEpochDay()
+        val order = AdviceCatalogue.get(app).rotation.map { it.id }
+        val newCardPosition = order.indexOf("ahmad_3712")
+        app.getSharedPreferences("advice_browsing", Context.MODE_PRIVATE).edit()
+            .putLong("day", day).putInt("position", newCardPosition - 1)
+            .putString("order", order.joinToString(",")).apply()
         val first = AdviceBrowsingSession(app, day).current
         val state = StateRestorationTester(compose)
         state.setContent { AdviseMeCard() }
@@ -54,6 +60,7 @@ class LifeReminderPlaceReturnTest {
         }
         compose.onNodeWithText("نصيحة أخرى").performClick()
         val next = AdviceBrowsingSession(app, day).current
+        assertEquals("ahmad_3712", next.id)
         compose.onNodeWithText(first.title).assertDoesNotExist()
         compose.onNodeWithText(next.title).assertIsDisplayed()
         AdviceEvidenceIndex.forCard(app, next).forEach {

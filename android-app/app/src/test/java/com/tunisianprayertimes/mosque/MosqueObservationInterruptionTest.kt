@@ -1,7 +1,10 @@
 package com.tunisianprayertimes.mosque
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.job.JobScheduler
 import android.content.Intent
 import android.location.Location
@@ -18,6 +21,7 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
@@ -26,6 +30,23 @@ import org.robolectric.shadows.ShadowAlarmManager
 @Config(sdk = [30], application = Application::class, shadows = [AvailablePlayServices::class],
     instrumentedPackages = ["com.google.android.gms.common"])
 class MosqueObservationInterruptionTest : MosqueGraceFixture() {
+    @Test @Config(sdk = [33])
+    fun aVisitCanBeConfirmedWhenObservationNotificationsAreBlocked() {
+        val app = shadowOf(RuntimeEnvironment.getApplication())
+        app.grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(
+            MosqueObservationService.CHANNEL, "Mosque location", NotificationManager.IMPORTANCE_NONE,
+        ))
+        begin()
+        confirm()
+        assertTrue(requested())
+
+        app.denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        assertNotNull(AdaptiveMosqueMonitor.reconcile(context))
+        assertTrue(requested())
+    }
+
     @Test @Config(sdk = [31])
     fun anEarlyPermissionCheckKeepsTheRuleAndArmsTheActualCutoff() {
         begin(secondsBeforeEnd = 180)

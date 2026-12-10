@@ -117,13 +117,11 @@ internal object SilenceShortcutActions {
             ManualSilenceScheduler.start(context, ManualSilenceMode.DURATION, durationMinutes = 30)
                 ?: return failure(context)
             PrefsManager.setManualSilenceDurationMinutes(context, 30)
-            AnalyticsTracker.manualSilenceStarted(context, ManualSilenceMode.DURATION, 30)
             return if (ManualSilenceScheduler.canScheduleExact(context)) R.string.shortcut_silence_30_confirmed
                 else R.string.shortcut_silence_30_inexact
         }
         ManualSilenceScheduler.start(context, ManualSilenceMode.UNTIL_STOPPED)
             ?: return failure(context)
-        AnalyticsTracker.manualSilenceStarted(context, ManualSilenceMode.UNTIL_STOPPED, null)
         return R.string.toast_silent_enabled
     }
 

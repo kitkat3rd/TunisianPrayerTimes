@@ -18,8 +18,8 @@ internal const val DAY_DIAL_HEIGHT = 442f
 private const val DAY_DIAL_HEIGHT_STEP = 40f
 private const val DAY_DIAL_MAX_HEIGHT = DAY_DIAL_HEIGHT + 8 * DAY_DIAL_HEIGHT_STEP
 
-internal const val DIAL_SUN_RAY_TIP = 8.5f
-internal const val DIAL_SUN_RAY_STROKE = 1.3f
+internal const val DIAL_SUN_RAY_TIP = 10.5f
+internal const val DIAL_SUN_RAY_STROKE = 2.8f
 internal const val DIAL_SUN_RADIUS = DIAL_SUN_RAY_TIP + DIAL_SUN_RAY_STROKE / 2f
 
 /** The crescent's radius (dp). */
@@ -160,23 +160,12 @@ internal class DayDialLayout(
         }
     }
 
-    /** Keep the live sun at the same clock angle when a marker, label or connector occupies its usual spot. */
-    fun liveSun(minuteOfDay: Int): DialLiveSun? {
-        val angle = angleOf(minuteOfDay)
-        val onRing = point(angle)
-        fun findSpace(scale: Float, maxShift: Int): DialLiveSun? {
-            val reach = DIAL_SUN_RADIUS * scale + 1f
-            if (markerSpace.circleClear(onRing, reach)) return DialLiveSun(onRing, scale)
-            for (shift in 2..maxShift step 2) {
-                val outside = point(angle, radius + shift)
-                if (markerSpace.circleClear(outside, reach)) return DialLiveSun(outside, scale)
-                val inside = point(angle, radius - shift)
-                if (markerSpace.circleClear(inside, reach)) return DialLiveSun(inside, scale)
-            }
-            return null
-        }
-        // A smaller sun can fit between large labels while still pointing to the same minute.
-        return findSpace(1f, 32) ?: findSpace(0.75f, radius.toInt() - 2)
+    /** Keep the centre on the ring and shorten the reach when a label is close. */
+    fun liveSun(minuteOfDay: Int): DialLiveSun {
+        val center = point(angleOf(minuteOfDay))
+        val clearance = markerSpace.textClearance(center)
+        val scale = (clearance / DIAL_SUN_RADIUS).coerceAtMost(1f)
+        return DialLiveSun(center, scale)
     }
 
     /** The arc between the two events around [minuteOfDay]: its start angle and its clockwise sweep. */
@@ -731,7 +720,7 @@ private fun placeAlarmLabels(
 
     fun keep(index: Int, label: Label) {
         labels[index] = label
-        space.addSoft(label.box.inflate(3f))
+        space.addSoft(label.box, padding = 3f)
         label.leader?.let { (from, to) -> space.addSegment(from, to) }
     }
 
@@ -927,6 +916,7 @@ internal class DialSpace(
 ) {
     private val hard = mutableListOf<Rect>()
     private val soft = mutableListOf<Rect>()
+    private val textBounds = mutableListOf<Rect>()
     private val circles = mutableListOf<Pair<Offset, Float>>()
     private val segments = mutableListOf<Pair<Offset, Offset>>()
     private val skyEdges = mutableListOf<Pair<Offset, Offset>>()
@@ -939,11 +929,13 @@ internal class DialSpace(
     /** A placed text or word. */
     fun addHard(rect: Rect, padding: Float = 2f) {
         hard += rect.inflate(padding)
+        textBounds += rect
     }
 
     /** A placed alarm time: the alarm search may fall back onto one, never onto a hard obstacle. */
-    fun addSoft(rect: Rect) {
-        soft += rect
+    fun addSoft(rect: Rect, padding: Float) {
+        soft += rect.inflate(padding)
+        textBounds += rect
     }
 
     fun addCircle(center: Offset, radius: Float) {
@@ -1016,14 +1008,8 @@ internal class DialSpace(
         return null
     }
 
-    /** A live marker may touch the ring and pass through the sky boundaries as it travels around the dial. */
-    fun circleClear(center: Offset, r: Float, margin: Float = 2f): Boolean {
-        if (center.x - r < margin || center.y - r < margin || center.x + r > width - margin || center.y + r > height - margin) return false
-        return hard.none { circleHitsRect(center, r, it) } &&
-            soft.none { circleHitsRect(center, r, it) } &&
-            circles.none { (other, otherRadius) -> hypot(other.x - center.x, other.y - center.y) < r + otherRadius } &&
-            segments.none { (from, to) -> distanceToSegment(center, from, to) < r }
-    }
+    fun textClearance(center: Offset): Float =
+        textBounds.minOfOrNull { distanceToRect(center, it) } ?: Float.POSITIVE_INFINITY
 
     private companion object {
         val STRAIGHT = listOf(0f)
@@ -1082,10 +1068,13 @@ private fun insidePolygon(spot: Offset, polygon: List<Offset>): Boolean {
     return inside
 }
 
-private fun circleHitsRect(center: Offset, radius: Float, rect: Rect): Boolean {
+private fun circleHitsRect(center: Offset, radius: Float, rect: Rect): Boolean =
+    distanceToRect(center, rect) < radius
+
+private fun distanceToRect(center: Offset, rect: Rect): Float {
     val nearestX = center.x.coerceIn(rect.left, rect.right)
     val nearestY = center.y.coerceIn(rect.top, rect.bottom)
-    return hypot(nearestX - center.x, nearestY - center.y) < radius
+    return hypot(nearestX - center.x, nearestY - center.y)
 }
 
 private fun distanceToSegment(point: Offset, from: Offset, to: Offset): Float {

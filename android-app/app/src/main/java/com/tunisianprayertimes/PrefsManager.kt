@@ -453,7 +453,7 @@ object PrefsManager {
     }
 
     /** A device-copy tool can restore individual feature settings without invoking Android's restore callback.
-     * Only look at app-owned user configuration. WorkManager and Firebase also create local data on a clean install.
+     * Only look at app-owned user configuration. WorkManager also creates local data on a clean install.
      */
     private fun hasRecoveredFeatureChoices(context: Context): Boolean {
         fun settings(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -475,6 +475,15 @@ object PrefsManager {
     }
 
     fun isFreshOnboarding(context: Context): Boolean = prefs(context).getBoolean(KEY_FRESH_ONBOARDING, false)
+
+    /** Device-local eligibility bit only. A second launcher task cannot join first-run reporting. */
+    @Synchronized
+    internal fun claimFirstLauncherTask(context: Context): Boolean {
+        val settings = prefs(context)
+        val key = "first_launcher_task_claimed"
+        if (settings.getBoolean(key, false)) return false
+        return settings.edit().putBoolean(key, true).commit()
+    }
 
     internal fun isFirstRunSilencePending(context: Context): Boolean =
         prefs(context).getBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)

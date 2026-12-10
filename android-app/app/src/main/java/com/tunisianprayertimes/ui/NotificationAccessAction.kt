@@ -19,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.NotificationAccess
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
@@ -27,7 +26,6 @@ import com.tunisianprayertimes.R
 /** The caller invokes this on a person's tap. A permission result only refreshes the feature. */
 @Composable
 internal fun rememberNotificationAccessAction(
-    entryPoint: String? = null,
     onReturn: () -> Unit = {},
 ): (String?) -> Unit {
     val context = LocalContext.current
@@ -43,17 +41,14 @@ internal fun rememberNotificationAccessAction(
         if (granted != null) {
             val rationaleNow = activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
             PrefsManager.recordNotificationResponse(context, granted, rationaleAtRequest || rationaleNow)
-            entryPoint?.let { AnalyticsTracker.permissionStepResult(context, "notifications", if (granted) "granted" else "denied", it) }
         }
         returned()
     }
     fun request() {
         rationaleAtRequest = activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
-        entryPoint?.let { AnalyticsTracker.permissionStepResult(context, "notifications", "request_opened", it) }
         permission.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
     }
     fun openSettings(channelId: String?) {
-        entryPoint?.let { AnalyticsTracker.permissionStepResult(context, "notifications", "request_opened", it) }
         try {
             settings.launch(NotificationAccess.settingsIntent(context, channelId))
         } catch (_: ActivityNotFoundException) {

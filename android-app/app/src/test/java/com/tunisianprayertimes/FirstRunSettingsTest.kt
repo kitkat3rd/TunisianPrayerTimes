@@ -156,10 +156,9 @@ class FirstRunSettingsTest {
         assertTrue(AdhanSettings.isEnabled(context, Prayer.FAJR))
     }
 
-    @Test fun providerMetadataDoesNotExcludeANewInstall() {
+    @Test fun workManagerStateDoesNotExcludeANewInstall() {
         context.getSharedPreferences("androidx.work.util.preferences", Context.MODE_PRIVATE).edit()
             .putBoolean("reschedule_needed", true).commit()
-        context.filesDir.resolve("firebase-installation-metadata").writeText("{}")
         PrefsManager.initializeFirstRun(context)
         assertTrue(PrefsManager.isFreshOnboarding(context))
     }

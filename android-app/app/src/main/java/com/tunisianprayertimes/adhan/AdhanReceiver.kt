@@ -11,6 +11,7 @@ import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.adhan.AdhanScheduler.occurrence
 import com.tunisianprayertimes.adhan.AdhanScheduler.putOccurrence
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import kotlin.concurrent.thread
 
 /**
@@ -20,10 +21,15 @@ import kotlin.concurrent.thread
 class AdhanReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
-        if (intent.action != ACTION_SKIP && !PrefsManager.canUsePlaceForAutomation(app)) return
+        val placeReady = intent.action == ACTION_SKIP || PrefsManager.canUsePlaceForAutomation(app)
         when (intent.action) {
             AdhanScheduler.ACTION_ADHAN -> {
                 val occurrence = intent.occurrence() ?: return
+                AlarmOutcomes.received(app, "adhan", occurrence.localKey, occurrence.atMillis)
+                if (!placeReady) {
+                    occurrence.finishDelivery(app, AlarmOutcomes.Outcome.SUPPRESSED)
+                    return
+                }
                 SilenceDiagnostics.record(app, "adhan_alarm_received", "prayer" to occurrence.prayer,
                     "day" to occurrence.prayerDay.toString())
                 Log.d(TAG, "Adhan time of $occurrence")
@@ -33,23 +39,29 @@ class AdhanReceiver : BroadcastReceiver() {
                 // player, so no notification flashes by.
                 if (AdhanSettings.isEnabled(app, occurrence.prayer)) {
                     if (AdhanSettings.isSkipped(app, occurrence.prayer, occurrence.prayerDay)) {
+                        occurrence.finishDelivery(app, AlarmOutcomes.Outcome.SUPPRESSED)
                         // The time has come all the same: the silent notice says so.
                         AdhanPlaybackService.postQuietNotice(app, occurrence, R.string.adhan_quiet_cancelled)
                     } else if (!AdhanPlaybackService.start(app, occurrence)) {
+                        occurrence.finishDelivery(app, AlarmOutcomes.Outcome.FAILED)
                         // At once, inside the alarm: Android lets an exact alarm start the player now. The player decides.
                         AdhanPlaybackService.postQuietNotice(app, occurrence, R.string.adhan_quiet_failed)
                     }
+                } else {
+                    occurrence.finishDelivery(app, AlarmOutcomes.Outcome.SUPPRESSED)
                 }
                 // The next adhans, before Android may freeze the process once this broadcast ends.
                 inBackground { AdhanScheduler.refresh(app) }
             }
             AdhanScheduler.ACTION_ADHAN_SOON -> {
+                if (!placeReady) return
                 val occurrence = intent.occurrence() ?: return
                 if (!AdhanSettings.isEnabled(app, occurrence.prayer) || !AdhanSettings.warnsBefore(app)) return
                 // The forecast reads the silence windows: off the main thread, still inside the alarm's allowance.
                 inBackground { AdhanPlaybackService.warnBeforeAdhan(app, occurrence) }
             }
             AdhanScheduler.ACTION_BEFORE_SILENCE -> {
+                if (!placeReady) return
                 val occurrence = intent.occurrence() ?: return
                 if (!AdhanSettings.isEnabled(app, occurrence.prayer) || !AdhanSettings.warnsBefore(app)) return
                 if (AdhanSettings.isSkipped(app, occurrence.prayer, occurrence.prayerDay)) return
@@ -59,7 +71,7 @@ class AdhanReceiver : BroadcastReceiver() {
             ACTION_SKIP -> {
                 val occurrence = intent.occurrence() ?: return
                 Log.d(TAG, "Adhan of $occurrence cancelled from its warning")
-                AdhanSettings.skip(app, occurrence.prayer, occurrence.prayerDay)
+                AdhanSettings.skip(app, occurrence)
                 AdhanPlaybackService.cancelWarning(app)
             }
         }

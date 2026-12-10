@@ -30,7 +30,6 @@ internal fun MosqueSetupSettings(
     onPrecise: () -> Unit,
     onBackground: () -> Unit,
     onExact: () -> Unit,
-    onNotifications: () -> Unit,
     onLocation: () -> Unit,
     onAppSettings: () -> Unit,
     onAreas: () -> Unit,
@@ -87,9 +86,6 @@ internal fun MosqueSetupSettings(
                 R.string.mosque_needs_disclosure, R.string.mosque_needs_background ->
                     SetupRow(R.string.mosque_allow_background, issue, onBackground)
                 R.string.mosque_needs_exact -> SetupRow(R.string.mosque_allow_exact, onClick = onExact)
-                R.string.mosque_needs_notifications -> SetupRow(R.string.mosque_allow_notifications, onClick = onNotifications)
-                R.string.mosque_observation_notifications_blocked ->
-                    SetupRow(R.string.mosque_open_observation_notifications, issue, onNotifications)
                 R.string.mosque_needs_location -> SetupRow(R.string.mosque_location_settings, onClick = onLocation)
                 // The battery settings row shows this issue with its direct repair action.
                 R.string.mosque_background_restricted -> continue

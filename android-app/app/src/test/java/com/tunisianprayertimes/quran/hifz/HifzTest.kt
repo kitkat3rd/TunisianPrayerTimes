@@ -1020,29 +1020,18 @@ class HifzTest {
     }
 
     @Test
-    fun fix_saysWhyTheVersesAreConfused() {
+    fun fix_marksWhereVersesPartAndKeepsSkipContext() {
         val catalog = catalog()
         val similar = hifzFix(catalog, point(HifzKind.Similar, verse(4, 47), other = verse(4, 115)))!!
         assertEquals(17, similar.partAt)
-        // 67 verses lie between 47 and 115.
-        assertTrue(similar.reasons.toString(), similar.reasons.any { "بينهما 67\u00A0آية" in it })
 
         val ending = hifzFix(catalog, point(HifzKind.Ending, verse(2, 17), other = verse(2, 170)))!!
         assertEquals(5, ending.partAt)
         assertEquals(catalog.verse(2, 17)!!.text.split(' ').takeLast(3).joinToString(" ") { QuranMushafText.word(it) }, ending.wording)
 
-        // A skip's reasons are facts of the verse and of its link with the one before it, never of the verse after it.
         val skip = hifzFix(catalog, point(HifzKind.Skip, verse(2, 68)))!!
-        assertTrue(skip.reasons.toString(), skip.reasons.none { "69" in it })
-        val link = hifzFix(catalog, point(HifzKind.Skip, verse(2, 69)))!!
-        // 68 and 69 open with the same 7 words: the line names the verse before and where the two part.
-        val linkLine = link.reasons.first()
-        assertTrue(linkLine, "الآية التي قبلها" in linkLine && "أول 7\u00A0كلمات" in linkLine && "«${link.words.text(7, 10)}»" in linkLine)
         assertNotNull(skip.before)
         assertNotNull(skip.after)
-        // Where it went, told before 22 October, is not read: the same facts of the text around it.
-        val far = hifzFix(catalog, point(HifzKind.Skip, verse(2, 68), other = verse(2, 70)))!!
-        assertEquals(skip.reasons, far.reasons)
     }
 
     @Test
@@ -1054,10 +1043,8 @@ class HifzTest {
     }
 
     @Test
-    fun factsMatchTheText() {
+    fun firstVerseWordingAndVerseCountLabels() {
         val catalog = catalog()
-        val next = hifzFix(catalog, point(HifzKind.Similar, verse(2, 67), other = verse(2, 68)))!!
-        assertTrue(next.reasons.toString(), next.reasons.any { "متتاليتان" in it })
         val first = hifzFix(catalog, point(HifzKind.Skip, verse(2, 1)))!!
         assertEquals("أول السورة", first.wordingLabel)
         assertEquals("105\u00A0آيات", hifzVersesLabel(105))
@@ -1065,36 +1052,13 @@ class HifzTest {
     }
 
     @Test
-    fun lookAlikeFacts_compareWordsAsRecited() {
+    fun lookAlikeComparison_usesWordsAsRecited() {
         val catalog = catalog()
         // 7:108 and 10:2 end «إن هذا» then «لساحر عليم» and «لسحر مبين»: the letters of «لساحر» and «لسحر» are the same, the
-        // words are not. The verses part there, after the two words they share, and the line names both.
+        // words are not. The verses part there, after the two words they share, in the comparison.
         val fix = hifzFix(catalog, point(HifzKind.Ending, verse(7, 108), other = verse(10, 2)))!!
         val at = fix.words.size - 2
         assertEquals(at, fix.partAt)
-        val line = fix.reasons.first()
-        assertTrue(line, "سورة يونس" in line && "«${fix.words.text(at - 2, at)}»" in line && "«${fix.words.text(at)}»" in line)
-        // The shadda a first letter takes from the word before it («ما» after a tanween) leaves the two verses the same.
-        val same = hifzFix(catalog, point(HifzKind.Similar, verse(15, 5), other = verse(23, 43)))!!
-        assertTrue(same.reasons.toString(), same.reasons.first().startsWith("تطابق"))
-    }
-
-    @Test
-    fun forgottenOpening_namesTheVersesThatOpenAlike() {
-        val catalog = catalog()
-        val index = HifzLookAlikes(catalog)
-        // 39:31 opens with the same three words as 7:35 and 10:17, then goes on its own way; eight verses open alike but
-        // with «و» for its «ف».
-        val p = point(HifzKind.Start, verse(39, 31))
-        val fix = hifzFix(catalog, p, p.mistakes.single(), index)!!
-        assertEquals(fix.reasons.toString(), 3, fix.reasons.size)
-        val (opening, parting, twins) = fix.reasons
-        assertTrue(opening, "«${fix.words.text(0, 3)}»" in opening && "سورة الأعراف" in opening && "سورة يونس" in opening)
-        assertTrue(parting, "«${fix.words.text(3, 6)}»" in parting)
-        assertTrue(twins, "8\u00A0آيات" in twins && "بالواو لا بالفاء" in twins)
-        // A forgotten opening told as a slip on the first word has the same facts.
-        val word = p.mistake { copy(kind = HifzKind.Word, slipWords = setOf(0)) }
-        assertEquals(fix.reasons, hifzFix(catalog, word, word.mistakes.single(), index)!!.reasons)
     }
 
     @Test

@@ -6,6 +6,7 @@ import android.app.backup.BackupAgentHelper
 class PrayerBackupAgent : BackupAgentHelper() {
     override fun onRestoreFinished() {
         super.onRestoreFinished()
+        deleteSharedPreferences("privacy_safe_analytics")
         PrefsManager.markOnboardingRestored(this)
     }
 }

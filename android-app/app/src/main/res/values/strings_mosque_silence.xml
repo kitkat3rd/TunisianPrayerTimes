@@ -5,7 +5,7 @@
     <string name="mosque_mode_time">حسب الوقت فقط</string>
     <string name="mosque_mode_combined">حسب الوقت وموقع المسجد</string>
     <string name="mosque_method_arrival_summary">يستخدم موقعك في الخلفية. إذا تعذّر تحديده، قد يسكت الهاتف خارج المسجد.</string>
-    <string name="mosque_method_arrival_detail">خلال الفترة المحدّدة، قد يُسكت التطبيق الهاتف مؤقتًا عندما يشير موقعك إلى دخول مسجد محفوظ. يستمرّ الإسكات إذا تأكّد وصولك، ويُرفع إذا تبيّن أنك مررت بالمسجد أو تعذّر تأكيد دخولك في الوقت المحدّد. إذا تعذّر تحديد موقعك، قد يتّبع التطبيق الجدول حتى في المنزل.\n\nقد يبدأ التحقّق من موقعك قبل الأذان بعشر دقائق، أو عند بدء فترة الإسكات إن كانت أسبق. يظهر إشعار أثناء التحقّق.\n\nإذا انتهت الفترة وأنت في المسجد، قد يستمرّ الإسكات حتى تأكيد مغادرتك، لمدة تصل إلى 15 دقيقة إضافية. تساعد عودتك إلى مسار الدخول على تأكيد المغادرة ولو بقيت قريبًا من المسجد.</string>
+    <string name="mosque_method_arrival_detail">خلال الفترة المحدّدة، قد يُسكت التطبيق الهاتف مؤقتًا عندما يشير موقعك إلى دخول مسجد محفوظ. يستمرّ الإسكات إذا تأكّد وصولك، ويُرفع إذا تبيّن أنك مررت بالمسجد أو تعذّر تأكيد دخولك في الوقت المحدّد. إذا تعذّر تحديد موقعك، قد يتّبع التطبيق الجدول حتى في المنزل.\n\nقد يبدأ التحقّق من موقعك قبل الأذان بعشر دقائق، أو عند بدء فترة الإسكات إن كانت أسبق.\n\nإذا انتهت الفترة وأنت في المسجد، قد يستمرّ الإسكات حتى تأكيد مغادرتك، لمدة تصل إلى 15 دقيقة إضافية. تساعد عودتك إلى مسار الدخول على تأكيد المغادرة ولو بقيت قريبًا من المسجد.</string>
     <string name="mosque_requirements_ready">المتطلبات مكتملة</string>
     <string name="mosque_areas_count">المفعّلة: %1$d من %2$d</string>
     <string name="mosque_setup_enrollment_failed">تعذّر إعداد أوضاع الإسكات</string>
@@ -41,9 +41,6 @@
     <string name="mosque_needs_location">شغّل خدمة الموقع في الهاتف.</string>
     <string name="mosque_needs_dnd">اسمح للتطبيق بالوصول إلى عدم الإزعاج.</string>
     <string name="mosque_needs_exact">اسمح بالتنبيهات والتذكيرات الدقيقة لفتح الفترة وإنهائها.</string>
-    <string name="mosque_needs_notifications">اسمح بالإشعارات ليظهر إشعار التحقق من الموقع.</string>
-    <string name="mosque_observation_notifications_blocked">قناة التحقّق من موقع المسجد متوقّفة. فعّلها ليظهر إشعار التحقّق وخيارات الإسكات والتخطّي.</string>
-    <string name="mosque_open_observation_notifications">فتح إعدادات إشعارات المسجد</string>
     <string name="mosque_background_restricted">أزِل تقييد نشاط التطبيق في الخلفية من إعدادات البطارية.</string>
     <string name="mosque_needs_play_services">يلزم توفر خدمات Google Play لرصد الاقتراب من المساحات المحفوظة.</string>
     <string name="mosque_store_unavailable">تعذرت قراءة المساحات المحفوظة. لن يعمل الإسكات المرتبط بالمسجد حتى تُحل المشكلة.</string>
@@ -55,7 +52,6 @@
     <string name="mosque_allow_precise">السماح بالموقع الدقيق</string>
     <string name="mosque_allow_background">الموقع أثناء إغلاق التطبيق</string>
     <string name="mosque_allow_exact">السماح بالتنبيهات الدقيقة</string>
-    <string name="mosque_allow_notifications">السماح بإشعارات التحقّق من الموقع</string>
     <string name="mosque_location_settings">تشغيل موقع الهاتف</string>
     <string name="mosque_background_autostart">التشغيل التلقائي في الخلفية</string>
     <string name="mosque_background_autostart_help">فعّل «%1$s» في قائمة شاومي حتى تبدأ متابعة المسجد عند موعد الصلاة وبعد تحديث التطبيق.</string>
@@ -129,7 +125,7 @@
     <string name="mosque_export_save">اختيار مكان الحفظ</string>
     <string name="mosque_export_done">حُفظ ملف المساحات.</string>
     <string name="mosque_save_failed">تعذر حفظ الملف.</string>
-    <string name="mosque_privacy">يجري التحقق من الحدود على هاتفك. إذا فعّلت مشاركة مسارات المسجد، يتلقّى فريق المراجعة مسارك وتوقيته وحدود المسجد. لا تدخل المساحات والمسودات وحالة الإسكات في النسخ الاحتياطي أو نقل بيانات الهاتف. يمكنك تصدير المساحات بنفسك.</string>
+    <string name="mosque_privacy">يجري التحقق من حدود المسجد على هاتفك. إذا وافقت على تقارير الحدود، يتلقّى الفريق رمز المسجد في الدليل ونسخة حدوده وإحصاءات العبور التقريبية. ولمشاركة مقاطع دقيقة من المسار وتوقيتها وحدود المسجد خيار مستقل. تبقى المساحات والمسودات وحالة الإسكات خارج النسخ الاحتياطي ونقل بيانات الهاتف. يمكنك تصدير المساحات بنفسك.</string>
     <string name="mosque_disclosure_title">استخدام الموقع أثناء إغلاق التطبيق</string>
     <string name="mosque_background_disclosure">يستخدم التطبيق موقعك أثناء إغلاقه لضبط مواقيت الصلاة عند تنقّلك. وفي وضع الإسكات حسب الوقت وموقع المسجد، يتحقّق من وصولك إلى مسجد محفوظ قرب الصلاة. قد تستمرّ المتابعة والإسكات حتى مغادرتك، لمدة تصل إلى 15 دقيقة بعد انتهاء فترة الإسكات. إذا تعذّر تحديد موقعك، قد يتّبع التطبيق الجدول حتى في المنزل. يبقى موقعك على هاتفك ما لم تفعّل مشاركة مسارات المسجد.\n\nامنح إذن الموقع الدقيق، ثم اختر «السماح طوال الوقت» في أذونات الموقع.</string>
     <string name="mosque_continue">متابعة</string>
@@ -139,8 +135,7 @@
     <string name="mosque_rule_combined">إسكات الصلاة داخل المسجد</string>
     <string name="mosque_rule_manual">الإسكات اليدوي</string>
     <string name="mosque_rule_wake">الإسكات حتى المنبّه</string>
-    <string name="mosque_channel">التحقق من موقع المسجد</string>
-    <string name="mosque_observing_title">التحقّق من الوصول إلى المسجد</string>
+    <string name="mosque_channel">استخدام الموقع لإسكات الصلاة</string>
     <string name="mosque_phone_reason">الإسكات مفعّل لوصولك إلى المسجد خلال فترة الصلاة</string>
     <string name="mosque_request_released">أُوقف إسكات التطبيق. قد يستمر الصمت بسبب إعداد آخر.</string>
     <string name="mosque_quran_action">أوقف إسكات التطبيق لتسمع التلاوة. قد يلزم أيضًا إيقاف وضع آخر في إعدادات الهاتف.</string>

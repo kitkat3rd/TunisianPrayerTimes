@@ -55,6 +55,7 @@ class ReminderNotificationDeliveryTest {
         FastingReminder.refresh(app, due.plusSeconds(60), fromApp = true)
         val posted = notifications.activeNotifications.single()
         assertEquals(FastingReminder.CHANNEL_ID, posted.notification.channelId)
+        assertEquals("كن في قافلة الصائمين", posted.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(fastDay.toEpochDay(), fastingPrefs.getLong("posted_fast_day", -1))
         notifications.cancel(posted.id)
         FastingReminder.refresh(app, due.plusSeconds(120))
@@ -123,7 +124,9 @@ class ReminderNotificationDeliveryTest {
 
     @Test fun addingSuhoorAheadOfTheEveArmsTheAlarmWithoutPostingTheReminderEarly() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
-        val eve = FastingReminder.eve(app, fastDay)
+        // The wake scheduler checks the system clock before registering a one-off alarm.
+        val eve = FastingReminder.upcoming(app, Instant.now().plusSeconds(86_400),
+            setOf(FastingReminder.Fast.THURSDAY), count = 8).first { it.reminds }
         val due = requireNotNull(eve.remindAt)
         val now = due.minusSeconds(12 * 3600L)
         SystemClock.setCurrentTimeMillis(now.toEpochMilli())
@@ -133,12 +136,13 @@ class ReminderNotificationDeliveryTest {
         val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
         assertTrue(alarms.scheduledAlarms.any { it.triggerAtTime == ring.toEpochMilli() })
         assertTrue(notifications.activeNotifications.isEmpty())
-        assertFalse(FastingReminder.setSuhoor(app, FastingReminder.eve(app, fastDay.plusDays(4)), now))
+        assertFalse(FastingReminder.setSuhoor(app, FastingReminder.eve(app, eve.fastDay.plusDays(4)), now))
         assertEquals(ring, FastingReminder.scheduledSuhoor(app, now)?.ringsAt)
 
         FastingReminder.refresh(app, due)
         val posted = notifications.activeNotifications.single().notification
-        assertTrue(posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("سيرنّ منبه السحور"))
+        assertTrue(posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+            .startsWith("كن في قافلة الصائمين. سيرنّ منبه السحور"))
         assertFalse(posted.actions.orEmpty().any { it.title == "أيقظني للسحور" })
     }
 

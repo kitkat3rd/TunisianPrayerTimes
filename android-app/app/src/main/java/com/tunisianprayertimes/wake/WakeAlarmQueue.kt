@@ -51,16 +51,22 @@ class WakeAlarmQueue {
     }
 
     /** Stop all playback already delivered for one occurrence, preserving other alarms. */
-    fun discardOccurrence(alarmId: String, occurrenceAtMillis: Long): Boolean {
-        val removedCurrent = current?.let { payload ->
+    fun discardOccurrence(
+        alarmId: String,
+        occurrenceAtMillis: Long,
+        onDiscard: (WakeTriggerPayload) -> Unit = {},
+    ): Boolean {
+        val removedCurrent = current?.takeIf { payload ->
             wakeAlarmIdFromEventId(payload.eventId) == alarmId &&
                 payload.resolvedOccurrenceAtMillis() == occurrenceAtMillis
-        } == true
-        val removedPending = removePendingForSkippedOccurrence(alarmId, occurrenceAtMillis) > 0
-        if (removedCurrent) {
-            current = pending.removeFirstOrNull()
         }
-        return removedCurrent || removedPending
+        val removedPending = removePendingForSkippedOccurrence(alarmId, occurrenceAtMillis) > 0
+        if (removedCurrent != null) {
+            current = pending.removeFirstOrNull()
+            onDiscard(removedCurrent)
+        }
+        if (removedPending) skippedPending[alarmId to occurrenceAtMillis]?.forEach { onDiscard(it.payload) }
+        return removedCurrent != null || removedPending
     }
 
     /** Drop queued triggers belonging to the recurring occurrence just marked to skip. */
@@ -179,7 +185,10 @@ class WakeAlarmQueue {
     /**
      * Clear all state. Used when the alarm session fully ends or for testing.
      */
-    fun clear() {
+    fun clear(onDiscard: (WakeTriggerPayload) -> Unit = {}) {
+        current?.let(onDiscard)
+        pending.forEach(onDiscard)
+        skippedPending.values.forEach { entries -> entries.forEach { onDiscard(it.payload) } }
         current = null
         pending.clear()
         skippedPending.clear()

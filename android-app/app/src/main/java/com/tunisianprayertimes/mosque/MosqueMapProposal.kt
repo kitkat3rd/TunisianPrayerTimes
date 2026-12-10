@@ -23,6 +23,7 @@ import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.mosque.presence.GeoPoint
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import com.tunisianprayertimes.mosque.presence.firstBoundaryCrossing
+import java.util.Locale
 import kotlin.math.cos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,7 +58,7 @@ internal fun reportGeometry(polygons: List<SilencePolygon>): JSONObject {
     else JSONObject().put("type", "MultiPolygon").put("coordinates", parts)
 }
 
-private fun shapes(g: JSONObject?): List<SilencePolygon> {
+internal fun reportPolygons(g: JSONObject?): List<SilencePolygon> {
     if (g == null || g.optString("type") == "Point") return emptyList()
     val coords = g.getJSONArray("coordinates")
     val parts = if (g.getString("type") == "Polygon") JSONArray().put(coords) else coords
@@ -89,7 +90,7 @@ internal fun MapProposalForm(
     var id by rememberSaveable { mutableStateOf(seedId) }
     val linked = remember(catalogue, id) { catalogue.firstOrNull { it.id == id } }
     val reference = remember(linked) { linked?.approvedPolygons().orEmpty() }
-    val seed = remember(initialGeometry) { shapes(initialGeometry?.let(::JSONObject)) }
+    val seed = remember(initialGeometry) { reportPolygons(initialGeometry?.let(::JSONObject)) }
     val seedOutline = seed.singleOrNull()?.takeIf { it.holes.isEmpty() }?.exterior
     var useSeed by rememberSaveable { mutableStateOf(seedOutline == null && seed.isNotEmpty()) }
     val fixed = if (useSeed) seed else emptyList()
@@ -612,7 +613,7 @@ internal fun ReportPreview(data: JSONObject) {
     } else {
         val c = LocalContext.current
         val g = f.getJSONObject("geometry")
-        val poly = remember(g.toString()) { shapes(g) }
+        val poly = remember(g.toString()) { reportPolygons(g) }
         val pin =
             remember(g.toString()) {
                 if (g.getString("type") == "Point") geo(g.getJSONArray("coordinates")) else null
@@ -644,7 +645,13 @@ internal fun ReportPreview(data: JSONObject) {
             {},
             reference,
         )
-        if (pin != null) Text(pair(pin).toString(), style = MaterialTheme.typography.bodySmall)
+        if (pin != null) {
+            Text(
+                stringResource(R.string.picker_city_coordinates,
+                    "%.5f".format(Locale.ROOT, pin.latitude), "%.5f".format(Locale.ROOT, pin.longitude)),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (f.has("public_name")) Text(f.getString("public_name"))
         if (publicId.isNotEmpty())
             Text(publicId + " · " + f.getString("base"), style = MaterialTheme.typography.bodySmall)

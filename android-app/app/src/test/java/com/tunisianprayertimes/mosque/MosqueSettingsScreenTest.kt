@@ -3,7 +3,6 @@ package com.tunisianprayertimes.mosque
 import android.Manifest
 import android.app.Activity
 import android.app.Application
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.provider.Settings
@@ -133,7 +132,9 @@ class MosqueSettingsScreenTest {
 
         controller.pause().stop().restart().start().resume().visible()
         controller.recreate()
-        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(context.getString(R.string.mosque_allow_dnd)).fetchSemanticsNodes().isNotEmpty()
+        }
         assertNull(shadowOf(controller.get()).nextStartedActivity)
         row(R.string.mosque_allow_dnd).performScrollTo().performClick()
         assertOpenedDndForThisApp()
@@ -288,29 +289,6 @@ class MosqueSettingsScreenTest {
         assertEquals(Settings.ACTION_AUTOMATIC_ZEN_RULE_SETTINGS, target.action)
         assertEquals(id, target.getStringExtra(Settings.EXTRA_AUTOMATIC_ZEN_RULE_ID))
         assertFalse(requireNotNull(manager.getAutomaticZenRule(id)).isEnabled)
-    }
-
-    @Test
-    fun blockedObservationChannelIsReportedOnlyForMosqueModeAndOpensItsOwnSettings() {
-        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val manager = context.getSystemService(NotificationManager::class.java)
-        shadowOf(manager).setNotificationsEnabled(true)
-        assertNull(MosqueReadiness.notificationIssue(context))
-        val channel = MosqueObservationService.CHANNEL
-        manager.createNotificationChannel(NotificationChannel(channel, "test", NotificationManager.IMPORTANCE_NONE))
-        assertEquals(R.string.mosque_observation_notifications_blocked, MosqueReadiness.notificationIssue(context))
-        assertFalse(R.string.mosque_observation_notifications_blocked in MosqueReadiness.timeIssues(context))
-        MosqueSilenceSettings.saveMode(context, AutomaticSilenceMode.TIME_AND_MOSQUE, backgroundUseExplained = true)
-        openSettings()
-        row(R.string.mosque_readiness_title).performScrollTo().performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(context.getString(R.string.mosque_open_observation_notifications))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        row(R.string.mosque_open_observation_notifications).performScrollTo().performClick()
-        val intent = shadowOf(controller.get()).nextStartedActivity
-        assertEquals(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, intent.action)
-        assertEquals(channel, intent.getStringExtra(Settings.EXTRA_CHANNEL_ID))
     }
 
     @Test

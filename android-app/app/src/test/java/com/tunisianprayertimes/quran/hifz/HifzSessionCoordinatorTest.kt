@@ -109,6 +109,40 @@ class HifzSessionCoordinatorTest {
         assertEquals(2L, coordinator.view().point!!.id)
     }
 
+    @Test fun aMushafQuestionEndsAfterOneGradeEvenWhenAnotherIsDue() {
+        val first = point()
+        val next = point(2, 4)
+        install(first, next)
+        val coordinator = coordinator()
+
+        assertTrue(coordinator.startMushafQuestion(first.id))
+        coordinator.resume()
+        assertEquals(HifzReviewOrigin.Mushaf, coordinator.view().origin)
+        assertEquals(listOf(first.id), coordinator.reviewIds.value)
+        reveal(coordinator)
+        coordinator.assess(HifzGrade.Again)
+        await { !coordinator.savingAnswer && coordinator.view().phase == HifzSessionPhase.Finished }
+
+        assertEquals(HifzGrade.Again, HifzRepository.points.value.first { it.id == first.id }.checks.single().grade)
+        assertTrue(HifzRepository.points.value.first { it.id == next.id }.checks.isEmpty())
+        assertTrue(coordinator.startDaily(restart = true))
+        assertEquals(next.id, coordinator.view().point?.id)
+    }
+
+    @Test fun returningFromARevealedMushafQuestionRecordsReadingWithoutAnAnswer() {
+        val first = point()
+        install(first)
+        val coordinator = coordinator()
+        assertTrue(coordinator.startMushafQuestion(first.id))
+        reveal(coordinator)
+
+        coordinator.close()
+
+        assertFalse(coordinator.hasSession)
+        assertTrue(HifzRepository.points.value.single().checks.isEmpty())
+        assertTrue(first.verse in HifzLearning.read(context, epochDay(clock)).seen)
+    }
+
     /** Mid-morning today: a review and the 45 minutes after it stay within the day. */
     private fun midMorning() = java.time.LocalDate.now().atTime(10, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 

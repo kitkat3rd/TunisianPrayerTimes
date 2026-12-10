@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.NotificationAccess
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.wake.AwakeCheckService
@@ -47,11 +46,10 @@ internal fun WakeAlarmAccessNotice(
     if (access.ready) return
 
     val packageUri = Uri.fromParts("package", activity.packageName, null)
-    val repairNotifications = rememberNotificationAccessAction(entryPoint = "wake_alarm") {
+    val repairNotifications = rememberNotificationAccessAction {
         access = wakeAlarmAccess(activity, awakeCheckEnabled)
     }
-    fun openSettings(intent: Intent, permission: String) {
-        AnalyticsTracker.permissionStepResult(activity, permission, "request_opened", "wake_alarm")
+    fun openSettings(intent: Intent) {
         try {
             activity.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
@@ -74,7 +72,7 @@ internal fun WakeAlarmAccessNotice(
             )
             if (!access.exact) {
                 WakeAccessAction(R.string.wake_access_exact_action) {
-                    openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri), "exact_alarm")
+                    openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri))
                 }
             }
             if (access.ringingIssue == NotificationAccess.Issue.LOW_IMPORTANCE) {
@@ -93,7 +91,7 @@ internal fun WakeAlarmAccessNotice(
             }
             if (!access.fullScreen) {
                 WakeAccessAction(R.string.wake_access_full_screen_action) {
-                    openSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri), "full_screen_intent")
+                    openSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri))
                 }
             }
         }

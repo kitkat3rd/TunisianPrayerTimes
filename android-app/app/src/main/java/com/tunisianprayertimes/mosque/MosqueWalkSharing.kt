@@ -17,9 +17,10 @@ internal object MosqueWalkSharing {
     private val writer = Executors.newSingleThreadExecutor()
     private var consentApp: Context? = null
     private var consent = 0L
+    @Volatile private var generation = 0L
     private var active = emptyList<String>()
     private var lastActive = emptyList<String>()
-    private var epochSeen = 0L
+    private var generationSeen = -1L
     private val outlines = mutableMapOf<String, MutableSet<Pair<String, Long>>>()
 
     private fun file(c: Context) = AtomicFile(File(c.noBackupFilesDir, "mosque-walk-sharing-since"))
@@ -49,6 +50,7 @@ internal object MosqueWalkSharing {
                 throw e
             }
             consent = value
+            generation++
         }
         if (!enabled) {
             MosqueReportDelivery.cancelWalks(c)
@@ -57,6 +59,7 @@ internal object MosqueWalkSharing {
                 db.execSQL("DELETE FROM walk_samples")
                 db.execSQL("DELETE FROM walk_shapes")
                 db.execSQL("DELETE FROM walk_windows")
+                db.execSQL("DELETE FROM walk_sample_history")
                 db.execSQL("DELETE FROM outbox WHERE kind='walk'")
                 db.execSQL(
                     "UPDATE receipts SET status='expired' WHERE kind='walk' AND status='queued'"
@@ -65,24 +68,30 @@ internal object MosqueWalkSharing {
         }
     }
 
-    private fun write(c: Context, work: MosqueReportStore.() -> Unit) {
-        val epoch = since(c)
+    private fun write(c: Context, work: MosqueReportStore.() -> Unit) =
+        writePrepared(c, { Unit }) { work() }
+
+    private fun <T> writePrepared(c: Context, prepare: () -> T, work: MosqueReportStore.(T) -> Unit) {
+        val (epoch, generationAtCall) = synchronized(this) { since(c) to generation }
         if (epoch <= 0L) return
         val app = c.applicationContext
         writer.execute {
             runCatching {
+                    if (generationAtCall != generation) return@runCatching
+                    // A cold catalogue lookup must not keep the shared report database locked.
+                    val prepared = prepare()
                     val store = MosqueReportStore.get(app)
                     store.db.atomic {
-                        if (since(app) != epoch) return@atomic
-                        if (epochSeen != epoch) {
+                        if (since(app) != epoch || generationAtCall != generation) return@atomic
+                        if (generationSeen != generationAtCall) {
                             active = emptyList()
                             lastActive = emptyList()
                             outlines.clear()
-                            epochSeen = epoch
+                            generationSeen = generationAtCall
                         }
-                        store.work()
+                        store.work(prepared)
                     }
-                    MosqueReportDelivery.scheduleNew(app, store)
+                    if (store.newlyQueued.isNotEmpty()) MosqueReportDelivery.scheduleNew(app, store)
                 }
                 .onFailure { android.util.Log.w("MosqueReports", "Could not record a shared walk") }
         }
@@ -98,15 +107,16 @@ internal object MosqueWalkSharing {
                 active = ids
                 outlines.keys.retainAll(ids.toSet())
             }
+            val meta = MosqueReportStore.metadata()
             for (w in eligible) {
                 val k = MosquePrayerActions.key(w)
                 val end = periods.continuationEnd ?: w.end.toEpochMilli()
-                if (keys("SELECT key FROM walk_windows WHERE key=?", k).isEmpty()) {
-                    val meta = MosqueReportStore.metadata()
+                val retained = keys("SELECT meta FROM walk_windows WHERE key=?", k).singleOrNull()
+                if (retained == null) {
                     val fields =
                         JSONObject().put("prayer", w.prayer.name).put("day", w.prayerDay.toString())
                     for (field in
-                        listOf("device_model", "android_api_level", "channel", "build")) fields.put(
+                        listOf("device_model", "android_api_level", "channel", "build", "detector")) fields.put(
                         field,
                         meta.get(field),
                     )
@@ -116,11 +126,27 @@ internal object MosqueWalkSharing {
                         "INSERT INTO walk_windows VALUES(?,?,?,?,?)",
                         arrayOf<Any>(k, UUID.randomUUID().toString(), start, end, fields.toString()),
                     )
-                } else
+                    // A field trial can begin just before the detector's first callback. Restore
+                    // the original draw and marker; neither depends on what the detector found.
+                    value("volunteer_trial")?.takeIf { it.isNotBlank() }?.let(::JSONObject)?.let { trial ->
+                        if (trial.has("sampled") && trial.optString("window") == k &&
+                            trial.optLong("created") >= maxOf(start, since(c))) {
+                            markTrial(k, trial.getLong("created"), trial.optBoolean("pass"), trial.getBoolean("sampled"))
+                        }
+                    }
+                } else {
+                    val opened = JSONObject(retained)
+                    if (!opened.optBoolean("_mixedBuild") && listOf("detector", "build", "channel").any {
+                            opened.opt(it) != meta.opt(it)
+                        }) {
+                        opened.put("_mixedBuild", true)
+                        db.execSQL("UPDATE walk_windows SET meta=? WHERE key=?", arrayOf(opened.toString(), k))
+                    }
                     db.execSQL(
                         "UPDATE walk_windows SET end=? WHERE key=? AND end!=?",
                         arrayOf<Any>(end, k, end),
                     )
+                }
             }
         }
     }
@@ -165,8 +191,103 @@ internal object MosqueWalkSharing {
     fun event(c: Context, at: Long, kind: String) =
         write(c) {
             val ids = if (active.isEmpty() && kind.startsWith("release")) lastActive else active
-            for (k in ids) sample(k, at, kind, null, null, null)
+            for (k in ids) {
+                sample(k, at, kind, null, null, null)
+                if (kind == "release") {
+                    val deadline = keys("SELECT end FROM walk_windows WHERE key=?", k).singleOrNull()?.toLongOrNull()
+                    val lastWrite = keys("""SELECT kind FROM walk_samples WHERE window=? AND
+                        kind IN ('release','release_failed') AND at<? ORDER BY at DESC,rowid DESC LIMIT 1""", k, at.toString()).singleOrNull()
+                    val failedAt = if (lastWrite == "release_failed") keys(
+                        "SELECT max(at) FROM walk_samples WHERE window=? AND kind='release_failed' AND at<?",
+                        k, at.toString(),
+                    ).singleOrNull()?.toLongOrNull() else null
+                    if ((deadline != null && at > deadline + 5_000) || (failedAt != null && at - failedAt >= 5_000))
+                        sample(k, at, "release_overdue", null, null, null)
+                }
+            }
         }
+
+    fun boundary(c: Context, at: Long, kind: String, reference: Lazy<PublicBoundaryReference?>, sector: String) =
+        writePrepared(c, { reference.value }) { ref ->
+            if (kind !in setOf("arrival", "departure", "approach")) return@writePrepared
+            if (ref == null) {
+                if (kind != "approach") markAmbiguous()
+                return@writePrepared
+            }
+            for (key in active) updateMeta(key) { meta ->
+                val value = WalkEvidenceSelection.Boundary(ref.catalogueId, ref.revision, sector, at)
+                if (kind != "approach") {
+                    for (field in listOf("_arrival", "_departure")) {
+                        val old = meta.optJSONObject(field) ?: continue
+                        if (old.getString("id") != value.id || old.getString("revision") != value.revision ||
+                            (field == "_" + kind && old.getString("sector") != sector))
+                            meta.put("_ambiguous", true)
+                    }
+                }
+                // Keep the first transition to align with the earliest event of that kind used for clipping.
+                if (kind == "approach" || !meta.has("_" + kind)) meta.put("_" + kind, value.json())
+            }
+        }
+
+    fun ambiguousBoundary(c: Context) = write(c) { markAmbiguous() }
+
+    private fun MosqueReportStore.markAmbiguous() {
+        for (key in active) updateMeta(key) { it.put("_ambiguous", true) }
+    }
+
+    private fun MosqueReportStore.updateMeta(key: String, update: (JSONObject) -> Unit) {
+        val raw = keys("SELECT meta FROM walk_windows WHERE key=?", key).singleOrNull() ?: return
+        val meta = JSONObject(raw)
+        update(meta)
+        db.execSQL("UPDATE walk_windows SET meta=? WHERE key=?", arrayOf(meta.toString(), key))
+    }
+
+    fun fieldTrialStarted(c: Context, at: Long, passing: Boolean, sampled: Boolean, window: String) =
+        write(c) { if (window.isNotEmpty()) markTrial(window, at, passing, sampled) }
+
+    private fun MosqueReportStore.markTrial(window: String, at: Long, passing: Boolean, sampled: Boolean) {
+        updateMeta(window) { meta ->
+            if (at < meta.getLong("started")) return@updateMeta
+            val trials = meta.optJSONObject("_trials") ?: JSONObject().also { meta.put("_trials", it) }
+            if (trials.has(at.toString())) return@updateMeta
+            trials.put(at.toString(), JSONObject().put("start", at).put("pass", passing).put("sampled", sampled)
+                .put("id", UUID.randomUUID().toString()))
+            sample(window, at, if (passing) "trial_pass" else "trial_start", null, null, null)
+        }
+    }
+
+    private fun JSONObject.trial(start: Long?): JSONObject? {
+        val trials = optJSONObject("_trials") ?: return null
+        val key = start?.toString() ?: trials.keys().asSequence().singleOrNull() ?: return null
+        return trials.optJSONObject(key)
+    }
+
+    fun fieldTrialExited(c: Context, at: Long, window: String, trialStart: Long? = null) = write(c) {
+        if (window.isNotEmpty()) updateMeta(window) { meta ->
+            val trial = meta.trial(trialStart) ?: return@updateMeta
+            if (!trial.has("exit") && !trial.optBoolean("discarded")) {
+                trial.put("exit", at)
+                sample(window, at, "trial_exit", null, null, null)
+            }
+        }
+    }
+
+    fun fieldTrialSubmitted(c: Context, window: String, incident: Boolean, trialStart: Long? = null) = write(c) {
+        if (window.isNotEmpty()) updateMeta(window) { meta ->
+            val trial = meta.trial(trialStart) ?: return@updateMeta
+            if (!trial.optBoolean("discarded")) {
+                trial.put("submitted", true).put("incident", incident).put("completed", System.currentTimeMillis())
+            }
+        }
+        finishDue(c, System.currentTimeMillis(), false)
+    }
+
+    fun fieldTrialDiscarded(c: Context, window: String, trialStart: Long) = write(c) {
+        if (window.isNotEmpty()) updateMeta(window) { meta ->
+            meta.trial(trialStart)?.put("discarded", true)?.put("completed", System.currentTimeMillis())
+        }
+        finishDue(c, System.currentTimeMillis(), false)
+    }
 
     private fun MosqueReportStore.sample(
         k: String,
@@ -190,93 +311,78 @@ internal object MosqueWalkSharing {
         )
     }
 
-    fun finish(c: Context, now: Long, recovering: Boolean = false) =
-        write(c) {
-            val cutoff = if (recovering) now - MosquePeriods.CONTINUATION_MILLIS else now
-            for (k in keys("SELECT key FROM walk_windows WHERE end<=?", cutoff.toString())) {
-                if (!recovering && k in active) continue
-                db.rawQuery("SELECT id,start,meta FROM walk_windows WHERE key=?", arrayOf(k)).use {
-                    row ->
-                    if (
-                        row.moveToFirst() &&
-                            row.getLong(1) >= since(c) &&
-                            now - row.getLong(1) < 14 * DAY
-                    ) {
-                        val fields = JSONObject(row.getString(2))
-                        val points = JSONArray()
-                        val events = JSONArray()
-                        val shapes = JSONArray()
-                        val count =
-                            keys(
-                                    "SELECT count(*) FROM walk_samples WHERE window=? AND lon IS NOT NULL",
-                                    k,
-                                )
-                                .single()
-                                .toLong()
-                        var i = 0L
-                        db.rawQuery(
-                                "SELECT at,kind,lon,lat,accuracy FROM walk_samples WHERE window=? ORDER BY at,rowid",
-                                arrayOf(k),
-                            )
-                            .use { samples ->
-                                while (samples.moveToNext()) {
-                                    val offset = samples.getLong(0) - row.getLong(1)
-                                    val kind = samples.getString(1)
-                                    if (samples.isNull(2)) {
-                                        if (events.length() < 512)
-                                            events.put(JSONArray().put(offset).put(kind))
-                                    } else {
-                                        // Spread the sample budget over the whole walk, preserving
-                                        // both ends.
-                                        val keep =
-                                            count <= LIMIT ||
-                                                i == 0L ||
-                                                i * (LIMIT - 1) / (count - 1) !=
-                                                    (i - 1) * (LIMIT - 1) / (count - 1)
-                                        i++
-                                        if (keep)
-                                            points.put(
-                                                JSONArray()
-                                                    .put(offset)
-                                                    .put(samples.getDouble(2))
-                                                    .put(samples.getDouble(3))
-                                                    .put(
-                                                        if (samples.isNull(4)) JSONObject.NULL
-                                                        else samples.getDouble(4)
-                                                    )
-                                                    .put(kind)
-                                            )
-                                    }
-                                }
-                            }
-                        var total = 0
-                        for (raw in
-                            keys(
-                                "SELECT shape FROM walk_shapes WHERE window=? ORDER BY rowid LIMIT 16",
-                                k,
-                            )) {
-                            val shape = JSONObject(raw)
-                            val size = vertices(shape)
-                            if (total + size <= LIMIT) {
-                                shapes.put(shape)
-                                total += size
-                            }
-                        }
-                        fields.put("points", points).put("events", events).put("boundaries", shapes)
-                        if (points.length() > 0)
-                            MosqueReportDelivery.queueSubmission(
-                                this,
-                                "walk",
-                                fields,
-                                row.getString(0),
-                            )
-                    }
+    fun finish(c: Context, now: Long, recovering: Boolean = false) = write(c) { finishDue(c, now, recovering) }
+
+    private fun MosqueReportStore.finishDue(c: Context, now: Long, recovering: Boolean) {
+        val cutoff = if (recovering) now - MosquePeriods.CONTINUATION_MILLIS else now
+        for (key in keys("SELECT key FROM walk_windows WHERE end<=? ORDER BY end,key", cutoff.toString())) {
+            if (!recovering && key in active) continue
+            val deferred = db.rawQuery("SELECT id,start,end,meta FROM walk_windows WHERE key=?", arrayOf(key)).use { row ->
+                if (!row.moveToFirst()) return@use false
+                val start = row.getLong(1)
+                val end = row.getLong(2)
+                if (start < since(c) || now - start >= 14 * DAY) return@use false
+                val meta = JSONObject(row.getString(3))
+                if (!meta.has("detector") || meta.optBoolean("_mixedBuild")) return@use false
+                val trialMap = meta.optJSONObject("_trials")
+                val trials = trialMap?.keys()?.asSequence()?.map { trialMap.getJSONObject(it) }?.toList().orEmpty()
+                if (now - end < DAY && trials.any { !it.has("completed") }) return@use true
+                var sharedTrial = false
+                val ordered = trials.sortedBy { it.getLong("start") }
+                for ((index, trial) in ordered.withIndex()) {
+                    val nextTrial = ordered.getOrNull(index + 1)?.getLong("start")
+                    sharedTrial = shareSelected(key, start, end, meta, trial.getString("id"), now, trial, nextTrial) || sharedTrial
                 }
-                db.execSQL("DELETE FROM walk_samples WHERE window=?", arrayOf(k))
-                db.execSQL("DELETE FROM walk_shapes WHERE window=?", arrayOf(k))
-                db.execSQL("DELETE FROM walk_windows WHERE key=?", arrayOf(k))
+                if (!sharedTrial) shareSelected(key, start, end, meta, row.getString(0), now, null)
+                false
+            }
+            if (deferred) continue
+            db.delete("walk_samples", "window=?", arrayOf(key))
+            db.delete("walk_shapes", "window=?", arrayOf(key))
+            db.delete("walk_windows", "key=?", arrayOf(key))
+        }
+    }
+
+    private fun MosqueReportStore.shareSelected(
+        key: String, start: Long, end: Long, raw: JSONObject, id: String, now: Long, trial: JSONObject?, nextTrial: Long? = null,
+    ): Boolean {
+        val meta = JSONObject(raw.toString())
+        val trialAt = trial?.getLong("start")
+        val exitAt = trial?.takeIf { it.has("exit") }?.getLong("exit")
+        val submitted = trial?.optBoolean("submitted") == true
+        val from = trialAt ?: start
+        val trialEnd = exitAt ?: trial?.optLong("completed", end) ?: end
+        val through = if (trialAt == null) start + DAY else
+            minOf(nextTrial?.minus(1) ?: Long.MAX_VALUE, maxOf(trialAt, minOf(end, trialEnd)) + 120_000L)
+        if (trial != null) {
+            meta.put("_sampled", trial.getBoolean("sampled")).put("_submitted", submitted)
+                .put("_incident", trial.optBoolean("incident"))
+            for (position in listOf("_arrival", "_departure", "_approach")) {
+                val at = meta.optJSONObject(position)?.getLong("at") ?: continue
+                if (at !in from..through) meta.remove(position)
             }
         }
+        val times = db.rawQuery("""SELECT kind,min(at) FROM walk_samples
+            WHERE window=? AND lon IS NULL AND at BETWEEN ? AND ? AND kind NOT IN ('trial_start','trial_pass','trial_exit')
+            GROUP BY kind""", arrayOf(key, from.toString(), through.toString())).use { rows ->
+            mutableMapOf<String, Long>().apply { while (rows.moveToNext()) put(rows.getString(0), rows.getLong(1)) }
+        }
+        if (trialAt != null) times[if (trial.getBoolean("pass")) "trial_pass" else "trial_start"] = trialAt
+        if (exitAt != null) times["trial_exit"] = exitAt
+        val choice = WalkEvidenceSelection.select(this, key, meta, times, now) ?: return false
+        val markers = listOfNotNull(trialAt, exitAt).toSet()
+        val segment = buildWalkSegment(key, start, choice.anchors, submitted, markers) ?: return false
+        val fields = JSONObject()
+        for (name in listOf("prayer", "day", "device_model", "android_api_level", "channel", "build", "started", "detector"))
+            fields.put(name, meta.get(name))
+        fields.put("selection", choice.reason).put("points", segment.points).put("events", segment.events)
+            .put("boundaries", segment.boundaries)
+        choice.boundary?.let { fields.put("catalogue_id", it.id).put("boundary_revision", it.revision)
+            .put("entry_sector", choice.entrySector).put("exit_sector", choice.exitSector) }
+        MosqueReportDelivery.queueSubmission(this, "walk", fields, id)
+        WalkEvidenceSelection.saved(db, choice, now, id)
+        return true
+    }
 
     private fun vertices(shape: JSONObject): Int {
         fun count(a: JSONArray): Int =

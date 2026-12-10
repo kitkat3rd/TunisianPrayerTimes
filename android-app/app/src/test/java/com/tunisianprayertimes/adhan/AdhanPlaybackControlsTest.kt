@@ -51,6 +51,7 @@ class AdhanPlaybackControlsTest {
             AdhanScheduler.Occurrence(Prayer.FAJR, LocalDate.now(), System.currentTimeMillis()),
             sounding = true, voice = AdhanVoice.FAJR_ALI_MULLA,
             startedAtUptimeMillis = SystemClock.uptimeMillis() - 202_000,
+            volume = AdhanSettings.DEFAULT_STARTING_VOLUME,
             onVolumeChange = {},
         )
         compose.setContent {
@@ -99,7 +100,7 @@ class AdhanPlaybackControlsTest {
     @Config(qualifiers = "ar-rTN-w320dp-h800dp-mdpi")
     fun theNarrowArabicScreenKeepsVolumeBesideTheTranscriptAndStopBelowIt() {
         compose.mainClock.autoAdvance = false
-        val volume = mutableFloatStateOf(1f)
+        val volume = mutableFloatStateOf(AdhanSettings.DEFAULT_STARTING_VOLUME)
         var stopped = false
         val alert = AdhanAlert(
             AdhanScheduler.Occurrence(Prayer.FAJR, LocalDate.now(), System.currentTimeMillis()),

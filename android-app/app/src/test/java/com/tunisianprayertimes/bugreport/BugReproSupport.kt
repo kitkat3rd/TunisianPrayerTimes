@@ -15,7 +15,7 @@ import java.util.TimeZone
 
 /** Clears the preference files the silence and wake code uses. */
 internal fun Context.clearSilenceAndWakePrefs() {
-    listOf("prayer_silence_prefs", "wake_alarm_scheduler", "nap_prefs", "privacy_safe_analytics")
+    listOf("prayer_silence_prefs", "wake_alarm_scheduler", "nap_prefs")
         .forEach { name -> getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit() }
 }
 

@@ -65,6 +65,37 @@ internal data class QuranAutoLibrary(
         return queue(destination.current, QuranAutoSource.Downloaded) to start
     }
 
+    /** Where [ayah] starts in [selection]'s recording; its first verse with the opening before it, as the surah starts. */
+    fun verseStart(selection: QuranAutoBrowse.Selection, ayah: Int): Long? {
+        val start = track(selection)?.startOf(ayah) ?: return null
+        return if (ayah == 1) 0L else start
+    }
+
+    /**
+     * «روح للآية 15», said while [heard] is listened to or was the last heard: that verse of it, in [reciterId]'s voice when
+     * one is named, in the list [heard] is heard in. Null for a verse the surah does not have.
+     */
+    fun verseDestination(heard: QuranAutoBrowse.Selection, ayah: Int, reciterId: String?, previous: QuranAutoQueue?): Pair<QuranAutoQueue, Long>? {
+        val target = reciterId?.let { heard.copy(reciterId = it) } ?: heard
+        val start = verseStart(target, ayah) ?: return null
+        return queueWithReciter(target, target.reciterId, previous?.takeIf { it.current == heard }) to start
+    }
+
+    /**
+     * «كمّل سورة البقرة»: where the listener left that surah, the listening [heard] now or else the last place kept of it, at
+     * the same verse in [reciterId]'s voice when one is named, or in the voice it was heard in while that recording is on
+     * the phone. Never heard, or heard to its end: from its start, in the voice named or else the one the car prefers.
+     */
+    fun continueDestination(surah: Int, reciterId: String?, heard: QuranAutoPlace?, previous: QuranAutoQueue?): Pair<QuranAutoQueue, Long> {
+        val place = (listOfNotNull(heard, resume) + recent).firstOrNull { it.selection.surah == surah }?.takeUnless(::completed)
+        val voice = reciterId ?: place?.selection?.takeIf { it in ready }?.reciterId ?: preferredReciter
+            ?: resume?.selection?.reciterId ?: QuranAudioController.DEFAULT_RECITER_ID
+        val target = QuranAutoBrowse.Selection(voice, surah)
+        if (place == null) return queue(target, QuranAutoSource.Catalogue) to 0L
+        val position = if (target == place.selection) place.positionMs else switchPosition(place, target)
+        return queueWithReciter(target, voice, previous?.takeIf { it.current == place.selection }) to position
+    }
+
     /** The preferred reciter's first recording on the phone; when that one has none, the first in the app's order. */
     fun firstReady(): QuranAutoBrowse.Selection? {
         val reciters = QuranAudioController.reciters.map { it.id }

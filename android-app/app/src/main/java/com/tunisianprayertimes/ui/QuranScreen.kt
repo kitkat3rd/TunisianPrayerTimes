@@ -170,6 +170,7 @@ import com.tunisianprayertimes.quran.withRecentSearch
 import com.tunisianprayertimes.quran.hifz.HifzPlan
 import com.tunisianprayertimes.quran.hifz.HifzSessions
 import com.tunisianprayertimes.quran.hifz.HifzSessionAudio
+import com.tunisianprayertimes.quran.hifz.HifzReviewOrigin
 import com.tunisianprayertimes.quran.hifz.HifzGrade
 import com.tunisianprayertimes.quran.hifz.HifzLearning
 import com.tunisianprayertimes.quran.hifz.HifzKind
@@ -562,10 +563,9 @@ private fun QuranReader(
     var keepAwake by remember { mutableStateOf(prefs.getBoolean("keep_awake", true)) }
     /** «مراجعة»: every verse is covered; the finger erases the cover where it touches, and it comes back by itself. */
     var reviewMode by rememberSaveable { mutableStateOf(prefs.getBoolean("review_mode", false)) }
-    /** A verse requested while hidden: keep it covered until the same review-first choice as the page's is made. */
-    var pendingRevealDraft by rememberSaveable { mutableStateOf<String?>(null) }
-    // As with selection, read through State inside the reader's large lambda (D8).
-    val pendingReveal by rememberUpdatedState(remember(pendingRevealDraft) { decodeVerse(pendingRevealDraft) })
+    /** A covered answer opened for reading, without opening the verse's tools. */
+    var readingRevealDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    val readingReveal by rememberUpdatedState(remember(readingRevealDraft) { decodeVerse(readingRevealDraft) })
     var nightOn by remember { mutableStateOf(prefs.getBoolean("night_on", false)) }
     var nightLevel by remember { mutableFloatStateOf(prefs.getFloat("night_level", 0.3f)) }
     /** «حجم الخط»: the size the reader chose for the Qur'an's text in this tab; none, the phone's (quranTextScale). */
@@ -653,6 +653,7 @@ private fun QuranReader(
         if (hifzSessions.notice == message) hifzSessions.dismissNotice()
     }
     val reviewActive by rememberUpdatedState(panel == "hifzReview")
+    val mushafQuestion by rememberUpdatedState(reviewActive && hifzSessions.origin == HifzReviewOrigin.Mushaf)
     val reviewOnPage by rememberUpdatedState(
         reviewActive && hifzSessions.initialized && catalog != null && highlights != null && (media?.pagesReady ?: true) &&
             !pageFillsWidth && !touchExploration && density.fontScale <= 1.3f
@@ -865,6 +866,8 @@ private fun QuranReader(
     }
     /** The page the reader was on when the review opened: the review on the page turns back to it at the end. */
     var reviewFromPage by rememberSaveable { mutableStateOf<Int?>(null) }
+    var reviewMushafPosition by rememberSaveable { mutableStateOf<String?>(null) }
+    var restoreMushafPosition by remember { mutableStateOf<Pair<Int, QuranMushafPosition>?>(null) }
     /** The notebook as it stood when the review open was started from it ([HifzNotebookPlace.encode]); null otherwise. */
     var notebookReturnCode by rememberSaveable { mutableStateOf<String?>(null) }
     /** That place, for the notebook opening again once its review closed; used once, then cleared. */
@@ -976,6 +979,11 @@ private fun QuranReader(
         if (!reviewMode) return@LaunchedEffect
         delay(hosaryMs(verse).coerceAtLeast(QuranReviewMinMs))
         if (selectionDraft == encodeVerse(verse)) recoveredDraft = encodeVerse(verse)
+    }
+    LaunchedEffect(readingReveal, reviewMode, hosaryTimings, reopened) {
+        val verse = readingReveal ?: return@LaunchedEffect
+        delay(hosaryMs(verse).coerceAtLeast(QuranReviewMinMs))
+        if (readingReveal == verse) readingRevealDraft = null
     }
     /**
      * Set below, once the review's audio helpers exist: a reminder tapped during a review ends it first, turning back
@@ -1091,33 +1099,25 @@ private fun QuranReader(
     // The page collector outlives recompositions; it reads the index as it is now.
     val currentCatalog by rememberUpdatedState(catalog)
     val currentDueIds by rememberUpdatedState(eligibleDueIds)
-    /** Explicit reading choices for today: covers persist across recreation until reading or review is chosen. */
-    var dueBannerClosedList by rememberSaveable { mutableStateOf(emptyList<Long>()) }
-    var dueBannerClosedDay by rememberSaveable { mutableLongStateOf(today) }
-    val dueBannerClosed by rememberUpdatedState(dueBannerClosedList.takeIf { dueBannerClosedDay == today }.orEmpty().toSet())
+    var tafsirReadIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    var tafsirReadDay by rememberSaveable { mutableLongStateOf(today) }
+    val tafsirRead by rememberUpdatedState(tafsirReadIds.takeIf { tafsirReadDay == today }.orEmpty().toSet())
     val currentHifzPoints by rememberUpdatedState(hifzPoints)
     fun tafsirGate(exposed: Set<QuranVerseReference>) =
-        hifzReadingGate(currentHifzPoints, currentDueIds, exposed, dueBannerClosed)
-    fun readingGate(number: Int): List<HifzPoint> {
-        if (reviewActive) return emptyList()
-        val visible = currentCatalog?.versesOnPage(number).orEmpty().filter { it.ayah > 0 }.map { it.reference }.toSet()
-        return hifzReadingGate(currentHifzPoints, currentDueIds, visible, dueBannerClosed,
-            versesHidden = reviewMode, revealVerse = pendingReveal)
+        hifzReadingGate(currentHifzPoints, currentDueIds, exposed, tafsirRead)
+    fun pageVerses(number: Int) = currentCatalog?.versesOnPage(number).orEmpty()
+        .filter { it.ayah > 0 }.mapTo(mutableSetOf()) { it.reference }
+    fun readingDuePoints(number: Int): List<HifzPoint> = if (reviewActive || currentDueIds.isEmpty()) emptyList()
+        else hifzReadingGate(currentHifzPoints, currentDueIds, pageVerses(number))
+    // Recording a peek can defer a question immediately. Keep its cover for this visit so the peeker alone shows the words touched.
+    val readingCovers = remember { mutableStateMapOf<Int, QuranMushafReadingCovers>() }
+    LaunchedEffect(pager.settledPage, reviewActive, restoreMushafPosition) {
+        if (!reviewActive && restoreMushafPosition == null) readingCovers.keys.retainAll(setOf(pager.settledPage + 1))
     }
-    /**
-     * «مراجعة»: the answers on page [number] of questions waiting, which the eraser leaves covered, as a tap on them is
-     * gated ([gateVerseReveal]); none while a review asks, or once the reader chose to read them.
-     */
-    fun eraserLockedOn(number: Int): Set<QuranVerseReference> {
-        if (!reviewMode || reviewActive) return emptySet()
-        val page = currentCatalog?.versesOnPage(number).orEmpty().filter { it.ayah > 0 }.map { it.reference }.toSet()
-        if (page.isEmpty()) return emptySet()
-        return hifzReadingGate(currentHifzPoints, currentDueIds, page, dueBannerClosed).flatMap { it.answerVerses() }.toSet() intersect page
-    }
-    fun visiblePageVerses(number: Int): Set<QuranVerseReference> {
-        val protected = readingGate(number).flatMap { it.answerVerses() }.toSet()
-        return currentCatalog?.versesOnPage(number).orEmpty().filter { it.ayah > 0 && it.reference !in protected }.map { it.reference }.toSet()
-    }
+    fun coveredForReading(number: Int, points: List<HifzPoint> = readingDuePoints(number)): Set<QuranVerseReference> =
+        if (reviewActive || points.isEmpty() && readingCovers[number] == null) emptySet()
+        else (readingCovers[number] ?: QuranMushafReadingCovers()).covered(points, pageVerses(number))
+    fun visiblePageVerses(number: Int): Set<QuranVerseReference> = pageVerses(number) - coveredForReading(number)
     val currentPagesReady by rememberUpdatedState(pagesReady)
     LaunchedEffect(pager) {
         var first = true
@@ -1187,7 +1187,7 @@ private fun QuranReader(
             followAudio = false
             autoTurned = null
             selectionDraft = null
-            pendingRevealDraft = null
+            readingRevealDraft = null
         } else if (dragStarted[0]) {
             dragStarted[0] = false
             // A drag that ends on the page recited, back or never left, follows the recitation again.
@@ -1271,7 +1271,7 @@ private fun QuranReader(
         selectionDraft = null
         rangeFromDraft = null
         rangeToDraft = null
-        pendingRevealDraft = null
+        readingRevealDraft = null
     }
     fun openTafsir(verse: QuranVerseReference, intro: Boolean = false) {
         if (reviewMode || reviewActive || !tafsir.offered) return
@@ -1296,14 +1296,14 @@ private fun QuranReader(
             pager.scrollToPage(target - 1)
         }
     }
-    /** Do not select (and therefore expose) a hidden answer before offering its pending question. */
-    fun gateVerseReveal(verse: QuranVerseReference): Boolean {
-        if (!reviewMode || hifzReadingGate(currentHifzPoints, currentDueIds, setOf(verse), dueBannerClosed).isEmpty()) return false
-        clearTransient()
-        pendingRevealDraft = encodeVerse(verse)
-        expanded = false
-        focusChosen = false
-        return true
+    fun revealForReading(number: Int, verse: QuranVerseReference) {
+        val visit = readingCovers[number] ?: QuranMushafReadingCovers()
+        readingCovers[number] = visit.keepAfterExposure(readingDuePoints(number), setOf(verse)).copy(opened = visit.opened + verse)
+        if (reviewMode) {
+            readingRevealDraft = encodeVerse(verse)
+            reopened++
+        }
+        updateLearning { it.expose(setOf(verse)) }
     }
     fun userNavigated() {
         followAudio = false
@@ -1332,7 +1332,9 @@ private fun QuranReader(
     fun showVerse(verse: QuranVerseReference) {
         val target = catalog?.pagesForVerse(verse.surah, verse.ayah)?.firstOrNull() ?: return
         goToPage(target)
-        if (!gateVerseReveal(verse)) selectionDraft = encodeVerse(verse)
+        val covered = coveredForReading(target)
+        if (verse in covered) revealForReading(target, verse)
+        selectionDraft = encodeVerse(verse)
     }
     fun openResult(position: Int) {
         val result = search.visible.getOrNull(position) ?: return
@@ -1341,8 +1343,10 @@ private fun QuranReader(
         goToPage(result.page, result.hit)
         // «مراجعة»: the verse found shows whole, then covers itself again, as one opened by its number; the same verse,
         // covered again, shows anew. A basmala is never covered: nothing to open.
-        if (reviewMode) result.hit.verses.firstOrNull { it.ayah > 0 }?.let { verse ->
-            if (gateVerseReveal(verse)) return@let
+        result.hit.verses.firstOrNull { it.ayah > 0 }?.let { verse ->
+            val covered = coveredForReading(result.page)
+            if (verse in covered) revealForReading(result.page, verse)
+            if (!reviewMode) return@let
             val again = encodeVerse(verse) == recoveredDraft
             selectionDraft = encodeVerse(verse)
             if (again) {
@@ -1526,7 +1530,7 @@ private fun QuranReader(
         reviewMode = on
         prefs.edit().putBoolean("review_mode", on).apply()
         selectionDraft = null
-        pendingRevealDraft = null
+        readingRevealDraft = null
     }
     fun stopWithUndo() {
         val before = QuranAudioController.state.value
@@ -1719,7 +1723,7 @@ private fun QuranReader(
         prefs.edit().apply { if (scale == null) remove("text_scale") else putFloat("text_scale", scale) }.apply()
     }
 
-    fun chooseTextScale(scale: Float?) {
+    fun chooseTextScale(scale: Float) {
         textScaleChosen = scale
         saveTextScale()
     }
@@ -1939,6 +1943,22 @@ private fun QuranReader(
             if (reviewFromPage == null) reviewFromPage = pager.currentPage
         }
     }
+    fun startMushafQuestion(number: Int, id: Long, position: QuranMushafPosition) {
+        scope.launch {
+            hifzSessions.initialize()
+            if (panel != null || pager.settledPage != number - 1 || pager.isScrollInProgress) return@launch
+            if (!hifzSessions.startMushafQuestion(id)) return@launch
+            hifzSessions.usePhone()
+            notebookReturnCode = null
+            pendingNotebookPlace[0] = null
+            clearTransient()
+            reviewFromPage = number - 1
+            reviewMushafPosition = position.encode()
+            if (tapHint) hideHint("hint_tap_seen")
+            keepPlaceForReview()
+            panel = "hifzReview"
+        }
+    }
     fun continueSharedReview() {
         if (hifzSessions.savingAnswer) { hifzSessions.retry(); return }
         hifzSessions.usePhone()
@@ -2015,6 +2035,10 @@ private fun QuranReader(
         stackedFix = null
         val back = reviewFromPage
         reviewFromPage = null
+        restoreMushafPosition = if (backToPage && back != null) {
+            QuranMushafPosition.decode(reviewMushafPosition)?.let { back to it }
+        } else null
+        reviewMushafPosition = null
         if (backToPage && back != null && back != pager.currentPage) scope.launch {
             autoTurned = back
             pager.scrollToPage(back)
@@ -2157,8 +2181,8 @@ private fun QuranReader(
     // Read through a State in the pages' lambda, as the reader's flags are there (D8). Not before the verses' index is
     // read, as the printed page waits for it: rows read meanwhile would be given and never counted on this visit.
     val readsRows by rememberUpdatedState(!overPage && !reviewMode && pagesReady && inFront && catalog != null)
-    LaunchedEffect(pager.settledPage, overPage, reviewMode, pagesReady, catalog, inFront, dueBannerClosedList, eligibleDueIds) {
-        val index = catalog ?: return@LaunchedEffect
+    LaunchedEffect(pager.settledPage, overPage, reviewMode, pagesReady, catalog, inFront, eligibleDueIds) {
+        if (catalog == null) return@LaunchedEffect
         if (overPage || reviewMode || !pagesReady || !inFront) return@LaunchedEffect
         val number = pager.settledPage + 1
         // Watched here rather than read by the reader, which the pages saying how they are drawn must not recompose.
@@ -2190,9 +2214,13 @@ private fun QuranReader(
             // What the correction shows, in its excerpts and its audio; the review orders its points by the same.
             // What an answer shows off the page counts, a card skipped among it: in a list review that card is then asked
             // as helped, in a review of due points it waits for the next reminder.
-            correction?.answerVerses()?.forEach { verse ->
-                if (!onPage || correction.asks(verse) || verse in correction.lookAlikes ||
-                    (verse in pageVerses && verse !in reviewUpcoming)) add(verse)
+            if (mushafQuestion && fixShown == null) {
+                correction?.span?.let(::addAll)
+            } else {
+                correction?.answerVerses()?.forEach { verse ->
+                    if (!onPage || correction.asks(verse) || verse in correction.lookAlikes ||
+                        (verse in pageVerses && verse !in reviewUpcoming)) add(verse)
+                }
             }
             // The question shows the end of the verse before it, unless that is a question still waiting, kept covered.
             reviewPoint?.takeIf { !reviewRevealed && it.verse.ayah > 1 }?.let {
@@ -2343,7 +2371,10 @@ private fun QuranReader(
         if (panel != null) tafsir.close()
         // A review closed some other way than its end, as when another panel replaces one brought back with the app:
         // its page to turn back to must not be the next review's.
-        if (!reviewActive) reviewFromPage = null
+        if (!reviewActive) {
+            reviewFromPage = null
+            reviewMushafPosition = null
+        }
         // The notebook's note goes with it.
         if (panel != "hifz") hifzNotice = null
     }
@@ -2354,22 +2385,16 @@ private fun QuranReader(
         clearTransient()
     }
 
-    /** Offer a real choice before the page's due answers become visible, including look-alike answers. */
-    val duePagePoints = if (tafsir.open || panel != null || catalog == null || stackedFix != null || editingPoint != null) emptyList()
-        else readingGate(page.number)
-    fun readDuePage() {
-        dueBannerClosedList = (dueBannerClosed + duePagePoints.map { it.id }).toList()
-        dueBannerClosedDay = today
-        val reveal = pendingReveal?.takeIf { reviewMode }
-        val visible = reveal?.let { setOf(it) }
-            ?: catalog?.versesOnPage(page.number).orEmpty().filter { it.ayah > 0 }.map { it.reference }.toSet()
-        // Reading is the explicit choice. It is never counted as an unaided check.
-        updateLearning { it.expose(visible) }
-        clearTransient()
-        if (reveal != null) {
-            selectionDraft = encodeVerse(reveal)
-            reopened++
-        }
+    val mushafQuestionCard: @Composable (Boolean) -> Unit = { onPage ->
+        if (catalog != null) HifzMushafQuestion(
+            state = reviewState, catalog = catalog, queue = reviewQueue, actions = reviewActions, onPage = onPage,
+            surahShown = false,
+            beforeHidden = !onPage || hifzBeforeHidden(reviewTarget, reviewPages, reviewUpcoming, highlights),
+            protectedVerses = reviewUpcoming, moreDue = eligibleDueIds.any { it !in reviewIds },
+            canAct = !hifzSessions.savingAnswer, freshAgain = freshAgain, tomorrow = tomorrowLabel,
+            maxHeight = (configuration.screenHeightDp * 0.55f).dp,
+            sessionFeedback = { HifzSessionFeedback(hifzSessions) },
+        )
     }
     val hifzDueAll = eligibleDueIds.size
     /** What the hifz sheets show of the recitation, since they cover the player: a hifz playlist, or anything playing. */
@@ -2523,9 +2548,8 @@ private fun QuranReader(
         }
     }
 
-    BackHandler(enabled = pendingReveal != null || selection != null || chosenSurah != null || rangeFrom != null || expanded || found != null || (focusChosen && focus)) {
+    BackHandler(enabled = selection != null || chosenSurah != null || rangeFrom != null || expanded || found != null || (focusChosen && focus)) {
         when {
-            pendingReveal != null -> pendingRevealDraft = null
             selection != null || chosenSurah != null -> selectionDraft = null
             rangeFrom != null -> { rangeFromDraft = null; rangeToDraft = null }
             expanded -> expanded = false
@@ -2534,7 +2558,9 @@ private fun QuranReader(
         }
     }
     // The review on the page stops with Back, as its sheet does: what was answered shows first, and a second Back leaves.
-    BackHandler(enabled = reviewOnPage) { reviewState.requestEnd(reviewQueue, reviewActions) }
+    BackHandler(enabled = reviewOnPage) {
+        if (mushafQuestion) endReview() else reviewState.requestEnd(reviewQueue, reviewActions)
+    }
     // A passage being chosen on the mushaf: Back goes back to the four cards of «أخطأت».
     BackHandler(enabled = passageStart != null) { endPassage() }
     // «حجم الخط» closes with Back before anything under it: its bar is drawn over the review's card.
@@ -2680,13 +2706,13 @@ private fun QuranReader(
                     val highlights = pageHighlights
                     /** In view, whole or in part: out of it, the page takes its place for the card at once, unseen. */
                     val onScreen by remember(index) { derivedStateOf { pager.layoutInfo.visiblePagesInfo.any { it.index == index } } }
-                    val readingProtected = readingGate(number).flatMap { it.answerVerses() }.toSet()
+                    val duePoints = readingDuePoints(number)
+                    val readingProtected = coveredForReading(number, duePoints)
                     /**
                      * A surah heading's frame opens the surah's card, as a verse opens its own. Otherwise it is paper: through
-                     * the review, over hidden answers, while a passage is chosen, under the due banner, and in «مراجعة».
+                     * the review, while a passage is chosen, and in «مراجعة».
                      */
-                    val headingsLive = catalog != null && !tafsir.open && !reviewOnPage && !reviewMode && readingProtected.isEmpty() && rangeFrom == null &&
-                        passageStart == null && duePagePoints.isEmpty()
+                    val headingsLive = catalog != null && !tafsir.open && !reviewActive && !reviewMode && rangeFrom == null && passageStart == null
                     val selected = buildList {
                         if (tafsir.open && !tafsir.intro && tafsirGate(tafsir.passage).isEmpty()) {
                             tafsir.passage.forEach { v -> addAll(highlights?.rectangles(number, v.surah, v.ayah).orEmpty()) }
@@ -2733,7 +2759,7 @@ private fun QuranReader(
                         // «مراجعة»: every numbered verse on the page is covered, except one opened by its number or a
                         // search, until it covers itself again.
                         reviewMode -> catalog.versesOnPage(number).filter {
-                            it.ayah > 0 && (it.reference != selection || it.reference == recovered)
+                            it.ayah > 0 && it.reference != readingReveal && (it.reference != selection || it.reference == recovered)
                         }
                         reviewUpcoming.isNotEmpty() -> catalog.versesOnPage(number).filter { it.ayah > 0 && it.reference in reviewUpcoming }
                         readingProtected.isNotEmpty() -> catalog.versesOnPage(number).filter { it.ayah > 0 && it.reference in readingProtected }
@@ -2831,7 +2857,7 @@ private fun QuranReader(
                                 val recited = playback.surah?.let { s -> recitedAyah?.let { QuranVerseReference(s, it) } }
                                 // Points still to hold: a held one keeps its checks, not its mark.
                                 catalog.versesOnPage(number).filter { v ->
-                                    v.ayah > 0 && pointsByVerse[v.reference]?.any { !it.mastered } == true && v.reference != recited &&
+                                     v.ayah > 0 && v.reference !in readingProtected && pointsByVerse[v.reference]?.any { !it.mastered } == true && v.reference != recited &&
                                         v.reference != selection && found?.verses?.contains(v.reference) != true &&
                                         passageStart?.let { p -> v.surah == p.surah && v.ayah in p.ayah..(passageLast ?: p.ayah) } != true
                                 }.flatMap { highlights.rectangles(number, it.surah, it.ayah) }
@@ -2881,10 +2907,25 @@ private fun QuranReader(
                                     .any { r -> piece.left < r.right && piece.right > r.left && piece.top < r.bottom && piece.bottom > r.top }
                             }.map { it.reference }.toSet()
                         },
-                        eraserLocked = eraserLockedOn(number),
-                        onEraserLocked = { verse -> if (pendingReveal != verse) gateVerseReveal(verse) },
+                        mushafReview = QuranMushafReviewControls(
+                            covered = readingProtected,
+                            offers = if (index == pager.settledPage && panel == null && !tafsir.open && !sizing &&
+                                rangeFrom == null && passageStart == null && stackedFix == null && editingPoint == null) {
+                                quranMushafReviewOffers(duePoints, readingProtected)
+                            } else emptyList(),
+                            reviewing = reviewActive,
+                            restore = restoreMushafPosition?.takeIf { it.first == index }?.second,
+                            onRestore = { if (restoreMushafPosition?.first == index) restoreMushafPosition = null },
+                            onReview = { id, position -> startMushafQuestion(number, id, position) },
+                        ),
                         onErased = { exposed ->
-                            noteReviewExposure(exposed)
+                            val covered = exposed intersect readingProtected
+                            if (covered.isNotEmpty()) {
+                                val visit = readingCovers[number] ?: QuranMushafReadingCovers()
+                                val next = visit.keepAfterExposure(duePoints, covered)
+                                if (next != visit) readingCovers[number] = next
+                            }
+                            noteReviewExposure(if (reviewMode || reviewActive) exposed else covered)
                             // «مراجعة»: erasing another verse is reciting on, and the card of the verse opened before goes
                             // with it; no timer, so that «أخطأت» is never a race. Erasing that verse itself keeps it.
                             val opened = selection
@@ -2904,14 +2945,8 @@ private fun QuranReader(
                                 // The review on the page chooses nothing, and only «أظهر» shows the answer: a tap meant
                                 // for the eraser on the verse's number must not give it away.
                                 reviewOnPage -> Unit
-                                // «نسيتها مع آيات بعدها»: the passage's last verse. A verse whose question waits stays covered.
-                                passageStart != null -> when {
-                                    verse == null -> Unit
-                                    verse in readingProtected -> passageNoteDraft = "لهذه الآية سؤال ينتظرك؛ راجعها قبل أن تكشفها."
-                                    else -> tapPassage(verse)
-                                }
-                                // Keep verse/range tools from revealing a protected answer through another surface.
-                                readingProtected.isNotEmpty() -> { clearTransient(); expanded = false; focusChosen = false }
+                                // «نسيتها مع آيات بعدها»: select its last verse without uncovering any answer.
+                                passageStart != null -> if (verse != null) tapPassage(verse)
                                 verse == null -> {
                                     // A tap on paper outside the text clears what was shown over the page; with
                                     // nothing shown, it brings the tools back, and the next one hides them again.
@@ -2927,7 +2962,12 @@ private fun QuranReader(
                                     rangeToDraft = encodeVerse(rangeTo ?: rangeFrom)
                                     rangeFromDraft = encodeVerse(verse)
                                 } else rangeToDraft = encodeVerse(verse)
-                                gateVerseReveal(verse) -> Unit
+                                verse in readingProtected -> {
+                                    selectionDraft = null
+                                    expanded = false
+                                    revealForReading(number, verse)
+                                    if (tapHint) hideHint("hint_tap_seen")
+                                }
                                 else -> {
                                     expanded = false
                                     // «مراجعة»: the verse covered again shows again, rather than its card closing.
@@ -2947,7 +2987,7 @@ private fun QuranReader(
                 // A review brought back before the verses' places are read again, or «مراجعة» on when the tab opens: the
                 // page waits under a plain cover rather than show the verses to recite.
                 if ((reviewActive && !hifzSessions.initialized) || ((reviewActive || reviewMode || (eligibleDueIds.isNotEmpty() && panel == null)) &&
-                        !detailsFailing && (catalog == null || highlights == null)) || (duePagePoints.isNotEmpty() && highlights == null)) Box(
+                        !detailsFailing && (catalog == null || highlights == null))) Box(
                     Modifier.matchParentSize().background(AppBackground).pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2998,7 +3038,7 @@ private fun QuranReader(
                     }
                     when {
                         sizing -> QuranTextSizeBar(
-                            value = textScale, followsPhone = textScaleChosen == null,
+                            value = textScale,
                             onPreview = { textScaleChosen = quranSliderTextScale(it) },
                             onCommit = ::saveTextScale, onChoose = ::chooseTextScale,
                             onDone = ::closeTextSizer,
@@ -3024,10 +3064,10 @@ private fun QuranReader(
                                     scope.launch { autoTurned = first - 1; pager.animateScrollToPage(first - 1) }
                                 }
                             },
-                            folded = reviewState.folded,
+                            folded = !mushafQuestion && reviewState.folded,
                         ) {
-                            HifzReviewCard(
-                                state = reviewState, catalog = catalog, lookAlikes = lookAlikes, queue = reviewQueue,
+                            if (mushafQuestion) mushafQuestionCard(true) else HifzReviewCard(
+                                state = reviewState, catalog = catalog, queue = reviewQueue,
                                 audio = reviewHifzAudio, audioControls = hifzAudioControls,
                                 due = eligibleDueIds, nextCheckIn = reviewNextCheckIn,
                                 actions = reviewActions, freshAgain = freshAgain, day = reviewDayAnswers, nextFresh = reviewNextFresh,
@@ -3047,17 +3087,12 @@ private fun QuranReader(
                                 sessionFeedback = { HifzSessionFeedback(hifzSessions) },
                             )
                         }
-                        duePagePoints.isNotEmpty() && !reviewOnPage -> QuranDueBanner(
-                            title = "${HifzReminder.pointsLabel(duePagePoints.size)} للمراجعة",
-                            onAsk = { startReview(first = duePagePoints.first()) },
-                            onRead = { readDuePage() },
-                            readLabel = if (reviewMode) "اقرأ الآية وأجّل المراجعة" else "اقرأ الصفحة وأجّل المراجعة",
-                        )
                         // The passage's card and the verse or surah card, below, take this place.
                         rangeFrom != null -> Unit
                         tafsir.open || ((selection != null || chosenSurah != null) && !expanded) -> Unit
                         // «مراجعة» gives the tap to the eraser.
-                        pagesReady && tapHint && catalog != null && !expanded && !reviewMode -> QuranHint("المس الآية لعرض خياراتها.") { hideHint("hint_tap_seen") }
+                        pagesReady && tapHint && catalog != null && !expanded && !reviewMode && coveredForReading(page.number).isEmpty() ->
+                            QuranHint("المس الآية لعرض خياراتها.") { hideHint("hint_tap_seen") }
                         stripHint && hasSession && showDock && !expanded -> QuranHint("اسحب شريط التلاوة لاختيار آية.") { hideHint("hint_strip_seen") }
                         // One message at a time: the hint waits for the snackbar, as after a mistake is saved.
                         focusChosen && focus && focusHint && snackbar.currentSnackbarData == null ->
@@ -3115,7 +3150,7 @@ private fun QuranReader(
                         layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, if (onHead) head else atFoot) }
                     },
                 ) {
-                    if (rangeFrom != null && duePagePoints.isEmpty()) QuranRangeCard(
+                    if (rangeFrom != null) QuranRangeCard(
                         title = quranRangeTitle(surahName, (rangeTo?.let { if (it < rangeFrom) it else rangeFrom } ?: rangeFrom), rangeTo?.let { if (it < rangeFrom) rangeFrom else it }),
                         endChosen = rangeTo != null,
                         times = rangeTimes.takeIf { it > 0 },
@@ -3143,7 +3178,7 @@ private fun QuranReader(
                     if (selection != null) lastCardVerse[0] = selection
                     val cardVerse = selection ?: lastCardVerse[0] ?: QuranVerseReference(1, 1).takeIf { catalog != null }
                     // Built anew when a verse covered again is opened again, so that its countdown starts over.
-                    if (cardVerse != null) QuranCardSlot(shown = !tafsir.open && selection != null && rangeFrom == null && !expanded && duePagePoints.isEmpty()) { key(reopened) {
+                    if (cardVerse != null) QuranCardSlot(shown = !tafsir.open && selection != null && rangeFrom == null && !expanded) { key(reopened) {
                         QuranVerseCard(
                             hidesAfterMs = if (reviewMode && selection != null) hosaryMs(cardVerse).coerceAtLeast(QuranReviewMinMs) else null,
                             review = reviewMode,
@@ -3202,7 +3237,7 @@ private fun QuranReader(
                     // A surah heading's card, built ahead and kept as the verse card is.
                     if (chosenSurah != null) lastCardSurah[0] = chosenSurah
                     val cardSurah = chosenSurah ?: lastCardSurah[0] ?: 1.takeIf { catalog != null }
-                    if (cardSurah != null) QuranCardSlot(shown = !tafsir.open && chosenSurah != null && rangeFrom == null && !expanded && duePagePoints.isEmpty()) {
+                    if (cardSurah != null) QuranCardSlot(shown = !tafsir.open && chosenSurah != null && rangeFrom == null && !expanded) {
                         QuranSurahCard(
                             surahName = surahName(cardSurah),
                             count = surahCountDraft,
@@ -3312,8 +3347,8 @@ private fun QuranReader(
                 forceFull = pageFillsWidth || touchExploration || configuration.fontScale > 1.3f,
                 isProtected = { tafsirGate(it).isNotEmpty() },
                 onReadAnyway = { verses ->
-                    dueBannerClosedList = (dueBannerClosed + tafsirGate(verses).map { it.id }).toList()
-                    dueBannerClosedDay = today
+                    tafsirReadIds = (tafsirRead + tafsirGate(verses).map { it.id }).toList()
+                    tafsirReadDay = today
                     updateLearning { it.expose(verses) }
                 },
                 onReview = { verses -> tafsirGate(verses).firstOrNull()?.let { startReview(first = it) } },
@@ -3492,7 +3527,7 @@ private fun QuranReader(
             // One sheet for the points it goes through: a sibling slides in, the sheet stays.
             if (catalog != null && point != null) with(hifzScope) {
                 HifzFixPanel(
-                    catalog, lookAlikes, point, today, onBack = { panel = null }, onLeave = { panel = null },
+                    catalog, point, today, onBack = { panel = null }, onLeave = { panel = null },
                     onOpenVerse = { panel = null; showVerse(it) },
                     gate = fixGateFor(point),
                 )
@@ -3545,8 +3580,9 @@ private fun QuranReader(
             onDismiss = { panel = "hifz" },
         )
         // The review on the page is drawn with the page; the sheet takes it wherever the page cannot.
+        currentPanel == "hifzReview" && !reviewOnPage && mushafQuestion && hifzSessions.initialized -> mushafQuestionCard(false)
         currentPanel == "hifzReview" -> if (hifzSessions.initialized && catalog != null && !reviewOnPage) HifzReviewSheet(
-            state = reviewState, catalog = catalog, lookAlikes = lookAlikes, queue = reviewQueue,
+            state = reviewState, catalog = catalog, queue = reviewQueue,
             audio = reviewHifzAudio, audioControls = hifzAudioControls,
             due = eligibleDueIds, nextCheckIn = reviewNextCheckIn,
             actions = reviewActions, freshAgain = freshAgain, day = reviewDayAnswers, nextFresh = reviewNextFresh,
@@ -3619,7 +3655,7 @@ private fun QuranReader(
         val index = order.indexOf(id)
         if (catalog != null && point != null) with(hifzScope) {
             HifzFixPanel(
-                catalog, lookAlikes, point, today, onBack = { stackedFix = null },
+                catalog, point, today, onBack = { stackedFix = null },
                 onLeave = { stackedFix = null; panel = null },
                 pageInView = overReview && reviewOnPage,
                 overHub = panel == "hifz",
@@ -3700,7 +3736,6 @@ private fun QuranReader(
 @Composable
 private fun QuranReaderScope.HifzFixPanel(
     catalog: QuranCatalog,
-    lookAlikes: HifzLookAlikes?,
     point: HifzPoint,
     today: Long,
     onBack: () -> Unit,
@@ -3720,7 +3755,7 @@ private fun QuranReaderScope.HifzFixPanel(
     gate: HifzFixGate? = null,
 ) {
     HifzFixSheet(
-        catalog = catalog, lookAlikes = lookAlikes, point = point, today = today, remind = settings().reminder,
+        catalog = catalog, point = point, today = today, remind = settings().reminder,
         position = position, onStep = onStep, gate = gate,
         onEdit = { index -> edit(point, index) },
         audio = audio, audioControls = audioControls,
@@ -4087,26 +4122,6 @@ private fun hifzBeforeHidden(
 }
 
 /** Review-first choice shown while due answers are still covered; reading remains an equally explicit option. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun QuranDueBanner(title: String, onAsk: () -> Unit, onRead: () -> Unit, readLabel: String) {
-    Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 12.dp).clip(RoundedCornerShape(14.dp)).background(GoldLight)
-            .padding(horizontal = 12.dp, vertical = 8.dp).testTag("quran_due_banner"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        // Short of room, with large text in landscape, the words scroll and the two buttons keep their place.
-        Text(
-            title, Modifier.weight(1f, fill = false).then(if (largeText()) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onAsk, modifier = Modifier.heightIn(min = 48.dp).testTag("quran_due_banner_ask")) { Text("راجع أولًا") }
-            TextButton(onClick = onRead, modifier = Modifier.heightIn(min = 48.dp).testTag("quran_due_banner_read")) { Text(readLabel) }
-        }
-    }
-}
-
 @Composable
 private fun QuranHint(text: String, onClose: () -> Unit) {
     Row(
@@ -4124,23 +4139,24 @@ private fun QuranHint(text: String, onClose: () -> Unit) {
 /**
  * «حجم الخط», over the page's foot, so that the page behind it shows each size as it is chosen: the printed page (100%),
  * with the vector book the page without its frame, or its words rewrapped into rows that much larger, never a word cut
- * ([scales]). [followsPhone]: no size chosen, the phone's.
+ * ([scales]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuranTextSizeBar(
     value: Float,
-    followsPhone: Boolean,
     onPreview: (Float) -> Unit,
     onCommit: () -> Unit,
-    onChoose: (Float?) -> Unit,
+    onChoose: (Float) -> Unit,
     onDone: () -> Unit,
 ) {
     val percent = "${(value * 100).roundToInt()}%"
+    val fullPageLabel = "صفحة كاملة"
+    val fitWidthLabel = "بعرض الشاشة"
     val mode = when {
-        value < QuranFramelessScale -> "صفحة"
-        value == QuranFramelessScale -> "ملء العرض"
-        else -> "نص أكبر"
+        value == QuranTextScaleRange.start -> fullPageLabel
+        value == QuranFramelessScale -> fitWidthLabel
+        else -> null
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
@@ -4150,7 +4166,8 @@ private fun QuranTextSizeBar(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "$mode · ${ltr(percent)}", Modifier.weight(1f).padding(start = 8.dp),
+                    if (mode == null) ltr(percent) else "$mode · ${ltr(percent)}",
+                    Modifier.weight(1f).padding(start = 8.dp),
                     color = AppStrongAccent, fontWeight = FontWeight.SemiBold,
                 )
                 TextButton(onClick = onDone, modifier = Modifier.testTag("quran_text_done")) { Text("تم") }
@@ -4168,7 +4185,7 @@ private fun QuranTextSizeBar(
                     colors = SliderDefaults.colors(thumbColor = AppStrongAccent, activeTrackColor = AppAccent, inactiveTrackColor = AppBorder),
                     modifier = Modifier.weight(1f).testTag("quran_text_slider").semantics {
                         contentDescription = "حجم القراءة"
-                        stateDescription = "$mode، $percent"
+                        stateDescription = if (mode == null) percent else "$mode، $percent"
                     },
                 )
                 QuranTextSizeStep(
@@ -4178,14 +4195,10 @@ private fun QuranTextSizeBar(
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                 for ((label, stop) in listOf(
-                    "صفحة" to QuranTextScaleRange.start,
-                    "ملء العرض" to QuranFramelessScale,
-                    "نص أكبر" to QuranLargeTextScale,
+                    fullPageLabel to QuranTextScaleRange.start,
+                    fitWidthLabel to QuranFramelessScale,
                 )) {
                     FilterChip(selected = value == stop, onClick = { onChoose(stop) }, label = { Text(label) })
-                }
-                if (!followsPhone) {
-                    TextButton(onClick = { onChoose(null) }, modifier = Modifier.testTag("quran_text_phone")) { Text("حسب الهاتف") }
                 }
             }
         }
@@ -4661,14 +4674,9 @@ internal fun QuranPageImage(
     lineAt: (x: Float, y: Float) -> QuranHighlightRect? = { _, _ -> null },
     /** «مراجعة»: the verses whose text a piece the finger erased goes over, by their rectangles on the page. */
     versesUnder: (QuranErased) -> Set<QuranVerseReference> = { emptySet() },
-    /** «مراجعة»: the verses a stroke of the eraser went over, on the printed page or in large text. */
+    /** The verses a stroke of the peeker went over, on the printed page or in large text. */
     onErased: (Set<QuranVerseReference>) -> Unit = {},
-    /**
-     * «مراجعة»: verses the eraser leaves covered, the answers of questions waiting, as a tap on them is gated (owner's
-     * plan, 16 November); [onEraserLocked] is told the first one the finger reaches.
-     */
-    eraserLocked: Set<QuranVerseReference> = emptySet(),
-    onEraserLocked: (QuranVerseReference) -> Unit = {},
+    mushafReview: QuranMushafReviewControls = QuranMushafReviewControls(),
     /**
      * «مراجعة»: a fast swipe over the cover, which the eraser holds and the pages never see: its horizontal [moves] on
      * screen, the first one catching up with the finger as their own drag would past the slop, then on its [release]
@@ -4698,11 +4706,7 @@ internal fun QuranPageImage(
     val currentLineAt by rememberUpdatedState(lineAt)
     val currentVersesUnder by rememberUpdatedState(versesUnder)
     val currentOnErased by rememberUpdatedState(onErased)
-    val currentEraserLocked by rememberUpdatedState(eraserLocked)
-    val currentOnEraserLocked by rememberUpdatedState(onEraserLocked)
-    /** The first verse under [piece] the eraser must leave covered, told to the reader; null when it may go on. */
-    fun lockedUnder(piece: QuranErased): QuranVerseReference? =
-        currentVersesUnder(piece).firstOrNull { it in currentEraserLocked }?.also { currentOnEraserLocked(it) }
+    val currentMushafReview by rememberUpdatedState(mushafReview)
     val currentOnSwipePages by rememberUpdatedState(onSwipePages)
     val currentOnRead by rememberUpdatedState(onRead)
     val currentNumberHoles by rememberUpdatedState(marks.numberHoles)
@@ -4727,6 +4731,7 @@ internal fun QuranPageImage(
     var size by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember(page.number) { mutableFloatStateOf(1f) }
     var offset by remember(page.number) { mutableStateOf(Offset.Zero) }
+    fun mushafPosition() = QuranMushafPosition(scale, offset)
     val readingPosition = remember(page.number) { QuranReadingPosition() }
     var pressedVerse by remember(page.number) { mutableStateOf<QuranVerseReference?>(null) }
     var pressedHeading by remember(page.number) { mutableStateOf<Int?>(null) }
@@ -5002,7 +5007,6 @@ internal fun QuranPageImage(
      * the last touch over it.
      */
     fun addErased(piece: QuranErased) {
-        if (lockedUnder(piece) != null) return
         currentOnErased(currentVersesUnder(piece))
         val under = erased.filter { it.left < piece.right && piece.left < it.right && it.top < piece.bottom && piece.top < it.bottom }
         if (under.isNotEmpty()) {
@@ -5024,7 +5028,7 @@ internal fun QuranPageImage(
         (0 until steps).mapNotNull { erasedAt(from + (to - from) * (it / steps.toFloat()), now) }
             .groupBy { it.top to it.bottom }
             .forEach { (line, pieces) -> addErased(QuranErased(pieces.minOf { it.left }, line.first, pieces.maxOf { it.right }, line.second, now)) }
-        erasingUnder = erasedAt(to, now)?.takeIf { lockedUnder(it) == null }
+        erasingUnder = erasedAt(to, now)
     }
     /** «مراجعة»: the finger lifted; the piece it rested on starts its time now. */
     fun releaseEraser() {
@@ -5046,17 +5050,22 @@ internal fun QuranPageImage(
         pressedVerse = null
         pressedHeading = null
         if (stoppedScroll[0]) return
+        val numbered = numberAt(point)
+        val (verse, heading) = targetAt(point)
+        val covered = (numbered ?: verse)?.takeIf { it in currentMushafReview.covered }
+        if (covered != null && artShown()) {
+            currentOnTap(covered)
+            return
+        }
         if (currentErasing) {
             // Not before the page is drawn: its covers are not shown yet, nor what lies under them.
             if (!artShown()) return
             // «مراجعة»: a tap on a verse's number opens that verse; on the text it erases there, and only
             // there; off the text it is a tap on paper.
-            val numbered = numberAt(point)
             val piece = if (numbered == null) erasedAt(point, SystemClock.uptimeMillis()) else null
             if (piece != null) addErased(piece) else currentOnTap(numbered)
             return
         }
-        val (verse, heading) = targetAt(point)
         if (heading != null) currentOnHeading(heading) else currentOnTap(verse)
     }
     // «مراجعة»: erased pieces fade back, each on its own clock, in real time.
@@ -5070,8 +5079,9 @@ internal fun QuranPageImage(
             }
         }
     }
-    LaunchedEffect(erasing) {
-        if (!erasing) { erased.clear(); erasingUnder = null }
+    LaunchedEffect(erasing, mushafReview.reviewing) {
+        erased.clear()
+        erasingUnder = null
     }
     /** Where the fingers of a pinch meet, on the view; not a number while no pinch is on. */
     val pinchAt = remember { floatArrayOf(Float.NaN, Float.NaN) }
@@ -5113,8 +5123,7 @@ internal fun QuranPageImage(
             askedRects = marks.askedRects,
             erasing = erasing,
             onErased = { currentOnErased(it) },
-            eraserLocked = currentEraserLocked,
-            onEraserLocked = { currentOnEraserLocked(it) },
+            mushafReview = mushafReview,
             onSwipePages = { moves, release -> currentOnSwipePages(moves, release) },
             counting = active && countsRead,
             onRead = { currentOnRead(it) },
@@ -5152,6 +5161,16 @@ internal fun QuranPageImage(
             cropTop + top * cropHeight
         }.drop(1).collect { readingPosition.fromPrinted(it) }
     }
+    LaunchedEffect(active, settled, mushafReview.restore, bitmap, size) {
+        val restore = mushafReview.restore ?: return@LaunchedEffect
+        if (!active || !settled || bitmap == null || size == IntSize.Zero) return@LaunchedEffect
+        // Let the reader's insets return before clamping a saved pan to this viewport.
+        withFrameNanos { }
+        scroll.stopScroll(MutatePriority.PreventUserInput)
+        scale = restore.zoom
+        offset = boundedOffset(restore.pan, scale)
+        currentMushafReview.onRestore()
+    }
     Box(
         Modifier.fillMaxSize().background(Color.White).clip(RoundedCornerShape(2.dp))
             .onSizeChanged { size = it; offset = boundedOffset(offset, scale) }
@@ -5163,7 +5182,8 @@ internal fun QuranPageImage(
                 }) + headingNames.map { (surah, name) ->
                     // A double tap lands where TalkBack puts it, not on a heading: each one is an action of the page.
                     CustomAccessibilityAction("الاستماع إلى سورة $name أو تكرارها") { currentOnHeading(surah); true }
-                } + listOfNotNull(tafsirPageAction(onTafsirPage))
+                } + listOfNotNull(tafsirPageAction(onTafsirPage)) +
+                    if (active) mushafReview.accessibilityActions(::mushafPosition) { currentOnTap(it) } else emptyList()
             }
             // A page that fills the width, or sits behind the review card: one finger scrolls it and flings it. Outside
             // the zoom, which sees each move first, it leaves a pinch to the zoom as soon as a second finger is down,
@@ -5340,18 +5360,16 @@ internal fun QuranPageImage(
             .pointerInput(page.number) {
                 quranEraserTouch(object : QuranEraserTarget {
                     // Not before the page is drawn: nothing to show under the cover yet.
-                    override val erasing get() = currentErasing && artShown()
+                    override val erasing get() = (currentErasing || currentMushafReview.covered.isNotEmpty()) && artShown()
                     override val stopped get() = stoppedScroll[0]
                     override fun onCover(point: Offset) =
                         toScan(point)?.let { (x, y) -> currentHiddenRects.any { x in it.left..it.right && y in it.top..it.bottom } } == true
-                    override fun onNumber(point: Offset) = numberAt(point) != null
+                    override fun onNumber(point: Offset) = numberAt(point)?.let { currentErasing || it in currentMushafReview.covered } == true
                     // A page that can move, zoomed, across the width or behind a card, pans or scrolls before
                     // the hold; a drag sideways across the width is judged as on a page fitted whole.
                     override fun leavesDrag(way: Offset) = scale > 1.01f || (scrollsVertically && abs(way.y) > abs(way.x))
                     override fun start(point: Offset): Boolean {
                         val piece = erasedAt(point, 0L) ?: return false
-                        // A waiting answer stays covered: the stroke is the eraser's, and uncovers nothing there.
-                        if (lockedUnder(piece) != null) return true
                         erasingUnder = piece
                         currentOnErased(currentVersesUnder(piece))
                         return true
@@ -5398,6 +5416,7 @@ internal fun QuranPageImage(
                     )
                 }
                 val pressedRects = pressedVerse?.let(rectsOf) ?: listOfNotNull(pressedHeading?.let(headingRect))
+                val mask = if (!erasing && mushafReview.covered.isNotEmpty()) QuranMushafReadingMask else QuranReviewMask
                 Canvas(Modifier.fillMaxSize()) {
                     // Nothing over a page not drawn yet: covers and number holes over blank paper.
                     if (!artShown()) return@Canvas
@@ -5430,7 +5449,7 @@ internal fun QuranPageImage(
                                 clipRect(
                                     origin.x + rect.left * imageWidth, origin.y + rect.top * imageHeight,
                                     origin.x + rect.right * imageWidth, origin.y + rect.bottom * imageHeight,
-                                ) { drawRect(if (rect in marks.askedRects) QuranAskedMask else QuranReviewMask) }
+                                ) { drawRect(if (rect in marks.askedRects) QuranAskedMask else mask) }
                             }
                         }
                         // The page where QuranFontCanvas draws it, rounded as it rounds, so that it lines up to the pixel.
@@ -5497,6 +5516,21 @@ internal fun QuranPageImage(
             missing -> Unit
             else -> CircularProgressIndicator()
         }
+        if (active && loaded != null && artShown()) QuranMushafReviewButtons(
+            mushafReview.offers, Modifier.matchParentSize(), topInsetPx, bottomInsetPx,
+            coversFor = { verse ->
+                val factor = fit(loaded) * scale
+                val width = loaded.width * factor
+                val height = loaded.height * factor
+                val left = (size.width - width) / 2f + offset.x
+                val top = (size.height - height) / 2f + offset.y + restY() - restLift - lift
+                rectsOf(verse).map { rect -> androidx.compose.ui.geometry.Rect(
+                    left + rect.left * width, top + rect.top * height,
+                    left + rect.right * width, top + rect.bottom * height,
+                ) }
+            },
+            onReview = { currentMushafReview.onReview(it, mushafPosition()) },
+        )
     }
 }
 

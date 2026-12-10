@@ -63,6 +63,7 @@ import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.adhan.AdhanSettings
 import com.tunisianprayertimes.adhan.AdhanSettingsActivity
+import com.tunisianprayertimes.mosque.MosqueFeedbackActivity
 import com.tunisianprayertimes.mosque.MosqueSettingsActivity
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
@@ -227,6 +228,11 @@ internal fun PrayerTabSettingsSheet(
                         )
                         PrayerSettingsDivider()
                         PrayerSettingsLink(
+                            title = stringResource(R.string.mr_report_unlisted),
+                            onClick = { context.startActivity(MosqueFeedbackActivity.missingMosqueIntent(context)) },
+                        )
+                        PrayerSettingsDivider()
+                        PrayerSettingsLink(
                             title = stringResource(R.string.manual_silence_title),
                             onClick = onOpenManualSilence,
                         )
@@ -280,6 +286,9 @@ internal fun PrayerTabSettingsSheet(
                                 onClick = openAppSettings,
                             )
                         }
+                    }
+                    PrayerSettingsGroup {
+                        AppReportingSwitch(Modifier.testTag("app_reporting_switch"))
                     }
                     PrayerSettingsGroup(title = stringResource(R.string.prayer_appearance_title)) {
                         PrayerAppearanceChoice(appearance, onAppearanceChange)

@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.FirstRunPlaceChoice
 import com.tunisianprayertimes.PlaceResolution
 import com.tunisianprayertimes.PrayerTimesRepository
@@ -127,8 +126,6 @@ private suspend fun resolveFeaturePlace(context: Context, requested: FirstRunPla
     val previous = PrefsManager.getPlace(context)
     val previousLabel = PrefsManager.getPlaceNameSnapshot(context)
     if (PrefsManager.choosePlaceForFeature(context, choice)) {
-        AnalyticsTracker.applyCollectionSetting(context)
-        AnalyticsTracker.markDelegationSource(context, if (choice is FirstRunPlaceChoice.Abroad) "manual_abroad" else "manual")
         PlaceResolution.changes.launch {
             if (previous == place) ScheduleRefreshCoordinator.syncAll(context)
             else PlaceResolution.onPlaceChanged(context, previous, place, previousLabel, requested.name)

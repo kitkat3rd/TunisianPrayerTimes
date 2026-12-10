@@ -59,13 +59,6 @@ class BootReceiver : BroadcastReceiver() {
                     } finally {
                         SilenceDiagnostics.record(context, "system_schedule_refresh_finished", "source" to sourceForAction(action),
                             "result" to refreshResult)
-                        AnalyticsTracker.scheduleRefreshResult(
-                            context = context,
-                            source = sourceForAction(action),
-                            result = refreshResult,
-                            silencePrayerCount = AnalyticsTracker.silencePrayerCount(context),
-                            wakeAlarmCount = AnalyticsTracker.enabledWakeAlarmCount(context),
-                        )
                         pendingResult.finish()
                     }
                 }

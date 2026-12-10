@@ -28,19 +28,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.presence.SilencePolygon
 import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.AppBackground
-import com.tunisianprayertimes.ui.AppInfoButton
+import com.tunisianprayertimes.ui.AppReportingSwitch
 import com.tunisianprayertimes.ui.AppSelectedFill
 import com.tunisianprayertimes.ui.PrayerSettingsDivider
 import com.tunisianprayertimes.ui.PrayerSilencePalette
 import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.ui.PrayerSettingsLink
 import com.tunisianprayertimes.ui.PrayerSettingsSwitch
-import com.tunisianprayertimes.ui.ScrollableAppDialog
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,6 +47,9 @@ import org.json.JSONObject
 
 class MosqueFeedbackActivity : ComponentActivity() {
     companion object {
+        internal fun missingMosqueIntent(c: Context) =
+            Intent(c, MosqueFeedbackActivity::class.java).putExtra("page", "missing")
+
         internal fun mapIntent(c: Context, id: String?, polygons: List<SilencePolygon>) =
             Intent(c, MosqueFeedbackActivity::class.java)
                 .putExtra("page", "boundary")
@@ -87,7 +88,7 @@ internal fun MosqueParticipationSettings() {
     val c = LocalContext.current
     var sharingWalks by remember { mutableStateOf(MosqueWalkSharing.since(c) > 0L) }
     PrayerSettingsGroup {
-        MosqueContributionSwitch()
+        AppReportingSwitch()
         PrayerSettingsSwitch(
             title = stringResource(R.string.mr_share_walks),
             summary = stringResource(R.string.mr_walk_consequence),
@@ -101,49 +102,6 @@ internal fun MosqueParticipationSettings() {
             title = stringResource(R.string.mr_feedback),
             onClick = { c.startActivity(Intent(c, MosqueFeedbackActivity::class.java)) },
         )
-    }
-}
-
-@Composable
-internal fun MosqueContributionSwitch(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val title = stringResource(R.string.mr_participation)
-    val detail = stringResource(R.string.mr_data_detail)
-    var checked by remember { mutableStateOf(MosqueReportStore.enabled(context)) }
-    var showConsent by rememberSaveable { mutableStateOf(false) }
-    LifecycleResumeEffect(context) {
-        checked = MosqueReportStore.enabled(context)
-        onPauseOrDispose { }
-    }
-    PrayerSettingsSwitch(
-        title = title,
-        checked = checked,
-        modifier = modifier,
-        summary = stringResource(R.string.mr_effect),
-        onCheckedChange = { enabled ->
-            if (enabled) {
-                showConsent = true
-            } else {
-                MosqueMetrics.setEnabled(context, false)
-                checked = false
-            }
-        },
-        summaryAction = {
-            AppInfoButton(stringResource(R.string.mr_data_info), detail)
-        },
-    )
-    if (showConsent) {
-        ScrollableAppDialog(
-            title = title,
-            confirmLabel = stringResource(R.string.mr_enable_telemetry),
-            secondaryLabel = stringResource(R.string.mr_keep_telemetry_off),
-            onConfirm = {
-                MosqueMetrics.setEnabled(context, true)
-                checked = true
-                showConsent = false
-            },
-            onDismissRequest = { showConsent = false },
-        ) { Text(detail) }
     }
 }
 
@@ -298,14 +256,16 @@ private fun FeedbackScreen(intent: Intent, close: () -> Unit) {
                                 .getJSONArray("options")
                                 .getString(data.getJSONObject("fields").getInt("choice"))
                         )
-                    } else if (data.getJSONObject("fields").optString("question") == "field_v1") {
-                        FieldTrialSummary(data.getJSONObject("fields").getJSONObject("technical"))
+                    } else if (data.getJSONObject("fields").optString("question") in setOf("field_v1", "field_v2")) {
+                        val fields = data.getJSONObject("fields")
+                        FieldTrialSummary(fields.getJSONObject("technical"), fields.takeIf { it.optString("question") == "field_v2" })
                     } else ReportPreview(data)
                 } else {
-                    fun review(kind: String, fields: JSONObject) {
+                    fun review(kind: String, fields: JSONObject, fieldTrialStart: Long? = null) {
                         error = false
                         formState.removeState("review-$page")
-                        preview = JSONObject().put("kind", kind).put("fields", fields).toString()
+                        preview = JSONObject().put("kind", kind).put("fields", fields)
+                            .apply { if (fieldTrialStart != null) put("fieldTrialStart", fieldTrialStart) }.toString()
                     }
                     when (page) {
                         "custom" -> {
@@ -350,7 +310,7 @@ private fun FeedbackScreen(intent: Intent, close: () -> Unit) {
                                 ::review,
                             )
                         "receipts" -> ReceiptList()
-                        "field" -> FieldReportForm { review("feedback", it) }
+                        "field" -> FieldReportForm { fields, started -> review("feedback", fields, started) }
                         else -> {
                             PrayerSettingsGroup {
                                 PrayerSettingsLink(stringResource(R.string.mr_result), { page = "feedback" })
@@ -358,7 +318,7 @@ private fun FeedbackScreen(intent: Intent, close: () -> Unit) {
                                 PrayerSettingsLink(stringResource(R.string.mr_field), { page = "field" })
                             }
                             PrayerSettingsGroup {
-                                PrayerSettingsLink(stringResource(R.string.mr_missing), { page = "missing" })
+                                PrayerSettingsLink(stringResource(R.string.mr_report_unlisted), { page = "missing" })
                                 PrayerSettingsDivider()
                                 PrayerSettingsLink(stringResource(R.string.mr_boundary), { page = "boundary" })
                             }
@@ -399,7 +359,7 @@ private fun FeedbackScreen(intent: Intent, close: () -> Unit) {
                             if (ok) {
                                 if (page == "survey" || page == "custom")
                                     MosqueMetrics.surveyCount(c, "survey_answered")
-                                if (page == "field") MosqueReportStore.get(c).put("volunteer_trial", "")
+                                if (page == "field") MosqueFieldTrial.submitted(c, data.optLong("fieldTrialStart"), data.getJSONObject("fields"))
                                 formState.removeState(page)
                                 preview = null
                                 page = "receipts"

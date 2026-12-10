@@ -28,12 +28,7 @@ class WakeActionReceiver : BroadcastReceiver() {
             context.sendBroadcast(Intent(ACTION_SYNC_WAKE_ALERT).setPackage(context.packageName))
             return
         }
-        WakeDismissalCoordinator.recordDismissal(
-            context = context,
-            payload = payload,
-            stopSource = "notification_action",
-            wakeupCheckCompleted = !payload.wakeUpCheckEnabled,
-        )
+        WakeDismissalCoordinator.onDismissed(context, payload)
         // Advance the queue here: the alert screen only listens while it is started, and a stopped
         // alarm left as current would be shown again, silent, the next time the app comes forward.
         WakeAlarmQueueHolder.queue.handleDismiss(payload.eventId)

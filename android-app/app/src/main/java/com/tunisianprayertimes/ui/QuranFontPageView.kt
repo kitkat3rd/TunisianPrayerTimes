@@ -234,7 +234,6 @@ internal val QuranVectorFrameInside = QuranHighlightRect(475f / 6608f, 595f / 10
 internal val QuranFramelessScale = 1f / (QuranVectorCrop.right - QuranVectorCrop.left)
 
 internal val QuranTextScaleRange = 1f..3f
-internal const val QuranLargeTextScale = 1.6f
 
 /** Match the integer percentages on the slider, using the exact crop scale at its fit-width stop. */
 internal fun quranSliderTextScale(value: Float): Float {
@@ -488,9 +487,7 @@ internal fun QuranReflowView(
     erasing: Boolean = false,
     /** «مراجعة»: the verses whose words a stroke of the eraser went over. */
     onErased: (Set<QuranVerseReference>) -> Unit = {},
-    /** «مراجعة»: verses the eraser leaves covered, the answers of questions waiting; [onEraserLocked] is told of one. */
-    eraserLocked: Set<QuranVerseReference> = emptySet(),
-    onEraserLocked: (QuranVerseReference) -> Unit = {},
+    mushafReview: QuranMushafReviewControls = QuranMushafReviewControls(),
     /** «مراجعة»: a fast swipe over the cover, for the pages to follow. */
     onSwipePages: (moves: ReceiveChannel<Float>, release: Deferred<Float>) -> Unit = { _, _ -> },
     /** The rows in view count toward [onRead]: the page is in front of the reader, nothing over it. */
@@ -509,8 +506,7 @@ internal fun QuranReflowView(
     // The rows' touch outlives recompositions: it must see what is covered now, and call the newest callbacks.
     val currentErasing by rememberUpdatedState(erasing)
     val currentOnErased by rememberUpdatedState(onErased)
-    val currentEraserLocked by rememberUpdatedState(eraserLocked)
-    val currentOnEraserLocked by rememberUpdatedState(onEraserLocked)
+    val currentMushafReview by rememberUpdatedState(mushafReview)
     val currentOnSwipePages by rememberUpdatedState(onSwipePages)
     val currentOnRead by rememberUpdatedState(onRead)
     val currentOnTap by rememberUpdatedState(onTap)
@@ -548,6 +544,7 @@ internal fun QuranReflowView(
         val hiddenVerses = remember(page, hiddenRects) { versesIn(hiddenRects) }
         val askedVerses = remember(page, askedRects) { versesIn(askedRects) }
         val covers = remember(reflow, hiddenVerses, askedVerses) { reflow.rows.map { it.covers(page, hiddenVerses, askedVerses) } }
+        val mask = if (!erasing && mushafReview.covered.isNotEmpty()) QuranMushafReadingMask else QuranReviewMask
         val currentCovers by rememberUpdatedState(covers)
         // The heading whose surah's card is open, coloured as a verse selected is.
         val selectedHeadings = remember(page, selectedRects) {
@@ -576,6 +573,17 @@ internal fun QuranReflowView(
         }
         fun rowForUnit(unit: Int) = reflow.rows.indexOfFirst { row -> row.placed.any { it.unit == unit } }
         val list = remember { LazyListState(rowForUnit(topUnit[0]).coerceAtLeast(0)) }
+        fun mushafPosition() = QuranMushafPosition(
+            rowUnit = reflow.rows.getOrNull(list.firstVisibleItemIndex)?.placed?.firstOrNull()?.unit ?: -1,
+            rowOffset = list.firstVisibleItemScrollOffset,
+        )
+        LaunchedEffect(active, settled, mushafReview.restore, reflow) {
+            val restore = mushafReview.restore ?: return@LaunchedEffect
+            if (!active || !settled) return@LaunchedEffect
+            withFrameMillis { }
+            list.scrollToItem(rowForUnit(restore.rowUnit).coerceAtLeast(0), restore.rowOffset)
+            currentMushafReview.onRestore()
+        }
         /**
          * The rows wholly in view, clear of the header and of what covers the foot (the column's padding); a row taller
          * than that room while its box fills it (the phone on its side at the largest sizes), at the page's ends too.
@@ -686,16 +694,11 @@ internal fun QuranReflowView(
         fun report(piece: QuranRowErased) {
             reflow.rows[piece.row].versesUnder(page, piece.left, piece.right).takeIf { it.isNotEmpty() }?.let { currentOnErased(it) }
         }
-        /** The first verse under [piece] the eraser must leave covered, told to the reader; null when it may go on. */
-        fun lockedUnder(piece: QuranRowErased): QuranVerseReference? =
-            reflow.rows[piece.row].versesUnder(page, piece.left, piece.right).firstOrNull { it in currentEraserLocked }
-                ?.also { currentOnEraserLocked(it) }
         /**
          * «مراجعة»: adds [piece], cut out of the older pieces it overlaps, so that each point fades on its own clock. The
          * pieces of one moment ([QuranEraseJoinMs]) make one: a stroke leaves a few pieces, not one a move.
          */
         fun addErased(piece: QuranRowErased) {
-            if (lockedUnder(piece) != null) return
             report(piece)
             val moment = piece.at / QuranEraseJoinMs
             val joined = erased.filter { it.row == piece.row && it.left <= piece.right && piece.left <= it.right && it.at / QuranEraseJoinMs == moment }
@@ -724,7 +727,7 @@ internal fun QuranReflowView(
             (0 until steps).mapNotNull { s -> rowAt(origin, from + (to - from) * (s / steps.toFloat()))?.let { (row, x) -> erasedAt(row, x, now) } }
                 .groupBy { it.row }
                 .forEach { (row, pieces) -> addErased(QuranRowErased(row, pieces.minOf { it.left }, pieces.maxOf { it.right }, now)) }
-            erasingUnder = rowAt(origin, to)?.let { (row, x) -> erasedAt(row, x, now) }?.takeIf { lockedUnder(it) == null }
+            erasingUnder = rowAt(origin, to)?.let { (row, x) -> erasedAt(row, x, now) }
         }
         fun releaseEraser() {
             erasingUnder?.let { addErased(QuranRowErased(it.row, it.left, it.right, SystemClock.uptimeMillis())) }
@@ -747,11 +750,14 @@ internal fun QuranReflowView(
                 }
             }
         }
-        LaunchedEffect(erasing) {
-            if (!erasing) { erased.clear(); erasingUnder = null }
+        LaunchedEffect(erasing, mushafReview.reviewing) {
+            erased.clear()
+            erasingUnder = null
         }
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().semantics {
+                if (active) customActions = mushafReview.accessibilityActions(::mushafPosition) { currentOnTap(it) }
+            },
             state = list,
             contentPadding = with(density) { PaddingValues(top = topInsetPx().toDp(), bottom = bottomInsetPx().toDp()) },
         ) {
@@ -770,16 +776,21 @@ internal fun QuranReflowView(
                                     return@detectTapGestures
                                 }
                                 val x = (at.x - margin) / k
+                                val hit = row.placed.minByOrNull { it.distanceTo(page, x) }?.takeIf { it.distanceTo(page, x) < rowReach }
+                                val u = hit?.let { page.units[it.unit] }
+                                val numbered = row.numberAt(page, x, QuranNumberTouchSlop * page.width)
+                                val covered = numbered ?: u?.let { QuranVerseReference(it.surah, it.ayah) }
+                                if (covered != null && covered in currentMushafReview.covered) {
+                                    currentOnTap(covered)
+                                    return@detectTapGestures
+                                }
                                 if (currentErasing) {
                                     // «مراجعة»: a tap on a verse's number opens that verse; on the text it erases
                                     // there, and only there; off the text it is a tap on paper.
-                                    val numbered = row.numberAt(page, x, QuranNumberTouchSlop * page.width)
                                     val piece = if (numbered == null) erasedAt(index, x, SystemClock.uptimeMillis()) else null
                                     if (piece != null) addErased(piece) else currentOnTap(numbered)
                                     return@detectTapGestures
                                 }
-                                val hit = row.placed.minByOrNull { it.distanceTo(page, x) }?.takeIf { it.distanceTo(page, x) < rowReach }
-                                val u = hit?.let { page.units[it.unit] }
                                 when (u?.kind) {
                                     null, QuranUnitKind.Basmala -> currentOnTap(null)
                                     QuranUnitKind.Heading -> currentOnHeading(u.surah)
@@ -791,21 +802,19 @@ internal fun QuranReflowView(
                         .pointerInput(row) {
                             quranEraserTouch(object : QuranEraserTarget {
                                 // Not for a finger that comes down while another row's stroke goes on.
-                                override val erasing get() = currentErasing && !stroking[0]
+                                override val erasing get() = (currentErasing || currentMushafReview.covered.isNotEmpty()) && !stroking[0]
                                 // The column catches a touch that stops its fling: it comes down consumed.
                                 override val stopped get() = false
                                 override fun onCover(point: Offset) =
                                     ((point.x - margin) / k).let { x -> currentCovers[index].any { x in it.left..it.right } }
-                                override fun onNumber(point: Offset) =
-                                    row.numberAt(page, (point.x - margin) / k, QuranNumberTouchSlop * page.width) != null
+                                override fun onNumber(point: Offset) = row.numberAt(page, (point.x - margin) / k, QuranNumberTouchSlop * page.width)
+                                    ?.let { currentErasing || it in currentMushafReview.covered } == true
                                 // A drag up or down before the hold scrolls the rows.
                                 override fun leavesDrag(way: Offset) = abs(way.y) > abs(way.x)
                                 override fun start(point: Offset): Boolean {
                                     if (stroking[0]) return false
                                     val piece = erasedAt(index, (point.x - margin) / k, 0L) ?: return false
                                     stroking[0] = true
-                                    // A waiting answer stays covered: the stroke is the eraser's, and uncovers nothing there.
-                                    if (lockedUnder(piece) != null) return true
                                     erasingUnder = piece
                                     report(piece)
                                     return true
@@ -872,7 +881,7 @@ internal fun QuranReflowView(
                         // «مراجعة»: the covers, then the verse colours over them as over the paper, then every word
                         // they leave in view; the words they hide are drawn only where the finger erased the cover.
                         for (cover in rowCovers) {
-                            coverPaint.color = (if (cover.asked) QuranAskedMask else QuranReviewMask).toArgb()
+                            coverPaint.color = (if (cover.asked) QuranAskedMask else mask).toArgb()
                             canvas.drawRect(cover.left, top, cover.right, bottom, coverPaint)
                         }
                         drawTints()
@@ -924,6 +933,22 @@ internal fun QuranReflowView(
                 }
             }
         }
+        if (active) QuranMushafReviewButtons(
+            mushafReview.offers, Modifier.matchParentSize(), topInsetPx, bottomInsetPx,
+            coversFor = { verse ->
+                val info = list.layoutInfo
+                info.visibleItemsInfo.mapNotNull { item ->
+                    val pieces = reflow.rows[item.index].placed.filter { placed ->
+                        page.units[placed.unit].let { it.kind == QuranUnitKind.Word && it.surah == verse.surah && it.ayah == verse.ayah }
+                    }
+                    if (pieces.isEmpty()) return@mapNotNull null
+                    val y = (item.offset - info.viewportStartOffset).toFloat()
+                    Rect(margin + pieces.minOf { it.span(page).start } * k, y,
+                        margin + pieces.maxOf { it.span(page).endInclusive } * k, y + item.size)
+                }
+            },
+            onReview = { currentMushafReview.onReview(it, mushafPosition()) },
+        )
     }
 }
 

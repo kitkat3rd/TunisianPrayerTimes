@@ -52,6 +52,7 @@ class DeathRemembranceNotificationTest {
             Triple("yasin_11", "إحداهما تحطُّ خطيئةً، والأخرى ترفعُ درجةً", true),
             Triple("muslim_2759", repentance, true),
             Triple("C315", "وَمَنْ سَتَرَ مُسْلِمًا سَتَرَهُ اللَّهُ فِي الدُّنْيَا وَالآخِرَةِ", false),
+            Triple("ahmad_3712", "أن تجعل القرآن ربيع قلبي، ونور صدري، وجلاء حزني، وذهاب همّي", false),
             Triple("muslim_2759", repentance, false),
         )
         cases.forEachIndexed { index, (id, excerpt, showFullHadith) ->

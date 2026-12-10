@@ -333,14 +333,6 @@ fun hifzVersesLabel(count: Int): String = when {
 /** After a preposition: «بعد آيتين», «بعد 5 آيات». */
 fun hifzVersesAfterLabel(count: Int): String = if (count == 2) "آيتين" else hifzVersesLabel(count)
 
-/** «آية أخرى», «آيتان أخريان», «3 آيات أخرى», «12 آية أخرى». */
-private fun hifzOtherVersesLabel(count: Int): String = when {
-    count == 1 -> "آية أخرى"
-    count == 2 -> "آيتان أخريان"
-    count % 100 in 3..10 -> "$count${HifzReminder.NB}آيات أخرى"
-    else -> "$count${HifzReminder.NB}آية أخرى"
-}
-
 /** Everything a fix card and a hint need for one of a point's mistakes, from the index text. */
 class HifzFix(
     val point: HifzPoint,
@@ -355,8 +347,6 @@ class HifzFix(
     /** For a skip or a hesitation at the start: the verses around it. */
     val before: HifzWords?,
     val after: HifzWords?,
-    /** «لماذا يلتبس؟», facts a script can prove. */
-    val reasons: List<String>,
     /** Where an ending is said from: the few words it shares with its look-alike just before they part. */
     private val endingFrom: Int? = null,
     /** The first word of [otherWords] after the part the verses share, where the look-alike goes its own way. */
@@ -473,130 +463,16 @@ internal fun hifzClauseStart(words: HifzWords, from: Int): Int {
     return from
 }
 
-/** «لَسَٰحِرٌ عَلِيمٞ»: up to [count] words from [from], quoted; null past the verse's end. */
-private fun HifzWords.quoteFrom(from: Int, count: Int = 3): String? = if (from >= size) null else "«${text(from, from + count)}»"
-
-/** «، ثم تختلفان: هنا «…»، وهناك «…».»: where each of two verses goes on after the words they share. */
-private fun hifzParting(words: HifzWords, at: Int, other: HifzWords, otherAt: Int): String {
-    val here = words.quoteFrom(at)?.let { "هنا $it" } ?: "هنا تنتهي الآية"
-    val there = other.quoteFrom(otherAt)?.let { "وهناك $it" } ?: "وهناك تنتهي الآية"
-    return "، ثم تختلفان: $here، $there."
-}
-
-/**
- * «تبدأ هذه الآية والآية 35 من سورة الأعراف بـ«فَمَنْ أَظْلَمُ مِمَّن»، ثم تختلفان: هنا «…»، وهناك «…».»: two verses
- * that open with the same [shared] words, the words quoted when they are few.
- */
-private fun hifzSharedOpening(words: HifzWords, other: HifzWords, shared: Int, otherName: String): String =
-    (if (shared <= 4) "تبدأ هذه الآية و$otherName بـ«${words.text(0, shared)}»"
-    else "تتفق هذه الآية و$otherName في أول ${hifzWordsLabel(shared)}") + hifzParting(words, shared, other, shared)
-
-/**
- * «تتفق هذه الآية والآية الثانية من سورة يونس في «إِنَّ هَٰذَا»، ثم تختلفان: …»: the longest run of words two verses
- * share; with where they part when that is where the reader went wrong.
- */
-private fun hifzSharedRun(words: HifzWords, other: HifzWords, overlap: HifzOverlap, otherName: String, parting: Boolean): String {
-    val start = if (overlap.run <= 4) "تتفق هذه الآية و$otherName في «${words.text(overlap.runA, overlap.runA + overlap.run)}»"
-        else "تتفق هذه الآية و$otherName في ${hifzRunLabel(overlap.run).removePrefix("تتفقان في ")}"
-    return if (parting) start + hifzParting(words, overlap.runA + overlap.run, other, overlap.runB + overlap.run) else "$start."
-}
-
-/** A first word's «وَ» or «فَ» (the conjunction, with its fatha), and the rest of the word as recited. */
-private fun HifzRecited.conjunction(): Pair<Char?, HifzRecited> =
-    if (body.length > 2 && body[0] in "وف" && body[1] == '\u064E') body[0] to HifzRecited(body.substring(2), end, beforeJoin)
-    else null to this
-
-/**
- * Why an opening slips, from the text: the verses that open with the same words as [verse], named when they are 3 or
- * fewer, with what follows in each; then those that open alike but for «و» or «ف» («فَمَنْ أَظْلَمُ», «وَمَنْ أَظْلَمُ»).
- */
-internal fun hifzOpeningReasons(
-    catalog: QuranCatalog,
-    verse: QuranVerseReference,
-    words: HifzWords,
-    index: HifzLookAlikes,
-    name: (QuranVerseReference) -> String,
-): List<String> {
-    if (words.size < 2) return emptyList()
-    val (ownConjunction, ownFirst) = words.recited[0].conjunction()
-    // The first word's letters without a leading «و» or «ف»: what a candidate's first word must end with.
-    val ownStem = words.keys[0].removePrefix("و").removePrefix("ف").ifEmpty { words.keys[0] }
-    val alike = mutableListOf<Pair<QuranVerseReference, HifzWords>>()
-    val twins = mutableListOf<Pair<Char?, Pair<QuranVerseReference, HifzWords>>>()
-    for (candidate in catalog.verses) {
-        if (candidate.ayah <= 0 || candidate.reference == verse) continue
-        // The letters first, which the index holds: only a few verses are read whole.
-        val keys = index.words(candidate.reference)
-        if (keys.size < 2 || keys[1] != words.keys[1] || !keys[0].endsWith(ownStem) || keys[0].length > ownStem.length + 1) continue
-        val other = hifzWords(candidate)
-        if (hifzRecitedPrefix(words, other) >= 2) { alike += candidate.reference to other; continue }
-        val (conjunction, first) = other.recited[0].conjunction()
-        if (conjunction != ownConjunction && hifzSameRecited(first, ownFirst) && hifzSameRecited(other.recited[1], words.recited[1])) {
-            twins += conjunction to (candidate.reference to other)
-        }
-    }
-    val reasons = mutableListOf<String>()
-    if (alike.isNotEmpty()) {
-        val shares = alike.associate { (ref, other) -> ref to hifzRecitedPrefix(words, other) }
-        val longest = shares.values.max()
-        val closest = alike.filter { shares[it.first] == longest }
-        val count = hifzOtherVersesLabel(closest.size)
-        val names = closest.map { name(it.first) }.let { if (it.size <= 2) it.joinToString(" و") else it.dropLast(1).joinToString("، ") + "، و" + it.last() }
-        // The same verse word for word elsewhere («فَبِأَيِّ ءَالَآءِ رَبِّكُمَا تُكَذِّبَانِ»): nothing follows to compare.
-        val same = longest == words.size && closest.all { it.second.size == longest }
-        reasons += when {
-            same && closest.size > 3 -> "$count في المصحف مثل هذه الآية تمامًا."
-            same -> "$count في المصحف مثل هذه الآية تمامًا: $names."
-            closest.size > 3 && longest <= 5 -> "تبدأ بـ«${words.text(0, longest)}» $count في المصحف."
-            closest.size > 3 -> "تتفق $count في المصحف مع هذه الآية في أول ${hifzWordsLabel(longest)}."
-            longest <= 5 -> "تبدأ بـ«${words.text(0, longest)}» $count: $names."
-            else -> "تتفق $count مع هذه الآية في أول ${hifzWordsLabel(longest)}: $names."
-        }
-        // What follows the shared words, here and in each look-alike: where the recitation goes wrong.
-        if (closest.size <= 3 && !same) {
-            val here = words.quoteFrom(longest)?.let { "بعدها هنا $it" } ?: "هنا تنتهي الآية"
-            fun next(other: HifzWords) = other.recited.drop(longest).take(3)
-            val first = next(closest[0].second)
-            val one = first.isNotEmpty() && closest.all { (_, o) -> next(o).size == first.size && next(o).zip(first).all { (x, y) -> hifzSameRecited(x, y) } }
-            val there = if (one) {
-                "وفي ${when (closest.size) { 1 -> "الأخرى"; 2 -> "الأخريين"; else -> "الآيات الأخرى" }} ${closest[0].second.quoteFrom(longest)}"
-            } else closest.joinToString("، ") { (ref, other) ->
-                other.quoteFrom(longest)?.let { "وفي ${name(ref)} $it" } ?: "وتنتهي عندها ${name(ref)}"
-            }
-            reasons += "$here، $there."
-        }
-    }
-    // «فَمَنْ أَظْلَمُ» against «وَمَنْ أَظْلَمُ»: which conjunction, or none.
-    twins.groupBy({ it.first }, { it.second }).entries.sortedByDescending { it.value.size }.take(2).forEach { (conjunction, group) ->
-        val how = when {
-            conjunction == 'و' && ownConjunction == 'ف' -> "بالواو لا بالفاء"
-            conjunction == 'ف' && ownConjunction == 'و' -> "بالفاء لا بالواو"
-            conjunction == 'و' -> "بزيادة الواو"
-            conjunction == 'ف' -> "بزيادة الفاء"
-            ownConjunction == 'و' -> "بلا واو"
-            else -> "بلا فاء"
-        }
-        // Quoted from the nearest of them, as printed.
-        val sample = group.minBy { (ref, _) -> if (ref.surah == verse.surah) kotlin.math.abs(ref.ayah - verse.ayah) else 10_000 + ref.surah }.second
-        reasons += "${if (reasons.isEmpty()) "تبدأ" else "وتبدأ"} ${hifzOtherVersesLabel(group.size)} بـ«${sample.text(0, 2)}»، $how."
-    }
-    return reasons
-}
-
 /** Builds the fix of one of [point]'s mistakes from the index; null when its verse is not in it. */
-fun hifzFix(catalog: QuranCatalog, point: HifzPoint, mistake: HifzMistake, lookAlikes: HifzLookAlikes? = null): HifzFix? {
+fun hifzFix(catalog: QuranCatalog, point: HifzPoint, mistake: HifzMistake): HifzFix? {
     val verse = catalog.verse(point.verse) ?: return null
     val words = hifzWords(verse)
-    val surahName = { n: Int -> catalog.surahs.getOrNull(n - 1)?.name.orEmpty() }
-    /** Another verse in a sentence: «الآية الثالثة» in this surah, «الآية 35 من سورة الأعراف» in another. */
-    val name = { r: QuranVerseReference -> if (r.surah == point.verse.surah) quranAyah(r.ayah) else quranVerseSentence(surahName(r.surah), r.ayah) }
-    val reasons = mutableListOf<String>()
     fun near(n: Int) = catalog.verse(point.verse.surah, n)?.takeIf { n >= 1 }?.let { hifzWords(it) }
     return when (mistake.kind) {
         HifzKind.Ending, HifzKind.Similar -> {
             val other = mistake.other?.let { catalog.verse(it) }?.let { hifzWords(it) }
             if (other == null) {
-                return HifzFix(point, mistake, words, null, emptySet(), emptySet(), mistake.word, null, null, emptyList())
+                return HifzFix(point, mistake, words, null, emptySet(), emptySet(), mistake.word, null, null)
             }
             // Words as recited: «لَسَٰحِرٌ» and «لَسِحْرٞ» are two words, though their letters are the same.
             val overlap = hifzRecitedOverlap(words, other)
@@ -617,22 +493,6 @@ fun hifzFix(catalog: QuranCatalog, point: HifzPoint, mistake: HifzMistake, lookA
                 mistake.kind == HifzKind.Ending -> (words.size - 2).coerceAtLeast(1)
                 else -> differs.minOrNull()
             }
-            // Each line names the look-alike and the words, and is said only where it is true of the text.
-            val otherRef = mistake.other!!
-            val otherName = name(otherRef)
-            when {
-                overlap.prefix == words.size && words.size == other.size ->
-                    reasons += "تطابق $otherName هذه الآية، والفرق فيما يأتي بعد كلٍّ منهما."
-                overlap.prefix >= 2 && partAt == overlap.prefix -> reasons += hifzSharedOpening(words, other, overlap.prefix, otherName)
-                overlap.run > 0 && partAt == runEnd && (overlap.run > 1 || mistake.kind == HifzKind.Ending) ->
-                    reasons += hifzSharedRun(words, other, overlap, otherName, parting = true)
-                overlap.run > 1 -> reasons += hifzSharedRun(words, other, overlap, otherName, parting = false)
-            }
-            // Nearness is a cause: the recitation drifts more easily to a verse in the same surah.
-            if (otherRef.surah == point.verse.surah) {
-                val between = kotlin.math.abs(otherRef.ayah - point.verse.ayah) - 1
-                reasons += if (between == 0) "الآيتان متتاليتان في السورة نفسها." else "الآيتان في السورة نفسها، بينهما ${hifzVersesLabel(between)}."
-            }
             // Where the look-alike parts, matched to the verse's own parting.
             val otherPartAt = when {
                 partAt == null -> null
@@ -643,44 +503,19 @@ fun hifzFix(catalog: QuranCatalog, point: HifzPoint, mistake: HifzMistake, lookA
             }
             // A short shared lead-in is how the ending is said: «وَاللَّهُ غَنِيٌّ حَلِيمٌ».
             val endingFrom = overlap.runA.takeIf { mistake.kind == HifzKind.Ending && overlap.run in 1..4 && partAt == runEnd }
-            HifzFix(point, mistake, words, other, differs, otherDiffers, partAt, null, null, reasons, endingFrom, otherPartAt)
+            HifzFix(point, mistake, words, other, differs, otherDiffers, partAt, null, null, endingFrom, otherPartAt)
         }
         HifzKind.Skip, HifzKind.Passage -> {
             val v = point.verse.ayah
             val before = near(v - 1)
-            // Only facts of the verse and of its link with the one before it, which is what the fix mends: never the verse
-            // after it, whose opening may be another point's answer, and wherever the recitation went. That verse is
-            // kept only to size the verse's own opening ([HifzFix.distinctAt]).
             val after = near(v + 1)
-            before?.let { b ->
-                val p = hifzRecitedPrefix(words, b)
-                if (p >= 2) reasons += hifzSharedOpening(words, b, p, "الآية التي قبلها")
-            }
-            // Where it lies on its page. The page is the printed one (the image + 1). In the printed mushaf, odd pages are
-            // on the right (owner, 15 November): the sheet is turned only before an odd page.
-            val pages = catalog.pagesForVerse(point.verse.surah, v)
-            fun versesOn(page: Int) = catalog.versesOnPage(page).filter { it.ayah > 0 }
-            when {
-                v > 1 && pages.isNotEmpty() && versesOn(pages.first()).firstOrNull()?.reference == point.verse -> {
-                    val page = pages.first() + 1
-                    reasons += "هذه الآية في أول الصفحة $page، والآية التي قبلها في آخر الصفحة ${page - 1}" +
-                        if (page % 2 == 1) "، وبينهما تقلب الورقة في المصحف المطبوع." else "."
-                }
-                pages.isNotEmpty() && versesOn(pages.last()).lastOrNull()?.reference == point.verse -> {
-                    val page = pages.last() + 1
-                    reasons += "هذه الآية آخر آية في الصفحة $page" + if (page % 2 == 0) "، وبعدها تقلب الورقة في المصحف المطبوع." else "."
-                }
-            }
-            HifzFix(point, mistake, words, null, emptySet(), emptySet(), null, before, after, reasons.distinct())
+            HifzFix(point, mistake, words, null, emptySet(), emptySet(), null, before, after)
         }
         HifzKind.Start -> {
-            lookAlikes?.let { reasons += hifzOpeningReasons(catalog, point.verse, words, it, name) }
-            HifzFix(point, mistake, words, null, emptySet(), emptySet(), null, near(point.verse.ayah - 1), near(point.verse.ayah + 1), reasons)
+            HifzFix(point, mistake, words, null, emptySet(), emptySet(), null, near(point.verse.ayah - 1), near(point.verse.ayah + 1))
         }
         HifzKind.Word -> {
-            // A forgotten opening is told as a slip on the first word: the same facts as «أول الآية».
-            if (mistake.atStart) lookAlikes?.let { reasons += hifzOpeningReasons(catalog, point.verse, words, it, name) }
-            HifzFix(point, mistake, words, null, emptySet(), emptySet(), mistake.word, null, null, reasons)
+            HifzFix(point, mistake, words, null, emptySet(), emptySet(), mistake.word, null, null)
         }
     }
 }
@@ -689,8 +524,8 @@ fun hifzFix(catalog: QuranCatalog, point: HifzPoint, mistake: HifzMistake, lookA
  * The fix of each of [point]'s mistakes, in the order they were first told; empty when its verse is not in the
  * index.
  */
-fun hifzFixes(catalog: QuranCatalog, point: HifzPoint, lookAlikes: HifzLookAlikes? = null): List<HifzFix> =
-    point.mistakes.mapNotNull { hifzFix(catalog, point, it, lookAlikes) }
+fun hifzFixes(catalog: QuranCatalog, point: HifzPoint): List<HifzFix> =
+    point.mistakes.mapNotNull { hifzFix(catalog, point, it) }
 
 /** «البقرة · الآية 17», «البقرة · الآيات 67 ← 68 ← 69»: a label, as the rest of the Quran tab names verses. */
 fun hifzRangeLabel(surahName: String, range: QuranRepeatRange): String = when {

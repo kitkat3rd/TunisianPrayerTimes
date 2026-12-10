@@ -8,12 +8,10 @@ import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.tunisianprayertimes.NotificationAccess
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.PrayerWakeConfig
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
-import com.tunisianprayertimes.mosque.MosqueObservationService
 import com.tunisianprayertimes.mosque.MosqueReadiness
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import kotlinx.coroutines.CancellationException
@@ -57,7 +55,7 @@ internal suspend fun readAppAccess(
         }
     }
     val issues = buildList {
-        addAll(readAccessPart("silence repair actions") { silenceAccessIssues(app, silenceIssues.orEmpty()) }.orEmpty())
+        addAll(readAccessPart("silence repair actions") { silenceAccessIssues(silenceIssues.orEmpty()) }.orEmpty())
         addAll(readAccessPart("adhan and reminders") { PrayerReminderAccess.issues(app) }.orEmpty())
         addAll(readAccessPart("wake alarms") { WakeFeatureAccess.issues(app, storedWakeAlarms) }.orEmpty())
     }
@@ -76,7 +74,7 @@ private inline fun <T> readAccessPart(feature: String, read: () -> T): T? = try 
 }
 
 /** Prayer also shows setup issues such as a missing saved area. Only actionable access belongs here. */
-private fun silenceAccessIssues(context: Context, issues: List<Int>): List<FeatureAccessIssue> = issues.mapNotNull { issue ->
+private fun silenceAccessIssues(issues: List<Int>): List<FeatureAccessIssue> = issues.mapNotNull { issue ->
     val action = when (issue) {
         R.string.mosque_needs_dnd -> AccessAction.DND
         R.string.mosque_needs_exact -> AccessAction.EXACT_ALARMS
@@ -86,13 +84,8 @@ private fun silenceAccessIssues(context: Context, issues: List<Int>): List<Featu
             AccessAction.MOSQUE_SETUP
         }
         R.string.mosque_needs_location -> AccessAction.DEVICE_LOCATION
-        R.string.mosque_needs_notifications, R.string.mosque_observation_notifications_blocked -> AccessAction.NOTIFICATIONS
         R.string.mosque_background_restricted -> AccessAction.APP_DETAILS
         else -> return@mapNotNull null
     }
-    val channel = if (issue == R.string.mosque_observation_notifications_blocked) {
-        val observedChannel = MosqueObservationService.CHANNEL
-        NotificationAccess.repairChannel(observedChannel, NotificationAccess.issue(context, observedChannel))
-    } else null
-    FeatureAccessIssue(R.string.auto_silence, issue, action, channel)
+    FeatureAccessIssue(R.string.auto_silence, issue, action)
 }

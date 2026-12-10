@@ -29,9 +29,11 @@ import com.tunisianprayertimes.isSuppressedWakeOccurrence
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
 import com.tunisianprayertimes.nap.NapSilenceController
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
+import com.tunisianprayertimes.mosque.MosqueReportStore
 import com.tunisianprayertimes.mosque.SilenceCoordinator
 import com.tunisianprayertimes.mosque.SilenceOwner
 import com.tunisianprayertimes.silence.SilenceWindowPlanner
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -484,7 +486,10 @@ object WakeAlarmScheduler {
 		}
 		if (updated == null) return null
 		val queue = WakeAlarmQueueHolder.queue
-		if (queue.discardOccurrence(alarmId, occurrenceAtMillis)) {
+		val removed = queue.discardOccurrence(alarmId, occurrenceAtMillis) { ring ->
+			ring.recordWakeOutcome(context, AlarmOutcomes.Outcome.SUPPRESSED)
+		}
+		if (removed) {
 			context.startService(
 				Intent(context, WakePlaybackService::class.java)
 					.setAction(WakePlaybackService.ACTION_REFRESH_FOR_CURRENT),
@@ -622,6 +627,7 @@ object WakeAlarmScheduler {
 	fun cancelAll(context: Context) {
 		cancelEventIds(context, scheduledEventIds(context))
 		persistScheduledEventIds(context, emptySet())
+		AlarmOutcomes.retainFuture(context, "wake", emptyMap())
 		reconcileTimerSilence(context, emptySet(), onlyAlarmId = null)
 		cancelRepairAlarm(context)
 		WakeAlarmVerifyWorker.cancel(context)
@@ -725,6 +731,9 @@ object WakeAlarmScheduler {
 
 		fun publishRegistrations(events: Set<String>) {
 			persistScheduledEventIds(context, events)
+			// A refresh temporarily cancels and re-arms existing slots. Compare the final registrations.
+			val registrations = events.associateWith { prefs.getLong(KEY_TRIGGER_PREFIX + it, 0L) }
+			AlarmOutcomes.retainFuture(context, "wake", registrations, now.timeInMillis)
 			if (silencedAlarmIds(context).isEmpty()) return
 			val timers = if (exactAllowed) eligibleConfigs.filter {
 				it.enabled && it.mainAlarm.mode == WakeMainAlarmMode.FROM_NOW && it.silenceUntilAlarm
@@ -737,6 +746,7 @@ object WakeAlarmScheduler {
 			Log.w(TAG, "Cannot schedule wake alarms because exact alarm permission is missing")
 			publishRegistrations(retainedEventIds)
 			cancelRepairAlarm(context)
+			recordBlockedRegistrations(context, now, eligibleConfigs)
 			return
 		}
 
@@ -958,10 +968,34 @@ object WakeAlarmScheduler {
 				.putLong(KEY_OCCURRENCE_PREFIX + eventId, trigger.occurrenceAtMillis)
 				.putBoolean(KEY_DELIVERED_PREFIX + eventId, false)
 				.apply()
+			AlarmOutcomes.armed(context, "wake", eventId, trigger.triggerAtMillis)
 			return true
 		} catch (e: SecurityException) {
+			AlarmOutcomes.scheduleFailed(context, "wake", eventId, trigger.triggerAtMillis)
 			Log.w(TAG, "Exact alarm denied for $eventId; skipping", e)
 			return false
+		} catch (error: RuntimeException) {
+			AlarmOutcomes.scheduleFailed(context, "wake", eventId, trigger.triggerAtMillis)
+			throw error
+		}
+	}
+
+	private fun recordBlockedRegistrations(context: Context, now: Calendar, configs: Collection<PrayerWakeConfig>) {
+		if (!MosqueReportStore.enabled(context)) return
+		val enabled = configs.filter { it.hasFutureWakeTriggers(now.timeInMillis) }
+		if (enabled.isEmpty()) return
+		// Exact-alarm access was denied before the scheduler could register these concrete rings.
+		// Reporting must not affect repair if the timetable is unavailable.
+		runCatching {
+			val days = loadPrayerDayContexts(context, now)
+			enabled.forEach { config ->
+				val triggers = WakeAlarmComputer.compute(now, config, days)
+				triggers.allTriggers.forEach { trigger ->
+					val eventId = trigger.subAlarmId?.let { wakeSubAlarmEventId(trigger.alarmId, it) }
+						?: wakeMainEventId(trigger.alarmId)
+					AlarmOutcomes.scheduleFailed(context, "wake", eventId, trigger.triggerAtMillis)
+				}
+			}
 		}
 	}
 

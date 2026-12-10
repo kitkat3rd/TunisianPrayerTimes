@@ -50,7 +50,8 @@ internal object AdaptiveMosqueMonitor {
         var observedEnd: Long, var silenceStart: Long? = null,
         var held: HeldVisit? = null, var continuing: Boolean = false,
         var targets: List<SilenceWindow> = emptyList(), var observing: Boolean = false,
-        var checkpoint: MosqueVisitCheckpoint? = null, var decision: Decision? = null, var cutoffJobEnd: Long? = null)
+        var checkpoint: MosqueVisitCheckpoint? = null, var decision: Decision? = null, var cutoffJobEnd: Long? = null,
+        val publicProofs: MutableMap<String, Lazy<PublicBoundaryReference?>> = mutableMapOf())
     private data class Decision(val state: PresenceState, val sampling: AdaptiveObservation.Sampling,
         val desired: Boolean, val arrival: AdaptiveVisitDetector.Arrival?, val provisional: Boolean,
         val continuing: Boolean, val silenceStart: Long?)
@@ -85,6 +86,12 @@ internal object AdaptiveMosqueMonitor {
 
     fun periods(c: Context): MosquePeriods = synchronized(SilenceCoordinator.serial) {
         schedule(c, SilenceScheduler.now(), SystemClock.elapsedRealtime()).periods
+    }
+
+    /** Capture the windows that actually own this write, before a stop or a subsequent fix changes them. */
+    fun trialTargets(releasing: Boolean): List<SilenceWindow> = synchronized(SilenceCoordinator.serial) {
+        val held = if (releasing) current?.held?.windows ?: restartVisit?.held?.windows else null
+        held ?: current?.targets.orEmpty()
     }
 
     fun recoverVisit(c: Context, interrupted: Boolean): Boolean {
@@ -308,6 +315,7 @@ internal object AdaptiveMosqueMonitor {
                     finishObservation(c, r)
                     r.engine.replaceOtherAreas(areas, now)
                     r.areas = areas
+                    r.publicProofs.clear()
                     r.token = UUID.randomUUID().toString()
                     r.log = observationLog(enabledAreas, r.engine.wakeCircles)
                 }
@@ -607,6 +615,7 @@ internal object AdaptiveMosqueMonitor {
         val runtime = current ?: return
         val engine = runtime.engine
         val previousArrival = engine.detector.arrival
+        val previousAreaId = engine.detector.confirmedAreaId
         val wasProvisional = engine.detector.tentativeUntil != null
         val now = SystemClock.elapsedRealtime()
         val used = engine.observe(fix, now)
@@ -668,8 +677,29 @@ internal object AdaptiveMosqueMonitor {
             }
         }
         MosqueWalkSharing.fix(c, fix, fixTime, used, runtime.areas)
-        if (used && previousArrival == null && engine.detector.arrival != null) MosqueWalkSharing.event(c, fixTime, "arrival")
-        if (used && previousArrival != null && engine.detector.arrival == null) MosqueWalkSharing.event(c, fixTime, "departure")
+        if (used) {
+            val arrived = previousArrival == null && engine.detector.arrival != null
+            val departed = previousAreaId != null && engine.detector.departureOnLastFix != null && nextArea == null
+            if (arrived) MosqueWalkSharing.event(c, fixTime, "arrival")
+            if (departed) MosqueWalkSharing.event(c, fixTime, "departure")
+            // Observation and reporting failures must never postpone the subsequent silence reconciliation.
+            runCatching {
+                if (MosqueFieldTrial.isActive(c)) {
+                    val owner = nextArea ?: previousAreaId.takeIf { departed }
+                    val accurate = fix.accuracyMeters?.let { it > 0 && it <= 30.0 } == true && !fix.isMock
+                    val candidate = if (fix.isMock || owner == null && !accurate) BoundaryCandidate() else
+                        PublicBoundaryEvidence.candidate(runtime.areas, fix.point, fix.accuracyMeters, owner)
+                    val proof = runtime.proof(c, candidate.area)
+                    MosqueFieldTrial.observed(c, { runtime.targets }, fix.elapsedRealtimeMillis, nextArea != null,
+                        departed, proof.takeIf { owner != null }, accurate = accurate,
+                        nearby = proof.takeIf { owner == null },
+                        ambiguousNearby = owner == null && (candidate.ambiguous || candidate.area != null && proof == null),
+                        ruleEligible = runtime.silenceStart != null || runtime.continuing)
+                }
+            }.onFailure { android.util.Log.w("MosqueReports", "Could not record field-trial fix") }
+            runCatching { recordBoundary(c, runtime, fix, fixTime, arrived, departed, previousAreaId, nextArea) }
+                .onFailure { android.util.Log.w("MosqueReports", "Could not record boundary observation") }
+        }
         if (used && !wasProvisional && engine.detector.tentativeUntil != null) MosqueWalkSharing.event(c, fixTime, "provisional")
         // The reading the detector acts on counts as entry evidence, whether indoors or arriving at the wall.
         MosqueMetrics.fix(c, used, fix.accuracyMeters, SystemClock.elapsedRealtime() - fix.elapsedRealtimeMillis,
@@ -685,6 +715,42 @@ internal object AdaptiveMosqueMonitor {
             diagnostics.engine(engine, PrivateSilenceAreaStore.read(c).areas, fix.takeIf { used && recorded })
         }
         reconcile(c, evidenceFix = fix.takeIf { used && recorded }, evidenceSession = diagnostics?.sessionId)
+    }
+
+    private fun recordBoundary(
+        c: Context, runtime: Runtime, fix: PresenceFix, at: Long, arrived: Boolean, departed: Boolean,
+        previousArea: String?, currentArea: String?,
+    ) {
+        // Mock locations are useful for controlled tests, but do not describe the released public footprint.
+        if (fix.isMock) return
+        val walk = MosqueWalkSharing.since(c) > 0
+        if (previousArea != null && currentArea != null && previousArea != currentArea) {
+            if (walk) MosqueWalkSharing.ambiguousBoundary(c)
+            return
+        }
+        val transition = if (arrived) "entry" else if (departed) "exit" else null
+        if (transition == null && (!walk || currentArea != null)) return
+        val automatic = transition != null && MosqueReportStore.publicBoundaryEnabled(c)
+        if (!automatic && !walk) return
+        val owner = if (arrived) currentArea else if (departed) previousArea else null
+        if (transition != null && owner == null) return
+        val area = PublicBoundaryEvidence.candidate(runtime.areas, fix.point, fix.accuracyMeters, owner).area
+        val proof = runtime.proof(c, area)
+        if (area == null || proof == null) {
+            if (walk && transition != null) MosqueWalkSharing.ambiguousBoundary(c)
+            return
+        }
+        val reading = PublicBoundaryEvidence.at(area, fix.point, fix.accuracyMeters)
+        if (automatic && transition != null) MosqueMetrics.boundary(c, proof, transition, reading, at)
+        if (walk) {
+            val kind = if (arrived) "arrival" else if (departed) "departure" else "approach"
+            MosqueWalkSharing.boundary(c, at, kind, proof, reading.sector)
+        }
+    }
+
+    private fun Runtime.proof(c: Context, area: SilenceArea?): Lazy<PublicBoundaryReference?>? {
+        area ?: return null
+        return publicProofs[area.id] ?: PublicBoundaryEvidence.proof(c, area)?.also { publicProofs[area.id] = it }
     }
     fun requestedState(c: Context): PresenceState? = synchronized(SilenceCoordinator.serial) {
         current?.engine?.state?.takeIf { SilenceCoordinator.requested(c, SilenceOwner.MOSQUE) }

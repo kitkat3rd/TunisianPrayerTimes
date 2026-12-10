@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.DelegationLocator
 import com.tunisianprayertimes.R
 
@@ -57,7 +56,6 @@ internal fun PrayerHeaderGpsAction(
         val granted = DelegationLocator.hasLocationPermission(context)
         deniedBefore = !granted
         recoveryOpen = !granted
-        AnalyticsTracker.permissionStepResult(context, "location", if (granted) "granted" else "denied", "delegation_picker")
         if (granted) onLocate()
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { finishRequest() }
@@ -76,7 +74,6 @@ internal fun PrayerHeaderGpsAction(
                         DelegationLocator.requestedPermissions.none(activity::shouldShowRequestPermissionRationale) -> recoveryOpen = true
                     else -> {
                         requestedChoice = placeChoice
-                        AnalyticsTracker.permissionStepResult(context, "location", "request_opened", "delegation_picker")
                         permission.launch(DelegationLocator.requestedPermissions)
                     }
                 }

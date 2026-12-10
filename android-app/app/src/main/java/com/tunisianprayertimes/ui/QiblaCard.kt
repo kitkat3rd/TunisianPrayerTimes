@@ -116,7 +116,6 @@ import com.tunisianprayertimes.MagneticFieldZone
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.QiblaMethod
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.WorldMagneticModel
 import com.tunisianprayertimes.calculateQibla
 import com.tunisianprayertimes.headingAccuracyDegreesFromRotationVector
@@ -370,26 +369,12 @@ fun QiblaCard(placeRevision: Int, askLocation: Boolean = false) {
             }
 
             if (firstFix == null) {
-                AnalyticsTracker.qiblaComputeResult(
-                    context = context,
-                    source = "current_location",
-                    result = "location_unavailable",
-                    hasSensorSupport = hasQiblaSensorSupport(context),
-                )
                 Toast.makeText(
                     context,
                     context.getString(R.string.qibla_location_unavailable),
                     Toast.LENGTH_SHORT,
                 ).show()
-                return@LaunchedEffect
             }
-
-            AnalyticsTracker.qiblaComputeResult(
-                context = context,
-                source = "current_location",
-                result = "success",
-                hasSensorSupport = hasQiblaSensorSupport(context),
-            )
         } catch (_: SecurityException) {
             locationAccess = locationPermissionState(context)
         } finally {
@@ -403,28 +388,8 @@ fun QiblaCard(placeRevision: Int, askLocation: Boolean = false) {
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         locationAccess = locationPermissionState(context)
-        if (granted) {
-            locationPermissionDeniedThisSession = false
-            AnalyticsTracker.permissionStepResult(
-                context = context,
-                permissionType = "location",
-                result = "granted",
-                entryPoint = "qibla",
-            )
-        } else {
-            locationPermissionDeniedThisSession = true
-            AnalyticsTracker.permissionStepResult(
-                context = context,
-                permissionType = "location",
-                result = "denied",
-                entryPoint = "qibla",
-            )
-            AnalyticsTracker.qiblaComputeResult(
-                context = context,
-                source = "current_location",
-                result = "permission_denied",
-                hasSensorSupport = hasQiblaSensorSupport(context),
-            )
+        locationPermissionDeniedThisSession = !granted
+        if (!granted) {
             Toast.makeText(
                 context,
                 context.getString(R.string.location_permission_denied),
@@ -442,12 +407,6 @@ fun QiblaCard(placeRevision: Int, askLocation: Boolean = false) {
             !activity.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)
 
         qiblaLocationPermissionRequestedThisSession = true
-        AnalyticsTracker.permissionStepResult(
-            context = context,
-            permissionType = "location",
-            result = "request_opened",
-            entryPoint = "qibla",
-        )
         if (shouldOpenSettings) {
             context.openAppPermissionSettings()
         } else {
@@ -531,7 +490,6 @@ fun QiblaCard(placeRevision: Int, askLocation: Boolean = false) {
         }
         qiblaMethod = method
         PrefsManager.setQiblaMethod(context, method)
-        AnalyticsTracker.qiblaMethodSelected(context, method)
     }
     val displayedQiblaBearingDegrees = qiblaBearing?.let(::roundedCompassDegree)
     val displayedSignedTurnDegrees = if (turnDegrees != null) {
@@ -1540,15 +1498,6 @@ private fun qiblaLocationText(location: QiblaLocationState, locating: Boolean): 
             stringResource(R.string.qibla_location_current_with_accuracy, location.accuracyMeters)
         else -> stringResource(R.string.qibla_location_current)
     }
-}
-
-private fun hasQiblaSensorSupport(context: Context): Boolean {
-    val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    val hasMagneticCompass = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null &&
-        sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) != null
-    val hasRotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null ||
-        sensorManager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR) != null
-    return hasMagneticCompass || hasRotationSensor
 }
 
 @Composable

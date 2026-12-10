@@ -88,6 +88,26 @@ class AdviceCatalogueTest {
     }
 
     @Test
+    fun quranSupplicationAdviceUsesAhmadsReportAndCompactExcerpt() {
+        val card = AdviceCard("ahmad_3712", "اسأل الله أن يجعل القرآن ربيع قلبك", "رواه أحمد (3712)")
+        assertEquals(listOf(card), catalogue.rotation.filter { "3712" in it.source.adviceCitation() })
+        assertEquals(card, catalogue.regular.single { it.id == card.id })
+        assertEquals(card, catalogue.forNotification(card.id))
+        assertNull(DeathRemembranceTexts.forId(card.id))
+        val evidence = AdviceEvidenceIndex.forCard(context, card).single()
+        assertEquals(card.source, evidence.citation)
+        assertFalse(evidence.quran)
+        val text = evidence.text.withoutVowels()
+        assertTrue(text.startsWith("عن عبد الله، قال: قال رسول الله ﷺ: «ما أصاب أحدا قط هم ولا حزن، فقال: اللهم إني عبدك، ابن عبدك، ابن أمتك"))
+        assertTrue(text.contains("أو علمته أحدا من خلقك، أو أنزلته في كتابك"))
+        assertTrue(text.contains("إلا أذهب الله همه وحزنه، وأبدله مكانه فرحا"))
+        assertTrue(text.endsWith("ألا نتعلمها؟ فقال: «بلى، ينبغي لمن سمعها أن يتعلمها»."))
+        val excerpt = "أن تجعل القرآن ربيع قلبي، ونور صدري، وجلاء حزني، وذهاب همّي"
+        assertTrue(text.contains(excerpt.withoutVowels()))
+        assertEquals(AdviceNotificationHadith(evidence.text, excerpt), AdviceEvidenceIndex.notificationHadith(context, card))
+    }
+
+    @Test
     fun adviceFromBothPartsOfMuslim2699ShowsTheCompleteReport() {
         val expected = AdviceCard("C315", "استر عيبَ أخيك، يسترك الله", "صحيح مسلم 2699")
         assertEquals(expected, catalogue.regular.single { it.id == expected.id })
@@ -135,9 +155,11 @@ class AdviceCatalogueTest {
 
     @Test
     fun everyReachableCardHasEvidenceAndCorrectionsUseTheCitedText() {
-        val reachable = (catalogue.entries.keys + listOf("surah_asr", "az_zumar_29_30"))
+        val legacyAliases = listOf("surah_asr", "az_zumar_29_30")
+        val reachable = (catalogue.entries.keys + legacyAliases)
             .mapNotNull(catalogue::forNotification)
-        assertEquals(401, reachable.size)
+        val expectedCount = catalogue.entries.count { it.value.disposition != Disposition.Removed } + legacyAliases.size
+        assertEquals(expectedCount, reachable.size)
         val evidence = reachable.associate { it.id to AdviceEvidenceIndex.forCard(context, it) }
         assertEquals(emptyList<String>(), evidence.filterValues { it.isEmpty() }.keys.toList())
         val anger = evidence.getValue("A030").single()
@@ -163,21 +185,21 @@ class AdviceCatalogueTest {
         val fullDeletes = setOf("C409", "C430", "C436")
         val current = DeathRemembranceTexts.ALL.map { it.id }.toSet()
         val historical = setOf("tirmidhi_2307")
-        val newEditorialCards = setOf("muslim_2621", "bukhari_4686")
-        assertEquals(498, catalogue.entries.size)
+        val newEditorialCards = setOf("muslim_2621", "bukhari_4686", "ahmad_3712")
+        assertEquals(499, catalogue.entries.size)
         assertEquals(current + historical + fullDeletes + newEditorialCards, catalogue.entries.keys)
         assertEquals(
             mapOf(
                 Disposition.Featured to 30,
-                Disposition.Active to 282,
+                Disposition.Active to 283,
                 Disposition.Merged to 84,
                 Disposition.Excluded to 2,
                 Disposition.Removed to 100,
             ),
             catalogue.entries.values.groupingBy { it.disposition }.eachCount(),
         )
-        assertEquals(312, catalogue.rotation.map { it.id }.toSet().size)
-        assertEquals(312, catalogue.rotation.map { it.title }.toSet().size)
+        assertEquals(313, catalogue.rotation.map { it.id }.toSet().size)
+        assertEquals(313, catalogue.rotation.map { it.title }.toSet().size)
         listOf("C127", "C154", "C397", "C414").forEach { id ->
             assertEquals(Disposition.Removed, catalogue.entries.getValue(id).disposition)
         }

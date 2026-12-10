@@ -148,7 +148,6 @@ object SilenceModeController {
         if (isNewSilenceSession) {
             SilenceDiagnostics.audioState(context, "legacy_auto_silence")
             observeSilenceSound(context) { requested(context, SilenceOwner.PRAYER, prayer) }
-            AnalyticsTracker.phoneSilenced(context, source = "auto_prayer", prayer = prayer)
         }
         SilenceGuardService.start(context)
         return true
@@ -312,9 +311,6 @@ object SilenceModeController {
             )
         }
 
-        if (!alreadyManual && !alreadyAutomatic) {
-            AnalyticsTracker.phoneSilenced(context, source = "manual")
-        }
         return true
     }
 

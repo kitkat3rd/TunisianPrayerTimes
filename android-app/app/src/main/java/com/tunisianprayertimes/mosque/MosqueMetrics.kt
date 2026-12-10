@@ -2,7 +2,7 @@ package com.tunisianprayertimes.mosque
 
 import android.content.Context
 import android.os.SystemClock
-import com.tunisianprayertimes.AnalyticsTracker
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import com.tunisianprayertimes.mosque.presence.AdaptiveObservation
 import com.tunisianprayertimes.mosque.presence.AdaptiveVisitDetector.Departure
 import com.tunisianprayertimes.silence.SilenceWindow
@@ -11,8 +11,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Only coarse decision values cross this boundary. The executor never receives a location or saved
- * area.
+ * Automatic reports contain coarse decision values. Public boundary references are verified
+ * against the bundled catalogue before they can be counted.
  */
 internal object MosqueMetrics {
     private val executor = Executors.newSingleThreadExecutor()
@@ -38,6 +38,7 @@ internal object MosqueMetrics {
             runCatching {
                     val store = MosqueReportStore.get(app)
                     store.db.atomic {
+                        if (epoch != generation.get()) return@atomic
                         if (!MosqueReportStore.enabled(app)) {
                             if (active.isNotEmpty() || store.value("collecting") != null)
                                 store.clearMetrics()
@@ -60,18 +61,25 @@ internal object MosqueMetrics {
         event(c) { finalizeDue(System.currentTimeMillis()) }
         adoption(c, selected = false)
         executor.execute {
+            runCatching { AlarmOutcomes.reconcile(c) }
             runCatching { MosqueReportDelivery.recover(c, MosqueReportStore.get(c)) }
         }
     }
 
+    @Synchronized
     fun setEnabled(c: Context, enabled: Boolean) {
         val store = MosqueReportStore.get(c)
         store.db.atomic {
-            store.put("participation", if (enabled) "explicit_on" else "off")
-            if (!enabled) store.clearMetrics()
+            val previous = store.value("participation")
+            val choice = if (enabled) MosqueReportStore.FIRST_PARTY_BOUNDARY_ON else "off"
+            if (previous != choice || !enabled) {
+                if (!enabled || previous != MosqueReportStore.FIRST_PARTY_ON) {
+                    generation.incrementAndGet()
+                    store.clearMetrics()
+                }
+                store.put("participation", choice)
+            }
         }
-        generation.incrementAndGet()
-        AnalyticsTracker.applyCollectionSetting(c, clearLocalData = !enabled)
         if (!enabled) MosqueReportDelivery.cancelMetrics(c)
         resume(c)
     }
@@ -408,12 +416,36 @@ internal object MosqueMetrics {
     private fun MosqueReportStore.ownerKeys(): List<String> =
         value("owner")?.let(::JSONArray)?.let { a -> List(a.length(), a::getString) }.orEmpty()
 
+    fun boundary(c: Context, reference: Lazy<PublicBoundaryReference?>, transition: String, reading: BoundaryPosition, at: Long) {
+        val app = c.applicationContext
+        val epoch = generation.get()
+        if (!MosqueReportStore.publicBoundaryEnabled(app)) return
+        executor.execute {
+            if (epoch != generation.get()) return@execute
+            runCatching {
+                // A cold catalogue parse happens outside the database transaction and off the detector callback.
+                val verified = reference.value ?: return@runCatching
+                val store = MosqueReportStore.get(app)
+                store.db.atomic {
+                    if (epoch != generation.get() || !MosqueReportStore.publicBoundaryEnabled(app)) return@atomic
+                    store.addBoundaryObservation(verified.catalogueId, verified.revision, transition, reading.sector,
+                        reading.position, reading.accuracy, at)
+                }
+                MosqueReportDelivery.scheduleNew(app, store)
+            }.onFailure { android.util.Log.w("MosqueReports", "Could not update public boundary counts") }
+        }
+    }
+
     fun rule(c: Context, desired: Boolean, success: Boolean, now: Long, cleanup: Boolean = false) {
         val action = if (desired) "activation" else "release"
         MosqueWalkSharing.event(c, now, if (success) action else action + "_failed")
         val elapsed = SystemClock.elapsedRealtime()
-        if (success)
-            executor.execute { runCatching { MosqueFieldTrial.changed(c, desired, elapsed) } }
+        runCatching {
+            if (MosqueFieldTrial.isActive(c)) {
+                val windows = AdaptiveMosqueMonitor.trialTargets(releasing = !desired)
+                MosqueFieldTrial.changed(c, desired, success, elapsed, windows)
+            }
+        }.onFailure { android.util.Log.w("MosqueReports", "Could not record field-trial write") }
         recordRule(c, desired, success, now, cleanup)
     }
 

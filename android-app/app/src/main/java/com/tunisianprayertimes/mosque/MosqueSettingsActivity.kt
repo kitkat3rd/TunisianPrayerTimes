@@ -43,7 +43,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.repeatOnLifecycle
 import com.tunisianprayertimes.PrefsManager
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.ScheduleRefreshCoordinator
@@ -58,7 +57,6 @@ import com.tunisianprayertimes.ui.PrayerSettingsDivider
 import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.ui.PrayerSettingsLink
 import com.tunisianprayertimes.ui.PrayerSilencePalette
-import com.tunisianprayertimes.ui.rememberNotificationAccessAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -200,7 +198,6 @@ private fun MosqueSettingsScreen(
     val activity = LocalActivity.current
     var preciseRequested by rememberSaveable { mutableStateOf(false) }
     var backgroundRequested by rememberSaveable { mutableStateOf(false) }
-    val notifications = rememberNotificationAccessAction { refresh++ }
     val foreground = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh++ }
     val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { uri ->
@@ -330,7 +327,6 @@ private fun MosqueSettingsScreen(
                     return@launch
                 }
                 if (!activationCommitted) {
-                    val wasRequested = PrefsManager.isAutomaticSilenceRequested(context)
                     if (!PrefsManager.activateConfiguredSilence(context, chosen, firstRun)) {
                         if (firstRun && !PrefsManager.isFirstRunSilencePending(context)) onBack()
                         else {
@@ -342,7 +338,6 @@ private fun MosqueSettingsScreen(
                     activationCommitted = true
                     if (chosen == AutomaticSilenceMode.TIME_AND_MOSQUE)
                         MosqueSilenceMonitor.reconcile(context, canStart = true)
-                    if (!wasRequested) AnalyticsTracker.autoSilenceStateChanged(context, true)
                 }
                 if (ownsCurrentChoice(chosen)) schedulingActivation = true else onBack()
             } finally {
@@ -562,7 +557,6 @@ private fun MosqueSettingsScreen(
                             onPrecise = ::requestPreciseLocation,
                             onBackground = { disclosure = true },
                             onExact = { SilenceAccessSettings.openExactAlarms(context) },
-                            onNotifications = { notifications(MosqueObservationService.CHANNEL) },
                             onLocation = { settings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
                             onAppSettings = { settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true) },
                             onAreas = ::showAreas,

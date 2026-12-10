@@ -10,16 +10,20 @@ import android.media.MediaPlayer
 import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.tunisianprayertimes.LauncherIcon
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.adhan.AdhanScheduler.putOccurrence
 import com.tunisianprayertimes.mosque.MosqueAdhkar
+import com.tunisianprayertimes.mosque.MosqueReportStore
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -127,6 +131,7 @@ class AdhanAlertDeliveryTest {
         val audible = AdhanPlaybackService.alert.value!!
         assertEquals(quiet.voice, audible.voice)
         assertEquals(quiet.startedAtUptimeMillis, audible.startedAtUptimeMillis)
+        assertEquals(0.3f, shadowOf(player).leftVolume, 0f)
         assertNull(audible.quietReasonResId)
         assertNull(notification().fullScreenIntent)
     }
@@ -318,6 +323,47 @@ class AdhanAlertDeliveryTest {
     }
 
     @Test
+    fun receivedAdhanCountsAsPlaybackOnlyAfterThePlayerStarts() {
+        val adhan = trackedOccurrence()
+        assertEquals(0, adhanCount("playback_started"))
+        deliver(adhan)
+        awaitDecision(adhan, sounding = true)
+        deliver(adhan)
+        assertEquals(1, adhanCount("playback_started"))
+        assertEquals(0, adhanCount("suppressed"))
+    }
+
+    @Test
+    fun aSecondDeliverySupersedesAnAdhanStillPreparing() {
+        val first = trackedOccurrence()
+        val second = first.copy(atMillis = first.atMillis + 1_000L)
+        AlarmOutcomes.armed(context, "adhan", second.localKey, second.atMillis)
+        AlarmOutcomes.received(context, "adhan", second.localKey, second.atMillis, second.atMillis)
+        // Preparation posts its result to the main looper after the start command returns.
+        deliver(first)
+        deliver(second)
+        awaitDecision(second, sounding = true)
+
+        assertEquals(1, adhanCount("suppressed"))
+        assertEquals(1, adhanCount("playback_started"))
+    }
+
+    @Test
+    fun initiallySilentAdhanHasOneSuppressedDeliveryEvenWhenAudioLaterResumes() {
+        val adhan = trackedOccurrence()
+        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
+        deliver(adhan)
+        awaitDecision(adhan, sounding = false)
+        audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
+        audio.setStreamVolume(AdhanPlaybackService.ADHAN_STREAM, 5, 0)
+        context.sendBroadcast(Intent(AudioManager.RINGER_MODE_CHANGED_ACTION).setPackage(context.packageName))
+        awaitDecision(adhan, sounding = true)
+
+        assertEquals(1, adhanCount("suppressed"))
+        assertEquals(0, adhanCount("playback_started"))
+    }
+
+    @Test
     fun completingPlaybackShowsTheDuaForTwentySeconds() {
         deliver(occurrence())
         awaitDecision()
@@ -359,16 +405,19 @@ class AdhanAlertDeliveryTest {
             assertEquals(5, audio.getStreamVolume(AdhanPlaybackService.ADHAN_STREAM))
         }
 
+        assertLevel(0.3f)
         adjust(0.35f)
         assertLevel(0.35f)
         AdhanPlaybackService.muteFromPage(context, muted = true)
         controller.get().onStartCommand(shadowOf(context as Application).nextStartedService, 0, ++startId)
         assertLevel(0f)
+        assertEquals(0.35f, AdhanSettings.startingVolume(context), 0f)
         AdhanPlaybackService.muteFromPage(context, muted = false)
         controller.get().onStartCommand(shadowOf(context as Application).nextStartedService, 0, ++startId)
         assertLevel(0.35f)
         adjust(0f)
         assertLevel(0f)
+        assertEquals(0f, AdhanSettings.startingVolume(context), 0f)
         adjust(0.7f)
         assertLevel(0.7f)
     }
@@ -391,7 +440,7 @@ class AdhanAlertDeliveryTest {
     }
 
     @Test
-    fun aNewRecordingStartsAtNormalVolumeAndIgnoresThePreviousSlider() {
+    fun aNewRecordingStartsAtTheSavedVolumeAndIgnoresThePreviousSlider() {
         val first = occurrence()
         deliver(first)
         awaitDecision()
@@ -403,11 +452,27 @@ class AdhanAlertDeliveryTest {
         awaitDecision(next)
         previous(0f)
         assertEquals(2, players.size)
-        assertEquals(1f, AdhanPlaybackService.alert.value!!.volume, 0f)
+        assertEquals(0.2f, AdhanSettings.startingVolume(context), 0f)
+        assertEquals(0.2f, AdhanPlaybackService.alert.value!!.volume, 0f)
+        assertEquals(0.2f, shadowOf(players.last()).leftVolume, 0f)
         assertTrue(players.last().isPlaying)
     }
 
     private fun occurrence(offset: Long = 0) = AdhanScheduler.Occurrence(Prayer.FAJR, LocalDate.now(), System.currentTimeMillis() + offset)
+
+    private fun trackedOccurrence(): AdhanScheduler.Occurrence {
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val adhan = occurrence(1_000L)
+        MosqueReportStore.get(context).put("participation", MosqueReportStore.FIRST_PARTY_ON)
+        AlarmOutcomes.armed(context, "adhan", adhan.localKey, adhan.atMillis)
+        AlarmOutcomes.received(context, "adhan", adhan.localKey, adhan.atMillis, adhan.atMillis)
+        return adhan
+    }
+
+    private fun adhanCount(name: String): Int {
+        return MosqueReportStore.get(context).keys("SELECT counts FROM app_counts WHERE feature='adhan'")
+            .sumOf { JSONObject(it).optInt(name) }
+    }
 
     private fun deliver(occurrence: AdhanScheduler.Occurrence) {
         controller.get().onStartCommand(

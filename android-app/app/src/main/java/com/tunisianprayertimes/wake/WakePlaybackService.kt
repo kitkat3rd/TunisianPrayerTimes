@@ -12,6 +12,7 @@ import com.tunisianprayertimes.ManualSilenceScheduler
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceStatus
 import com.tunisianprayertimes.setNotificationAppearance
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +52,9 @@ class WakePlaybackService : Service() {
         val triggerPayload = intent?.toWakeTriggerPayload() ?: return START_NOT_STICKY
         return try {
             playTrigger(triggerPayload, startId)
+        } catch (error: Exception) {
+            triggerPayload.recordWakeOutcome(this, AlarmOutcomes.Outcome.FAILED)
+            throw error
         } finally {
             // The queue now owns the ring, or this start was rejected.
             WakeAlarmDeliveryTracker.finish(triggerPayload)
@@ -59,6 +63,7 @@ class WakePlaybackService : Service() {
 
     private fun playTrigger(triggerPayload: WakeTriggerPayload, startId: Int): Int {
         if (WakeOccurrenceSkipRegistry.contains(triggerPayload)) {
+            triggerPayload.recordWakeOutcome(this, AlarmOutcomes.Outcome.SUPPRESSED)
             android.util.Log.d("WakeFlow", "Service ignored skipped occurrence eventId=${triggerPayload.eventId}")
             if (WakeAlarmQueueHolder.queue.current == null) stopSelf(startId)
             return START_NOT_STICKY
@@ -69,6 +74,7 @@ class WakePlaybackService : Service() {
         )
         val liftedAutoSilence = WakeAutoSilenceConflictController.liftAutoSilenceIfNeeded(this, payload)
         if (SilenceStatus.isAppControlledSilenceActive(this) && !liftedAutoSilence) {
+            payload.recordWakeOutcome(this, AlarmOutcomes.Outcome.SUPPRESSED)
             android.util.Log.d("WakeFlow", "Service suppressed during app-controlled silence eventId=${payload.eventId}")
             if (WakeAlarmQueueHolder.queue.current == null) {
                 stopPlayback()
@@ -243,7 +249,9 @@ class WakePlaybackService : Service() {
         val liftedAutoSilence = WakeAutoSilenceConflictController.liftAutoSilenceIfNeeded(this, payload)
         if (SilenceStatus.isAppControlledSilenceActive(this) && !liftedAutoSilence) {
             android.util.Log.d("WakeFlow", "Playback suppressed during app-controlled silence eventId=${payload.eventId}")
-            WakeAlarmQueueHolder.queue.clear()
+            WakeAlarmQueueHolder.queue.clear { ring ->
+                ring.recordWakeOutcome(this, AlarmOutcomes.Outcome.SUPPRESSED)
+            }
             stopPlayback()
             WakeAlarmScheduler.resumeSilenceUntilNextAlarm(this)
             stopForeground(STOP_FOREGROUND_REMOVE)

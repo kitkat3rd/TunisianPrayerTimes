@@ -6,6 +6,7 @@
      Private mosque areas/drafts and CDN packs are in noBackupFilesDir. -->
 <full-backup-content>
     <exclude domain="file" path="assetpacks" />
+    <exclude domain="sharedpref" path="privacy_safe_analytics.xml" />
     <exclude domain="sharedpref" path="silence_ownership.xml" />
     <exclude domain="sharedpref" path="mosque_presence.xml" />
     <exclude domain="sharedpref" path="prayer_silence_prefs.xml" />

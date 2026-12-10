@@ -20,7 +20,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.CitySearch
 import com.tunisianprayertimes.DelegationLocationResult
 import com.tunisianprayertimes.DelegationLocator
@@ -82,14 +81,7 @@ internal fun OnboardingScreen(skipLocation: Boolean = false, onFinish: () -> Uni
             LocationSetup.Provisional -> prepareProvisionalPlace(context)
         }
         ensureActive()
-        if (PrefsManager.completeFirstRun(context, choice)) {
-            val source = when (choice) {
-                is FirstRunPlaceChoice.Gps -> "onboarding_gps"
-                is FirstRunPlaceChoice.Abroad -> "onboarding_gps_abroad"
-                else -> "onboarding_skipped"
-            }
-            AnalyticsTracker.markDelegationSource(context, source)
-        }
+        PrefsManager.completeFirstRun(context, choice)
         finish()
     }
 

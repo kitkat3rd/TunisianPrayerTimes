@@ -33,7 +33,7 @@ internal object HifzSessions {
 /** One review at a time, of one kind ([Review]), whatever its [HifzReviewOrigin]. */
 internal enum class HifzSessionMode { None, Review }
 /** Where the review's cards came from: the points due now («مراجعة اليوم»), or a list the reader chose in the notebook. */
-internal enum class HifzReviewOrigin { Daily, List }
+internal enum class HifzReviewOrigin { Daily, List, Mushaf }
 /** [Answered]: a card answered earlier in this review, come back to: shown read-only, nothing to grade again. */
 internal enum class HifzSessionPhase { Question, Assessment, Training, Answered, Finished }
 
@@ -247,6 +247,22 @@ internal class HifzSessionCoordinator(
         return true
     }
 
+    /** A question chosen at its cover in the Mushaf. Its answer ends this review. */
+    fun startMushafQuestion(id: Long): Boolean {
+        if (!initialized || savingAnswer) return false
+        val learning = HifzLearning.read(context, day())
+        val point = HifzRepository.points.value.firstOrNull { it.id == id }
+        if (point == null || !point.isDue(day(), now(), learning.seen, learning.exposed)) {
+            inform("هذا الموضع غير مستحقّ الآن.")
+            return false
+        }
+        keepDay()
+        captureListening()
+        begin(listOf(id), HifzReviewOrigin.Mushaf, learning)
+        refresh(); changed()
+        return true
+    }
+
     /**
      * A list review: [order], the notebook's points as listed, or with none all of them in the phone's order
      * ([notebookOrder]), whose unfinished review then goes on. [lead]: the first of [order] is a row the reader tapped,
@@ -352,6 +368,9 @@ internal class HifzSessionCoordinator(
     /** A closed surface keeps an unfinished attempt for the other surface. */
     fun close() {
         if (savingAnswer) return
+        val fromMushaf = origin == HifzReviewOrigin.Mushaf
+        if (fromMushaf) view().point?.takeIf { reviewState.revealed(it) && !reviewState.answered(it) }
+            ?.let { expose(it.span.toSet()) }
         keepDay()
         pause()
         bridge()?.restore(reviewReturn.value)
@@ -359,7 +378,9 @@ internal class HifzSessionCoordinator(
         reviewPlayed.value = false
         // Done: nothing left to go on with. A list review keeps a card skipped and never answered for «تابع المراجعة»;
         // a review of due points leaves it due, for the next one.
-        if (view().phase == HifzSessionPhase.Finished && !reviewState.stopping && !listCanContinue()) mode = HifzSessionMode.None
+        if (fromMushaf || (view().phase == HifzSessionPhase.Finished && !reviewState.stopping && !listCanContinue())) {
+            mode = HifzSessionMode.None
+        }
         carActive = false
         changed()
     }
@@ -595,7 +616,10 @@ internal class HifzSessionCoordinator(
                 committing = true
                 reviewState.inputBlocked = false
                 if (mode != HifzSessionMode.None && reviewState.point(queue())?.id == receipt.point.id) {
-                    reviewState.grade(queue(), reviewActions, receipt.grade, confirmed = true, outcome = receipt.outcome)
+                    reviewState.grade(
+                        queue(), reviewActions, receipt.grade, confirmed = true, outcome = receipt.outcome,
+                        finishAfterGrade = origin == HifzReviewOrigin.Mushaf,
+                    )
                     keepDay()
                 }
                 receipt.applied = true

@@ -158,22 +158,16 @@ class PrayerDayDialLayoutTest {
     }
 
     @Test
-    fun liveSunStaysOnItsClockAngleAndClearsPrayerAndAlarmMarkers() {
+    fun liveSunStaysCenteredOnTheRingThroughoutTheDay() {
         val data = requireNotNull(cardData(places[0], LocalDate.of(2027, 12, 21)))
-        val layout = layoutDayDial(data, 328f, sizes(1.8f))
-        val center = Offset(layout.centerX, layout.centerY)
-        val eventMinutes = data.timelinePrayers.map { it.minuteOfDay } + data.sunriseMinuteOfDay +
-            data.thirds.drop(1).map { it.startMinuteOfDay }
-        val eventDots = eventMinutes.map { layout.point(layout.angleOf(it)) }
-        val alarms = layout.alarms.map { Offset(it.iconCenterX, it.iconCenterY) }
-        for (minute in eventMinutes + data.timelineAlarms.map { it.minuteOfDay }) {
-            val onRing = layout.point(layout.angleOf(minute)) - center
-            val sun = requireNotNull(layout.liveSun(minute)) { "no sun at minute $minute" }
-            val radial = sun.center - center
-            val reach = DIAL_SUN_RADIUS * sun.scale
-            assertTrue((radial / radial.getDistance() - onRing / onRing.getDistance()).getDistance() < 0.001f)
-            assertTrue(eventDots.all { (sun.center - it).getDistance() >= reach + 5.2f })
-            assertTrue(alarms.all { (sun.center - it).getDistance() >= reach + DIAL_ALARM_RADIUS })
+        for ((width, fontScale) in listOf(360f to 1f, 280f to 2f)) {
+            val layout = layoutDayDial(data, width, sizes(fontScale))
+            for (minute in 0 until 24 * 60) {
+                val sun = layout.liveSun(minute)
+                val onRing = layout.point(layout.angleOf(minute))
+                assertTrue("sun is centered at minute $minute", (sun.center - onRing).getDistance() < 0.001f)
+                assertTrue("sun is visible at minute $minute", sun.scale > 0f)
+            }
         }
     }
 

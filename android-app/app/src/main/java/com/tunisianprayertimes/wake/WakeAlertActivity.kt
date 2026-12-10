@@ -192,7 +192,7 @@ class WakeAlertActivity : AppCompatActivity() {
                     payload = displayedPayload,
                     pendingCount = pendingCount,
                     motivation = rememberWakeMotivation(displayedPayload),
-                    onStop = { wakeupCheckCompleted ->
+                    onStop = {
                         android.util.Log.d(
                             "WakeFlow",
                             "Activity.onStopButton payloadEventId=${displayedPayload?.eventId} queueCurrent=${queue.current?.eventId}",
@@ -204,12 +204,7 @@ class WakeAlertActivity : AppCompatActivity() {
                             showQueueCurrentOrFinish()
                         } else if (displayedPayload != null) {
                             val p = displayedPayload
-                            WakeDismissalCoordinator.recordDismissal(
-                                context = this@WakeAlertActivity,
-                                payload = p,
-                                stopSource = "alert_activity",
-                                wakeupCheckCompleted = wakeupCheckCompleted,
-                            )
+                            WakeDismissalCoordinator.onDismissed(this@WakeAlertActivity, p)
                             val advanced = advanceToNextPayload()
                             WakeDismissalCoordinator.removeExpiredOneOffAlarmAfterDismissalAsync(
                                 context = this@WakeAlertActivity,

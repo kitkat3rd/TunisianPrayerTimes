@@ -13,6 +13,9 @@ import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.RingtonePreset
 import com.tunisianprayertimes.WakeMainAlarmMode
+import com.tunisianprayertimes.mosque.MosqueReportStore
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -180,7 +183,15 @@ class AlarmServiceSilenceGuardTest {
 
     @Test
     fun wakePlaybackRefreshDuringAutoSilenceClearsCurrentAlarmBeforePlayback() {
-        WakeAlarmQueueHolder.queue.handleIncoming(wakePayload("wake:main:refresh-current"))
+        val store = MosqueReportStore.get(context)
+        store.put("participation", MosqueReportStore.FIRST_PARTY_ON)
+        val due = System.currentTimeMillis()
+        for (slot in listOf("refresh-current", "refresh-pending")) {
+            val payload = wakePayload("wake:main:$slot").copy(triggerAtMillis = due)
+            AlarmOutcomes.armed(context, "wake", payload.eventId, due)
+            AlarmOutcomes.received(context, "wake", payload.eventId, due)
+            WakeAlarmQueueHolder.queue.handleIncoming(payload)
+        }
         markAutoSilenceActive()
 
         val controller = Robolectric.buildService(
@@ -194,6 +205,12 @@ class AlarmServiceSilenceGuardTest {
         assertEquals(Service.START_NOT_STICKY, result)
         assertNull(WakeAlarmQueueHolder.queue.current)
         assertEquals(0, WakeAlarmQueueHolder.queue.pendingCount)
+        store.sealAppCounts(System.currentTimeMillis())
+        val suppressed = store.keys("SELECT body FROM outbox WHERE kind=?", MosqueReportStore.APP_METRICS)
+            .map(::JSONObject)
+            .filter { it.getString("feature") == "wake" }
+            .sumOf { it.getJSONObject("counts").optInt("suppressed") }
+        assertEquals(2, suppressed)
         controller.destroy()
     }
 

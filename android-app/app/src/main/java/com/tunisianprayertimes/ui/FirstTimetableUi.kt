@@ -134,7 +134,7 @@ internal fun silenceWindowClocks(anchor: PrayerTimelineAnchor, start: Instant, e
 /** A scrollable Column also composes off-screen rows. Count only a visible time in the foreground. */
 @Composable
 internal fun firstTimetableRowModifier(activity: AppCompatActivity, displayedPlace: PrayerPlace, confirmed: Boolean): Modifier {
-    val session = (activity as? MainActivity)?.firstRunAnalytics ?: return Modifier
+    val session = (activity as? MainActivity)?.firstRunTimetable ?: return Modifier
     var visible by remember(displayedPlace) { mutableStateOf(false) }
     val minVisibleHeight = with(LocalDensity.current) { 24.dp.toPx() }
     if (visible && LocalWindowInfo.current.isWindowFocused) {

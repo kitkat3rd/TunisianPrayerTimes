@@ -3,7 +3,6 @@ package com.tunisianprayertimes.mosque
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.tunisianprayertimes.BuildConfig
 import com.tunisianprayertimes.FirstRunPlaceChoice
 import com.tunisianprayertimes.Locality
 import com.tunisianprayertimes.Prayer
@@ -78,17 +77,20 @@ class MosqueMetricsTest {
             sharing.awaitWrites()
         }
         try {
-            scope(earlier); sharing.fix(c,fix,at,true,areas); close()
+            scope(earlier); sharing.fix(c,fix,at,true,areas)
+            sharing.event(c,at+20,"activation_failed"); close()
             assertTrue(store.keys("SELECT id FROM outbox WHERE kind='walk'").isEmpty())
             scope(next); sharing.fix(c,fix,at,true,areas)
             sharing.route(c,at+10,2.01,48.01,8.0)
-            sharing.event(c,at+20,"activation")
+            sharing.event(c,at+20,"activation_failed")
             close()
             val body = store.keys("SELECT body FROM outbox WHERE kind='walk'").single()
             val detail = JSONObject(body).getJSONObject("fields")
             assertEquals(2,detail.getJSONArray("points").length())
             assertEquals(1,detail.getJSONArray("boundaries").length())
-            assertEquals("activation",detail.getJSONArray("events").getJSONArray(0).getString(1))
+            assertEquals("incident",detail.getString("selection"))
+            assertEquals("activation_failed",detail.getJSONArray("events").getJSONArray(0).getString(1))
+            assertFalse(detail.has("catalogue_id"))
             assertFalse(body.contains("private near"))
             assertTrue(store.keys("SELECT window FROM walk_samples").isEmpty())
         } finally { sharing.setEnabled(c,false) }
@@ -97,37 +99,33 @@ class MosqueMetricsTest {
     }
 
     @Test
-    fun developerFieldTestCanReportInFranceWhileHonouringAnExplicitOptOut() {
-        val phone = c.getSystemService(android.telephony.TelephonyManager::class.java)
-        org.robolectric.Shadows.shadowOf(phone).setSimCountryIso("fr")
+    fun legacyChoicesAndDebugFieldMarkerDoNotAuthorizeFirstPartyReporting() {
         val marker = java.io.File(c.noBackupFilesDir, "mosque-report-field-test")
-        store.put("participation", "on")
-        assertFalse(MosqueReportStore.enabled(c))
         assertTrue(marker.createNewFile())
         try {
-            assertEquals(BuildConfig.DEBUG, MosqueReportStore.enabled(c))
-            store.put("participation", "off")
-            assertFalse(MosqueReportStore.enabled(c))
+            for (choice in listOf("on", "explicit_on", "off")) {
+                store.put("participation", choice)
+                assertFalse(MosqueReportStore.enabled(c))
+            }
         } finally {
             assertTrue(marker.delete())
         }
     }
 
     @Test
-    fun defaultsAndExplicitChoice() {
+    fun automaticReportsStartOffAndNeedAnExplicitFirstPartyChoice() {
         assertTrue(PrefsManager.isFirstRunSilencePending(c))
-        assertTrue(MosqueReportStore.enabled(c))
-        store.put("participation", "off")
+        assertFalse(MosqueReportStore.enabled(c))
         MosqueMetrics.scheduled(c, listOf(window()), start.minusSeconds(700).toEpochMilli())
         assertTrue(reports().isEmpty())
         assertTrue(store.keys("SELECT key FROM windows").isEmpty())
-        store.put("participation", "on")
+        store.put("participation", "first_party_on")
         assertTrue(MosqueReportStore.enabled(c))
     }
 
     @Test
     fun faultPrecedesOneFinalSummaryAndPreservesOriginalDeviceAndPrayer() {
-        store.put("participation", "on")
+        store.put("participation", "first_party_on")
         val w = window()
         MosqueMetrics.scheduled(c, listOf(w), start.minusSeconds(700).toEpochMilli())
         MosqueMetrics.scope(
@@ -157,7 +155,7 @@ class MosqueMetricsTest {
 
     @Test
     fun overlappingWindowsAttributeOneAndroidWriteToSharedCoverage() {
-        store.put("participation","on")
+        store.put("participation", "first_party_on")
         val both = listOf(window(), window(Prayer.ASR))
         MosqueMetrics.scheduled(c, both, start.minusSeconds(700).toEpochMilli())
         MosqueMetrics.scope(c, MosquePeriods(null, null, both), start.toEpochMilli(), true, emptyList())
@@ -172,7 +170,7 @@ class MosqueMetricsTest {
 
     @Test
     fun graceDoesNotAlertEarlyAndOverdueCleanupDoesNotDuplicateTheSummary() {
-        store.put("participation","on")
+        store.put("participation", "first_party_on")
         val w = window()
         MosqueMetrics.scheduled(c,listOf(w),start.minusSeconds(700).toEpochMilli())
         MosqueMetrics.scope(c,MosquePeriods(null,null,listOf(w)),start.toEpochMilli(),true,emptyList())
@@ -194,7 +192,7 @@ class MosqueMetricsTest {
 
     @Test
     fun missingAndSkippedWindowsAreDifferent() {
-        store.put("participation", "on")
+        store.put("participation", "first_party_on")
         MosqueMetrics.scheduled(
             c,
             listOf(window(), window(Prayer.ASR)),

@@ -13,7 +13,9 @@ import com.tunisianprayertimes.PrayerWakeConfig
 import com.tunisianprayertimes.PrayerWakeSubAlarm
 import com.tunisianprayertimes.WakeMainAlarmConfig
 import com.tunisianprayertimes.WakeMainAlarmMode
+import com.tunisianprayertimes.mosque.MosqueReportStore
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -173,6 +175,63 @@ class WakeAlarmDisableTest {
 
         schedule(parent)
         assertEquals(expectedIds, scheduledWakeIntents().keys)
+    }
+
+    @Test
+    fun repeatedRepairsOnlyCountActualRemovalOfFutureRings() {
+        val store = MosqueReportStore.get(context)
+        store.put("participation", MosqueReportStore.FIRST_PARTY_ON)
+        val parent = alarm("recurring-slot")
+        schedule(parent)
+        schedule(parent)
+        schedule(parent.copy(enabled = false))
+        schedule(parent.copy(enabled = false))
+
+        assertEquals(3, count(store, "cancelled"))
+        assertEquals(0, count(store, "due"))
+    }
+
+    @Test
+    fun deniedExactAlarmsRecordConcreteRingsOnceAndCanBeArmedOnRetry() {
+        val store = MosqueReportStore.get(context)
+        store.put("participation", MosqueReportStore.FIRST_PARTY_ON)
+        val parent = alarm("permission-blocked")
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        schedule(parent)
+        schedule(parent)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        schedule(parent)
+        assertEquals(3, scheduledWakeIntents().size)
+        assertEquals(3, count(store, "schedule_failed"))
+        assertEquals(0, count(store, "due"))
+    }
+
+    @Test
+    fun receivedRingSuppressedDuringParentDisableRaceRecordsNoPlayback() = runBlocking {
+        val store = MosqueReportStore.get(context)
+        store.put("participation", MosqueReportStore.FIRST_PARTY_ON)
+        val parent = alarm("disabled-race")
+        repository.saveWakeConfig(parent)
+        schedule(parent)
+        val intent = scheduledWakeIntents().getValue(wakeMainEventId(parent.id))
+        // The broadcast is committed by Android while the new config has already been saved.
+        repository.saveWakeConfig(parent.copy(enabled = false))
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), intent)
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), intent)
+
+        assertNull(startedService())
+        assertEquals(1, count(store, "due"))
+        assertEquals(1, count(store, "receiver_on_time"))
+        assertEquals(1, count(store, "suppressed"))
+        assertEquals(0, count(store, "playback_started"))
+    }
+
+    private fun count(store: MosqueReportStore, counter: String): Int {
+        store.sealAppCounts(System.currentTimeMillis())
+        return store.keys("SELECT body FROM outbox WHERE kind=?", MosqueReportStore.APP_METRICS)
+            .map(::JSONObject)
+            .filter { it.getString("feature") == "wake" }
+            .sumOf { it.getJSONObject("counts").optInt(counter) }
     }
 
     @Test

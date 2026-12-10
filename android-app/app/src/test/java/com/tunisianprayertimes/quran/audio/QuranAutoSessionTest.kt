@@ -329,6 +329,25 @@ class QuranAutoSessionTest {
         } finally { lifecycle.destroy() }
     }
 
+    @Test fun aVoiceRequestDoneBeforeItsJobIsReturnedIsNotLeftUnderWay() {
+        context.getSharedPreferences(QuranPlaybackService.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(QuranPlaybackService.EXTRA_SURAH, 67).putString(QuranPlaybackService.EXTRA_RECITER, "hosary-qaloun")
+            .putLong(QuranPlaybackService.EXTRA_POSITION, 90_000L).commit()
+        val lifecycle = Robolectric.buildService(QuranPlaybackService::class.java).create()
+        try {
+            val service = lifecycle.get()
+            await { playbackState(mediaSession(service))?.state == PlaybackState.STATE_PAUSED }
+            (service.onBind(Intent()) as QuranPlaybackService.PlaybackBinder).attachCar()
+            // The request read on the IO thread before the main thread waits for it, as a quick read may be: the
+            // request ends before its job is returned.
+            QuranPlaybackService.ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+            voiceRequest(service, "ارجع دقيقة")
+            assertEquals(30_000L, QuranAudioController.state.value.positionMs)
+            // Held as under way, it would keep a reciter press made before the car library is read waiting.
+            assertNull(QuranPlaybackService::class.java.getDeclaredField("autoSearchJob").apply { isAccessible = true }.get(service))
+        } finally { QuranPlaybackService.ioDispatcher = kotlinx.coroutines.Dispatchers.IO; lifecycle.destroy() }
+    }
+
     @Test fun aStepBackOnAPlaceKeptWhoseRecordingIsNotOnThePhoneLeavesTheCarsResumePlace() {
         // Al-Mulk heard in Hosary's voice; then, with nothing playing, Ayoub's chosen on the phone and not downloaded.
         QuranAutoStore.remember(context, QuranPlaybackState(reciterId = "hosary-qaloun", surah = 67, positionMs = 20_000L))

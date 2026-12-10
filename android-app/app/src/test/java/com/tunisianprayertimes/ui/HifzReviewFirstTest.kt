@@ -42,52 +42,35 @@ class HifzReviewFirstTest {
     }
 
     @Test
-    fun openingADueVerseByNumberUsesTheSameReviewFirstGateAsShowingThePage() {
+    fun aPeekKeepsTheCoverAfterSeeingTheVerseMakesItIneligible() {
         val due = point()
-        val pageGate = hifzReadingGate(listOf(due), setOf(due.id), setOf(verse, other), emptySet())
-        val verseGate = hifzReadingGate(listOf(due), setOf(due.id), setOf(verse, other), emptySet(),
-            versesHidden = true, revealVerse = verse)
-        assertEquals(listOf(due), verseGate)
-        assertEquals(pageGate, verseGate)
+        val covers = QuranMushafReadingCovers().keepAfterExposure(listOf(due), setOf(verse))
+        assertEquals(setOf(verse), covers.covered(emptyList(), setOf(verse, other)))
+        assertTrue(quranMushafReviewOffers(emptyList(), covers.covered(emptyList(), setOf(verse))).isEmpty())
     }
 
     @Test
-    fun coveredVersesDoNotPromptUntilAnAnswerIsRequested() {
-        val due = point()
-        assertTrue(hifzReadingGate(listOf(due), setOf(due.id), setOf(verse, other), emptySet(),
-            versesHidden = true).isEmpty())
-        assertTrue(hifzReadingGate(listOf(due), setOf(due.id), setOf(verse, other), emptySet(),
-            versesHidden = true, revealVerse = other).isEmpty())
-        assertTrue(hifzReadingGate(listOf(due), setOf(due.id), setOf(other), emptySet(),
-            versesHidden = true, revealVerse = verse).isEmpty())
+    fun openingAReadingCoverRevealsOnlyTheTappedVerseOfAPassage() {
+        val next = verse.copy(ayah = verse.ayah + 1)
+        val due = point().copy(last = next.ayah)
+        val covers = QuranMushafReadingCovers().keepAfterExposure(listOf(due), setOf(verse)).copy(opened = setOf(verse))
+        assertEquals(setOf(next), covers.covered(emptyList(), setOf(verse, next, other)))
     }
 
     @Test
-    fun openingOneVerseDoesNotAskAboutOtherAnswersThatRemainCovered() {
+    fun aCoveredVerseOffersItsOwnQuestionAheadOfARelatedOne() {
         val due = point()
-        val another = point(2L).copy(verse = other)
-        assertEquals(listOf(due), hifzReadingGate(listOf(due, another), setOf(due.id, another.id),
-            setOf(verse, other), emptySet(), versesHidden = true, revealVerse = verse))
+        val similar = point(2L).copy(verse = other, mistakes = listOf(HifzMistake(HifzKind.Similar, verse)))
+        assertEquals(listOf(QuranMushafReviewOffer(due.id, verse)), quranMushafReviewOffers(listOf(similar, due), setOf(verse)))
     }
 
     @Test
-    fun revealingALookAlikeOrLinkedVerseAlsoRequiresReviewFirst() {
+    fun aLookAlikeOrLinkedVerseCanOfferTheQuestionFromItsOwnPage() {
         val similar = point().copy(mistakes = listOf(HifzMistake(HifzKind.Similar, other)))
-        assertEquals(listOf(similar), hifzReadingGate(listOf(similar), setOf(similar.id), setOf(other), emptySet(),
-            versesHidden = true, revealVerse = other))
+        assertEquals(listOf(QuranMushafReviewOffer(similar.id, other)), quranMushafReviewOffers(listOf(similar), setOf(other)))
         val skipped = point().copy(mistakes = listOf(HifzMistake(HifzKind.Skip)))
         val previous = QuranVerseReference(verse.surah, verse.ayah - 1)
-        assertEquals(listOf(skipped), hifzReadingGate(listOf(skipped), setOf(skipped.id), setOf(previous), emptySet(),
-            versesHidden = true, revealVerse = previous))
-    }
-
-    @Test
-    fun explicitReadingAndAlreadyExposedAnswersDoNotRestartTheTestOnAnotherReveal() {
-        val due = point()
-        assertTrue(hifzReadingGate(listOf(due), setOf(due.id), setOf(verse), setOf(due.id),
-            versesHidden = true, revealVerse = verse).isEmpty())
-        assertTrue(hifzReadingGate(listOf(due), emptySet(), setOf(verse), emptySet(),
-            versesHidden = true, revealVerse = verse).isEmpty())
+        assertEquals(listOf(QuranMushafReviewOffer(skipped.id, previous)), quranMushafReviewOffers(listOf(skipped), setOf(previous)))
     }
 
     @Test

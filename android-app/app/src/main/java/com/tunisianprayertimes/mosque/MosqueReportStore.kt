@@ -3,9 +3,11 @@ package com.tunisianprayertimes.mosque
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.BuildConfig
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import org.json.JSONObject
 
@@ -27,6 +29,33 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS walk_samples (window TEXT, at INTEGER, kind TEXT, lon REAL, lat REAL, accuracy REAL)")
         db.execSQL("CREATE INDEX IF NOT EXISTS walk_sample_window ON walk_samples(window,at)")
         db.execSQL("CREATE TABLE IF NOT EXISTS walk_shapes (window TEXT, shape TEXT, PRIMARY KEY(window,shape))")
+        db.atomic {
+            WalkEvidenceSelection.createTable(db)
+            db.execSQL("""CREATE TABLE IF NOT EXISTS boundary_counts (
+                dimensions TEXT PRIMARY KEY, observations INTEGER NOT NULL, created INTEGER NOT NULL)""")
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS app_counts (
+                    feature TEXT NOT NULL, day TEXT NOT NULL, build INTEGER NOT NULL, channel TEXT NOT NULL,
+                    counts TEXT NOT NULL, PRIMARY KEY(feature,day,build,channel))"""
+            )
+            AlarmOutcomes.createTables(db)
+            if (db.version < 2) {
+                db.execSQL("ALTER TABLE outbox ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0")
+                // Legacy participation covered a different recipient for app usage statistics.
+                clearMetrics()
+                db.version = 2
+            }
+            if (db.version < 3) {
+                db.execSQL("ALTER TABLE app_counts ADD COLUMN created INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE app_counts SET created=CAST(strftime('%s', day) AS INTEGER)*1000")
+                db.version = 3
+            }
+            if (db.version < 4) {
+                // Preserve capacity for general app counters when many public boundary groups are queued.
+                db.execSQL("ALTER TABLE outbox ADD COLUMN metric_schema INTEGER NOT NULL DEFAULT 0")
+                db.version = 4
+            }
+        }
     }
 
     fun value(key: String): String? =
@@ -55,33 +84,187 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
             buildList { while (it.moveToNext()) add(it.getString(0)) }
         }
 
-    val newlyQueued = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, String>>()
+    data class Queued(val id: String, val kind: String, val urgent: Boolean)
+
+    val newlyQueued = java.util.concurrent.ConcurrentLinkedQueue<Queued>()
+    var batchWorkEnqueued = false // accessed under the MosqueReportDelivery scheduling lock
+
+    /** Caller holds the transaction that advances the measured operation or first-run stage. */
+    fun addAppCounts(
+        feature: String,
+        day: String,
+        build: Int,
+        counts: Map<String, Int>,
+        channel: String = BuildConfig.MOSQUE_REPORT_CHANNEL,
+        observedAt: Long = System.currentTimeMillis(),
+    ) {
+        if (!automaticAllowed(2) || counts.isEmpty()) return
+        val args = arrayOf(feature, day, build.toString(), channel)
+        val previous = db.rawQuery(
+            "SELECT counts,created FROM app_counts WHERE feature=? AND day=? AND build=? AND channel=?",
+            args,
+        ).use { rows -> if (rows.moveToFirst()) rows.getString(0) to rows.getLong(1) else null }
+        val current = previous?.takeIf { it.second >= observedAt - OUTBOX_RETENTION_MS }
+        val merged = current?.first?.let(::JSONObject) ?: JSONObject()
+        for ((key, amount) in counts) {
+            require(amount > 0)
+            merged.increment(key, amount)
+        }
+        db.execSQL(
+            "INSERT OR REPLACE INTO app_counts(feature,day,build,channel,counts,created) VALUES(?,?,?,?,?,?)",
+            arrayOf<Any>(feature, day, build, channel, merged.toString(), current?.second ?: observedAt),
+        )
+        if (feature != "delivery" && previous != null && current == null) recordLoss("expired", 1, observedAt)
+    }
+
+    /** Caller holds the transaction. Only geometry verified against the shipped catalogue reaches here. */
+    fun addBoundaryObservation(
+        catalogueId: String,
+        boundaryRevision: String,
+        transition: String,
+        sector: String,
+        position: String,
+        accuracy: String,
+        observedAt: Long,
+    ) {
+        if (!automaticAllowed(3)) return
+        val dimensions = JSONObject()
+            .put("schema", 3)
+            .put("day", Instant.ofEpochMilli(observedAt).atZone(ZoneOffset.UTC).toLocalDate().toString())
+            .put("channel", BuildConfig.MOSQUE_REPORT_CHANNEL)
+            .put("build", BuildConfig.VERSION_CODE)
+            .put("detector", DETECTOR_VERSION)
+            .put("catalogue_id", catalogueId)
+            .put("boundary_revision", boundaryRevision)
+            .put("transition", transition)
+            .put("sector", sector)
+            .put("position", position)
+            .put("accuracy", accuracy)
+            .toString()
+        db.execSQL(
+            "INSERT OR IGNORE INTO boundary_counts(dimensions,observations,created) VALUES (?,0,?)",
+            arrayOf<Any>(dimensions, observedAt),
+        )
+        db.execSQL(
+            "UPDATE boundary_counts SET observations=MIN(1000000,observations+1),created=MIN(created,?) WHERE dimensions=?",
+            arrayOf<Any>(observedAt, dimensions),
+        )
+        // Keep the most recent contexts when an offline phone observes many distinct boundaries.
+        val evicted = db.delete("boundary_counts", """rowid IN (
+            SELECT rowid FROM boundary_counts ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET 128)""", null)
+        if (evicted > 0) recordLoss("evicted", evicted, observedAt)
+    }
+
+    fun automaticAllowed(schema: Int): Boolean = when (value("participation")) {
+        FIRST_PARTY_ON -> schema == 1 || schema == 2
+        FIRST_PARTY_BOUNDARY_ON -> schema in 1..3
+        else -> false
+    }
+
+    fun expireAppCounts(now: Long) {
+        val cutoff = now - OUTBOX_RETENTION_MS
+        val expired = db.rawQuery(
+            "SELECT COUNT(*) FROM app_counts WHERE created<? AND feature!='delivery'",
+            arrayOf(cutoff.toString()),
+        ).use { it.moveToFirst(); it.getInt(0) }
+        db.execSQL("DELETE FROM app_counts WHERE created<?", arrayOf(cutoff))
+        val expiredBoundaries = if (automaticAllowed(3)) {
+            db.delete("boundary_counts", "created<?", arrayOf(cutoff.toString()))
+        } else {
+            db.delete("boundary_counts", null, null)
+            0
+        }
+        if (expired + expiredBoundaries > 0) recordLoss("expired", expired + expiredBoundaries, now)
+    }
+
+    /** Transfer each day's accumulated deltas into immutable, independently retryable reports. */
+    fun sealAppCounts(now: Long) = db.atomic {
+        if (!automaticAllowed(2)) {
+            db.execSQL("DELETE FROM app_counts")
+            db.execSQL("DELETE FROM boundary_counts")
+            return@atomic
+        }
+        expireAppCounts(now)
+        val batches = db.rawQuery("SELECT feature,day,build,channel,counts,created FROM app_counts", null).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    add(
+                        JSONObject().put("schema", 2)
+                            .put("feature", rows.getString(0))
+                            .put("day", rows.getString(1))
+                            .put("build", rows.getInt(2))
+                            .put("channel", rows.getString(3))
+                            .put("counts", JSONObject(rows.getString(4))) to rows.getLong(5)
+                    )
+                }
+            }
+        }
+        db.execSQL("DELETE FROM app_counts")
+        batches.forEach { (body, created) -> queue(APP_METRICS, body, created) }
+        db.rawQuery("SELECT dimensions,observations,created FROM boundary_counts", null).use { rows ->
+            while (rows.moveToNext()) {
+                val body = JSONObject(rows.getString(0))
+                    .put("counts", JSONObject().put("observations", rows.getInt(1)))
+                queue(APP_METRICS, body, rows.getLong(2))
+            }
+        }
+        db.execSQL("DELETE FROM boundary_counts")
+    }
 
     fun queue(kind: String, body: JSONObject, now: Long): String {
         val id = body.optString("id").ifBlank { UUID.randomUUID().toString() }
         body.put("id", id)
+        val urgent = kind == "metrics" && body.optString("kind") == "fault"
         db.execSQL(
-            "INSERT OR IGNORE INTO outbox VALUES (?,?,?,?)",
-            arrayOf(id, kind, now, body.toString()),
+            "INSERT OR IGNORE INTO outbox(id,kind,created,body,urgent,metric_schema) VALUES (?,?,?,?,?,?)",
+            arrayOf<Any>(id, kind, now, body.toString(), if (urgent) 1 else 0, body.optInt("schema")),
         )
-        if (kind == "metrics")
-            db.execSQL(
-                """DELETE FROM outbox WHERE id IN
-            (SELECT id FROM outbox WHERE kind='metrics' ORDER BY created DESC LIMIT -1 OFFSET 256)"""
+        if (isAutomatic(kind)) {
+            // Independent limits keep routine app batches from displacing mosque faults.
+            val limit = if (kind == "metrics") 256 else 128
+            val overflow = keys(
+                "SELECT id FROM outbox WHERE kind=? ORDER BY urgent DESC,(metric_schema=3) ASC,created DESC,rowid DESC LIMIT -1 OFFSET ?",
+                kind,
+                limit.toString(),
             )
-        newlyQueued.add(id to kind)
+            overflow.forEach { removeMetric(it, "evicted") }
+        }
+        newlyQueued.add(Queued(id, kind, urgent))
         return id
+    }
+
+    /** Called under a transaction. Loss of a delivery diagnostic never generates another one. */
+    fun removeMetric(id: String, reason: String) {
+        val raw = keys("SELECT body FROM outbox WHERE id=? AND kind IN ('metrics','app_metrics')", id)
+            .singleOrNull() ?: return
+        db.execSQL("DELETE FROM outbox WHERE id=?", arrayOf(id))
+        if (JSONObject(raw).optString("feature") != "delivery") recordLoss(reason, 1, System.currentTimeMillis())
+    }
+
+    private fun recordLoss(reason: String, count: Int, now: Long) {
+        val day = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate().toString()
+        addAppCounts("delivery", day, BuildConfig.VERSION_CODE, mapOf(reason to count), observedAt = now)
     }
 
     fun clearMetrics() {
         db.execSQL("DELETE FROM windows")
-        db.execSQL("DELETE FROM outbox WHERE kind='metrics'")
+        db.execSQL("DELETE FROM outbox WHERE kind IN ('metrics','app_metrics')")
+        db.execSQL("DELETE FROM app_counts")
+        db.execSQL("DELETE FROM boundary_counts")
+        db.execSQL("DELETE FROM alarm_occurrences")
         db.execSQL(
             "DELETE FROM local WHERE key NOT IN ('participation','volunteer_trial','lastQuestion')"
         )
     }
 
     companion object {
+        const val APP_METRICS = "app_metrics"
+        const val FIRST_PARTY_ON = "first_party_on"
+        const val FIRST_PARTY_BOUNDARY_ON = "first_party_boundary_on"
+        const val DETECTOR_VERSION = 5
+        const val OUTBOX_RETENTION_MS = 14 * 24 * 60 * 60_000L
+        fun isAutomatic(kind: String): Boolean = kind == "metrics" || kind == APP_METRICS
+
         @Volatile private var singleton: MosqueReportStore? = null
 
         fun get(c: Context): MosqueReportStore {
@@ -101,21 +284,17 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
         }
 
         fun enabled(c: Context): Boolean =
-            runCatching {
-                when (get(c).value("participation")) {
-                    "off" -> false
-                    "explicit_on" -> true
-                    // Older versions saved "on" when a user continued with the default selection.
-                    else -> AnalyticsTracker.defaultCollectionAllowed(c)
-                }
-            }.getOrDefault(false)
+            runCatching { get(c).automaticAllowed(2) }.getOrDefault(false)
+
+        fun publicBoundaryEnabled(c: Context): Boolean =
+            runCatching { get(c).automaticAllowed(3) }.getOrDefault(false)
 
         fun metadata() =
             JSONObject().apply {
                 put("schema", 1)
                 put("channel", BuildConfig.MOSQUE_REPORT_CHANNEL)
                 put("build", BuildConfig.VERSION_CODE)
-                put("detector", 5)
+                put("detector", DETECTOR_VERSION)
                 put("catalogue", BuildConfig.MOSQUE_CATALOG_VERSION)
                 put("android_api_level", Build.VERSION.SDK_INT)
                 put(

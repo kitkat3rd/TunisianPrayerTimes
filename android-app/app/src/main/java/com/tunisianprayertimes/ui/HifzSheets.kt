@@ -1173,7 +1173,6 @@ internal fun hifzGateSentence(catalog: QuranCatalog, due: HifzPoint, opened: Hif
 @Composable
 internal fun HifzFixSheet(
     catalog: QuranCatalog,
-    lookAlikes: HifzLookAlikes?,
     point: HifzPoint,
     today: Long,
     onChange: (HifzPoint) -> Unit,
@@ -1223,7 +1222,7 @@ internal fun HifzFixSheet(
                 },
             ) {
                 HifzFixContent(
-                    catalog, lookAlikes, shown, today, onChange, onDrill, onListen, onOpen, onDelete, onDismiss, audio, audioControls,
+                    catalog, shown, today, onChange, onDrill, onListen, onOpen, onDelete, onDismiss, audio, audioControls,
                     onSlipAgain, onUndoSlipAgain, onOtherSlip, onEdit, remind, planChangeable, place, step, shownGate,
                     drillCompleted && !leaving,
                 )
@@ -1242,7 +1241,6 @@ internal fun HifzFixSheet(
 @Composable
 private fun HifzFixContent(
     catalog: QuranCatalog,
-    lookAlikes: HifzLookAlikes?,
     point: HifzPoint,
     today: Long,
     onChange: (HifzPoint) -> Unit,
@@ -1273,7 +1271,7 @@ private fun HifzFixContent(
     gate: HifzFixGate? = null,
     drillCompleted: Boolean = false,
 ) {
-    val fixes = remember(point, lookAlikes) { hifzFixes(catalog, point, lookAlikes) }
+    val fixes = remember(catalog, point) { hifzFixes(catalog, point) }
     val appContext = LocalContext.current.applicationContext
     var plan by remember(point.id) { mutableStateOf<String?>(null) }
     // Behind its question the answer is not in view: said as its reminder will still ask it.
@@ -1392,11 +1390,7 @@ private fun HifzFixContent(
                 Text("هذه الآية غير موجودة في الفهرس.", color = TextMuted)
                 return@Column
             }
-            HifzFixBody(catalog, fixes, lookAlikes, onEdit = onEdit, learningNotes = false)
-            val reasons = fixes.flatMap { it.reasons }.distinct()
-            if (reasons.isNotEmpty()) HifzSection("لماذا يلتبس؟") {
-                reasons.forEach { Text(withQuranQuotes(it), fontSize = 14.sp, color = TextDark) }
-            }
+            HifzFixBody(catalog, fixes, onEdit = onEdit)
             HifzSection("ما يذكّرك بها") {
                 if (!editKey) {
                     if (key.isNotBlank()) Text(withQuranQuotes(key), fontSize = 15.sp, color = AppStrongAccent, modifier = Modifier.testTag("hifz_saved_key"))
@@ -1658,13 +1652,9 @@ internal fun hifzPracticeHint(point: HifzPoint, mistake: HifzMistake): String {
 internal fun HifzFixBody(
     catalog: QuranCatalog,
     fixes: List<HifzFix>,
-    lookAlikes: HifzLookAlikes?,
     ownOnPage: Boolean = true,
     /** Corrects the point's mistake at an index: also where its look-alike or its word was left unsaid. */
     onEdit: ((Int) -> Unit)? = null,
-    learningNotes: Boolean = true,
-    /** The reader's note with the learning notes; false where it is said already, under the review's answer. */
-    note: Boolean = learningNotes,
     /** The look-alike's page behind one line, opened on demand: where they part is already shown above it. */
     otherFolded: Boolean = false,
     /** A word slip's words in large type; false where the review says them already, above its answers. A look-alike keeps its comparison. */
@@ -1748,15 +1738,6 @@ internal fun HifzFixBody(
         }
     }
     if (practice) fixes.map { hifzPracticeHint(point, it.mistake) }.distinct().forEach { Text(it, fontSize = 14.sp, color = AppStrongAccent) }
-    if (learningNotes) {
-        val reasons = fixes.flatMap { it.reasons }.distinct()
-        if (reasons.isNotEmpty()) HifzSection("لماذا يلتبس؟") {
-            reasons.forEach { Text(withQuranQuotes(it), fontSize = 14.sp, color = TextDark) }
-        }
-        if (note && point.key.isNotBlank()) HifzSection("ما يذكّرك بها") {
-            Text(withQuranQuotes(point.key), fontSize = 15.sp, color = AppStrongAccent)
-        }
-    }
 }
 
 /** A textual focus remains visible beside the scans, which can only mark a whole verse. */
@@ -2215,7 +2196,7 @@ internal fun HifzHowItWorksDialog(onDismiss: () -> Unit) {
         )
         part(
             "مواعيد المراجعة",
-            "بعد الخطأ ننتظر ${HifzFreshGapMs / 60_000L}${NB}دقيقة قبل سؤال الآية، وبعد رؤيتها أو سماعها في مرحلة المراجعة المتباعدة ننتظر إلى اليوم التالي. إظهارها بعد إجابة دون مساعدة لا يؤخّرها. ابدأ بالمراجعة قبل فتح الآيات.",
+            "بعد الخطأ ننتظر ${HifzFreshGapMs / 60_000L}${NB}دقيقة قبل سؤال الآية، وبعد رؤيتها أو سماعها في مرحلة المراجعة المتباعدة ننتظر إلى اليوم التالي. إظهارها بعد إجابة دون مساعدة لا يؤخّرها.",
             "نقترح التثبيت في 3 أيام مختلفة، وقد يزيد إلى 4 أو 5 إذا تكرّر الخطأ في أيام قريبة. نحتسب إجابة صحيحة واحدة في اليوم، وتبقى بقية المحاولات في «أجوبتك».",
             "بعد التثبيت تتباعد المراجعات: ${hifzReviewGapsPhrase()}. يبدأ كل فاصل من آخر إجابة صحيحة. تظهر «ثبتت» بعد المراجعات التسع، وآخرها بعد فاصل 28 يومًا، ثم تعود الآية كل 60 يومًا.",
         )

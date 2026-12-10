@@ -45,6 +45,7 @@ import com.tunisianprayertimes.setNotificationAppearance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -204,14 +205,7 @@ class QuranPlaybackService : Service() {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() {
                     cancelAutoSearch()
-                    if (reviewControls) autoReview.onPlay()
-                    else if (autoReview.listeningOnly) { ensureForeground(); resumePlayback() }
-                    else if (carClients > 0) resumeAuto()
-                    else if (QuranAudioController.state.value.surah != null || preferences.getInt(EXTRA_SURAH, 0) in 1..114) {
-                        usePhoneMode()
-                        ensureForeground()
-                        resumePlayback()
-                    } else playAutoSearch("", null)
+                    if (!resumeAsPlay()) playAutoSearch("", null)
                 }
                 override fun onPlayFromMediaId(mediaId: String, extras: Bundle?) {
                     cancelAutoSearch()
@@ -351,7 +345,9 @@ class QuranPlaybackService : Service() {
         val request = generation
         val listening = hasOngoingPlayback
         if (!listening) showAutoConnecting()
-        autoSearchJob = scope.launch {
+        // Held before it starts: started on the main thread, it may end before launch returns, when its read on the IO
+        // thread is quicker; it must not stay held then as a request under way.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val (library, choice) = withContext(ioDispatcher) {
                     QuranAutoLibrary.load(applicationContext).let { it to choose(it) }
@@ -382,6 +378,7 @@ class QuranPlaybackService : Service() {
                 autoFailure(getString(R.string.quran_auto_search_failed))
             }
         }
+        autoSearchJob = job; job.start()
     }
 
     private fun showAutoConnecting() {
@@ -441,6 +438,33 @@ class QuranPlaybackService : Service() {
         }
     }
 
+    /** «سورة البقرة من الآية 20», «آية الكرسي»: the surah from that verse, as the surah alone is played. */
+    private fun playAutoVerse(selection: QuranAutoBrowse.Selection, ayah: Int) = prepareAuto(R.string.quran_auto_search_no_match) { library ->
+        library.verseStart(selection, ayah)?.let { library.queue(selection, QuranAutoSource.Catalogue) to it }
+    }
+
+    /**
+     * «روح للآية 15»: that verse of the surah heard, or else of the last one heard, in the list it is heard in; in
+     * [reciterId]'s voice when one is named, kept for the surahs that follow as «بصوت …» is.
+     */
+    private fun playAutoVerseHeard(ayah: Int, reciterId: String?) {
+        val heard = heardPlace(autoLibrary)
+        val active = autoQueue
+        prepareAuto(R.string.quran_auto_search_no_match, onReady = { library, _ -> reciterId?.let { keepAutoReciter(library, it) } }) { library ->
+            val place = heard ?: library.resume ?: return@prepareAuto null
+            library.verseDestination(place.selection, ayah, reciterId, active ?: library.savedQueue)
+        }
+    }
+
+    /** «كمّل سورة البقرة»: that surah from where the listener left it (see [QuranAutoLibrary.continueDestination]). */
+    private fun continueAutoSurah(surah: Int, reciterId: String?) {
+        val heard = heardPlace(autoLibrary)
+        val active = autoQueue
+        prepareAuto(onReady = { library, _ -> reciterId?.let { keepAutoReciter(library, it) } }) { library ->
+            library.continueDestination(surah, reciterId, heard, active ?: library.savedQueue)
+        }
+    }
+
     /**
      * The car listening and where it is heard. While its recording loads, where it is going to start: the place asked
      * for, or the start of the verse asked for in [library]'s timings.
@@ -460,6 +484,25 @@ class QuranPlaybackService : Service() {
         if (autoLibrary != null) autoLibrary = library.copy(preferredReciter = reciterId)
     }
 
+    /**
+     * What Play does: a review's own; points heard in turn go on where they are; a car listening goes on in the car, and a
+     * listening on the phone there. False, with nothing done, when nothing was heard yet.
+     */
+    private fun resumeAsPlay(): Boolean {
+        when {
+            reviewControls -> autoReview.onPlay()
+            autoReview.listeningOnly -> { ensureForeground(); resumePlayback() }
+            carClients > 0 -> resumeAuto()
+            QuranAudioController.state.value.surah != null || preferences.getInt(EXTRA_SURAH, 0) in 1..114 -> {
+                usePhoneMode()
+                ensureForeground()
+                resumePlayback()
+            }
+            else -> return false
+        }
+        return true
+    }
+
     private fun resumeAuto() {
         val heard = heardPlace(autoLibrary)
         // The recording still loading counts too: Play just after a reciter press goes on in the new voice.
@@ -474,8 +517,6 @@ class QuranPlaybackService : Service() {
             library.resumeDestination(place)
         }
     }
-
-    private fun playAutoQueue(queue: QuranAutoQueue) = prepareAuto { queue to 0L }
 
     private fun finishAutoSurah(durationMs: Long) {
         publish(QuranAudioController.state.value.copy(playing = false, positionMs = durationMs))
@@ -494,19 +535,25 @@ class QuranPlaybackService : Service() {
         leaveForeground()
     }
 
-    /** The surah after or before the one heard, in its list; false when there is none, and nothing changed. */
-    private fun adjacentAuto(next: Boolean): Boolean {
+    /**
+     * The surah after or before the one heard, in its list, from its start; with [atLastVerse], from its last verse, as
+     * «الآية السابقة» said at a surah's first verse goes. False when there is none, and nothing changed.
+     */
+    private fun adjacentAuto(next: Boolean, atLastVerse: Boolean = false): Boolean {
         val current = QuranAudioController.state.value
         val selection = current.surah?.let { QuranAutoBrowse.Selection(current.reciterId, it) } ?: return false
-        carList(selection)?.let { queue ->
-            playAutoQueue((if (next) queue.next() else queue.previous()) ?: return false)
+        fun start(library: QuranAutoLibrary, queue: QuranAutoQueue): Long = if (!atLastVerse) 0L
+            else library.track(queue.current)?.timings?.lastOrNull()?.let { library.verseStart(queue.current, it.ayah) } ?: 0L
+        carList(selection)?.let { list ->
+            val queue = (if (next) list.next() else list.previous()) ?: return false
+            prepareAuto { library -> queue to start(library, queue) }
             return true
         }
         if (next && selection.surah == 114 || !next && selection.surah == 1) return false
         prepareAuto { library ->
             val queue = library.queueWithReciter(selection, library.preferredReciter ?: selection.reciterId,
                 library.queue(selection, QuranAutoSource.Catalogue))
-            (if (next) queue.next() else queue.previous())?.let { it to 0L }
+            (if (next) queue.next() else queue.previous())?.let { it to start(library, it) }
         }
         return true
     }
@@ -653,7 +700,8 @@ class QuranPlaybackService : Service() {
     /** Reads the car library again off the main thread; a newer read replaces one still under way. */
     private fun refreshAutoLibrary() {
         autoLibraryJob?.cancel()
-        autoLibraryJob = scope.launch {
+        // Held before it starts, as a car request is (see prepareAuto).
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val library = try {
                 withContext(ioDispatcher) { QuranAutoLibrary.load(applicationContext) }
             } catch (cancelled: CancellationException) {
@@ -666,6 +714,7 @@ class QuranPlaybackService : Service() {
             if (library != null) useAutoLibrary(library)
             else { pendingReciterPresses = 0; updateSession() }
         }
+        autoLibraryJob = job; job.start()
     }
 
     private fun useAutoLibrary(library: QuranAutoLibrary) {
@@ -725,7 +774,15 @@ class QuranPlaybackService : Service() {
         val request = generation
         val title = extras?.getString(MediaStore.EXTRA_MEDIA_TITLE)
         val artist = extras?.getString(MediaStore.EXTRA_MEDIA_ARTIST)
-        autoSearchJob = scope.launch {
+        // What the assistant sent, word for word, to tune the requests understood: in a debuggable build only.
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            val sent = extras?.let { bundle ->
+                bundle.keySet().sorted().joinToString(prefix = "{", postfix = "}") { "$it=${bundle.getString(it)}" }
+            }
+            android.util.Log.d("QuranAuto", "Voice request \"$query\" $sent")
+        }
+        // Held before it starts (see prepareAuto).
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val command = withContext(ioDispatcher) {
                     val last = QuranAutoStore.lastPlace(applicationContext)?.selection
@@ -737,10 +794,17 @@ class QuranPlaybackService : Service() {
                 if (request != generation) { updateSession(); return@launch }
                 // The transport actions keep the existing playing or paused state.
                 val step = command == QuranAutoSearch.Command.Next || command == QuranAutoSearch.Command.Previous ||
-                    command == QuranAutoSearch.Command.NextReciter || command is QuranAutoSearch.Command.Rewind
+                    command == QuranAutoSearch.Command.NextVerse || command == QuranAutoSearch.Command.PreviousVerse ||
+                    command == QuranAutoSearch.Command.RepeatVerse || command == QuranAutoSearch.Command.NextReciter ||
+                    command == QuranAutoSearch.Command.Pause || command is QuranAutoSearch.Command.Rewind
+                // A review, or points heard in turn, keep their own place: a verse of the surah heard is not theirs.
+                val passages = reviewControls || playlist != null
                 when (command) {
                     null -> autoFailure(getString(R.string.quran_auto_search_no_match))
-                    QuranAutoSearch.Command.Resume -> if (reviewControls) autoReview.onPlay() else resumeAuto()
+                    // As the play button; the car's last listening when nothing was heard yet.
+                    QuranAutoSearch.Command.Resume -> if (!resumeAsPlay()) resumeAuto()
+                    // As the pause button.
+                    QuranAutoSearch.Command.Pause -> if (reviewControls) autoReview.pauseAudio() else pausePlayback(userInitiated = true)
                     QuranAutoSearch.Command.ReviewDaily -> autoReview.start(QuranAutoReview.DAILY_ID)
                     QuranAutoSearch.Command.ReviewNotebook -> autoReview.start(QuranAutoReview.NOTEBOOK_ID)
                     QuranAutoSearch.Command.ReviewContinue -> autoReview.start(QuranAutoReview.CONTINUE_ID)
@@ -758,10 +822,30 @@ class QuranPlaybackService : Service() {
                         else if (autoReview.listeningOnly || playlist != null) adjacentVerse(next)
                         else adjacentAuto(next)
                     }
+                    // The verse after or before the one heard; «الآية السابقة» said is never the same verse again, as the
+                    // button may be. In a review, its own next and previous.
+                    QuranAutoSearch.Command.NextVerse, QuranAutoSearch.Command.PreviousVerse -> {
+                        val next = command == QuranAutoSearch.Command.NextVerse
+                        if (reviewControls) { if (next) autoReview.next() else autoReview.previous() }
+                        else adjacentVerse(next, restartAfterMs = null)
+                    }
+                    // The verse heard again, as the previous button within a verse; points heard in turn, or a review's
+                    // passage, the one heard; never another question.
+                    QuranAutoSearch.Command.RepeatVerse -> when {
+                        playlist != null -> playItem(playlistIndex, playlistRound, quiet = false)
+                        reviewControls -> autoReview.onPlay()
+                        else -> adjacentVerse(false)
+                    }
                     is QuranAutoSearch.Command.Rewind -> rewindAuto(command.ms)
                     // As the reciter button, which a review does not have.
                     QuranAutoSearch.Command.NextReciter -> if (!reviewControls) nextAutoReciter()
-                    is QuranAutoSearch.Command.Play -> playAutoMedia(QuranAutoBrowse.surahMediaId(command.selection.reciterId, command.selection.surah))
+                    is QuranAutoSearch.Command.Play -> if (command.ayah != null) playAutoVerse(command.selection, command.ayah)
+                        else playAutoMedia(QuranAutoBrowse.surahMediaId(command.selection.reciterId, command.selection.surah))
+                    is QuranAutoSearch.Command.Continue -> continueAutoSurah(command.surah, command.reciterId)
+                    // «من الأول» there hears the passage again from its start.
+                    is QuranAutoSearch.Command.Verse -> if (!passages) playAutoVerseHeard(command.ayah, command.reciterId)
+                        else if (command.ayah == 1 && command.reciterId == null && playlist != null) playItem(playlistIndex, playlistRound, quiet = false)
+                        else autoFailure(getString(R.string.quran_auto_search_no_match))
                     is QuranAutoSearch.Command.Reciter -> playAutoReciter(command.reciterId)
                 }
                 // Held for the request only: with nothing to play or to prepare, it is left as a paused listening is.
@@ -774,6 +858,7 @@ class QuranPlaybackService : Service() {
                 autoFailure(getString(R.string.quran_auto_search_failed))
             }
         }
+        autoSearchJob = job; job.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -1332,7 +1417,11 @@ class QuranPlaybackService : Service() {
         } else load(current.reciterId, surah, ayah, autoPlay = playWhenReady)
     }
 
-    private fun adjacentVerse(next: Boolean) {
+    /**
+     * The verse after or before the one heard. Back, past [restartAfterMs] of a verse, the same verse again, as the
+     * button goes; with none, always the verse before, as «الآية السابقة» said asks.
+     */
+    private fun adjacentVerse(next: Boolean, restartAfterMs: Long? = QuranRestartVerseAfterMs) {
         // In a drill, previous and next move between its passages, from the lock screen too.
         playlist?.let { list ->
             val step = if (next) list.after(playlistIndex, playlistRound) else list.before(playlistIndex, playlistRound)
@@ -1349,7 +1438,7 @@ class QuranPlaybackService : Service() {
                 track.number < 114 -> QuranVerseReference(track.number + 1, 1)
                 else -> QuranVerseReference(track.number, track.timings.last().ayah)
             }
-        } else when (val previous = track.previousTarget(position, pausedAfter = current.gapAfter)) {
+        } else when (val previous = track.previousTarget(position, pausedAfter = current.gapAfter, restartAfterMs = restartAfterMs)) {
             // Within the first moments of a verse it goes to the one before; later, it hears the same verse again.
             is QuranPreviousTarget.Verse -> QuranVerseReference(track.number, previous.ayah)
             QuranPreviousTarget.PreviousChapter -> {
@@ -1362,6 +1451,12 @@ class QuranPlaybackService : Service() {
         // starts again, a whole surah from its opening.
         repeat?.takeIf { verse !in it }?.let { range ->
             if (verse > range.to) finishRepeatPass() else seekRangeStart(range, quiet = false)
+            return
+        }
+        // A car listening goes past the surah in its own list, as Next and Previous do: never to a recording outside it or
+        // not on the phone.
+        if (autoMode && verse.surah != track.number) {
+            adjacentAuto(verse.surah > track.number, atLastVerse = verse.surah < track.number)
             return
         }
         seekVerse(verse.surah, verse.ayah)

@@ -431,7 +431,7 @@ object FastingReminder {
         val silent = quiet || local.toLocalTime() >= LocalTime.of(QUIET_HOUR, 0) ||
             local.toLocalDate() == eve.fastDay
         val own = if (suhoorAt == null) ownAlarm(context, eve) else null
-        val deadline = "إن شئت الصيام فانوِه قبل أذان الفجر في ${clockOf(context, fajr)} صباحًا"
+        val reminder = "كن في قافلة الصائمين"
         val text = when {
             suhoorAt != null -> {
                 // Moved in the Alarms tab, the alarm may ring at any minute: the count agrees with its noun, or is left out.
@@ -441,10 +441,10 @@ object FastingReminder {
                     minutes >= 3 -> "، قبل أذان الفجر بـ$minutes دقائق"
                     else -> ""
                 }
-                "سيرنّ منبه السحور في ${clockOf(context, suhoorAt)} صباحًا$before"
+                "$reminder. سيرنّ منبه السحور في ${clockOf(context, suhoorAt)} صباحًا$before"
             }
-            own != null -> "$deadline. موعد منبهك ${clockOf(context, own)}"
-            else -> deadline
+            own != null -> "$reminder. موعد منبهك ${clockOf(context, own)}"
+            else -> reminder
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setNotificationAppearance(context, R.drawable.ic_adhkar_moon)

@@ -448,9 +448,9 @@ internal fun CatalogueChooser(
                 TextButton(onClick = {
                     if (onDrawMissing != null) onDrawMissing(query.trim()) else {
                         onClose()
-                        context.startActivity(android.content.Intent(context, MosqueFeedbackActivity::class.java).putExtra("page","missing"))
+                        context.startActivity(MosqueFeedbackActivity.missingMosqueIntent(context))
                     }
-                }) { Text(stringResource(if (onDrawMissing == null) R.string.mr_missing else R.string.mosque_outline_unlisted)) }
+                }) { Text(stringResource(if (onDrawMissing == null) R.string.mr_report_unlisted else R.string.mosque_outline_unlisted)) }
             }
             when {
                 catalog == null -> CircularProgressIndicator(Modifier.padding(16.dp))

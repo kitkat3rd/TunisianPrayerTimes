@@ -3,7 +3,6 @@ package com.tunisianprayertimes.bugreport
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.ClockTime
 import com.tunisianprayertimes.Locality
 import com.tunisianprayertimes.Prayer
@@ -38,7 +37,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 import java.util.Calendar
 
-/** Wake-alarm, preference and analytics bugs from BUG_REPORT.md: M1, M3, M6, M8, M9, L20 and L29. */
+/** Wake-alarm and preference regressions from BUG_REPORT.md (M1, M3, M6, M8, M9 and L20). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class WakeAndPrefsBugsTest {
@@ -198,13 +197,5 @@ class WakeAndPrefsBugsTest {
         unsubscribe()
 
         assertEquals("One location save should trigger one refresh", 1, notifications)
-    }
-
-    /** L29: the analytics silence count ignores which prayers are enabled. */
-    @Test
-    fun L29_analyticsSilenceCountCountsEnabledPrayers() {
-        Prayer.values().forEach { PrefsManager.setPrayerSilenceEnabled(context, it, it == Prayer.FAJR) }
-
-        assertEquals(1, AnalyticsTracker.silencePrayerCount(context))
     }
 }

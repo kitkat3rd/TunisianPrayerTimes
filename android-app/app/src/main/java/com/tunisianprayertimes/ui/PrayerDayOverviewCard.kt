@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -819,7 +820,7 @@ internal fun PrayerDayOverviewCard(
                                 startAngle = activeSegmentStartAngle,
                                 sweepAngle = activeSegmentSweep,
                                 useCenter = false,
-                                topLeft = Offset(circleLeftPx, circleTopPx),
+                                topLeft = circleCenter - Offset(circleRadiusPx, circleRadiusPx),
                                 size = Size(circleRadiusPx * 2f, circleRadiusPx * 2f),
                                 style = Stroke(width = 3f * scaleX),
                             )
@@ -848,6 +849,23 @@ internal fun PrayerDayOverviewCard(
                                 strokeWidth = 1.1f * scaleX,
                             )
                         }
+                        liveSun?.let { sun ->
+                            val sunCenter = circleCenter + (sun.center - Offset(circleCenterX, circleCenterY)) * scaleX
+                            val sunScale = sun.scale * scaleX
+                            val outline = Color(0xFFFFF8E5)
+                            val rayColor = Color(0xFFD98B17)
+                            repeat(8) { ray ->
+                                val rayRadians = ray * PI / 4.0
+                                val unit = Offset(cos(rayRadians).toFloat(), sin(rayRadians).toFloat())
+                                val start = sunCenter + unit * (8.3f * sunScale)
+                                val end = sunCenter + unit * (DIAL_SUN_RAY_TIP * sunScale)
+                                drawLine(outline, start, end, strokeWidth = DIAL_SUN_RAY_STROKE * sunScale, cap = StrokeCap.Round)
+                                drawLine(rayColor, start, end, strokeWidth = 1.5f * sunScale, cap = StrokeCap.Round)
+                            }
+                            drawCircle(outline, radius = 6.5f * sunScale, center = sunCenter)
+                            drawCircle(Color(0xFFFFC247), radius = 4.7f * sunScale, center = sunCenter)
+                        }
+                        // Keep the event or alarm symbol readable when the sun reaches the same spot.
                         fun drawTimelineMarker(center: Offset) {
                             drawCircle(Color.White.copy(alpha = 0.96f), radius = 5.2f * scaleX, center = center)
                             drawCircle(Color(0xFF173F68), radius = 2.4f * scaleX, center = center)
@@ -876,22 +894,6 @@ internal fun PrayerDayOverviewCard(
                                     y = (circleCenterY + circleRadius * sin(radians).toFloat()) * scaleY,
                                 ),
                             )
-                        }
-                        liveSun?.let { sun ->
-                            val sunCenter = Offset(sun.center.x * scaleX, sun.center.y * scaleY)
-                            val sunScale = sun.scale * scaleX
-                            repeat(8) { ray ->
-                                val rayRadians = ray * PI / 4.0
-                                val unit = Offset(cos(rayRadians).toFloat(), sin(rayRadians).toFloat())
-                                drawLine(
-                                    color = Color(0xFFFFC247),
-                                    start = sunCenter + unit * (6.5f * sunScale),
-                                    end = sunCenter + unit * (DIAL_SUN_RAY_TIP * sunScale),
-                                    strokeWidth = DIAL_SUN_RAY_STROKE * sunScale,
-                                )
-                            }
-                            drawCircle(Color.White, radius = 5.2f * sunScale, center = sunCenter)
-                            drawCircle(Color(0xFFFFC247), radius = 3.5f * sunScale, center = sunCenter)
                         }
                     }
 

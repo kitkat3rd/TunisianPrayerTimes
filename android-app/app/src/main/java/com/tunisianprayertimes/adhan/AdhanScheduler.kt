@@ -15,6 +15,7 @@ import com.tunisianprayertimes.PrayerTimesRepository.PrayerOccurrence
 import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.silence.SilenceWindow
 import com.tunisianprayertimes.silence.SilenceWindowPlanner
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +71,13 @@ object AdhanScheduler {
     private val SLOTS = DAY_OFFSETS.count()
 
     /** One adhan: a prayer of a prayer day, at its instant. */
-    data class Occurrence(val prayer: Prayer, val prayerDay: LocalDate, val atMillis: Long)
+    data class Occurrence(val prayer: Prayer, val prayerDay: LocalDate, val atMillis: Long) {
+        internal val localKey: String get() = AdhanSettings.occurrenceKey(prayer, prayerDay)
+
+        internal fun finishDelivery(context: Context, outcome: AlarmOutcomes.Outcome) {
+            AlarmOutcomes.finished(context, "adhan", localKey, atMillis, outcome)
+        }
+    }
 
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
@@ -94,6 +101,7 @@ object AdhanScheduler {
         // A warning that came late would be worse than none: only with exact alarms.
         val warns = AdhanSettings.warnsBefore(app) && canScheduleExact(alarms)
         val armed = HashSet<Int>()
+        val scheduledAdhans = mutableMapOf<String, Long>()
         // A restored switch is retained while the user chooses a city. Fall through to cancel stale slots.
         if (enabled.isNotEmpty() && PrefsManager.canUsePlaceForAutomation(app)) {
             val place = PrayerTimesRepository.place(app)
@@ -111,9 +119,20 @@ object AdhanScheduler {
             for (occurrence in upcoming(occurrences, enabled, now)) {
                 val code = requestCode(occurrence.prayer, occurrence.prayerDay.toEpochDay() - today.toEpochDay()) ?: continue
                 val adhan = Occurrence(occurrence.prayer, occurrence.prayerDay, occurrence.at.toEpochMilli())
+                // A skipped occurrence still has a quiet notice scheduled. Its playback is no longer due.
+                val playbackDue = !AdhanSettings.isSkipped(app, adhan.prayer, adhan.prayerDay)
                 runCatching { arm(app, alarms, adhanIntent(app, code), code, adhan.atMillis, adhan) }
-                    .onSuccess { armed += code }
-                    .onFailure { Log.w(TAG, "Could not arm ${adhan.prayer} of ${adhan.prayerDay}", it) }
+                    .onSuccess {
+                        armed += code
+                        if (playbackDue) {
+                            scheduledAdhans[adhan.localKey] = adhan.atMillis
+                            AlarmOutcomes.armed(app, "adhan", adhan.localKey, adhan.atMillis)
+                        }
+                    }
+                    .onFailure {
+                        if (playbackDue) AlarmOutcomes.scheduleFailed(app, "adhan", adhan.localKey, adhan.atMillis)
+                        Log.w(TAG, "Could not arm ${adhan.prayer} of ${adhan.prayerDay}", it)
+                    }
                 val warningAt = if (warns) warningAt(adhan.atMillis, now.toEpochMilli()) else null
                 if (warningAt != null) {
                     val warningCode = code + WARNING_SHIFT
@@ -139,6 +158,7 @@ object AdhanScheduler {
             val buzzCode = code + BEFORE_SILENCE_SHIFT
             if (buzzCode !in armed) cancel(app, alarms, buzzCode, beforeSilenceIntent(app, buzzCode))
         }
+        AlarmOutcomes.retainFuture(app, "adhan", scheduledAdhans, now.toEpochMilli())
         Log.d(TAG, "Armed ${armed.size} adhans, warnings and buzzes before a silence for $enabled")
     }
 

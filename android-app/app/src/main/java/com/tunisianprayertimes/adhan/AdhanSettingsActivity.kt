@@ -148,7 +148,7 @@ private fun AdhanSettingsScreen(onBack: () -> Unit) {
         }
     }
     val activity = LocalActivity.current
-    val repairNotifications = rememberNotificationAccessAction(entryPoint = "adhan") {
+    val repairNotifications = rememberNotificationAccessAction {
         notificationsAllowed = notificationsEnabled(context)
         channelIssues = adhanChannelIssues(context)
     }

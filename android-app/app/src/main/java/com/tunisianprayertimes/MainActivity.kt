@@ -166,7 +166,7 @@ class MainActivity : AppCompatActivity() {
 
     @VisibleForTesting
     internal val tabRequests = MainTabRequests()
-    internal var firstRunAnalytics by mutableStateOf<FirstRunTimetableSession?>(null)
+    internal var firstRunTimetable by mutableStateOf<FirstRunTimetableSession?>(null)
         private set
 
     override fun attachBaseContext(newBase: Context) {
@@ -188,10 +188,9 @@ class MainActivity : AppCompatActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
-        AnalyticsTracker.installRamadanOverrideReporter(this)
-
-        firstRunAnalytics = AnalyticsTracker.openFirstRunSession(
+        firstRunTimetable = FirstRunTimetableSession.open(
             this,
+            taskId = taskId,
             freshOrdinaryLaunch = intent?.action == Intent.ACTION_MAIN &&
                 intent.hasCategory(Intent.CATEGORY_LAUNCHER) && tabRequests.current.destination == null &&
                 PrefsManager.isFirstLaunch(this) && PrefsManager.isFreshOnboarding(this),
@@ -237,7 +236,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasExtra(MainTabNavigation.EXTRA_DESTINATION)) firstRunAnalytics = null
+        if (intent.hasExtra(MainTabNavigation.EXTRA_DESTINATION)) {
+            firstRunTimetable?.detach()
+            firstRunTimetable = null
+        }
         setIntent(intent)
         tabRequests.onNewIntent(intent)
     }
@@ -245,7 +247,12 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         tabRequests.onSaveInstanceState(outState)
-        firstRunAnalytics?.save(outState)
+        firstRunTimetable?.save(outState)
+    }
+
+    override fun onDestroy() {
+        firstRunTimetable?.detach()
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -266,7 +273,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        AnalyticsTracker.applyCollectionSetting(this)
         OfficialDateRefreshWorker.request(this)
         LauncherShortcuts.refresh(this)
         if (WakeAlarmQueueHolder.queue.current != null) {

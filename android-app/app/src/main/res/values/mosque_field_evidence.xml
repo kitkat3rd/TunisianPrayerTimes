@@ -1,0 +1,27 @@
+<resources>
+    <string name="mr_field_boundary_owner">نسب التطبيق الرصد إلى مسجد من الدليل.</string>
+    <string name="mr_field_boundary_candidate">تشير قراءات الموقع إلى مسجد قريب من الدليل. صلته بالاختبار غير مؤكّدة.</string>
+    <string name="mr_detector_entry_matched">رصد التطبيق وجودك داخل المسجد.</string>
+    <string name="mr_detector_entry_mismatch">لم يرصد التطبيق وجودك داخل المسجد.</string>
+    <string name="mr_detector_entry_unknown">تعذّر التحقّق من رصد الدخول.</string>
+    <string name="mr_detector_exit_matched">رصد التطبيق خروجك.</string>
+    <string name="mr_detector_exit_mismatch">لم يرصد التطبيق خروجك.</string>
+    <string name="mr_detector_exit_unknown">تعذّر التحقّق من رصد الخروج.</string>
+    <string name="mr_detector_pass_matched">لم يسجّل التطبيق دخولًا أثناء مرورك.</string>
+    <string name="mr_detector_pass_mismatch">حسب التطبيق مرورك دخولًا.</string>
+    <string name="mr_detector_pass_unknown">تعذّر التحقّق من رصد المرور.</string>
+    <string name="mr_rule_entry_matched">قَبِل أندرويد طلب الكتم.</string>
+    <string name="mr_rule_entry_mismatch">لم يُرصد طلب كتم ناجح بعد الدخول.</string>
+    <string name="mr_rule_entry_unknown">نتيجة طلب الكتم غير معلومة.</string>
+    <string name="mr_rule_exit_matched">قَبِل أندرويد طلب إنهاء الكتم.</string>
+    <string name="mr_rule_exit_mismatch">لم يُرصد إنهاء الكتم بعد الخروج.</string>
+    <string name="mr_rule_exit_unknown">نتيجة إنهاء الكتم غير معلومة.</string>
+    <string name="mr_rule_pass_matched">لم يُرصد تفعيل الكتم أثناء المرور.</string>
+    <string name="mr_rule_pass_mismatch">قَبِل أندرويد طلب الكتم أثناء مرورك.</string>
+    <string name="mr_rule_pass_unknown">حالة الكتم أثناء المرور غير معلومة.</string>
+    <string name="mr_rule_entry_delay">قَبِل أندرويد طلب الكتم بعد %1$s.</string>
+    <string name="mr_rule_exit_delay">قَبِل أندرويد طلب إنهاء الكتم بعد %1$s.</string>
+    <string name="mr_rule_early_release">قَبِل أندرويد طلب إنهاء الكتم قبل خروجك.</string>
+    <string name="mr_rule_activation_failed">تعذّر تفعيل كتم المسجد على أندرويد.</string>
+    <string name="mr_rule_release_failed">تعذّر إنهاء كتم المسجد على أندرويد.</string>
+</resources>

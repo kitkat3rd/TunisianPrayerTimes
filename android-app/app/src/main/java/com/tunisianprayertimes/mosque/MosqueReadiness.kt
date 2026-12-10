@@ -11,7 +11,6 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
-import com.tunisianprayertimes.NotificationAccess
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import com.tunisianprayertimes.mosque.presence.MAX_WAKE_CIRCLES
@@ -42,7 +41,6 @@ object MosqueReadiness {
         if (!enabled) add(R.string.mosque_needs_location)
         if (!context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted) add(R.string.mosque_needs_dnd)
         if (Build.VERSION.SDK_INT >= 31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) add(R.string.mosque_needs_exact)
-        notificationIssue(context)?.let(::add)
         if (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted) add(R.string.mosque_background_restricted)
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) add(R.string.mosque_needs_play_services)
         if (!store.available) add(R.string.mosque_store_unavailable)
@@ -51,11 +49,5 @@ object MosqueReadiness {
     }
     fun locationIssue(issue: Int) = issue == R.string.mosque_needs_precise ||
         issue == R.string.mosque_needs_background || issue == R.string.mosque_needs_location
-    internal fun notificationIssue(context: Context): Int? =
-        when (NotificationAccess.issue(context, MosqueObservationService.CHANNEL)) {
-            null -> null
-            NotificationAccess.Issue.APP_BLOCKED -> R.string.mosque_needs_notifications
-            else -> R.string.mosque_observation_notifications_blocked
-        }
     fun ready(context: Context) = issues(context).isEmpty()
 }

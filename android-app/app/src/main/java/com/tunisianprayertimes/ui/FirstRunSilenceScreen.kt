@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.mosque.MosqueContributionSwitch
 import com.tunisianprayertimes.mosque.MosqueMethodChoices
 import com.tunisianprayertimes.mosque.MosqueReadiness
 import com.tunisianprayertimes.mosque.MosqueSettingsActivity
@@ -178,7 +177,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 PrayerSettingsGroup {
-                    MosqueContributionSwitch(Modifier.testTag("onboarding_contribution"))
+                    AppReportingSwitch(Modifier.testTag("onboarding_contribution"))
                 }
                 val primaryLabel = when {
                     currentChoiceReady -> R.string.first_silence_continue

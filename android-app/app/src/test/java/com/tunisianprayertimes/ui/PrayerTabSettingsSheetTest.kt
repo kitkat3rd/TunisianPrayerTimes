@@ -13,16 +13,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.LauncherIcon
@@ -61,6 +69,7 @@ class PrayerTabSettingsSheetTest {
         place: PrayerPlace,
         access: PrayerSettingsAccess = PrayerSettingsAccess(hasPhoneState = true, offerBatteryHelp = false),
         fontScale: Float = 1f,
+        autoSilenceEnabled: Boolean = true,
         onOpenManualSilence: () -> Unit = {},
     ) {
         RuntimeEnvironment.setFontScale(fontScale)
@@ -77,7 +86,7 @@ class PrayerTabSettingsSheetTest {
                         place = place,
                         selectedDate = selectedDate,
                         onTimesChanged = {},
-                        autoSilenceEnabled = true,
+                        autoSilenceEnabled = autoSilenceEnabled,
                         onAutoSilenceChange = {},
                         onOpenManualSilence = onOpenManualSilence,
                         callEndVibrationEnabled = true,
@@ -119,7 +128,7 @@ class PrayerTabSettingsSheetTest {
             compose.runOnIdle { assertEquals(icon.appPalette.accent, rootPrimary) }
             previous = icon
         }
-        saveAppearancePreview("large-text")
+        compose.saveSettingsPreview("prayer-appearance-preview/large-text")
 
         teal.performScrollTo().performClick().assertIsSelected()
         assertEquals(LauncherIcon.Teal, LauncherIcon.current(context))
@@ -149,8 +158,8 @@ class PrayerTabSettingsSheetTest {
     }
 
     @Test
-    fun blockedMosqueChannelIsShownAlongsideTheSelectedSilenceSetting() {
-        val issue = R.string.mosque_observation_notifications_blocked
+    fun missingPreciseLocationIsShownAlongsideTheSelectedSilenceSetting() {
+        val issue = R.string.mosque_needs_precise
         showSettings(tunis, access = PrayerSettingsAccess(hasPhoneState = true, offerBatteryHelp = false,
             silenceSetupIssue = issue, silenceStatus = R.string.prayer_silence_waiting_for_setup))
         row(R.string.prayer_silence_waiting_for_setup).performScrollTo().assertIsDisplayed()
@@ -160,6 +169,26 @@ class PrayerTabSettingsSheetTest {
         val started = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
         assertEquals(expected.component, started.component)
         assertEquals(expected.action, started.action)
+    }
+
+    @Test
+    fun unlistedMosqueOpensMapProposalWithBothSilencingAndReportingOff() =
+        checkUnlistedMosqueAction(1f, "default")
+
+    @Test
+    @Config(qualifiers = "ar-rTN-w320dp-h700dp-mdpi")
+    fun unlistedMosqueOpensMapProposalAtEnlargedArabicText() =
+        checkUnlistedMosqueAction(1.5f, "large")
+
+    private fun checkUnlistedMosqueAction(scale: Float, size: String) {
+        showSettings(tunis, fontScale = scale, autoSilenceEnabled = false)
+        compose.onNodeWithTag("app_reporting_switch").assertIsOff()
+        val report = row(R.string.mr_report_unlisted).performScrollTo().assertIsDisplayed()
+        compose.saveSettingsPreview("mosque-evidence-preview/report-missing-$size")
+        report.performClick()
+        val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(com.tunisianprayertimes.mosque.MosqueFeedbackActivity::class.java.name, intent.component?.className)
+        assertEquals("missing", intent.getStringExtra("page"))
     }
 
     @Test
@@ -195,10 +224,27 @@ class PrayerTabSettingsSheetTest {
     }
 
     @Test
-    fun prayerSettingsHaveOnlyTheSilenceAndCallFeedbackSwitchesAtLargeArabicText() {
+    @Config(qualifiers = "ar-rTN-w320dp-h700dp-mdpi")
+    fun generalSettingsExposeReportingAlongsideSilenceAndCallFeedbackAtLargeArabicText() {
         showSettings(tunis, fontScale = 2f)
-        compose.onAllNodes(isToggleable()).assertCountEquals(2)
+        compose.onAllNodes(isToggleable()).assertCountEquals(3)
         compose.onNodeWithTag(TestTags.PRAYER_TIME_METHOD_ROW).performScrollTo().assertIsDisplayed()
+        val reporting = compose.onNodeWithTag("app_reporting_switch")
+        reporting.performScrollTo().assertIsDisplayed().assertIsOff()
+        compose.saveSettingsPreview("reporting-preview/general-large")
+        reporting.performClick()
+        row(R.string.mr_keep_telemetry_off).assertIsDisplayed()
+        row(R.string.mr_enable_telemetry).assertIsDisplayed()
+        compose.saveSettingsPreview("reporting-preview/consent-large")
+        val body = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(context.getString(R.string.mr_data_detail))))
+        val extent = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+        assertTrue(extent > 0)
+        body.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, extent) }
+        assertEquals(extent, body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 1f)
+        row(R.string.mr_enable_telemetry).assertIsDisplayed()
+        compose.saveSettingsPreview("reporting-preview/consent-large-end")
+        row(R.string.mr_keep_telemetry_off).assertIsDisplayed().performClick()
+        reporting.assertIsOff()
     }
 
     @Test
@@ -227,7 +273,9 @@ class PrayerTabSettingsSheetTest {
         assertEquals(tileTops[0], tileTops[1])
         assertEquals(tileTops[2], tileTops[3])
         assertTrue(tileTops[2] > tileTops[0])
-        saveAppearancePreview("default-text")
+        compose.saveSettingsPreview("prayer-appearance-preview/default-text")
+        compose.onNodeWithTag("app_reporting_switch").performScrollTo().assertIsDisplayed()
+        compose.saveSettingsPreview("reporting-preview/general-default")
     }
 
     private fun pressSheetBack() {
@@ -236,17 +284,17 @@ class PrayerTabSettingsSheetTest {
             requireNotNull(window.findViewTreeOnBackPressedDispatcherOwner()).onBackPressedDispatcher.onBackPressed()
         }
     }
+}
 
-    private fun saveAppearancePreview(name: String) {
-        val bitmap = compose.runOnIdle {
-            val window = WindowInspector.getGlobalWindowViews().last { it.isAttachedToWindow && it.width > 0 && it.height > 0 }
-            Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888).also {
-                window.draw(Canvas(it))
-            }
+internal fun ComposeTestRule.saveSettingsPreview(name: String) {
+    val bitmap = runOnIdle {
+        val window = WindowInspector.getGlobalWindowViews().last { it.isAttachedToWindow && it.width > 0 && it.height > 0 }
+        Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888).also {
+            window.draw(Canvas(it))
         }
-        val output = File("build/outputs/prayer-appearance-preview/$name.png")
-        requireNotNull(output.parentFile).mkdirs()
-        output.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        bitmap.recycle()
     }
+    val output = File("build/outputs/$name.png")
+    requireNotNull(output.parentFile).mkdirs()
+    output.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    bitmap.recycle()
 }

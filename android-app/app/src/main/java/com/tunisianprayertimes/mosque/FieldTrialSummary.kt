@@ -21,7 +21,7 @@ import com.tunisianprayertimes.ui.PrayerSilencePalette
 import org.json.JSONObject
 
 @Composable
-internal fun FieldTrialSummary(counts: JSONObject) {
+internal fun FieldTrialSummary(counts: JSONObject, fieldMetadata: JSONObject? = null) {
     val bands = stringArrayResource(R.array.mr_durations)
     fun duration(stage: String): String? {
         val index = durations.indexOfFirst { counts.optInt("field_${stage}_$it") > 0 }
@@ -36,10 +36,27 @@ internal fun FieldTrialSummary(counts: JSONObject) {
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(if (passing) R.string.mr_pass_observation else R.string.mr_visit_observation),
                 Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            AppInfoButton(stringResource(R.string.mr_values),
-                counts.keys().asSequence().sorted().joinToString("\n") { "$it · ${counts.getInt(it)}" })
+            val sentValues = buildList {
+                if (fieldMetadata != null) {
+                    for (key in fieldMetadata.keys().asSequence().filter { it != "technical" }.sorted())
+                        add("$key · ${fieldMetadata.get(key)}")
+                }
+                for (key in counts.keys().asSequence().sorted()) add("$key · ${counts.getInt(key)}")
+            }
+            AppInfoButton(stringResource(R.string.mr_values), sentValues.joinToString("\n"))
         }
-        if (passing) {
+        val publicAttribution = when (fieldMetadata?.optString("boundary_basis")) {
+            "observed_owner" -> R.string.mr_field_boundary_owner
+            "nearby_candidate" -> R.string.mr_field_boundary_candidate
+            else -> null
+        }
+        if (publicAttribution != null) {
+            Text(stringResource(publicAttribution), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodyMedium, color = PrayerSilencePalette.PrimaryText)
+        }
+        if (counts.keys().asSequence().any { it.startsWith("field_detector_") }) {
+            PairedTrialResults(counts, passing, entry, exit)
+        } else if (passing) {
             val result = when {
                 counts.optInt("field_pass_activated") > 0 -> R.string.mr_pass_activated
                 alreadyActive -> R.string.mr_already_active
@@ -64,7 +81,45 @@ internal fun FieldTrialSummary(counts: JSONObject) {
 }
 
 @Composable
-private fun TrialResultRow(icon: Int, title: Int, result: String) {
+private fun PairedTrialResults(counts: JSONObject, passing: Boolean, entry: String?, exit: String?) {
+    if (passing) {
+        TrialResultRow(R.drawable.ic_my_location, R.string.mr_marked_pass,
+            stringResource(verdict(counts, "field_detector_pass", R.string.mr_detector_pass_matched,
+                R.string.mr_detector_pass_mismatch, R.string.mr_detector_pass_unknown)),
+            stringResource(verdict(counts, "field_rule_pass", R.string.mr_rule_pass_matched,
+                R.string.mr_rule_pass_mismatch, R.string.mr_rule_pass_unknown)))
+    } else {
+        val entryRule = when {
+            counts.has("field_activation_failed") && !counts.has("field_rule_entry_matched") ->
+                stringResource(R.string.mr_rule_activation_failed)
+            counts.has("field_rule_entry_matched") && entry != null && !counts.has("field_entry_unknown") ->
+                stringResource(R.string.mr_rule_entry_delay, entry)
+            else -> stringResource(verdict(counts, "field_rule_entry", R.string.mr_rule_entry_matched,
+                R.string.mr_rule_entry_mismatch, R.string.mr_rule_entry_unknown))
+        }
+        TrialResultRow(R.drawable.ic_volume_off, R.string.mr_marked_entry,
+            stringResource(verdict(counts, "field_detector_entry", R.string.mr_detector_entry_matched,
+                R.string.mr_detector_entry_mismatch, R.string.mr_detector_entry_unknown)), entryRule)
+        if (counts.has("field_exit")) {
+            PrayerSettingsDivider()
+            val exitRule = when {
+                counts.has("field_release_failed") && !counts.has("field_rule_exit_matched") ->
+                    stringResource(R.string.mr_rule_release_failed)
+                counts.has("field_early_release") && counts.has("field_rule_exit_mismatch") ->
+                    stringResource(R.string.mr_rule_early_release)
+                exit != null && !counts.has("field_exit_unknown") -> stringResource(R.string.mr_rule_exit_delay, exit)
+                else -> stringResource(verdict(counts, "field_rule_exit", R.string.mr_rule_exit_matched,
+                    R.string.mr_rule_exit_mismatch, R.string.mr_rule_exit_unknown))
+            }
+            TrialResultRow(R.drawable.ic_volume_on, R.string.mr_marked_exit,
+                stringResource(verdict(counts, "field_detector_exit", R.string.mr_detector_exit_matched,
+                    R.string.mr_detector_exit_mismatch, R.string.mr_detector_exit_unknown)), exitRule)
+        }
+    }
+}
+
+@Composable
+private fun TrialResultRow(icon: Int, title: Int, result: String, ruleResult: String? = null) {
     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = CircleShape, color = AppSelectedFill) {
             Icon(painterResource(icon), null, Modifier.padding(10.dp).size(20.dp), tint = AppStrongAccent)
@@ -72,6 +127,15 @@ private fun TrialResultRow(icon: Int, title: Int, result: String) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(stringResource(title), style = MaterialTheme.typography.labelLarge, color = AppStrongAccent)
             Text(result, style = MaterialTheme.typography.bodyLarge, color = PrayerSilencePalette.PrimaryText)
+            if (ruleResult != null) Text(ruleResult, style = MaterialTheme.typography.bodyLarge,
+                color = PrayerSilencePalette.PrimaryText)
         }
     }
 }
+
+private fun verdict(counts: JSONObject, prefix: String, matched: Int, mismatch: Int, unknown: Int): Int =
+    when {
+        counts.optInt("${prefix}_matched") == 1 -> matched
+        counts.optInt("${prefix}_mismatch") == 1 -> mismatch
+        else -> unknown
+    }

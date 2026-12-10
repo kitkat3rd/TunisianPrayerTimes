@@ -1,76 +1,134 @@
 package com.tunisianprayertimes
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.SystemClock
+import com.tunisianprayertimes.mosque.MosqueReportDelivery
+import com.tunisianprayertimes.mosque.MosqueReportStore
+import com.tunisianprayertimes.mosque.atomic
 import com.tunisianprayertimes.place.PrayerPlace
+import java.time.LocalDate
+import java.time.ZoneOffset
+import org.json.JSONObject
 
-/** Measures the original launcher task. A new task cannot continue an abandoned first run. */
+/** Counts an opted-in first launcher task. A later task cannot replace an abandoned start. */
 internal class FirstRunTimetableSession private constructor(
-    private val prefs: SharedPreferences,
-    private val startedAt: Long,
-    private val collectionAllowed: () -> Boolean,
+    private val app: Context,
+    private val taskId: Int,
     private val elapsedRealtime: () -> Long,
-    private val record: (event: String, elapsedBucket: String?) -> Unit,
+    private val cohortDay: () -> String,
+    private var enrolled: Boolean,
 ) {
-    fun save(outState: Bundle) = outState.putLong(STATE_STARTED_AT, startedAt)
+    private var closed = false
 
-    /** [displayedPlace] is the input to the timetable actually on screen, including during place changes. */
-    fun timetableShown(context: Context, displayedPlace: PrayerPlace, confirmed: Boolean, hasPrayerTime: Boolean) {
-        if (!hasPrayerTime || displayedPlace != PrefsManager.getPlace(context)) return
-        if (PrefsManager.isFirstLaunch(context) || confirmed != PrefsManager.hasConfirmedPlace(context)) return
-        synchronized(prefs) {
-            val stage = prefs.getInt(KEY_STAGE, UNSEEN)
-            if (stage != STARTED && stage != SUGGESTION_SEEN) return
-            if (!collectionAllowed()) {
-                prefs.edit().putInt(KEY_STAGE, CLOSED).apply()
-                return
+    fun save(outState: Bundle) {
+        if (closed) return
+        outState.putBoolean(STATE_CANDIDATE, true)
+        outState.putBoolean(STATE_ENROLLED, enrolled)
+    }
+
+    fun detach() {
+        if (active === this) active = null
+    }
+
+    private fun close() {
+        closed = true
+        detach()
+    }
+
+    private fun sharingChanged(enabled: Boolean) {
+        if (!enabled) {
+            close()
+            return
+        }
+        if (closed || enrolled) return
+        enrolled = update { store ->
+            if (store.value(KEY_SESSION) == null) {
+                val day = cohortDay()
+                val build = BuildConfig.VERSION_CODE
+                val state = JSONObject()
+                    .put("day", day)
+                    .put("build", build)
+                    .put("channel", BuildConfig.MOSQUE_REPORT_CHANNEL)
+                    .put("elapsedStart", elapsedRealtime())
+                    .put("suggested", false)
+                store.put(KEY_SESSION, state.toString())
+                store.addAppCounts("onboarding", day, build, mapOf("started" to 1))
             }
-            if (!confirmed && stage == SUGGESTION_SEEN) return
-            val elapsed = elapsedRealtime() - startedAt
-            if (elapsed < 0) return
-            val nextStage = if (confirmed) CLOSED else SUGGESTION_SEEN
-            prefs.edit().putInt(KEY_STAGE, nextStage).apply()
-            record(if (confirmed) "first_confirmed_timetable" else "first_suggested_timetable", elapsedBucket(elapsed))
         }
     }
 
+    /** The input must match the timetable actually visible, including during place changes. */
+    fun timetableShown(context: Context, displayedPlace: PrayerPlace, confirmed: Boolean, hasPrayerTime: Boolean) {
+        if (closed || !hasPrayerTime || displayedPlace != PrefsManager.getPlace(context)) return
+        if (PrefsManager.isFirstLaunch(context) || confirmed != PrefsManager.hasConfirmedPlace(context)) return
+        if (!enrolled) {
+            close() // The first timetable preceded consent. A later change must never backfill it.
+            return
+        }
+        val committed = update { store ->
+            val raw = store.value(KEY_SESSION) ?: return@update
+            if (raw == COMPLETE) return@update
+            val state = JSONObject(raw)
+            if (!confirmed && state.getBoolean("suggested")) return@update
+            val elapsed = elapsedRealtime() - state.getLong("elapsedStart")
+            if (elapsed < 0) return@update
+            val stage = if (confirmed) "confirmed" else "suggested"
+            val counts = mapOf(stage to 1, (stage + "_" + elapsedBucket(elapsed)) to 1)
+            store.addAppCounts(
+                "onboarding", state.getString("day"), state.getInt("build"), counts, state.getString("channel"),
+            )
+            store.put(KEY_SESSION, if (confirmed) COMPLETE else state.put("suggested", true).toString())
+        }
+        if (confirmed && committed) close()
+    }
+
+    /** Advance the local task and add its aggregate in the same commit, independent of delivery. */
+    private fun update(action: (MosqueReportStore) -> Unit): Boolean = runCatching {
+        val store = MosqueReportStore.get(app)
+        val committed = store.db.atomic {
+            if (!MosqueReportStore.enabled(app)) return@atomic false
+            action(store)
+            true
+        }
+        // Startup recovery can arrange delivery if WorkManager is temporarily unavailable.
+        if (committed) runCatching { MosqueReportDelivery.scheduleNew(app, store) }
+        committed
+    }.getOrDefault(false)
+
     companion object {
-        private const val STATE_STARTED_AT = "com.tunisianprayertimes.state.FIRST_RUN_STARTED_AT"
-        private const val KEY_STAGE = "first_run_timetable_stage"
-        private const val UNSEEN = 0
-        private const val STARTED = 1
-        private const val SUGGESTION_SEEN = 2
-        private const val CLOSED = 3
+        private const val KEY_SESSION = "first_party_timetable_session"
+        private const val COMPLETE = "complete"
+        private const val STATE_CANDIDATE = "first_party_timetable_candidate"
+        private const val STATE_ENROLLED = "first_party_timetable_enrolled"
+        // Accessed only from activity lifecycle and consent callbacks on the main thread.
+        private var active: FirstRunTimetableSession? = null
+
+        fun sharingChangedInTask(taskId: Int, enabled: Boolean) {
+            active?.takeIf { it.taskId == taskId }?.sharingChanged(enabled)
+        }
 
         fun open(
-            prefs: SharedPreferences,
+            context: Context,
+            taskId: Int,
             freshOrdinaryLaunch: Boolean,
             savedInstanceState: Bundle?,
-            collectionAllowed: () -> Boolean,
             elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
-            record: (event: String, elapsedBucket: String?) -> Unit,
-        ): FirstRunTimetableSession? = synchronized(prefs) {
-            val stage = prefs.getInt(KEY_STAGE, UNSEEN)
-            val start: Long
+            cohortDay: () -> String = { LocalDate.now(ZoneOffset.UTC).toString() },
+        ): FirstRunTimetableSession? {
             if (savedInstanceState != null) {
-                if (stage != STARTED && stage != SUGGESTION_SEEN) return@synchronized null
-                if (!savedInstanceState.containsKey(STATE_STARTED_AT)) return@synchronized null
-                start = savedInstanceState.getLong(STATE_STARTED_AT)
-            } else {
-                if (!freshOrdinaryLaunch || stage != UNSEEN) return@synchronized null
-                start = elapsedRealtime()
+                if (!savedInstanceState.getBoolean(STATE_CANDIDATE)) return null
+            } else if (!freshOrdinaryLaunch || !PrefsManager.claimFirstLauncherTask(context)) {
+                return null
             }
-            if (!collectionAllowed()) {
-                prefs.edit().putInt(KEY_STAGE, CLOSED).apply()
-                return@synchronized null
-            }
-            if (stage == UNSEEN) {
-                prefs.edit().putInt(KEY_STAGE, STARTED).apply()
-                record("first_run_started", null)
-            }
-            FirstRunTimetableSession(prefs, start, collectionAllowed, elapsedRealtime, record)
+            val app = context.applicationContext
+            val savedEnrollment = savedInstanceState?.getBoolean(STATE_ENROLLED) == true
+            val state = runCatching { MosqueReportStore.get(app).value(KEY_SESSION) }.getOrNull()
+            if (state == COMPLETE || savedEnrollment && state == null) return null
+            val session = FirstRunTimetableSession(app, taskId, elapsedRealtime, cohortDay, state != null)
+            active = session
+            if (savedInstanceState == null && MosqueReportStore.enabled(app)) session.sharingChanged(true)
+            return session
         }
 
         private fun elapsedBucket(millis: Long): String = when {

@@ -153,66 +153,8 @@ internal fun ReceiptList() {
         )
 }
 
-/** Explicit volunteer trial. Local marker times never enter the submission. */
-internal object MosqueFieldTrial {
-    private const val KEY = "volunteer_trial"
-
-    fun read(c: Context) =
-        MosqueReportStore.get(c)
-            .value(KEY)
-            ?.takeIf { it.isNotBlank() }
-            ?.let(::JSONObject)
-            ?.takeIf { System.currentTimeMillis() - it.optLong("created") in 0..6 * 3_600_000L }
-
-    fun begin(c: Context, pass: Boolean) {
-        val owned = SilenceCoordinator.requested(c, SilenceOwner.MOSQUE)
-        val counts = JSONObject().put(if (pass) "field_pass" else "field_entry", 1)
-        if (owned) counts.put("field_already_active", 1)
-        MosqueReportStore.get(c)
-            .put(
-                KEY,
-                JSONObject()
-                    .put("created", System.currentTimeMillis())
-                    .put("start", SystemClock.elapsedRealtime())
-                    .put("pass", pass)
-                    .put("counts", counts)
-                    .toString(),
-            )
-    }
-
-    fun exit(c: Context) {
-        val store = MosqueReportStore.get(c)
-        store.db.atomic {
-            val t = read(c) ?: return@atomic
-            if (!t.has("exit")) {
-                t.put("exit", SystemClock.elapsedRealtime())
-                t.getJSONObject("counts").put("field_exit", 1)
-                store.put(KEY, t.toString())
-            }
-        }
-    }
-
-    fun changed(c: Context, on: Boolean, elapsed: Long) {
-        val store = MosqueReportStore.get(c)
-        store.db.atomic {
-            val t = read(c) ?: return@atomic
-            val n = t.getJSONObject("counts")
-            if (on && t.optBoolean("pass")) n.put("field_pass_activated", 1)
-            if (on && !t.has("on") && !t.has("exit")) {
-                n.put("field_entry_" + delayBand(elapsed - t.getLong("start")), 1)
-                t.put("on", true)
-            }
-            if (!on && t.has("exit") && !t.has("off")) {
-                n.put("field_exit_" + delayBand(elapsed - t.getLong("exit")), 1)
-                t.put("off", true)
-            } else if (!on && !t.has("exit")) n.put("field_early_release", 1)
-            store.put(KEY, t.toString())
-        }
-    }
-}
-
 @Composable
-internal fun FieldReportForm(review: (JSONObject) -> Unit) {
+internal fun FieldReportForm(review: (JSONObject, Long) -> Unit) {
     val c = LocalContext.current
     var marker by remember { mutableStateOf(MosqueFieldTrial.read(c)?.toString()) }
     val action = Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -288,16 +230,7 @@ internal fun FieldReportForm(review: (JSONObject) -> Unit) {
             val t = MosqueFieldTrial.read(c)
             if (t == null) marker = null
             else {
-                val n = t.getJSONObject("counts")
-                if (!t.optBoolean("pass") && !t.has("on") && !n.has("field_already_active"))
-                    n.put("field_entry_unknown", 1)
-                if (t.has("exit") && !t.has("off")) n.put("field_exit_unknown", 1)
-                review(
-                    JSONObject()
-                        .put("answer", "unsure")
-                        .put("question", "field_v1")
-                        .put("technical", n)
-                )
+                review(MosqueFieldTrialEvidence.report(t, SystemClock.elapsedRealtime()), t.getLong("created"))
             }
         }
         if (awaitingExit)
@@ -306,7 +239,7 @@ internal fun FieldReportForm(review: (JSONObject) -> Unit) {
         TextButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
-                MosqueReportStore.get(c).put("volunteer_trial", "")
+                MosqueFieldTrial.discard(c, trial.getLong("created"))
                 marker = null
             }
         ) {

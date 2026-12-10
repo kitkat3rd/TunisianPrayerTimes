@@ -8,6 +8,7 @@ import android.os.VibratorManager
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.RingtonePreset
+import com.tunisianprayertimes.telemetry.AlarmOutcomes.Outcome
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -180,6 +181,39 @@ class WakePlaybackTimingTest {
         advance(30 * 60_000L)
         assertTrue(isVibrating())
         assertTrue(players.isEmpty())
+    }
+
+    @Test
+    fun recordsInitialVibrationOnceWhenRingtoneEscalates() {
+        val outcomes = mutableListOf<Outcome>()
+        audio.startWakeAlarm(payload()) { outcomes.add(it) }
+        assertEquals(listOf(Outcome.VIBRATION_STARTED), outcomes)
+        advance(30_000L)
+        assertTrue(players.single().isPlaying)
+        assertEquals(listOf(Outcome.VIBRATION_STARTED), outcomes)
+    }
+
+    @Test
+    fun missingVibratorWaitsForRingtoneUnlessVibrationWasTheOnlyOutput() {
+        val vibrator = context.getSystemService(VibratorManager::class.java).defaultVibrator
+        shadowOf(vibrator).setHasVibrator(false)
+        val outcomes = mutableListOf<Outcome>()
+        audio.startWakeAlarm(payload()) { outcomes.add(it) }
+        assertTrue(outcomes.isEmpty())
+        advance(30_000L)
+        assertEquals(listOf(Outcome.PLAYBACK_STARTED), outcomes)
+
+        audio.startWakeAlarm(payload().copy(vibrationOnly = true)) { outcomes.add(it) }
+        assertEquals(listOf(Outcome.PLAYBACK_STARTED, Outcome.FAILED), outcomes)
+    }
+
+    @Test
+    fun recordsVibrationWhenNoRingtoneCanStart() {
+        ShadowMediaPlayer.setMediaInfoProvider { null }
+        val outcomes = mutableListOf<Outcome>()
+        audio.startWakeAlarm(payload().copy(initialVibrationSeconds = 0)) { outcomes.add(it) }
+        assertTrue(isVibrating())
+        assertEquals(listOf(Outcome.VIBRATION_STARTED), outcomes)
     }
 
     @Test

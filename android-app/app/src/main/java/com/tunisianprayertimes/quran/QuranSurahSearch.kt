@@ -37,6 +37,12 @@ internal fun quranSurahsByName(query: String, surahs: List<QuranSurah>): List<Qu
     return rankedBy { withinEdits(it, needle, limit) }
 }
 
+/** The surah whose Latin name, as Tanzil writes it or as commonly spelled, is [name] whole: «Al-Kahf», «kahf», «yaseen». */
+internal fun quranSurahByLatinName(name: String): Int? {
+    val key = latinSurahKey(name).takeIf { it.length > 2 } ?: return null
+    return latinSurahKeys.indexOfFirst { key in it }.takeIf { it >= 0 }?.plus(1)
+}
+
 private val latinSurahLabel = Regex("^(?:surah|sura|surat|soura|sourat|sourate)\\b[\\s:.-]*")
 private val repeatedLatinLetter = Regex("([a-z])\\1+")
 private val latinArticles = setOf("Al", "Ad", "Adh", "An", "Ar", "As", "Ash", "At", "Az")

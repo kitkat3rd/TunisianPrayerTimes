@@ -153,7 +153,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.ContextCompat
 import com.google.android.material.timepicker.TimeFormat
 import com.tunisianprayertimes.ClockTime
-import com.tunisianprayertimes.AnalyticsTracker
 import com.tunisianprayertimes.Delegation
 import com.tunisianprayertimes.DelegationLocationResult
 import com.tunisianprayertimes.DelegationLocator
@@ -369,14 +368,6 @@ private const val WakeAlarmAddButtonBottomPullRevealDelayMillis = 3_000L
 private val MainHeroCardHeight = 148.dp
 private val SilencedHeroEnd = Color(0xFF6D3543)
 
-private fun MainDestination.analyticsName(): String = when (this) {
-    MainDestination.Today -> "prayers"
-    MainDestination.Alarms -> "alarms"
-    MainDestination.Worship -> "worship"
-    MainDestination.Adhkar -> "adhkar"
-    MainDestination.Quran -> "quran"
-}
-
 private fun requestedMainTab(destination: String?) = when (destination) {
     MainTabNavigation.DESTINATION_PRAYERS -> MainDestination.Today
     MainTabNavigation.DESTINATION_ALARMS -> MainDestination.Alarms
@@ -495,13 +486,7 @@ fun MainScreen(
     val hasPhoneState = platformAccess?.phoneState != false
     val phoneStatePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        AnalyticsTracker.permissionStepResult(
-            context = context,
-            permissionType = "phone_state",
-            result = if (granted) "granted" else "denied",
-            entryPoint = "missed_call_feedback",
-        )
+    ) {
         refreshTick++
     }
 
@@ -511,12 +496,6 @@ fun MainScreen(
                 Manifest.permission.READ_PHONE_STATE
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            AnalyticsTracker.permissionStepResult(
-                context = context,
-                permissionType = "phone_state",
-                result = "request_opened",
-                entryPoint = "missed_call_feedback",
-            )
             phoneStatePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
         }
     }
@@ -689,7 +668,6 @@ fun MainScreen(
                     when (mode) {
                         ManualSilenceMode.DURATION -> {
                             manualSilenceEndsAtMillis = endsAt
-                            AnalyticsTracker.manualSilenceStarted(context, mode, totalMinutes)
                             Toast.makeText(
                                 context,
                                 if (inexact) context.getString(R.string.manual_inexact_started)
@@ -699,7 +677,6 @@ fun MainScreen(
                         }
                         ManualSilenceMode.UNTIL_PRAYER -> {
                             manualSilenceEndsAtMillis = endsAt
-                            AnalyticsTracker.manualSilenceStarted(context, mode, null)
                             Toast.makeText(
                                 context,
                                 context.getString(
@@ -711,7 +688,6 @@ fun MainScreen(
                         }
                         ManualSilenceMode.UNTIL_STOPPED -> {
                             manualSilenceEndsAtMillis = endsAt
-                            AnalyticsTracker.manualSilenceStarted(context, mode, null)
                             Toast.makeText(context, context.getString(R.string.toast_silent_enabled), Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -775,7 +751,6 @@ fun MainScreen(
             }
             autoSilenceEnabled = enabled
             autoSilenceRequested = enabled
-            AnalyticsTracker.autoSilenceStateChanged(context, enabled)
             Toast.makeText(context, if (enabled) R.string.toast_auto_enabled else R.string.toast_auto_disabled, Toast.LENGTH_SHORT).show()
             withContext(NonCancellable + ScheduleRefreshCoordinator.scheduling) {
                 ScheduleRefreshCoordinator.syncSilence(context)
@@ -829,12 +804,6 @@ fun MainScreen(
     LaunchedEffect(currentOfficialDates) {
         if (currentOfficialDates != null) {
             refreshSilenceState()
-        }
-    }
-
-    LaunchedEffect(platformAccess) {
-        platformAccess?.let {
-            AnalyticsTracker.activationCompletedIfNeeded(context, it.dnd, it.exact, it.batteryExempt)
         }
     }
 
@@ -929,10 +898,6 @@ fun MainScreen(
         MainDestination.Adhkar, MainDestination.Quran -> adhkarScrollState
     }
 
-    LaunchedEffect(selectedDestination) {
-        AnalyticsTracker.tabViewed(context, selectedDestination.analyticsName())
-    }
-
     // When an alarm edit was launched from the prayer-tab timeline, return there once the editor closes.
     LaunchedEffect(editingWakeAlarm) {
         if (editingWakeAlarm == null && pendingReturnToPrayersAfterEdit) {
@@ -961,7 +926,6 @@ fun MainScreen(
         }
         mainScope.launch {
             wakeRepository.saveWakeConfig(config)
-            AnalyticsTracker.wakeAlarmSaved(context, config)
             rescheduleIfEnabled()
         }
     }
@@ -1610,7 +1574,6 @@ fun MainScreen(
                     mainScope.launch {
                         if (suhoorMadeOwn) wakeRepository.deleteWakeAlarm(edited.id)
                         wakeRepository.saveWakeConfig(config)
-                        AnalyticsTracker.wakeAlarmSaved(context, config)
                         editingWakeAlarm = null
                         wakeSilenceConflictEditor = null
                         rescheduleIfEnabled(config)
@@ -1853,7 +1816,6 @@ internal fun LocationPickerCard(
                     if (choice != placeChoice || PrefsManager.getLocationSelection(context) != initialSelection ||
                         !DelegationLocator.hasLocationPermission(context)
                     ) return@launch
-                    AnalyticsTracker.markDelegationSource(context, "gps_abroad")
                     val saved = PrefsManager.getPlace(context)
                     val savedLabel = PrefsManager.getPlaceNameSnapshot(context)
                     PrefsManager.setPlace(context, result.place, result.label, fromGps = true)
@@ -1866,18 +1828,11 @@ internal fun LocationPickerCard(
 
             when (result) {
                 is DelegationLocationResult.Success -> {
-                    AnalyticsTracker.markDelegationSource(context, "gps_success")
                     onDelegationSelected(result.delegation)
                     PrefsManager.setGpsLocation(context, result)
                     selectedLocation = PrefsManager.getLocationSelection(context)
                 }
                 DelegationLocationResult.PermissionDenied -> {
-                    AnalyticsTracker.permissionStepResult(
-                        context = context,
-                        permissionType = "location",
-                        result = "denied",
-                        entryPoint = "delegation_picker",
-                    )
                     Toast.makeText(
                         context,
                         context.getString(R.string.location_permission_denied),
@@ -1886,12 +1841,6 @@ internal fun LocationPickerCard(
                 }
 
                 DelegationLocationResult.LocationUnavailable -> {
-                    AnalyticsTracker.permissionStepResult(
-                        context = context,
-                        permissionType = "location",
-                        result = "location_unavailable",
-                        entryPoint = "delegation_picker",
-                    )
                     Toast.makeText(
                         context,
                         context.getString(R.string.location_lookup_failed),
@@ -1900,12 +1849,6 @@ internal fun LocationPickerCard(
                 }
 
                 DelegationLocationResult.NoDelegationFound -> {
-                    AnalyticsTracker.permissionStepResult(
-                        context = context,
-                        permissionType = "location",
-                        result = "no_delegation_found",
-                        entryPoint = "delegation_picker",
-                    )
                     Toast.makeText(
                         context,
                         context.getString(R.string.location_no_match),
@@ -2052,7 +1995,6 @@ internal fun LocationPickerCard(
                     val delegation = mapped?.let { selection -> currentDelegations.firstOrNull { it.id == selection.delegationId } }
                     if (delegation != null) {
                         showSheet = false
-                        AnalyticsTracker.markDelegationSource(context, "manual")
                         onDelegationSelected(delegation)
                         PrefsManager.setLocality(context, mapped)
                         selectedLocation = PrefsManager.getLocationSelection(context)
@@ -2083,7 +2025,6 @@ internal fun LocationPickerCard(
                     if (choice != placeChoice || PrefsManager.getLocationSelection(context) != initialSelection) return@launch
                     val old = PrefsManager.getPlace(context)
                     val oldLabel = PrefsManager.getPlaceNameSnapshot(context)
-                    AnalyticsTracker.markDelegationSource(context, "manual_abroad")
                     PrefsManager.setPlace(context, place, label, fromGps = false)
                     selectedLocation = PrefsManager.getLocationSelection(context)
                     PlaceResolution.onPlaceChanged(context, old, place, oldLabel, label)
@@ -3096,7 +3037,6 @@ private fun WakeAlarmCard(
                     } else {
                         coroutineScope.launch {
                             wakeRepository.saveWakeConfig(updatedAlarm)
-                            AnalyticsTracker.wakeAlarmSaved(context, updatedAlarm)
                             onConfigChanged(updatedAlarm)
                         }
                     }
@@ -5164,13 +5104,6 @@ internal fun persistPrayerSilenceConfig(
         start = save(next.start != previous.start, next.start == defaults.start),
         end = save(!sameSilenceEnd(next.end, previous.end), sameSilenceEnd(next.end, defaults.end)),
         savedEndOffsetMinutes = savedOffset,
-    )
-    AnalyticsTracker.silenceConfigChanged(
-        context = context,
-        prayer = prayer,
-        mode = config.mode,
-        durationMinutes = config.afterMinutes,
-        delayMode = config.delayMode,
     )
 }
 
