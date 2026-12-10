@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.tunisianprayertimes.mosquefixture'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.tunisianprayertimes.mosquefixture'
+        minSdk 31
+        targetSdk 36
+    }
+}
+
+layout.buildDirectory.set(rootProject.layout.buildDirectory.dir('mosque-location-fixture'))
+dependencies {
+    implementation 'com.google.android.gms:play-services-location:21.3.0'
+    implementation 'com.google.guava:guava:31.1-android'
+}
+
+// Use the same transitives as the app's fused client, including for offline device runs.
+configurations.matching { it.name in ['debugCompileClasspath', 'debugRuntimeClasspath'] }.configureEach {
+    shouldResolveConsistentlyWith(project(':app').configurations.getByName('debugRuntimeClasspath'))
+}

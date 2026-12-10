@@ -24,7 +24,7 @@ When you are done:
 **Google Play or Cloudflare: `layout` decides, so there is nothing for you to choose.**
 
 - **The first ten reciters, in the order they were added:** 9 Google Play packs each. With the
-  mushaf's pages (the book, or the page scans) that makes 91 of Play's 100 packs. Cloudflare serves these packs as well, for
+  mushaf’s page pack and five tafsir packs, that uses 96 of the project’s 100 Play pack slots at the ten-reciter limit. Cloudflare serves these packs as well, for
   installs that did not come from Google Play.
 - **Every later reciter:** about 30 MB packs, served only by Cloudflare, to Play installs as well.
 - **A reciter never moves** between Google Play and Cloudflare once it has been laid out.
@@ -52,9 +52,9 @@ Play packs reach Play users only inside an app bundle that the maintainer builds
   - A JDK and the Android SDK, for the app's tests.
 - **The media of everything already laid out:**
   - every existing reciter's converted recordings;
-  - the mushaf page scans, as a folder or a zip;
-  - once `packs.json` holds the book (a pack of kind `book`): the folder the book build's
-    `book_pack.py` wrote, the same one that was laid out. `layout` refuses to run without it.
+  - the vector book, the mushaf's pages: the folder holding `quran/vector` (`shared.mv3s`,
+    `highlights.json`, `headings.json` and `pages/page_NNN.mvp3`), the same one that was laid out.
+    `layout` refuses to run without it.
 
   `layout` rebuilds every pack from local files. Unchanged files give byte-identical archives,
   so nothing that is already published changes. The book's archive is deflated, which another
@@ -182,14 +182,13 @@ The list order is the menu order. Al-Husary stays first: he is `DEFAULT_RECITER_
 ### 5. Lay out the packs
 
 ```bash
-python scripts/quran_assets.py layout --from-dir <media> --from-dir <pages folder or zip> \
+python scripts/quran_assets.py layout --from-dir <media> --vector <the folder holding quran/vector> \
     --cdn https://tunisian-quran-cdn.baroudi-safwen.workers.dev/
 ```
 
-If the page scans are inside `<media>`, `--from-dir <media>` alone is enough. Once `packs.json`
-holds the book, add `--book <the folder book_pack.py wrote>`: the reader's pages are then the book
-(its fonts, plates and page layouts: the Quran's 603 pages, no appendix), in place of the page scans
-pack.
+The reader's pages are drawn from the vector book (its shared drawings, one file a page and the
+verses' places on its pages: the Quran's 603 pages, no appendix), in one pack `quran_vector`.
+`pages.json` must list those 603 pages: `layout` refuses a book that lacks one.
 
 **Check:**
 
@@ -200,7 +199,7 @@ pack.
   maintainer if it does.
 - **Nothing published has changed.** Run `git diff android-app/app/src/main/assets/quran/packs.json`.
   It may only add the new reciter's packs; every existing pack keeps its `archive.key`. If an
-  existing key changed, stop and do not publish: an existing reciter's media, or the page scans,
+  existing key changed, stop and do not publish: an existing reciter's media, or the vector book,
   differ from what was published (wrong folder, or converted with another ffmpeg). Report it.
 - **Modules:** a Play reciter gets `android-app/quran-packs/quran_<folder>_01/build.gradle.kts`
   and so on, up to `_09`. A Worker-only reciter gets no new folders there.
@@ -265,7 +264,7 @@ packs served locally. It stages every Play pack first, about 1.1 GB per Play rec
 - `android-app/quran-assets/manifest.tsv`;
 - any new `android-app/quran-packs/*/build.gradle.kts`.
 
-**Never commit media.** `git status` must show no `.mp3`, `.webp` or `.zip` files. `.gitignore`
+**Never commit media.** `git status` must show no `.mp3`, `.mvp3`, `.mv3s` or `.zip` files. `.gitignore`
 covers the usual places, and `release.sh` refuses to run while Quran media is staged.
 
 ### 9. Release (the maintainer's step)
@@ -392,5 +391,5 @@ sys.exit(1 if problems else 0)
 - Rename an existing reciter's folder or id, or remove or reorder reciters in the layout. Users
   would lose their downloads, and packs could move between Google Play and Cloudflare.
 - Edit generated files (`packs.json`, `manifest.tsv`, `android-app/quran-packs/`) by hand.
-- Commit recordings, page scans, zips or credentials.
+- Commit recordings, the vector book's files, zips or credentials.
 - Add a recitation that is not Qaloun 'an Nafi'.

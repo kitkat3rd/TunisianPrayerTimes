@@ -1,9 +1,10 @@
 # Quran CDN — Cloudflare Worker
 
-Serves the Quran media packs (mushaf page scans and recitations). Installs that did not come from
-Google Play (the APK on GitHub Releases, Android Studio runs) download every pack from it. Play
-installs get the page scans and the first ten reciters through Play Asset Delivery, and only later
-reciters from here.
+Serves the Quran media packs (the mushaf's pages as the vector book, recitations and the five tafsir works). Installs that
+did not come from Google Play (the APK on GitHub Releases, Android Studio runs) download every pack from it. Play
+installs use Play Asset Delivery for the mushaf's pages, the first ten reciters and the five tafsir works. Later
+reciters use the Worker on every install. The Worker also serves the Play-eligible packs whenever Play
+Asset Delivery is unavailable for an install.
 
 ```
 GET | HEAD  https://tunisian-quran-cdn.baroudi-safwen.workers.dev/v1/packs/<pack>-<sha12>.zip
@@ -16,6 +17,10 @@ GET | HEAD  https://tunisian-quran-cdn.baroudi-safwen.workers.dev/v1/packs/<pack
 - The app checks each archive's size and SHA-256 against `quran/packs.json` before unpacking it.
 
 It is separate from the legacy `worker/` (mawaqit proxy), which can be removed independently.
+
+## Tafsir books
+
+Each book has a separate on-demand Play module and a Cloudflare ZIP containing the identical SQLite database. To publish just these five, run `python scripts/quran_assets.py publish --tafsir-only` after preparing the approved packs. The publisher verifies the complete public response against the pinned archive hash. See the [Android tafsir edition and build guide](../docs/quran-tafsir-sources.md).
 
 ## Cost
 
@@ -36,22 +41,23 @@ The bucket was created once with `npx wrangler r2 bucket create tunisian-quran-a
 
 ## Publish new or changed media
 
-From the repository root, with the media in local folders (the MP3s and the page scans, as
-folders or zips). Recitations are first converted to 64 kbps mono MP3 at a constant bitrate (needs
-ffmpeg); keep the converted folder, since the layout records those exact files:
+From the repository root, with the media in local folders (the MP3s, as folders or zips, and the
+vector book's folder). Recitations are first converted to 64 kbps mono MP3 at a constant bitrate
+(needs ffmpeg); keep the converted folder, since the layout records those exact files:
 
 ```bash
 python3 scripts/quran_assets.py convert --from-dir path/to/original-mp3s --to path/to/hosary
-python3 scripts/quran_assets.py layout --from-dir path/to/hosary --from-dir path/to/pages.zip \
+python3 scripts/quran_assets.py layout --from-dir path/to/hosary --vector path/to/folder-holding-quran-vector \
     --cdn https://tunisian-quran-cdn.baroudi-safwen.workers.dev/
 CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… python3 scripts/quran_assets.py publish
 ```
 
-With `--book <folder>` (the folder the mushaf book build's `book_pack.py` wrote), the reader's
-pages are the book: the mushaf set in the print's own type, in one pack `quran_book` in place of
-the page scans pack. Either way the reader holds the Quran's 603 pages alone, without the PDF's
-appendix. Its archive deflates the fonts and page
-layouts; a later `layout` with the same files keeps the archive already published.
+The reader's pages are the vector book (`--vector`, the folder holding `quran/vector`: its shared
+drawings, one file a page and the verses' places on its pages), in one pack `quran_vector`: the
+Quran's 603 pages alone, without the PDF's appendix. Its archive deflates the places and stores the
+drawings; a later `layout` with the same files keeps the archive already published. When only the
+vector book changes, `vector-pack --vector <folder>` builds its pack alone and keeps every other
+pack as it is.
 
 `layout` rewrites `android-app/quran-assets/manifest.tsv`, `quran/packs.json` and the pack
 modules; commit them. `publish` uploads only the archives the CDN does not serve yet, through

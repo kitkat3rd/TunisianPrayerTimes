@@ -1,10 +1,10 @@
 /**
- * quran-cdn — serves the Quran media packs (recitations and mushaf pages) from R2.
+ * quran-cdn serves recitations, mushaf pages and tafsir books from R2.
  *
  *   GET | HEAD  /v1/packs/<pack>-<sha12>.zip
  *
- * The Android app downloads these when it was not installed from Google Play; Play
- * installs get the same packs through Play Asset Delivery. Keys are content-addressed
+ * Sideloads use these downloads. Play installs also use them for CDN-only packs or when
+ * Play Asset Delivery is unavailable for the install. Keys are content-addressed
  * and never overwritten (scripts/quran_assets.py publish), so responses are immutable.
  * Range requests let interrupted downloads resume. Everything else is 404.
  */

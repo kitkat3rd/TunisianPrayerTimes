@@ -1,8 +1,10 @@
-# Hosary Qaloun recitation
+# Quran recitation sources
+
+## Mahmoud Khalil al-Hosary (Qaloun)
 
 The initial bundled reciter is Mahmoud Khalil al-Hosary, Qaloun from Nafi. The user supplied the original 114 MP3 files in `C:\Users\barou\Desktop\hosary` and requested that every chapter be bundled for offline playback. These originals total 2,243,211,628 bytes (about 2.09 GiB), last about 38 hours 56 minutes, and are included unchanged under `quran/audio/hosary/`.
 
-## Recording identity and timing source
+### Recording identity and timing source
 
 All 114 files identify the album as `Rewayat Qalon An Nafi`, the artist as `Mahmoud Khalil Al-Hussary-Qalon A'n Nafi'`, and the source as `www.mp3quran.net` in their ID3 metadata. Their audio stream is MP3, 128 kbps, mono, 44.1 kHz. They contain no embedded verse chapters.
 
@@ -14,7 +16,7 @@ Timings start at ayah 1. The opening invocation/basmalah and trailing audio outs
 
 The API also returns polygons for its own SVG page edition. They are deliberately excluded from this timing import: spatial highlights must come from the supplied Qaloun page geometry, not another page layout.
 
-## Rebuild
+### Rebuild
 
 With Python 3.11 or newer and FFprobe available, run from the repository root:
 
@@ -26,3 +28,9 @@ python scripts/import-hosary-timings.py --audio C:\Users\barou\Desktop\hosary
 The fetcher explicitly uses the required machine proxy `http://127.0.0.1:8888` for every request, including redirects, and disables curl's environment bypass list. The importer is entirely offline. It measures and hashes the originals; it never modifies or transcodes them. Audio copying is separate from timing import.
 
 `quran/audio/hosary/timings.json` uses a reciter identifier separate from its Arabic label and reading, then stores each chapter's asset path, actual duration, SHA-256 and ordered ayah intervals. Additional reciters require their own recording-specific interval data; times must never be shared just because the chapter text is the same.
+
+## Mounir Al-Moudhafer (Qaloun)
+
+The app uses the Qaloun ‘an Nafi‘ recordings and verse starts from [Qaloun.app](https://qaloun.app/ar/maqari/mounir-almoudhafer). The linked recording skips Yusuf 12:51–75 and begins Saba 34 at verse 15. The app restores those passages from [the page-by-page edition of the same recitation](https://archive.org/details/z0241203zzz), using archive pages 241–244 and 428–429 respectively. Audio from the page edition matches the linked recording on both sides of the gap in Yusuf and at the start of Saba 34:15.
+
+The [Quranic Universal Aligner](https://qud.dev/en/projects/aligner/) supplied verse starts for the restored passages and corrected the out-of-order start for Hud 11:24. The timings use the app’s Madani later verse numbering and the measured duration of each converted MP3. The repair sources and corrected boundaries are recorded in `quran/audio/moudhafer/timings.json`.

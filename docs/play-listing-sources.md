@@ -67,23 +67,21 @@ no screen of the app open, 2026-10-16, 9.1). Updated 2026-10-25: the App now ask
 all the time, so the place follows a trip while the App is closed; without it, the place moves when the App is
 opened. That permission needs Play Console's background-location declaration (one feature, a short video showing
 the disclosure, the system request and the place changing with the App closed) before the next release;
-that prayer times abroad are computed on the device from bundled tables and place names (GeoNames, Wikidata); and
-that analytics carry only whether the place is a Tunisian municipality or a place abroad (`place_kind`).
+prayer times abroad are computed on the device from bundled tables and place names (GeoNames, Wikidata).
 
-The plan asks this review to check the EU's rules, since the release reaches EU countries (Q28): the policy relies on
-Firebase Analytics, which stores an app-instance identifier on the device. Under the EU's ePrivacy rules that kind of
-storage for analytics usually needs the user's consent, which the App does not ask today. This is not legal advice;
-the choices are:
-
-1. Turn Firebase Analytics collection off when the phone's network or SIM country is in the EEA, the UK or Switzerland
-   (`FirebaseAnalytics.setAnalyticsCollectionEnabled(false)`), at the cost of no analytics from many Tunisians abroad.
-2. Ask for consent with a switch in settings, off by default in those countries (a new Arabic string to approve).
-3. Take legal advice and keep the current behaviour if it confirms a lawful basis.
-
-Applied on 2026-10-16, following the owner's rule to do nothing illegal: option 1. The manifest turns collection off
-by default, and `AnalyticsTracker.applyRegionalCollection` turns it on at start and after each place change only when
-none of the SIM country, the network country and the place is in the EEA, the UK, Switzerland or French overseas.
-The policy says so. Switching to option 2 or 3 later is a small change.
+Starting with build 156 (2.145), automatic reporting is off by default in every country. One switch enables optional
+statistics and technical reports to the app team's Cloudflare service. It covers first-timetable, wake alarm and adhan
+outcomes, report delivery, and mosque-silencing diagnostics. Weekly mosque setup reports can include participation,
+whether the feature is enabled, phone model, manufacturer and Android version even if mosque silencing is off. After
+selection, setup reports may record first-week readiness and whether the feature is still enabled in week two.
+Automatic reports use random retry keys and omit selected cities, coordinates and persistent installation identifiers.
+From build 157 (2.146), accepting public boundary reporting permits daily observations attributed to a public catalogue
+mosque and its outline revision, including the detector version, entry or exit, approximate sector, position relative
+to the boundary, and accuracy range. An existing first-party sharing choice from build 156 continues the earlier
+reports until the user adds boundary reporting. Selected precise walk segments require separate opt-in and wait for an
+unmetered connection. Field labels and missing-mosque pins are reviewed and submitted explicitly.
+Earlier versions may still use Firebase Analytics under their previous settings. Use the disclosure for the version
+being distributed when reviewing Play Data safety. [Phone privacy policy](privacy-policy.html#mosque-reports)
 
 ## For the owner to settle before publishing
 

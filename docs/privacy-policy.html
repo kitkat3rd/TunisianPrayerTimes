@@ -33,18 +33,15 @@
   </head>
   <body>
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated: October 25, 2026</p>
+    <p class="updated">Updated December 9, 2026 for phone app version 2.146 (build 157)</p>
 
     <p>
-      <strong>Tunisian Prayer Times</strong> ("the App") is developed by Safwen
-      Baroudi. This privacy policy explains how the App handles your
-      information.
+      <strong>Tunisian Prayer Times</strong> is maintained by the app team. This policy explains how the app handles information.
     </p>
 
     <h2>1. Information We Collect</h2>
     <p>
-      The App collects and stores
-      <strong>only the settings you configure</strong>, including:
+      The App stores your settings on your device, including:
     </p>
     <ul>
       <li>Your selected municipality (delegation) in Tunisia</li>
@@ -61,9 +58,8 @@
       <li>Whether the silence feature is enabled or disabled</li>
     </ul>
     <p>
-      All of this data is stored
-      <strong>locally on your device only</strong> and is never transmitted to
-      any server.
+      The App uses these settings on the device. It does not send your saved
+      timetable, prayer settings or selected place to the app team.
     </p>
     <p>
       In Tunisia, when you use location, your device location is read
@@ -73,41 +69,54 @@
       prayer times there. It is never transmitted.
     </p>
     <p>
-      The App also uses Google Firebase Analytics to collect limited,
-      privacy-safe usage and reliability events. These events help us understand
-      whether important features are working and which parts of the App need
-      improvement. Examples include which main tab was opened, whether a
-      permission step succeeded, whether automatic silence was enabled, bucketed
-      alarm counts or durations, Qibla calculation success or failure, alarm
-      scheduling health, and whether the place is a Tunisian municipality or a
-      place abroad (never which place or which country).
+      <strong>Share statistics and technical reports</strong> is optional and
+      starts off. From version 2.145, the app team receives automatic reports
+      through one service hosted on Cloudflare. You can turn sharing on or off
+      during setup or in settings. Switching it off clears pending automatic
+      counts and reports. Older Firebase sharing settings do not enable these
+      first-party reports. If you enabled first-party sharing in build 156,
+      your existing reports continue. You can add public mosque boundary
+      observations from the sharing control.
     </p>
     <p>
-      Analytics are turned off when your phone's SIM or network country, or
-      your place, is in the European Union, the European Economic Area, the
-      United Kingdom, Switzerland or French overseas territories, where they
-      would need your consent; nothing is collected there.
+      The phone counts whether an opted-in first setup reached a suggested
+      or confirmed timetable, and how long that took in broad ranges. For
+      wake alarms and adhan it counts scheduling and delivery outcomes, such
+      as a late alarm, playback or vibration starting, an intentional skip,
+      failure or an unknown outcome. It also counts reports lost on the way
+      to the service. Each batch carries the feature, reporting day, app build,
+      release channel, delivery-delay range, and a random retry key for that
+      batch. These counts omit prayer names, exact alarm times, selected places,
+      Quran content and persistent installation or device identifiers.
     </p>
     <p>
-      Analytics events are intentionally coarse. They do not include precise
-      prayer timestamps, GPS coordinates, selected municipality name or ID,
-      phone call details, contact information, ringtone names or file paths, or
-      custom user-entered content. Advertising ID collection and ad
-      personalization signals are disabled.
+      Older versions use their previous sharing settings and may still send
+      analytics to Google Firebase. Those events can include the type of
+      prayer and are associated with an app installation identifier. Updating
+      stops new Firebase events from this app. Data already sent remains
+      subject to the existing Firebase retention settings and any prior exports.
     </p>
 
+    <h3 id="mosque-reports">Mosque silencing reports and voluntary contributions</h3>
+      <p>The local silencing diagnostic log can contain precise location readings and saved boundaries used during mosque observation. The app keeps a rotating log in private storage and exports it only when you choose to save it from the automatic-silencing settings.</p>
+    <p>The same sharing choice enables mosque-silencing reports and occasional optional questions. You can also change it in the automatic-silencing settings.</p>
+    <p>With sharing on, the app may send a weekly count of participation and whether mosque silencing is enabled, even if you have never enabled mosque silencing. If you select this feature, it may also report whether setup became ready during the first week and whether it is still enabled in the second week. Setup reports include the reporting or selection day, app and catalogue versions, release channel, phone manufacturer and model, and Android API level.</p>
+    <p>The app sends technical faults promptly and a summary after an eligible prayer window. These include prayer type and day, app and catalogue version, release channel, manufacturer, shared device model, Android API level, counts, outcome reasons and time ranges. A random key belongs to one report for retries. The reporting service stores no email address, IP address, account ID, device serial or installation ID. Your GPS readings, private areas, routes, steps, exact visit times and prayer times stay outside these reports. Aggregate statistics cannot be retrieved by individual user.</p>
+    <p>From build 157, accepting the public boundary disclosure also allows the app to count entries and exits detected at a specific mosque in the public catalogue. The report identifies the public listing and the revision of its outline. It gives the day, app build and channel, detector version, approximate side of the outline, position relative to the boundary, and a location-accuracy range. A count is attributed to a public listing only when the outline used by the detector matches the catalogue. The report omits exact coordinates, times, saved-area names and private area IDs.</p>
+    <p>You can send an answer, a field-test result or a map suggestion in either sharing state. In a field test you can mark entry, exit or passing beside a mosque, then review and send a comparison with the detector and silencing outcomes observed during that test. A missing-mosque suggestion can be sent even when the app has detected no visit. For a map suggestion, the team receives the public name if you enter it, the selected listing if any, the reason, and the precise point or outline you preview. Reviewers may publish a verified location or boundary. Keep the private receipt to check a decision or withdraw a pending suggestion.</p>
+    <p>Sharing selected precise mosque walks is a separate, optional choice. The app selects examples of different public approaches, incidents, comparisons and a small sample of field trials. Reviewers can see the precise location samples, their timing and accuracy, nearby observed outlines and silencing events in selected segments. A segment may identify your home or place of worship. These uploads wait for an unmetered connection and remain available to reviewers for seven days from receipt. You can withdraw a delivered walk using its receipt. See the <a href="https://mosque-silencing-reports.pages.dev/privacy">report privacy page</a> for details.</p>
+
     <h2>2. Information We Do Not Collect</h2>
-    <p>The App does <strong>not</strong> collect, store, or transmit:</p>
+    <p>Automatic reports exclude the following information.</p>
     <ul>
       <li>Personal identification (name, email, phone number)</li>
       <li>Device identifiers (IMEI, Android ID, advertising ID)</li>
       <li>
-        GPS coordinates or precise location data (abroad, a position rounded to
-        about 1 km stays on your device)
+        Your GPS route or precise device location in reliability reports. A public building pin or outline is transmitted only when you explicitly submit a map suggestion
       </li>
       <li>Phone call details (caller ID, call logs, call content)</li>
       <li>Contacts, photos, or files</li>
-      <li>Crash reports or diagnostics</li>
+      <li>Raw crash traces or mosque walk recordings in automatic silencing diagnostics</li>
       <li>Advertising identifiers or data for ad personalization</li>
       <li>Precise location, municipality name, or municipality ID in analytics</li>
     </ul>
@@ -131,7 +140,7 @@
       the service delivering the files.
     </p>
     <p>
-      The app checks GitHub Pages for a small, signed file containing Tunisia’s
+      In addition to the reports and submissions described above, the app checks GitHub Pages for a small, signed file containing Tunisia’s
       announced Ramadan and Eid dates. It checks more often around those dates
       and refreshes stale dates when the app opens or the connection returns.
       The request identifies the Hijri year. As with any download, GitHub sees
@@ -139,10 +148,16 @@
       dates offline.
     </p>
     <p>
-      Firebase Analytics may send the limited events described in Section 1 to
-      Google so we can review aggregated usage and reliability information. The
-      App does not use analytics for advertising, profiling, or personalized
-      marketing.
+      Opening the mosque map editor or a map proposal loads tiles from
+      OpenFreeMap. The provider receives the IP address and the requested map
+      area, which can include the area around a saved location. The app draws
+      private outlines on the device. The map in the private walk dashboard
+      also draws submitted routes without requesting external map tiles.
+    </p>
+    <p>
+      Choosing to report a tafsir text error opens a GitHub issue form. GitHub
+      receives the book, edition and verse in the form URL when it opens. The
+      issue becomes public if you submit it.
     </p>
 
     <h2>4. Permissions</h2>
@@ -167,21 +182,22 @@
         from disabling scheduled alarms
       </li>
       <li>
-        <strong>Location (optional)</strong> — used when you tap the location
-        button or answer the first-run location step, to find your municipality
-        or your place abroad. If you keep automatic location on, the App also
-        reads your location before prayers, every few hours and when the phone's
-        time zone changes (for example after a flight), to update your city,
-        prayer times and silence times while you travel. On Android 10 and later
-        it can do this while the App is closed only if you allow location access
-        all the time, which the App asks for after explaining why. Without it,
-        your place is updated when you open the App, and after a time-zone change
-        the App shows a notification asking you to choose your city. The location
-        never leaves your device.
+        <strong>Location</strong> — the App uses Android's location permission
+        to find your city and keep prayer and silence times up to date. With
+        location access while in use, the App can update your place when you open
+        it. You can also choose your city manually. With background location
+        access, the App can check for changes before prayers, every few hours and
+        when the phone's time zone changes, even while the App is closed. Android
+        10 and later require you to allow location access all the time for these
+        background checks. When a time-zone change leaves the city uncertain,
+        the App can show a notification to choose your city. Mosque mode also
+        uses background location to check your saved areas during observation
+        windows. The App keeps these location checks on your phone. You can
+        separately choose to share mosque walks or submit a public building location.
       </li>
       <li>
         <strong>Internet access</strong> — for the Quran downloads and the
-        official date updates described in Section 3.
+        official date updates, maps, optional reporting and contributions described above.
       </li>
       <li>
         <strong>Vibration</strong> — to vibrate the phone at the end of a
@@ -213,9 +229,9 @@
 
     <h2>5. Third-Party Services</h2>
     <p>
-      The App uses Google Firebase Analytics for the limited privacy-safe
-      analytics described above. Firebase Analytics is not used for advertising,
-      ad targeting, or ad personalization in this App.
+      Cloudflare hosts the app team's private reporting service. GitHub serves
+      the official date files and text correction forms. OpenFreeMap serves map
+      tiles for the mosque editor.
     </p>
     <p>
       Quran page scans and recitations are delivered by Google Play and
@@ -224,16 +240,26 @@
 
     <h2>6. Data Sharing</h2>
     <p>
-      We do not sell user data. Limited analytics events are processed by Google
-      Firebase Analytics as described in this policy. Local App settings remain
-      on your device and are not transmitted to us.
+      We do not sell user data. Authorized reviewers can see the automatic
+      totals and submissions described in Section 1. Approved public mosque
+      corrections can appear in the distributed catalogue.
     </p>
 
     <h2>7. Data Retention and Deletion</h2>
     <p>
-      All settings are stored locally on your device. You can delete all data at
-      any time by clearing the App's data in your device settings or by
-      uninstalling the App.
+      Unsent reports expire on the phone after fourteen days. The reporting
+      service retains daily aggregated counts for a rolling ninety-day period.
+      Individual fault details and the precise contents of shared walks expire
+      after seven days. The service keeps retry keys for sixteen days. Closed
+      submissions expire after ninety days. Open submissions remain available
+      for review until they are closed or withdrawn.
+    </p>
+    <p>
+      Clearing app data or uninstalling erases the app's local settings and
+      receipts. Use your receipt first if you want to withdraw a delivered walk
+      or a pending contribution. The service groups automatic counts without
+      an installation identifier, so it cannot locate one person's counts for
+      deletion. An approved public boundary can remain in released catalogue copies.
     </p>
 
     <h2>8. Children's Privacy</h2>
@@ -249,7 +275,6 @@
     </p>
 
     <h2>10. Contact</h2>
-    <p>If you have questions about this privacy policy, contact us at:</p>
-    <p><strong>Email:</strong> safwen.baroudi@gmail.com</p>
+    <p>Send a private question to the app team through the <a href="https://mosque-silencing-reports.pages.dev/privacy#contact">privacy contact form</a>. Keep the receipt to read the reply.</p>
   </body>
 </html>

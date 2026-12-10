@@ -24,6 +24,8 @@ Index schema version 2 preserves the Qaloun `ayah` number on every fragment. Ope
 
 [Tanzil's ordinary Arabic spelling](https://tanzil.net/download/) supplies search aliases for corresponding words with Uthmani spelling, such as `الكتاب`, `السماوات`, and `الصلاة`. These aliases are searched without replacing the displayed Qaloun wording. The importer restricts aliases to corresponding spelling differences; it does not turn the Qaloun reading `مَلِكِ يَوْمِ الدِّينِ` into `مَالِكِ يَوْمِ الدِّينِ`. Quranic marks, vowel marks, tatweel, alif/hamza carrier variants, and the Qaloun yeh shape are handled during search normalization.
 
+Surah-name search on the phone and Android Auto uses the 114 Latin transliterations from the `tname` fields in [Tanzil Quran Metadata v1.0](https://tanzil.net/docs/Quran_Metadata) (© 2008–2009 Tanzil.info, CC BY). The app also accepts common spellings such as `Yassine` and `Rahmane`.
+
 Attribution and the complete Tanzil notice are bundled in `quran/SOURCES.txt`. The fetched input SHA-256 hashes are recorded in `scripts/quran-data/source-hashes.json`. The search index's metadata also identifies its sources.
 
 ## Verse highlight geometry

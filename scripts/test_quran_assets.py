@@ -13,6 +13,7 @@ import tempfile
 import sys
 import threading
 import unittest
+from unittest import mock
 import zipfile
 
 SPEC = importlib.util.spec_from_file_location('quran_assets', Path(__file__).parent / 'quran_assets.py')
@@ -137,19 +138,20 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(['quran/audio/x/001.mp3', 'quran/audio/x/002.mp3'], zipped.namelist())
             self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in zipped.infolist()))
 
-    def test_the_books_fonts_and_layouts_are_deflated_and_scans_stored(self):
-        files = [('quran/book/plates.json', self.file('plates.json', b'{"fonts": []}' * 50)),
-                 ('quran/book/book_0.otf', self.file('book_0.otf', b'OTTO' + bytes(4000))),
-                 ('quran/book/pages/page_001.bin', self.file('page_001.bin', b'QBP1' + bytes(3000))),
-                 ('quran/pages/604.webp', self.file('604.webp', b'RIFF' + bytes(3000)))]
+    def test_the_places_are_deflated_and_the_drawings_stored(self):
+        files = [('quran/vector/highlights.json', self.file('highlights.json', b'{"pages": []}' * 50)),
+                 ('quran/vector/shared.mv3s', self.file('shared.mv3s', b'MV3S' + bytes(4000))),
+                 ('quran/vector/pages/page_001.mvp3', self.file('page_001.mvp3', b'MVP3' + bytes(3000))),
+                 ('quran/tafsir/ashur.db', self.file('ashur.db', b'SQLite format 3' + bytes(3000)))]
         one = assets.build_archive(files, self.root / 'one.zip')
         self.assertEqual(one, assets.build_archive(list(reversed(files)), self.root / 'two.zip'))
         with zipfile.ZipFile(self.root / 'one.zip') as zipped:
             kinds = {i.filename: i.compress_type for i in zipped.infolist()}
-        self.assertEqual(zipfile.ZIP_STORED, kinds.pop('quran/pages/604.webp'))
-        self.assertEqual({zipfile.ZIP_DEFLATED}, set(kinds.values()))
+        self.assertEqual({'quran/vector/shared.mv3s': zipfile.ZIP_STORED, 'quran/vector/pages/page_001.mvp3': zipfile.ZIP_STORED,
+                          'quran/vector/highlights.json': zipfile.ZIP_DEFLATED, 'quran/tafsir/ashur.db': zipfile.ZIP_DEFLATED},
+                         kinds)
         assets.extract_archive(self.root / 'one.zip', self.root / 'out', {name: source.stat().st_size for name, source in files})
-        self.assertEqual(files[1][1].read_bytes(), (self.root / 'out' / 'quran/book/book_0.otf').read_bytes())
+        self.assertEqual(files[0][1].read_bytes(), (self.root / 'out' / 'quran/vector/highlights.json').read_bytes())
 
     def test_extraction_refuses_entries_that_escape_the_folder(self):
         evil = self.root / 'evil.zip'
@@ -192,13 +194,16 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         prefix = '/accounts/test-account/r2/buckets/test-bucket/objects/'
         if self.refused():
             return
+        # Consume the client's request before replying, including on rejection;
+        # closing a socket with unread bytes can discard the HTTP error on Windows.
+        uploaded = self.rfile.read(int(self.headers['Content-Length']))
         if self.headers.get('Authorization') != 'Bearer test-token' or not self.path.startswith(prefix):
             body = b'{"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]}'
             self.send_response(403)
         else:
             target = Path(self.directory) / self.path[len(prefix):]
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(self.rfile.read(int(self.headers['Content-Length'])))
+            target.write_bytes(uploaded)
             body = b'{"success": true, "errors": []}'
             self.send_response(200)
         self.send_header('Content-Length', str(len(body)))
@@ -240,11 +245,9 @@ class EndToEndTest(unittest.TestCase):
         self.media = self.repo / 'media'
         self.audio = self.media / 'hosary'
         self.audio.mkdir(parents=True)
-        (self.media / 'pages').mkdir()
         for n in range(1, 115):
             (self.audio / f'{n:03d}.mp3').write_bytes(recording(n, 4000 if n == 2 else 300))
-        for n in (1, 2, 3):
-            (self.media / 'pages' / f'{n:03d}.webp').write_bytes(b'page%d' % n)
+        self.vector = self.make_vector()
 
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietHandler, directory=str(self.repo / 'served')))
         (self.repo / 'served' / 'v1' / 'packs').mkdir(parents=True)
@@ -266,9 +269,9 @@ class EndToEndTest(unittest.TestCase):
             (self.media / folder / f'{n:03d}.mp3').write_bytes(recording(n, 200 + n))
 
     def layout(self, *sources):
-        sources = sources or (self.audio, self.media / 'pages')
+        sources = sources or (self.audio,)
         code, output = self.run_command('layout', *[a for s in sources for a in ('--from-dir', str(s))],
-                                        '--cdn', self.cdn, '--target-mb', str(1000 / MB))
+                                        '--vector', str(self.vector), '--cdn', self.cdn, '--target-mb', str(1000 / MB))
         self.assertEqual(0, code, output)
         for archive in assets.BUILD.glob('*.zip'):
             (self.repo / 'served' / 'v1' / 'packs' / archive.name).write_bytes(archive.read_bytes())
@@ -277,17 +280,134 @@ class EndToEndTest(unittest.TestCase):
     def pack_holding(self, layout, path):
         return next(p for p in layout['packs'] if any(f['path'] == path for f in p['files']))
 
+    def make_tafsir_stage(self, ids):
+        folder = self.media / 'tafsir'
+        folder.mkdir(exist_ok=True)
+        pins = {}
+        for book in ids:
+            database = folder / (book + '.db')
+            database.write_bytes((book.encode() + b' fixture') * 1000)
+            pins[f'downloads/quran/tafsir/{book}.db'] = assets.sha256_of(database)
+        stage = self.repo / 'scripts/quran-data/tafsir-stage.json'
+        stage.parent.mkdir(parents=True, exist_ok=True)
+        stage.write_text(json.dumps({'version': 1, 'books': list(ids), 'files': pins}))
+        return folder
+
+    def test_five_independent_downloads_keep_media_and_source_approval(self):
+        original = self.layout()
+        books = assets.TAFSIR_BOOKS
+        args = ('layout', '--from-dir', str(self.media), '--vector', str(self.vector), '--cdn', self.cdn,
+                '--tafsir-dir', str(self.media / 'tafsir'))
+        self.assertNotEqual(0, self.run_command(*args)[0])
+        folder = self.make_tafsir_stage(books)
+        command = ('tafsir-pack', '--databases', str(folder))
+        code, output = self.run_command(*command)
+        self.assertEqual(0, code, output)
+        result = assets.read_layout()
+        self.assertEqual(original['packs'], [p for p in result['packs'] if p['kind'] != 'tafsir'])
+        tafsirs = [p for p in result['packs'] if p['kind'] == 'tafsir']
+        self.assertEqual({assets.TAFSIR_PREFIX + b for b in books}, {p['name'] for p in tafsirs})
+        for pack in tafsirs:
+            self.assertEqual('play', pack['delivery'])
+            self.assertFalse(pack['cdnPublished'])
+            self.assertEqual(assets.GENERATED_BUILD_FILE, (assets.PACKS_ROOT / pack['name'] / 'build.gradle.kts').read_text())
+            member = pack['files'][0]['path']
+            installed = assets.staged_dir(pack['name']) / member
+            self.assertEqual((folder / Path(member).name).read_bytes(), installed.read_bytes())
+            self.assertEqual('play', next(a.delivery for a in assets.read_manifest() if a.path == member))
+            with zipfile.ZipFile(assets.BUILD / Path(pack['archive']['key']).name) as archive:
+                self.assertEqual([member], archive.namelist())
+                self.assertEqual(zipfile.ZIP_DEFLATED, archive.getinfo(member).compress_type)
+                self.assertEqual((folder / Path(member).name).read_bytes(), archive.read(member))
+        staged = assets.staged_dir(tafsirs[0]['name']) / tafsirs[0]['files'][0]['path']
+        staged.write_bytes(b'x' * staged.stat().st_size)
+        # Ordinary build-aab/CI staging repairs a same-size corrupted DB from its local archive.
+        self.assertEqual(0, self.run_command('stage', '--packs', tafsirs[0]['name'], '--no-cache')[0])
+        self.assertEqual(tafsirs[0]['files'][0]['sha256'], assets.sha256_of(staged))
+        # A later reciter can be laid out without possession of the tafsir databases.
+        self.assertEqual(0, self.run_command('layout', '--from-dir', str(self.media), '--vector', str(self.vector),
+                                             '--cdn', self.cdn)[0])
+        self.assertEqual(tafsirs, [p for p in assets.read_layout()['packs'] if p['kind'] == 'tafsir'])
+        old_manifest = assets.MANIFEST.read_bytes()
+        old_layout = assets.LAYOUT_JSON.read_bytes()
+        (folder / 'ashur.db').write_bytes(b'uncleared edition')
+        self.assertNotEqual(0, self.run_command(*command)[0])
+        self.assertEqual(old_manifest, assets.MANIFEST.read_bytes())
+        self.assertEqual(old_layout, assets.LAYOUT_JSON.read_bytes())
+
+    def test_existing_ashur_archive_keeps_its_key_and_verified_live_status(self):
+        self.layout()
+        folder = self.make_tafsir_stage(['ashur'])
+        args = ('tafsir-pack', '--databases', str(folder))
+        self.assertEqual(0, self.run_command(*args)[0])
+        layout = assets.read_layout()
+        ash = next(p for p in layout['packs'] if p['kind'] == 'tafsir')
+        ash.update(delivery='cdn', cdnPublished=True)
+        assets.write_layout(layout)
+        old_module = assets.PACKS_ROOT / ash['name']
+        marker = old_module / 'build.gradle.kts'
+        marker.unlink()
+        keep = old_module / 'reader-notes.txt'
+        keep.write_text('keep')
+        self.assertEqual(0, self.run_command(*args)[0])
+        updated = next(p for p in assets.read_layout()['packs'] if p['kind'] == 'tafsir')
+        self.assertTrue(updated['cdnPublished'])
+        self.assertEqual('play', updated['delivery'])
+        self.assertEqual(ash['archive'], updated['archive'])
+        self.assertEqual(assets.GENERATED_BUILD_FILE, marker.read_text())
+        self.assertEqual('keep', keep.read_text())
+
+    def test_clean_stage_restores_published_book_with_scoped_transport(self):
+        self.layout()
+        folder = self.make_tafsir_stage(['ashur'])
+        self.assertEqual(0, self.run_command('tafsir-pack', '--databases', str(folder))[0])
+        layout = assets.read_layout()
+        book = next(p for p in layout['packs'] if p['kind'] == 'tafsir')
+        book['cdnPublished'] = True
+        layout['cdn'] = 'https://library.test/'
+        assets.write_layout(layout)
+        archive = assets.BUILD / Path(book['archive']['key']).name
+        payload = archive.read_bytes()
+        archive.unlink()
+        installed = assets.staged_dir(book['name']) / book['files'][0]['path']
+        installed.unlink()
+
+        class CdnResponse(io.BytesIO):
+            status = 200
+            headers = {'Content-Length': str(len(payload))}
+
+        with mock.patch.object(assets, 'tafsir_urlopen', return_value=CdnResponse(payload)) as request:
+            code, output = self.run_command('stage', '--packs', book['name'])
+        self.assertEqual(0, code, output)
+        self.assertEqual(layout['cdn'] + book['archive']['key'], request.call_args.args[0].full_url)
+        self.assertEqual((folder / 'ashur.db').read_bytes(), installed.read_bytes())
+        self.assertTrue(assets.is_staged(book))
+
+    def test_tafsir_packs_count_against_play_limit_in_both_layout_commands(self):
+        existing = self.layout()
+        folder = self.make_tafsir_stage(assets.TAFSIR_BOOKS)
+        previous = assets.MAX_PLAY_PACKS
+        assets.MAX_PLAY_PACKS = len(existing['packs']) + 4
+        self.addCleanup(setattr, assets, 'MAX_PLAY_PACKS', previous)
+        for args in [('tafsir-pack', '--databases', str(folder)),
+                     ('layout', '--from-dir', str(self.media), '--vector', str(self.vector), '--cdn', self.cdn,
+                      '--tafsir-dir', str(folder))]:
+            code, error = self.run_command(*args)
+            self.assertNotEqual(0, code)
+            self.assertIn('Play packs exceed', error)
+            self.assertEqual(existing, assets.read_layout())
+
     def test_layout_covers_every_file_once_and_writes_pack_modules(self):
         layout = self.layout()
         names = [p['name'] for p in layout['packs']]
-        self.assertEqual('quran_pages', names[0])
+        self.assertEqual('quran_vector', names[0])
         audio = [p for p in layout['packs'] if p['kind'] == 'audio']
         self.assertLessEqual(len(audio), assets.PLAY_PACKS_PER_RECITER)
         surahs = [n for p in audio for n in range(p['surahs'][0], p['surahs'][1] + 1)]
         self.assertEqual(list(range(1, 115)), surahs)
         self.assertEqual({'play'}, {p['delivery'] for p in layout['packs']})
         rows = assets.read_manifest()
-        self.assertEqual(114 + 3, len(rows))
+        self.assertEqual(114 + 6, len(rows))
         self.assertEqual({'play'}, {r.delivery for r in rows})
         self.assertEqual('https://cdn.mp3quran.net/audio/mahmoud-husary/r5/001.mp3',
                          next(r.origin for r in rows if r.path.endswith('/001.mp3')))
@@ -316,7 +436,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertTrue(all((assets.PACKS_ROOT / p['name'] / 'build.gradle.kts').is_file() for p in play))
         self.assertFalse(any((assets.PACKS_ROOT / p['name']).exists() for p in cdn))
         self.assertEqual({'cdn'}, {r.delivery for r in assets.read_manifest() if r.pack in {p['name'] for p in cdn}})
-        code, output = self.run_command('stage', '--from-dir', str(self.media))
+        code, output = self.run_command('stage', '--from-dir', str(self.media), '--from-dir', str(self.vector))
         self.assertEqual(0, code, output)
         self.assertTrue(all(assets.is_staged(p) for p in play))
         self.assertFalse(any((assets.PACKS_ROOT / p['name']).exists() for p in cdn))
@@ -328,85 +448,134 @@ class EndToEndTest(unittest.TestCase):
                          {p['name']: p['delivery'] for p in again['packs'] if p.get('reciterId') != 'a_new-id'})
         self.assertEqual({'cdn'}, {p['delivery'] for p in again['packs'] if p.get('reciterId') == 'a_new-id'})
 
-    def make_book(self, pages=2):
-        """A book as book_pack.py writes it, setting the first [pages] pages: pages.json's third is its appendix."""
-        root = self.repo / 'book' / 'quran' / 'book'
+    def make_vector(self, pages=3):
+        """A vector book as the app reads it, drawing [pages] pages (pages.json lists 3), with the verses' places."""
+        root = self.repo / 'vector' / 'quran' / 'vector'
         (root / 'pages').mkdir(parents=True)
-        (root / 'plates.json').write_text(json.dumps({'fonts': ['book_0.otf', 'book_1.otf'], 'plates': []}))
-        for n in (0, 1):
-            (root / f'book_{n}.otf').write_bytes(b'OTTO' + bytes([n]) * 3000)
+        (root / 'shared.mv3s').write_bytes(b'MV3S' + bytes(2000))
+        (root / 'highlights.json').write_text(json.dumps({'pages': [{'page': n, 'verses': []} for n in range(1, pages + 1)]}))
+        (root / 'headings.json').write_text(json.dumps({'headings': [{'page': 1, 'surah': s, 'rect': [0, 0, 1, 1]}
+                                                                     for s in range(1, 115)]}))
         for n in range(1, pages + 1):
-            (root / 'pages' / f'page_{n:03d}.bin').write_bytes(b'QBP1' + bytes([n]) * 500)
-        # What the build leaves beside its output is no part of the book.
-        (root.parent.parent / 'own.pkl').write_bytes(b'not the book')
-        return self.repo / 'book'
+            (root / 'pages' / f'page_{n:03d}.mvp3').write_bytes(b'MVP3' + bytes([n]) * 700)
+        # What the places tool leaves beside them is no part of the book.
+        (root / 'places_report.txt').write_text('not the book')
+        return self.repo / 'vector'
 
-    def test_the_book_takes_the_scans_place_with_the_scans_it_does_not_set(self):
-        book = self.make_book()
-        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'),
-                                        '--book', str(book), '--cdn', self.cdn)
+    def test_the_vector_book_is_the_readers_pages(self):
+        layout_args = ('layout', '--from-dir', str(self.audio), '--vector', str(self.vector), '--cdn', self.cdn)
+        code, output = self.run_command(*layout_args)
         self.assertEqual(0, code, output)
         layout = json.loads(assets.LAYOUT_JSON.read_text())
         first = layout['packs'][0]
-        self.assertEqual(('quran_book', 'book', 'play'), (first['name'], first['kind'], first['delivery']))
-        self.assertEqual(['quran/book/plates.json', 'quran/book/book_0.otf', 'quran/book/book_1.otf',
-                          'quran/book/pages/page_001.bin', 'quran/book/pages/page_002.bin', 'quran/pages/003.webp'],
-                         [f['path'] for f in first['files']])
-        self.assertNotIn('pages', {p['kind'] for p in layout['packs']})
-        self.assertEqual(assets.GENERATED_BUILD_FILE, (assets.PACKS_ROOT / 'quran_book' / 'build.gradle.kts').read_text())
-        self.assertEqual(6, len([r for r in assets.read_manifest() if r.pack == 'quran_book']))
+        self.assertEqual(('quran_vector', 'vector', 'play'), (first['name'], first['kind'], first['delivery']))
+        self.assertEqual(['quran/vector/shared.mv3s', 'quran/vector/highlights.json', 'quran/vector/headings.json',
+                          'quran/vector/pages/page_001.mvp3', 'quran/vector/pages/page_002.mvp3',
+                          'quran/vector/pages/page_003.mvp3'], [f['path'] for f in first['files']])
+        self.assertEqual({'vector', 'audio'}, {p['kind'] for p in layout['packs']})
+        self.assertEqual(assets.GENERATED_BUILD_FILE, (assets.PACKS_ROOT / 'quran_vector' / 'build.gradle.kts').read_text())
+        self.assertEqual(6, len([r for r in assets.read_manifest() if r.pack == 'quran_vector']))
+        # The drawings are range-coded already: stored; the places are deflated.
+        with zipfile.ZipFile(assets.BUILD / Path(first['archive']['key']).name) as archive:
+            kinds = {info.filename: info.compress_type for info in archive.infolist()}
+        self.assertEqual(zipfile.ZIP_STORED, kinds['quran/vector/pages/page_002.mvp3'])
+        self.assertEqual(zipfile.ZIP_STORED, kinds['quran/vector/shared.mv3s'])
+        self.assertEqual(zipfile.ZIP_DEFLATED, kinds['quran/vector/highlights.json'])
         for archive in assets.BUILD.glob('*.zip'):
             (self.repo / 'served' / 'v1' / 'packs' / archive.name).write_bytes(archive.read_bytes())
-        code, output = self.run_command('stage', '--cache', str(self.repo / 'cache'), '--packs', 'quran_book')
+        code, output = self.run_command('stage', '--cache', str(self.repo / 'cache'), '--packs', 'quran_vector')
         self.assertEqual(0, code, output)
-        staged = assets.PACKS_ROOT / 'quran_book' / 'src/main/assets/quran'
-        self.assertEqual(b'OTTO' + bytes([1]) * 3000, (staged / 'book/book_1.otf').read_bytes())
-        self.assertEqual(b'page3', (staged / 'pages/003.webp').read_bytes())
+        staged = assets.PACKS_ROOT / 'quran_vector' / 'src/main/assets/quran/vector'
+        self.assertEqual(b'MVP3' + bytes([2]) * 700, (staged / 'pages/page_002.mvp3').read_bytes())
+        self.assertFalse((staged / 'places_report.txt').exists())
 
-        # Laid out again with the same files, every pack keeps its archive; without the book, the layout is refused.
-        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'),
-                                        '--book', str(book), '--cdn', self.cdn)
+        # Laid out again, it keeps its archive; without --vector, the layout is refused: there is no other way.
+        code, output = self.run_command(*layout_args)
         self.assertEqual(0, code, output)
-        self.assertIn('quran_book: unchanged', output)
+        self.assertIn('quran_vector: unchanged', output)
         self.assertEqual(layout, json.loads(assets.LAYOUT_JSON.read_text()))
-        # Its zip gone from the build folder (a fresh clone): the copy stage kept, or else the CDN's, keeps its key.
-        for archive in assets.BUILD.glob('quran_book-*.zip'):
-            archive.unlink()
-        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'),
-                                        '--book', str(book), '--cdn', self.cdn)
-        self.assertEqual(0, code, output)
-        self.assertIn('quran_book: unchanged', output)
-        self.assertEqual(layout, json.loads(assets.LAYOUT_JSON.read_text()))
-        for cached in (self.repo / 'cache').glob('quran_book-*.zip'):
-            cached.unlink()
-        for archive in assets.BUILD.glob('quran_book-*.zip'):
-            archive.unlink()
-        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'),
-                                        '--book', str(book), '--cdn', self.cdn)
-        self.assertEqual(0, code, output)
-        self.assertIn('quran_book: unchanged', output)
-        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'),
-                                        '--cdn', self.cdn)
+        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--cdn', self.cdn)
         self.assertEqual(1, code)
-        self.assertIn('--book', output)
+        self.assertIn('--vector', output)
+        self.assertEqual(layout, json.loads(assets.LAYOUT_JSON.read_text()))
 
-    def test_a_book_with_a_missing_page_or_font_is_refused(self):
-        book = self.make_book()
-        (book / 'quran/book/pages/page_001.bin').unlink()
-        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'),
-                                        '--book', str(book), '--cdn', self.cdn)
+    def test_a_vector_book_with_a_missing_page_or_place_is_refused(self):
+        root = self.repo / 'vector' / 'quran' / 'vector'
+        layout_args = ('layout', '--from-dir', str(self.audio), '--vector', str(self.repo / 'vector'), '--cdn', self.cdn)
+        cases = [
+            (3, lambda: (root / 'pages/page_002.mvp3').unlink(), 'no gap'),
+            (3, lambda: (root / 'shared.mv3s').unlink(), 'shared.mv3s'),
+            (3, lambda: (root / 'highlights.json').write_text(json.dumps({'pages': [{'page': 1, 'verses': []}]})),
+             'highlights.json'),
+            (3, lambda: (root / 'headings.json').write_text(json.dumps({'headings': []})), 'headings.json'),
+            # A book that lacks a page of pages.json: the reader would have nothing to show there.
+            (2, lambda: None, 'pages.json has 3'),
+        ]
+        for pages, damage, message in cases:
+            if (self.repo / 'vector').exists():
+                shutil.rmtree(self.repo / 'vector')
+            self.make_vector(pages)
+            damage()
+            code, output = self.run_command(*layout_args)
+            self.assertEqual(1, code, message)
+            self.assertIn(message, output)
+        self.assertFalse(assets.LAYOUT_JSON.exists())
+
+    def test_vector_pack_puts_the_book_in_the_scans_place_and_keeps_every_other_pack(self):
+        # A layout of before the vector book: its pages pack the scans, laid out with the recordings and a tafsir work.
+        self.layout()
+        folder = self.make_tafsir_stage(['ashur'])
+        self.assertEqual(0, self.run_command('tafsir-pack', '--databases', str(folder))[0])
+        layout = assets.read_layout()
+        scans = [{'path': f'quran/pages/page_{n:03d}.webp', 'bytes': 10 + n} for n in (1, 2, 3)]
+        layout['packs'][0] = {'name': 'quran_pages', 'kind': 'pages', 'delivery': 'play', 'bytes': 36, 'files': scans,
+                              'archive': {'key': 'v1/packs/quran_pages-0123456789ab.zip', 'bytes': 99, 'sha256': '0' * 64}}
+        assets.write_layout(layout)
+        rows = [r for r in assets.read_manifest() if r.pack != 'quran_vector']
+        assets.write_manifest([assets.Asset('quran_pages', f['path'], f['bytes'], '1' * 64) for f in scans] + rows)
+        (assets.PACKS_ROOT / 'quran_vector' / 'build.gradle.kts').unlink()
+        assets.write_pack_module('quran_pages')
+        (assets.PACKS_ROOT / 'quran_pages' / 'src').mkdir()
+        others = layout['packs'][1:]
+
+        code, output = self.run_command('vector-pack', '--vector', str(self.vector))
+        self.assertEqual(0, code, output)
+        result = assets.read_layout()
+        first = result['packs'][0]
+        self.assertEqual(('quran_vector', 'vector', 'play'), (first['name'], first['kind'], first['delivery']))
+        self.assertEqual(others, result['packs'][1:])
+        self.assertEqual(rows, [r for r in assets.read_manifest() if r.pack != 'quran_vector'])
+        self.assertEqual(6, len([r for r in assets.read_manifest() if r.pack == 'quran_vector']))
+        self.assertEqual(assets.GENERATED_BUILD_FILE, (assets.PACKS_ROOT / 'quran_vector' / 'build.gradle.kts').read_text())
+        # The scans' module is no longer one; what was staged in it is left alone.
+        self.assertFalse((assets.PACKS_ROOT / 'quran_pages' / 'build.gradle.kts').exists())
+        self.assertTrue((assets.PACKS_ROOT / 'quran_pages' / 'src').is_dir())
+        self.assertIn('quran_pages: gone', output)
+        archive = assets.BUILD / Path(first['archive']['key']).name
+        self.assertEqual(first['archive']['sha256'], assets.sha256_of(archive))
+        with zipfile.ZipFile(archive) as zipped:
+            self.assertEqual(sorted(f['path'] for f in first['files']), zipped.namelist())
+
+        # The same book again keeps its archive; a page drawn again gives the pack a new archive and key.
+        code, output = self.run_command('vector-pack', '--vector', str(self.vector))
+        self.assertEqual(0, code, output)
+        self.assertIn('quran_vector: unchanged', output)
+        self.assertEqual(result, assets.read_layout())
+        (self.vector / 'quran/vector/pages/page_002.mvp3').write_bytes(b'MVP3' + bytes([9]) * 700)
+        code, output = self.run_command('vector-pack', '--vector', str(self.vector))
+        self.assertEqual(0, code, output)
+        again = assets.read_layout()
+        self.assertNotEqual(first['archive']['key'], again['packs'][0]['archive']['key'])
+        self.assertEqual(others, again['packs'][1:])
+        # A book that does not draw every page of pages.json changes nothing.
+        (self.vector / 'quran/vector/pages/page_003.mvp3').unlink()
+        code, output = self.run_command('vector-pack', '--vector', str(self.vector))
         self.assertEqual(1, code)
-        self.assertIn('no gap', output)
-        (book / 'quran/book/pages/page_001.bin').write_bytes(b'QBP1')
-        (book / 'quran/book/book_1.otf').unlink()
-        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'),
-                                        '--book', str(book), '--cdn', self.cdn)
-        self.assertEqual(1, code)
-        self.assertIn('book_1.otf', output)
+        self.assertEqual(again, assets.read_layout())
 
     def test_layout_refuses_recordings_not_yet_converted(self):
         (self.audio / '050.mp3').write_bytes(recording(50, 300, kbps_index=9, mono=False))
-        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'),
+        code, output = self.run_command('layout', '--from-dir', str(self.audio), '--vector', str(self.vector),
                                         '--cdn', self.cdn)
         self.assertEqual(1, code)
         self.assertIn('050.mp3 is 128 kbps stereo', output)
@@ -450,8 +619,8 @@ class EndToEndTest(unittest.TestCase):
         cache = self.repo / 'cache'
         code, output = self.run_command('stage', '--cache', str(cache))
         self.assertEqual(0, code, output)
-        staged = assets.PACKS_ROOT / 'quran_pages' / 'src/main/assets/quran/pages/002.webp'
-        self.assertEqual(b'page2', staged.read_bytes())
+        staged = assets.PACKS_ROOT / 'quran_vector' / 'src/main/assets/quran/vector/pages/page_002.mvp3'
+        self.assertEqual(b'MVP3' + bytes([2]) * 700, staged.read_bytes())
         self.assertEqual(len(layout['packs']), len(list(cache.glob('*.zip'))))
         code, output = self.run_command('stage', '--cache', str(cache))
         self.assertEqual(0, code, output)
@@ -459,21 +628,21 @@ class EndToEndTest(unittest.TestCase):
 
     def test_stage_refuses_an_archive_that_does_not_match(self):
         layout = self.layout()
-        pages = next(p for p in layout['packs'] if p['name'] == 'quran_pages')
+        pages = next(p for p in layout['packs'] if p['name'] == 'quran_vector')
         served = self.repo / 'served' / pages['archive']['key']
-        served.write_bytes(served.read_bytes().replace(b'page1', b'PAGE1'))
-        code, output = self.run_command('stage', '--cache', str(self.repo / 'cache'), '--packs', 'quran_pages')
+        served.write_bytes(served.read_bytes().replace(b'MV3S', b'MV3T'))
+        code, output = self.run_command('stage', '--cache', str(self.repo / 'cache'), '--packs', 'quran_vector')
         self.assertEqual(1, code)
         self.assertIn('does not match', output)
 
     def test_a_stale_partial_download_is_replaced_when_the_server_cannot_resume(self):
         layout = self.layout()
-        pages = next(p for p in layout['packs'] if p['name'] == 'quran_pages')
+        pages = next(p for p in layout['packs'] if p['name'] == 'quran_vector')
         cache = self.repo / 'cache'
         cache.mkdir()
         partial = cache / (Path(pages['archive']['key']).name + '.part')
         partial.write_bytes(b'stale bytes from an older attempt')
-        code, output = self.run_command('stage', '--cache', str(cache), '--packs', 'quran_pages')
+        code, output = self.run_command('stage', '--cache', str(cache), '--packs', 'quran_vector')
         self.assertEqual(0, code, output)
         self.assertFalse(partial.exists())
 
@@ -505,7 +674,7 @@ class EndToEndTest(unittest.TestCase):
 
     def test_check_finds_a_changed_local_file(self):
         self.layout()
-        code, _ = self.run_command('check', '--from-dir', str(self.audio), '--from-dir', str(self.media / 'pages'))
+        code, _ = self.run_command('check', '--from-dir', str(self.audio), '--from-dir', str(self.vector))
         self.assertEqual(0, code)
         (self.audio / '050.mp3').write_bytes(b're-encoded')
         code, output = self.run_command('check', '--from-dir', str(self.audio), '--only-present')
@@ -515,7 +684,7 @@ class EndToEndTest(unittest.TestCase):
     def test_stage_from_local_folders_needs_no_network(self):
         pack = self.pack_holding(self.layout(), 'quran/audio/hosary/002.mp3')['name']
         code, output = self.run_command('stage', '--from-dir', str(self.audio),
-                                        '--from-dir', str(self.media / 'pages'), '--packs', pack)
+                                        '--from-dir', str(self.vector), '--packs', pack)
         self.assertEqual(0, code, output)
         self.assertEqual(4000, (assets.PACKS_ROOT / pack / 'src/main/assets/quran/audio/hosary/002.mp3').stat().st_size)
 

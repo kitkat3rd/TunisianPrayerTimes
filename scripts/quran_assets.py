@@ -3,18 +3,22 @@
 
 The recitations and the mushaf's pages never go into git or the base app. They are
 grouped into packs, which the quran-cdn Worker serves from R2. Google Play also serves the
-mushaf's pages and the first ten reciters' packs through Play Asset Delivery to Play installs;
-later reciters come from the Worker on every install. The mushaf's pages are the book (the
-mushaf set in the print's own type: fonts, plates and page layouts, built by the book build's
-book_pack.py), or, without --book, the page scans: the Quran's 603 pages alone, no appendix.
+mushaf's pages, the five tafsir works and the first ten reciters' packs through Play Asset
+Delivery to Play installs; later reciters come from the Worker on every install. The mushaf's pages are the vector
+book, and only it: the print drawn in vectors, with the verses' places on its pages, the Quran's 603 pages alone, no
+appendix (--vector, the folder holding quran/vector).
 
     convert  re-encode recordings as 64 kbps mono MP3 at a constant bitrate (needs ffmpeg).
     layout   (once, or whenever the media changes) hash the media, group surahs into
              packs, build one deterministic zip per pack and write the committed layout:
              android-app/quran-assets/manifest.tsv, the app asset quran/packs.json and one
              android-app/quran-packs/<pack>/build.gradle.kts per Play pack.
-    publish  upload the zips that the CDN does not serve yet (needs CLOUDFLARE_API_TOKEN and
-             CLOUDFLARE_ACCOUNT_ID; the token needs Workers R2 Storage: Edit).
+    vector-pack  (whenever the vector book changes) build the vector book's pack alone and keep
+             every other pack as it is.
+    publish  send missing archives to the configured Cloudflare account. General publication
+             uses CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN with R2 object write access.
+             With --tafsir-only, the same account can use a bucket-scoped R2_ACCESS_KEY_ID and
+             R2_SECRET_ACCESS_KEY. Each selected archive is verified through the public Worker.
     stage    put every Play pack's files in android-app/quran-packs/<pack>/src/main/assets so
              bundleRelease can package them; downloads from the CDN unless --from-dir.
     check    confirm local folders hold exactly the bytes the layout describes.
@@ -29,7 +33,9 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import datetime
 import hashlib
+import hmac
 import http.client
 import json
 import math
@@ -68,8 +74,8 @@ MB = 1_000_000
 TARGET_PACK_BYTES = 30 * MB
 # Play asks for consent before downloading more than 200 MB over mobile data.
 MAX_PACK_BYTES = 200 * MB
-# A bundle holds at most 100 asset packs: the mushaf's pages, then 9 per Play reciter for the first
-# 10 reciters. Later reciters are served by the Worker alone, on Play installs too.
+# A bundle holds at most 100 packs: the mushaf pages, one per tafsir work and 9 per Play reciter
+# for the first 10 reciters. Later reciters come from the Worker on Play installs too.
 MAX_PLAY_PACKS = 100
 PLAY_RECITERS = 10
 PLAY_PACKS_PER_RECITER = 9
@@ -80,11 +86,15 @@ PLAY, CDN = 'play', 'cdn'
 # bitrate, and Android's MediaPlayer then times and seeks the whole file at the wrong rate.
 AUDIO_KBPS = 64
 PACK_NAME = re.compile(r'[a-z][a-z0-9_]*')
-PAGES_PACK = 'quran_pages'
-BOOK_PACK = 'quran_book'
-# Deflated in the zips: the book's fonts and page layouts halve. Recordings and scans are compressed
-# already and stay stored.
-COMPRESSED = ('.otf', '.bin', '.json')
+VECTOR_PACK = 'quran_vector'
+# The reader's pages before the vector book: the page scans, then the mushaf set in the print's own type. A layout
+# that still holds one gives it up to the vector book (vector-pack).
+RETIRED_PAGE_KINDS = ('pages', 'book')
+TAFSIR_BOOKS = ('muyassar', 'mukhtasar', 'gharib', 'juzayy', 'ashur')
+TAFSIR_PREFIX = 'quran_tafsir_'
+# Deflated in the zips: the verses' places and the tafsir databases. Recordings are compressed already and stay
+# stored, and so do the vector book's drawings (.mv3s, .mvp3: range-coded).
+COMPRESSED = ('.json', '.db')
 ARCHIVE_PREFIX = 'v1/packs/'
 DOWNLOAD_TRIES = 5
 # Where each reciter's recordings were originally published, for provenance and fetch-origin.
@@ -365,6 +375,24 @@ def read_manifest(path: Path | None = None) -> list[Asset]:
     return rows
 
 
+def replace_text(path: Path, text: str) -> None:
+    """Readers see either complete version of the generated metadata."""
+    out = tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False)
+    temporary = Path(out.name)
+    try:
+        with out:
+            out.write(text)
+        if path.exists():
+            shutil.copymode(path, temporary)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def write_layout(layout: dict) -> None:
+    replace_text(LAYOUT_JSON, json.dumps(layout, ensure_ascii=False, indent=1) + '\n')
+
+
 def write_manifest(assets: list[Asset], path: Path | None = None) -> None:
     path = path or MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -373,7 +401,7 @@ def write_manifest(assets: list[Asset], path: Path | None = None) -> None:
     lines = ['# Quran media packs. Generated by scripts/quran_assets.py layout; do not edit by hand.',
              'pack\tpath\tbytes\tsha256\torigin\tdelivery']
     lines += [f'{a.pack}\t{a.path}\t{a.bytes}\t{a.sha256}\t{a.origin}\t{a.delivery}' for a in assets]
-    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    replace_text(path, '\n'.join(lines) + '\n')
 
 
 def read_layout(path: Path | None = None) -> dict:
@@ -412,34 +440,162 @@ def recitations() -> list[dict]:
     return found
 
 
-def page_paths() -> list[str]:
-    """The page scans' asset paths, in page order."""
+def page_count() -> int:
+    """How many pages the reader shows (pages.json): the vector book must draw each of them."""
     if not PAGES_JSON.exists():
         raise LayoutError(f'{PAGES_JSON.relative_to(REPO)} is missing; commit it first')
-    pages = json.loads(PAGES_JSON.read_text(encoding='utf-8'))['pages']
-    return [f"quran/pages/{page['file']}" for page in sorted(pages, key=lambda page: page['n'])]
+    numbers = sorted(page['n'] for page in json.loads(PAGES_JSON.read_text(encoding='utf-8'))['pages'])
+    if numbers != list(range(1, len(numbers) + 1)):
+        raise LayoutError(f'{PAGES_JSON.relative_to(REPO)} must number its pages from 1 with no gap')
+    return len(numbers)
 
 
-def book_files(folder: Path) -> tuple[list[tuple[str, Path]], int]:
-    """The book in folder/quran/book, as the book build's book_pack.py writes it: plates.json, the fonts it names
-    (beside it, where the app reads them) and the page layouts pages/page_NNN.bin from page 1 with no gap. Returns
-    (asset path, file) for each, and the number of pages the book sets."""
-    root = folder / 'quran' / 'book'
-    plates = root / 'plates.json'
-    if not plates.is_file():
-        raise LayoutError(f'{plates} is missing: --book takes the folder book_pack.py wrote')
-    files = [('quran/book/plates.json', plates)]
-    for name in json.loads(plates.read_text(encoding='utf-8'))['fonts']:
-        font = root / name
-        if PurePosixPath(name).name != name or not font.is_file():
-            raise LayoutError(f'The book names a font {name!r} that is not beside its plates.json')
-        files.append((f'quran/book/{name}', font))
-    pages = sorted((root / 'pages').glob('page_*.bin'))
+def tafsir_pins() -> dict[str, str]:
+    """Exact database hashes approved for distribution by this release."""
+    stage = REPO / 'scripts/quran-data/tafsir-stage.json'
+    if not stage.exists():
+        return {}
+    data = json.loads(stage.read_text(encoding='utf-8'))
+    books = data['books']
+    if data['version'] != 1 or len(set(books)) != len(books) or not set(books).issubset(TAFSIR_BOOKS):
+        raise LayoutError('Invalid tafsir release catalog')
+    pins = {}
+    for book in TAFSIR_BOOKS:
+        if book in books:
+            pin = data['files'].get(f'downloads/quran/tafsir/{book}.db')
+            if not isinstance(pin, str) or not re.fullmatch('[0-9a-f]{64}', pin):
+                raise LayoutError(f'Missing download approval for {book} in tafsir-stage.json')
+            pins[book] = pin
+    return pins
+
+
+def tafsir_asset(pack: dict, pins: dict[str, str]) -> Asset:
+    """Validate the public descriptor before using its archive key or member path."""
+    name = pack['name']
+    book = name.removeprefix(TAFSIR_PREFIX)
+    path = f'quran/tafsir/{book}.db'
+    pin = pins.get(book)
+    archive = pack['archive']
+    digest = archive['sha256']
+    if (not pin or name != TAFSIR_PREFIX + book or pack['kind'] != 'tafsir'
+            or pack['files'] != [{'path': path, 'bytes': pack['bytes'], 'sha256': pin}]
+            or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)
+            or archive['key'] != f'{ARCHIVE_PREFIX}{name}-{digest[:12]}.zip'
+            or pack['bytes'] <= 0 or archive['bytes'] <= 0):
+        raise LayoutError(f'{name} does not match the approved database and its archive key')
+    return Asset(name, path, pack['bytes'], pin, '-', delivery_of(pack))
+
+
+def validate_tafsir_archive(pack: dict, archive: Path, pins: dict[str, str]) -> None:
+    asset = tafsir_asset(pack, pins)
+    if (not archive.is_file() or archive.stat().st_size != pack['archive']['bytes']
+            or sha256_of(archive) != pack['archive']['sha256']):
+        raise LayoutError(f'Archive missing or changed for {asset.pack}')
+    try:
+        with zipfile.ZipFile(archive) as zipped:
+            if zipped.namelist() != [asset.path] or zipped.getinfo(asset.path).file_size != asset.bytes:
+                raise LayoutError(f'Unexpected contents in {archive.name}')
+            with zipped.open(asset.path) as source:
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: source.read(1 << 20), b''):
+                    digest.update(chunk)
+            if digest.hexdigest() != asset.sha256:
+                raise LayoutError(f'The archived database for {asset.pack} differs from its approval')
+    except zipfile.BadZipFile as e:
+        raise LayoutError(f'Invalid archive {archive.name}: {e}') from e
+
+
+def tafsir_archives(previous: dict | None, databases: Path | None, cdn: str) -> tuple[list[dict], list[Asset]]:
+    """Reuse unchanged approved packs when rebuilding audio; build new book archives offline."""
+    pins = tafsir_pins()
+    if databases is not None and not pins:
+        raise LayoutError('No tafsir books approved in tafsir-stage.json')
+    if databases is not None and databases.is_file():
+        if set(pins) != {databases.stem} or databases.suffix != '.db':
+            raise LayoutError('Supply the directory containing all the approved tafsir databases')
+        databases = databases.parent
+    old_packs = {p['name']: p for p in (previous or {}).get('packs', []) if p['kind'] == 'tafsir'}
+    same_cdn = previous is not None and previous['cdn'].rstrip('/') == cdn.rstrip('/')
+    packs, assets = [], []
+    for book, pin in pins.items():
+        name = TAFSIR_PREFIX + book
+        member = f'quran/tafsir/{book}.db'
+        source = databases / (book + '.db') if databases is not None else None
+        if source is not None and (not source.is_file() or sha256_of(source) != pin):
+            raise LayoutError(f'{book}.db is missing or differs from its approved SHA-256')
+        old = old_packs.get(name)
+        if old and len(old['files']) == 1 and old['files'][0].get('sha256') == pin:
+            tafsir_asset(old, pins)
+            filename = PurePosixPath(old['archive']['key']).name
+            archive = BUILD / filename
+            cached = DEFAULT_CACHE / filename
+            if source is not None and not archive.is_file() and cached.is_file():
+                validate_tafsir_archive(old, cached, pins)
+                BUILD.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(cached, archive)
+            if source is None or archive.is_file():
+                if archive.is_file():
+                    validate_tafsir_archive(old, archive, pins)
+                pack = dict(old, delivery=PLAY, cdnPublished=same_cdn and old.get('cdnPublished', False))
+                packs.append(pack)
+                assets.append(tafsir_asset(pack, pins))
+                continue
+        if source is None:
+            raise LayoutError(f'The approved edition of {book} needs --tafsir-dir with its databases')
+        size = source.stat().st_size
+        BUILD.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=BUILD, prefix='tafsir-') as scratch:
+            tmp = Path(scratch) / (name + '.zip')
+            digest = build_archive([(member, source)], tmp)
+            # Recompressing the same approved database with a different zlib can change the ZIP.
+            # An already published key stays canonical across delivery changes.
+            if (old and old.get('cdnPublished') and old['files'][0].get('sha256') == pin
+                    and old['archive']['sha256'] != digest):
+                raise LayoutError(f"Restore the previously published {old['archive']['key']} to {BUILD} or {DEFAULT_CACHE}")
+            filename = f'{name}-{digest[:12]}.zip'
+            descriptor = dict(key=ARCHIVE_PREFIX + filename, bytes=tmp.stat().st_size, sha256=digest)
+            published = bool(same_cdn and old and old['archive'] == descriptor and old.get('cdnPublished', False))
+            pack = dict(name=name, kind='tafsir', delivery=PLAY, cdnPublished=published, bytes=size,
+                        files=[dict(path=member, bytes=size, sha256=pin)], archive=descriptor)
+            validate_tafsir_archive(pack, tmp, pins)
+            target = BUILD / filename
+            if target.is_file():
+                validate_tafsir_archive(pack, target, pins)
+            else:
+                tmp.replace(target)
+        packs.append(pack)
+        assets.append(tafsir_asset(pack, pins))
+    return packs, assets
+
+
+def vector_files(folder: Path) -> list[tuple[str, Path]]:
+    """The vector book in folder/quran/vector, as the app reads it (VECTOR_BOOK_APP_PLAN_2026-12-03.md): shared.mv3s,
+    the drawings every page shares; highlights.json and headings.json, the verses' and surahs' places on its pages
+    (vector_mvp3 places); and pages/page_NNN.mvp3, one a page, from page 1 with no gap, one for each page of
+    pages.json. Returns (asset path, file) for each."""
+    root = folder / 'quran' / 'vector'
+    files = []
+    for name in ('shared.mv3s', 'highlights.json', 'headings.json'):
+        file = root / name
+        if not file.is_file():
+            raise LayoutError(f'{file} is missing: --vector takes the folder holding quran/vector')
+        files.append((f'quran/vector/{name}', file))
+    pages = sorted((root / 'pages').glob('page_*.mvp3'))
     numbers = [int(page.stem.split('_')[1]) for page in pages]
     if not numbers or numbers != list(range(1, len(numbers) + 1)):
-        raise LayoutError("The book's page layouts must run from pages/page_001.bin with no gap")
-    files += [(f'quran/book/pages/{page.name}', page) for page in pages]
-    return files, len(numbers)
+        raise LayoutError("The vector book's pages must run from pages/page_001.mvp3 with no gap")
+    # The app reads the places whole, or not at all: every page once, and one heading a surah.
+    places = json.loads((root / 'highlights.json').read_text(encoding='utf-8'))['pages']
+    if sorted(page['page'] for page in places) != numbers:
+        raise LayoutError("The vector book's highlights.json must place the verses of each of its pages, once")
+    headings = json.loads((root / 'headings.json').read_text(encoding='utf-8'))['headings']
+    if sorted(heading['surah'] for heading in headings) != list(range(1, 115)):
+        raise LayoutError("The vector book's headings.json must place each surah's heading, once")
+    count = page_count()
+    if len(numbers) != count:
+        raise LayoutError(f'The vector book draws {len(numbers)} pages; pages.json has {count}')
+    files += [(f'quran/vector/pages/{page.name}', page) for page in pages]
+    return files
 
 
 class LocalFiles:
@@ -509,17 +665,12 @@ def command_layout(args: argparse.Namespace) -> None:
             packs.append({'name': name, 'kind': kind, **extra, 'bytes': sum(e['bytes'] for e in entries), 'files': entries})
 
         previous = read_layout() if LAYOUT_JSON.exists() else None
-        pages = page_paths()
-        if args.book:
-            book, sets = book_files(Path(args.book))
-            if sets != len(pages):
-                raise LayoutError(f'The book sets {sets} pages; pages.json has {len(pages)}')
-            # The book takes the scans' place: the reader downloads it alone.
-            add_pack(BOOK_PACK, 'book', [path for path, _ in book], {'delivery': PLAY}, lambda _: '-', dict(book))
-        elif previous and any(pack['kind'] == 'book' for pack in previous['packs']):
-            raise LayoutError('The layout holds the book: give --book (the folder book_pack.py wrote), or the reader loses it')
-        else:
-            add_pack(PAGES_PACK, 'pages', pages, {'delivery': PLAY}, lambda _: '-')
+        if not args.vector:
+            raise LayoutError('Give --vector, the folder holding quran/vector: the vector book is the reader\'s pages')
+        # The reader's pages: the vector book alone.
+        vector = vector_files(Path(args.vector))
+        add_pack(VECTOR_PACK, 'vector', [path for path, _ in vector], {'delivery': PLAY}, lambda _: '-', dict(vector))
+        books, book_assets = tafsir_archives(previous, args.tafsir_dir, args.cdn)
         found = recitations()
         deliveries = assign_deliveries([r['reciterId'] for r in found], previous_deliveries())
         for recitation in found:
@@ -543,9 +694,7 @@ def command_layout(args: argparse.Namespace) -> None:
                          lambda p: pattern.format(name=PurePosixPath(p).name) if pattern else '-')
             print(f"  {recitation['reciterId']}: {'Google Play and the Worker' if delivery == PLAY else 'the Worker only'}, "
                   f"{len(groups)} pack{'' if len(groups) == 1 else 's'}, {sum(sizes) / MB:.0f} MB")
-        play_packs = [p['name'] for p in packs if p['delivery'] == PLAY]
-        if len(play_packs) > MAX_PLAY_PACKS:
-            raise LayoutError(f'{len(play_packs)} Play packs exceed the {MAX_PLAY_PACKS}-pack limit of an app bundle')
+        play_packs = play_pack_names(packs + books)
 
         BUILD.mkdir(parents=True, exist_ok=True)
         # A pack whose files have not changed keeps the archive the CDN already serves (a deflated zip need not come
@@ -580,8 +729,10 @@ def command_layout(args: argparse.Namespace) -> None:
             pack['archive'] = {'key': key, 'bytes': final.stat().st_size, 'sha256': digest}
             print(f"  {pack['name']}: {len(pack['files'])} files, {pack['bytes'] / MB:.1f} MB")
 
+        packs.extend(books)
+        assets.extend(book_assets)
         layout = {'version': 1, 'cdn': args.cdn.rstrip('/') + '/', 'packs': packs}
-        LAYOUT_JSON.write_text(json.dumps(layout, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+        write_layout(layout)
         write_manifest(assets)
         write_pack_modules(play_packs)
         print(f'✓ {len(packs)} packs, {sum(a.bytes for a in assets) / MB:.0f} MB. Archives in {BUILD.relative_to(REPO)}')
@@ -589,16 +740,98 @@ def command_layout(args: argparse.Namespace) -> None:
         files.close()
 
 
+def command_tafsir_pack(args: argparse.Namespace) -> None:
+    """Build only the approved tafsir archives and preserve every other media pack."""
+    layout = read_layout()
+    books, assets = tafsir_archives(layout, args.databases, layout['cdn'])
+    old_names = {p['name'] for p in layout['packs'] if p['kind'] == 'tafsir'}
+    other_packs = [p for p in layout['packs'] if p['kind'] != 'tafsir']
+    if {p['name'] for p in other_packs} & {p['name'] for p in books}:
+        raise LayoutError('A tafsir pack name is already registered to different media')
+    layout['packs'] = other_packs + books
+    play_pack_names(layout['packs'])
+    pins = tafsir_pins()
+    for pack in books:
+        with zipfile.ZipFile(BUILD / PurePosixPath(pack['archive']['key']).name) as archive:
+            asset = tafsir_asset(pack, pins)
+            with archive.open(asset.path) as src:
+                stage_tafsir_db(pack, asset, src)
+        write_pack_module(pack['name'])
+    other_assets = [a for a in read_manifest() if a.pack not in old_names]
+    write_manifest(other_assets + assets)
+    write_layout(layout)
+    for name in old_names - {p['name'] for p in books}:
+        remove_pack_registration(PACKS_ROOT / name)
+    for pack in books:
+        print(f"{pack['name']}: {pack['archive']['key']} ({pack['archive']['bytes']} bytes)")
+
+
+def command_vector_pack(args: argparse.Namespace) -> None:
+    """Build only the vector book's pack and keep every other pack as it is: no recordings or tafsir databases needed.
+    The vector book takes the place of the reader's pages pack (the scans, or the book set in type, in an older
+    layout); an unchanged book keeps its archive, and so its key on the CDN."""
+    layout = read_layout()
+    vector = vector_files(Path(args.vector))
+    assets = [Asset(VECTOR_PACK, path, file.stat().st_size, sha256_of(file), '-', PLAY) for path, file in vector]
+    entries = [{'path': asset.path, 'bytes': asset.bytes} for asset in assets]
+    pack = {'name': VECTOR_PACK, 'kind': 'vector', 'delivery': PLAY, 'bytes': sum(e['bytes'] for e in entries),
+            'files': entries}
+    retired = {p['name'] for p in layout['packs'] if p['kind'] == 'vector' or p['kind'] in RETIRED_PAGE_KINDS}
+    old = next((p for p in layout['packs'] if p['name'] == VECTOR_PACK and p['kind'] == 'vector'), None)
+    old_hashes = {a.path: a.sha256 for a in read_manifest() if a.pack == VECTOR_PACK}
+    if old and old['files'] == entries and all(old_hashes.get(a.path) == a.sha256 for a in assets):
+        pack['archive'] = old['archive']
+        print(f"  {VECTOR_PACK}: unchanged, {len(entries)} files, {pack['bytes'] / MB:.1f} MB")
+    else:
+        archive = BUILD / f'{VECTOR_PACK}.zip'
+        digest = build_archive(vector, archive)
+        key = f'{ARCHIVE_PREFIX}{VECTOR_PACK}-{digest[:12]}.zip'
+        final = BUILD / PurePosixPath(key).name
+        archive.replace(final)
+        pack['archive'] = {'key': key, 'bytes': final.stat().st_size, 'sha256': digest}
+        print(f"  {VECTOR_PACK}: {len(entries)} files, {pack['bytes'] / MB:.1f} MB, archive {key} "
+              f"({pack['archive']['bytes'] / MB:.1f} MB): publish it before a build names it")
+    # First, where layout puts the reader's pages.
+    layout['packs'] = [pack] + [p for p in layout['packs'] if p['name'] not in retired]
+    play_pack_names(layout['packs'])
+    write_manifest(assets + [a for a in read_manifest() if a.pack not in retired])
+    write_layout(layout)
+    write_pack_module(VECTOR_PACK)
+    for name in sorted(retired - {VECTOR_PACK}):
+        remove_pack_registration(PACKS_ROOT / name)
+        print(f'  {name}: gone from the layout; the vector book takes its place')
+
+
+def remove_pack_registration(folder: Path) -> None:
+    # Settings derives Play modules from the manifest. Leave staged data and
+    # any custom files in place when retiring a generated module.
+    script = folder / 'build.gradle.kts'
+    if (folder.resolve().parent == PACKS_ROOT.resolve() and script.is_file()
+            and script.read_text(encoding='utf-8') == GENERATED_BUILD_FILE):
+        script.unlink()
+
+
+def play_pack_names(packs: list[dict]) -> list[str]:
+    names = [p['name'] for p in packs if delivery_of(p) == PLAY]
+    if len(names) > MAX_PLAY_PACKS:
+        raise LayoutError(f'{len(names)} Play packs exceed the {MAX_PLAY_PACKS}-pack limit of an app bundle')
+    return names
+
+
+def write_pack_module(name: str) -> None:
+    module = PACKS_ROOT / name / 'build.gradle.kts'
+    if not module.exists() or module.read_text(encoding='utf-8') != GENERATED_BUILD_FILE:
+        module.parent.mkdir(parents=True, exist_ok=True)
+        replace_text(module, GENERATED_BUILD_FILE)
+
+
 def write_pack_modules(names: list[str]) -> None:
     PACKS_ROOT.mkdir(parents=True, exist_ok=True)
     for stale in PACKS_ROOT.iterdir():
-        build_file = stale / 'build.gradle.kts'
-        if stale.is_dir() and stale.name not in names and build_file.exists() \
-                and build_file.read_text(encoding='utf-8') == GENERATED_BUILD_FILE:
-            shutil.rmtree(stale)
+        if stale.is_dir() and stale.name not in names:
+            remove_pack_registration(stale)
     for name in names:
-        (PACKS_ROOT / name).mkdir(exist_ok=True)
-        (PACKS_ROOT / name / 'build.gradle.kts').write_text(GENERATED_BUILD_FILE, encoding='utf-8')
+        write_pack_module(name)
 
 
 def served_size(url: str) -> int | None:
@@ -612,7 +845,52 @@ def served_size(url: str) -> int | None:
         raise
 
 
-def upload(account: str, token: str, bucket: str, key: str, path: Path) -> None:
+class NoPublishRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def tafsir_urlopen(request: urllib.request.Request, timeout: int):
+    """Route both public verification and authenticated publication through the machine proxy."""
+    if request.type != 'https':
+        raise LayoutError('The tafsir distribution endpoint must use HTTPS')
+    # Set the CONNECT tunnel explicitly: ProxyHandler alone honors the user's NO_PROXY exclusions.
+    # urllib's preprocessing otherwise derives the HTTP Host header from the proxy after set_proxy.
+    request.add_unredirected_header('Host', request.host)
+    request.set_proxy('127.0.0.1:8888', 'http')
+    request.add_header('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                                     '(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36')
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoPublishRedirect())
+    return opener.open(request, timeout=timeout)
+
+
+def tafsir_served(url: str, archive: dict) -> bool:
+    """Return false only for a 404. A different object at an immutable key must never be overwritten."""
+    request = urllib.request.Request(url, headers={'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity'})
+    try:
+        with tafsir_urlopen(request, 120) as response:
+            if response.status != 200:
+                raise LayoutError(f'Unexpected HTTP {response.status} verifying {url}')
+            size = 0
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: response.read(1 << 20), b''):
+                size += len(chunk)
+                if size > archive['bytes']:
+                    break
+                digest.update(chunk)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            error.close()
+            return False
+        raise
+    except http.client.IncompleteRead as error:
+        raise LayoutError(f'Incomplete archive from {url}') from error
+    if size != archive['bytes'] or digest.hexdigest() != archive['sha256']:
+        raise LayoutError(f'Immutable key {url} serves bytes that differ from the approved archive')
+    return True
+
+
+def upload(account: str, token: str, bucket: str, key: str, path: Path, *, approved_sha: str | None = None) -> None:
     """Uploads one archive through Cloudflare's R2 API, which needs nothing but Python."""
     size = path.stat().st_size
     if size > MAX_UPLOAD_BYTES:
@@ -620,65 +898,186 @@ def upload(account: str, token: str, bucket: str, key: str, path: Path) -> None:
     url = f'{CLOUDFLARE_API}/accounts/{account}/r2/buckets/{bucket}/objects/{key}'
     headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/zip',
                'Content-Length': str(size), 'User-Agent': USER_AGENT}
+    if approved_sha:
+        headers['If-None-Match'] = '*'
+    open_request = tafsir_urlopen if approved_sha else urllib.request.urlopen
     with path.open('rb') as body:
+        if approved_sha:
+            # The build may replace a local archive after preflight. Verify the same open file we upload.
+            checksum = hashlib.sha256()
+            for chunk in iter(lambda: body.read(1 << 20), b''):
+                checksum.update(chunk)
+            if checksum.hexdigest() != approved_sha:
+                raise LayoutError(f'{path.name} changed since the tafsir release preflight')
+            body.seek(0)
         request = urllib.request.Request(url, data=body, method='PUT', headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=300) as response:
+            with open_request(request, timeout=300) as response:
                 result = json.load(response)
         except urllib.error.HTTPError as error:
+            if approved_sha and error.code == 412:
+                # Another publisher won the race. The caller must verify its bytes through the Worker.
+                error.close()
+                return
             try:
                 result = json.load(error)
             except ValueError:
                 result = {'errors': [f'HTTP {error.code}']}
+            finally:
+                error.close()
     if not result.get('success'):
         raise LayoutError(f'Cloudflare refused {key}: {result.get("errors")}')
+
+
+def tafsir_s3_headers(host: str, uri: str, access_key: str, secret_key: str,
+                     approved_sha: str, now: datetime.datetime) -> dict[str, str]:
+    """Sign the R2 path-style PUT, including its no-overwrite precondition and actual payload."""
+    stamp = now.astimezone(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    day = stamp[:8]
+    headers = {'content-type': 'application/zip', 'host': host, 'if-none-match': '*',
+               'x-amz-content-sha256': approved_sha, 'x-amz-date': stamp}
+    names = ';'.join(sorted(headers))
+    canonical_headers = ''.join(f'{name}:{headers[name]}\n' for name in sorted(headers))
+    canonical_request = '\n'.join(('PUT', uri, '', canonical_headers, names, approved_sha))
+    scope = f'{day}/auto/s3/aws4_request'
+    signing_text = '\n'.join(('AWS4-HMAC-SHA256', stamp, scope,
+                              hashlib.sha256(canonical_request.encode('ascii')).hexdigest()))
+    signing_key = ('AWS4' + secret_key).encode('utf-8')
+    for part in (day, 'auto', 's3', 'aws4_request'):
+        signing_key = hmac.digest(signing_key, part.encode('ascii'), 'sha256')
+    signature = hmac.new(signing_key, signing_text.encode('ascii'), hashlib.sha256).hexdigest()
+    headers['authorization'] = (f'AWS4-HMAC-SHA256 Credential={access_key}/{scope}, '
+                                f'SignedHeaders={names}, Signature={signature}')
+    return headers
+
+
+def upload_tafsir_s3(account: str, access_key: str, secret_key: str, bucket: str, key: str,
+                     path: Path, approved_sha: str) -> None:
+    """Upload one approved SQLite archive to the production R2 bucket using S3 credentials."""
+    if (not re.fullmatch(r'[a-fA-F0-9]{32}', account) or bucket != 'tunisian-quran-assets'
+            or not re.fullmatch(r'[a-zA-Z0-9]{1,128}', access_key) or not secret_key
+            or not re.fullmatch(r'[a-f0-9]{64}', approved_sha)):
+        raise LayoutError('Invalid credentials, bucket or pack digest for the scoped R2 upload')
+    keys = {f'{ARCHIVE_PREFIX}{TAFSIR_PREFIX}{book}-{approved_sha[:12]}.zip' for book in TAFSIR_BOOKS}
+    if key not in keys:
+        raise LayoutError('R2 upload destination is outside this tafsir release')
+    host = f'{account.lower()}.r2.cloudflarestorage.com'
+    uri = f'/{bucket}/{key}'
+    # Preserve exactly the verified bytes for transmission if another local build replaces the source.
+    with tempfile.TemporaryFile(dir=path.parent) as payload:
+        digest = hashlib.sha256()
+        with path.open('rb') as source:
+            for chunk in iter(lambda: source.read(1 << 20), b''):
+                if payload.tell() + len(chunk) > MAX_UPLOAD_BYTES:
+                    raise LayoutError('Tafsir archive exceeds the single-upload limit')
+                payload.write(chunk)
+                digest.update(chunk)
+        if digest.hexdigest() != approved_sha:
+            raise LayoutError('Tafsir archive changed since the release preflight')
+        size = payload.tell()
+        payload.seek(0)
+        headers = tafsir_s3_headers(host, uri, access_key, secret_key, approved_sha,
+                                   datetime.datetime.now(datetime.timezone.utc))
+        headers['content-length'] = str(size)
+        request = urllib.request.Request(f'https://{host}{uri}', data=payload, method='PUT', headers=headers)
+        try:
+            with tafsir_urlopen(request, 300) as response:
+                if response.status not in (200, 201, 204):
+                    raise LayoutError(f'R2 did not accept the approved archive (HTTP {response.status})')
+        except urllib.error.HTTPError as error:
+            status = error.code
+            error.close()
+            if status != 412:
+                # R2 XML error documents can echo authentication material. Only report the status.
+                raise LayoutError(f'R2 refused the approved archive (HTTP {status})') from None
+            # A competing upload already created it. command_publish checks the served bytes next.
+
+
+def mark_published(cdn: str, verified: dict) -> None:
+    latest = read_layout()
+    pack = next((p for p in latest['packs'] if p['name'] == verified['name']), None)
+    if (pack is None or latest['cdn'] != cdn or pack['archive'] != verified['archive']
+            or pack['files'] != verified['files'] or pack['kind'] != verified['kind']):
+        raise LayoutError(f"The layout changed while publishing {verified['name']}; rerun publish")
+    if pack.get('cdnPublished') is True:
+        return
+    pack['cdnPublished'] = True
+    write_layout(latest)
 
 
 def command_publish(args: argparse.Namespace) -> None:
     layout = read_layout()
     account = os.environ.get('CLOUDFLARE_ACCOUNT_ID')
     token = os.environ.get('CLOUDFLARE_API_TOKEN')
-    if not account or not token:
+    only_tafsir = args.tafsir_only
+    if not only_tafsir and (not account or not token):
         raise LayoutError('Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to publish')
-    for pack in layout['packs']:
+    tafsirs = [pack for pack in layout['packs'] if pack['kind'] == 'tafsir']
+    if only_tafsir or tafsirs:
+        pins = tafsir_pins()
+        if not pins or sorted(p['name'] for p in tafsirs) != sorted(TAFSIR_PREFIX + book for book in pins):
+            raise LayoutError('The downloadable tafsir packs do not match the approved release stage')
+        # Check every selected private file before performing any external write.
+        for pack in tafsirs:
+            validate_tafsir_archive(pack, BUILD / PurePosixPath(pack['archive']['key']).name, pins)
+    for pack in (tafsirs if only_tafsir else layout['packs']):
         archive = pack['archive']
         url = archive_url(layout, pack)
-        if not args.force and served_size(url) == archive['bytes']:
-            print(f"  {pack['name']}: already published")
-            continue
         local = BUILD / PurePosixPath(archive['key']).name
-        if not local.exists() or sha256_of(local) != archive['sha256']:
-            raise LayoutError(f'{local.relative_to(REPO)} is missing or stale; run layout with the same media')
-        print(f"  {pack['name']}: uploading {archive['bytes'] / MB:.1f} MB")
-        upload(account, token, args.bucket, archive['key'], local)
-        # The CDN must now serve exactly this archive.
-        if served_size(url) != archive['bytes']:
-            raise LayoutError(f"{url} does not serve the uploaded {pack['name']}")
-    print('✓ Every pack is published')
+        if pack['kind'] == 'tafsir':
+            if tafsir_served(url, archive):
+                print(f"  {pack['name']}: already published and verified")
+            else:
+                access_key = os.environ.get('R2_ACCESS_KEY_ID') if only_tafsir else None
+                secret_key = os.environ.get('R2_SECRET_ACCESS_KEY') if only_tafsir else None
+                if bool(access_key) != bool(secret_key):
+                    raise LayoutError('Set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY together')
+                if not account or not (access_key or token):
+                    raise LayoutError('Set CLOUDFLARE_ACCOUNT_ID and R2 S3 credentials or CLOUDFLARE_API_TOKEN to publish')
+                print(f"  {pack['name']}: uploading {archive['bytes'] / MB:.1f} MB")
+                if access_key:
+                    upload_tafsir_s3(account, access_key, secret_key, args.bucket, archive['key'], local, archive['sha256'])
+                else:
+                    upload(account, token, args.bucket, archive['key'], local, approved_sha=archive['sha256'])
+                if not tafsir_served(url, archive):
+                    raise LayoutError(f"The Worker does not yet serve the uploaded {pack['name']}; rerun to verify")
+        elif not args.force and served_size(url) == archive['bytes']:
+            print(f"  {pack['name']}: already published")
+        else:
+            if not local.exists() or sha256_of(local) != archive['sha256']:
+                raise LayoutError(f'{local.relative_to(REPO)} is missing or stale; run layout with the same media')
+            print(f"  {pack['name']}: uploading {archive['bytes'] / MB:.1f} MB")
+            upload(account, token, args.bucket, archive['key'], local)
+            if served_size(url) != archive['bytes']:
+                raise LayoutError(f"{url} does not serve the uploaded {pack['name']}")
+        if pack.get('cdnPublished') is False or pack['kind'] == 'tafsir':
+            mark_published(layout['cdn'], pack)
+    print('✓ Selected tafsir packs are published and verified' if only_tafsir else '✓ Every pack is published')
 
 
 class Incomplete(OSError):
     """The connection ended before the whole file arrived; the partial file is kept to resume."""
 
 
-def download(url: str, target: Path, expected: int | None = None) -> None:
+def download(url: str, target: Path, expected: int | None = None, *, tafsir: bool = False) -> None:
     """Downloads to target, resuming a previous partial download when the server allows it."""
     partial = target.with_suffix(target.suffix + '.part')
     offset = partial.stat().st_size if partial.exists() else 0
     headers = {'User-Agent': USER_AGENT, **({'Range': f'bytes={offset}-'} if offset else {})}
     request = urllib.request.Request(url, headers=headers)
     try:
-        response = urllib.request.urlopen(request, timeout=120)
+        open_request = tafsir_urlopen if tafsir else urllib.request.urlopen
+        response = open_request(request, timeout=120)
     except urllib.error.HTTPError as error:
         if offset and error.code == 416:  # The partial file is already complete or too long.
             partial.unlink()
-            return download(url, target, expected)
+            return download(url, target, expected, tafsir=tafsir)
         raise
     with response:
         resumed = response.status == 206 and response.headers.get('Content-Range', '').startswith(f'bytes {offset}-')
         if offset and not resumed and response.status != 200:
             partial.unlink()
-            return download(url, target, expected)
+            return download(url, target, expected, tafsir=tafsir)
         # The size the server says the whole file has: a changed or wrong file is a layout problem,
         # not a connection to resume.
         length = response.headers.get('Content-Length')
@@ -707,11 +1106,13 @@ def cached_archive(layout: dict, pack: dict, cache: Path) -> Path:
         if path.exists():
             path.unlink()
         if attempt == 0:
+            if pack['kind'] == 'tafsir' and not pack.get('cdnPublished', False):
+                raise LayoutError(f"{pack['name']} is unpublished; supply its approved database or local archive")
             print(f"  {pack['name']}: downloading {archive['bytes'] / MB:.1f} MB")
             cache.mkdir(parents=True, exist_ok=True)
             for tries in range(DOWNLOAD_TRIES):
                 try:
-                    download(archive_url(layout, pack), path, archive['bytes'])
+                    download(archive_url(layout, pack), path, archive['bytes'], tafsir=pack['kind'] == 'tafsir')
                     break
                 except Incomplete:  # Resume from what arrived.
                     if tries == DOWNLOAD_TRIES - 1:
@@ -737,7 +1138,32 @@ def is_staged(pack: dict) -> bool:
     if not stamp.exists() or stamp.read_text().strip() != pack['archive']['sha256']:
         return False
     root = staged_dir(pack['name'])
-    return all((root / f['path']).is_file() and (root / f['path']).stat().st_size == f['bytes'] for f in pack['files'])
+    for entry in pack['files']:
+        path = root / entry['path']
+        if not path.is_file() or path.stat().st_size != entry['bytes']:
+            return False
+        if pack['kind'] == 'tafsir' and sha256_of(path) != entry['sha256']:
+            return False
+    return True
+
+
+def stage_tafsir_db(pack: dict, asset: Asset, source) -> None:
+    """Atomically install only the verified database into its existing on-demand module."""
+    if is_staged(pack):
+        return
+    target = staged_dir(pack['name']) / asset.path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    out = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+    temp = Path(out.name)
+    try:
+        with out:
+            shutil.copyfileobj(source, out, 1 << 20)
+        if temp.stat().st_size != asset.bytes or sha256_of(temp) != asset.sha256:
+            raise LayoutError(f'Staged database differs from the approved hash: {asset.path}')
+        temp.replace(target)
+        replace_text(stamp_of(pack['name']), pack['archive']['sha256'] + '\n')
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def command_stage(args: argparse.Namespace) -> None:
@@ -749,6 +1175,25 @@ def command_stage(args: argparse.Namespace) -> None:
         # Only Play packs go into the bundle; the Worker alone serves the others.
         for pack in layout['packs']:
             if delivery_of(pack) != PLAY or wanted and pack['name'] not in wanted:
+                continue
+            if pack['kind'] == 'tafsir':
+                pin = tafsir_asset(pack, tafsir_pins())
+                if manifest.get(pin.path) != pin:
+                    raise LayoutError(f"Play manifest disagrees with approved tafsir: {pin.path}")
+                if is_staged(pack):
+                    continue
+                if files:
+                    with files.find(pin.path).open('rb') as src:
+                        stage_tafsir_db(pack, pin, src)
+                else:
+                    local = BUILD / PurePosixPath(pack['archive']['key']).name
+                    archive = local if local.is_file() else cached_archive(layout, pack, Path(args.cache))
+                    validate_tafsir_archive(pack, archive, tafsir_pins())
+                    with zipfile.ZipFile(archive) as zipped, zipped.open(pin.path) as src:
+                        stage_tafsir_db(pack, pin, src)
+                    if args.no_cache and archive != local:
+                        archive.unlink()
+                print(f"  {pack['name']}: staged")
                 continue
             if is_staged(pack):
                 continue
@@ -1141,17 +1586,30 @@ def main(argv: list[str] | None = None) -> int:
 
     layout = commands.add_parser('layout', help='hash media, group packs, build zips, write the layout')
     layout.add_argument('--from-dir', action='append', required=True,
-                        help='folder or zip holding the MP3s or page scans (repeatable)')
+                        help='folder or zip holding the MP3s (repeatable)')
     layout.add_argument('--cdn', required=True, help='base URL of the quran-cdn Worker')
     layout.add_argument('--target-mb', type=float, default=TARGET_PACK_BYTES / MB,
                         help='pack size for reciters only the Worker serves')
-    layout.add_argument('--book', help="the folder the book build's book_pack.py wrote (holding quran/book): the reader "
-                                       'downloads the book instead of the page scans')
+    vector_help = ('the folder holding quran/vector (shared.mv3s, highlights.json, headings.json and '
+                   'pages/page_NNN.mvp3): the vector book, the reader\'s pages')
+    layout.add_argument('--vector', help=vector_help)
+    layout.add_argument('--tafsir-dir', '--tafsir-db', type=Path,
+                        help='folder of approved tafsir databases, for new or changed editions')
     layout.set_defaults(run=command_layout)
+
+    vector = commands.add_parser('vector-pack', help="build the vector book's pack alone and keep every other pack")
+    vector.add_argument('--vector', required=True, help=vector_help)
+    vector.set_defaults(run=command_vector_pack)
+
+    tafsir = commands.add_parser('tafsir-pack', help='build and stage the approved Play and Cloudflare book packs offline')
+    tafsir.add_argument('--databases', '--database', type=Path, required=True,
+                        help='the release compiler’s media/tafsir/ directory')
+    tafsir.set_defaults(run=command_tafsir_pack)
 
     publish = commands.add_parser('publish', help='upload pack zips the CDN does not serve yet')
     publish.add_argument('--bucket', default='tunisian-quran-assets')
     publish.add_argument('--force', action='store_true', help='upload even if the CDN already serves the key')
+    publish.add_argument('--tafsir-only', action='store_true', help='publish and verify only approved tafsir archive keys')
     publish.set_defaults(run=command_publish)
 
     stage = commands.add_parser('stage', help='put Play pack files where bundleRelease packages them')
