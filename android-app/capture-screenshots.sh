@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # Capture Play Store screenshots from the installed phone and tablet apps.
-# Capture the place and automatic-silence choices on fresh installs, then the real timetable.
-# Requires adb, Python 3, and a running device for each selected serial.
+# Capture the automatic-silence offer if it is open, then the timetable and Qibla.
+# Set SCREENSHOT_SCENE to capture one already-open screen, for example quran.
+# Requires adb, Python 3 with Pillow, and a running device for each selected serial.
 set -euo pipefail
 
 if [ -n "${ANDROID_HOME:-}" ]; then
@@ -23,12 +24,17 @@ TABLET_SERIAL="${TABLET_SERIAL:-emulator-5556}"
 TABLET_PREFIX="${TABLET_PREFIX:-tablet}"
 CAPTURE_PHONE="${CAPTURE_PHONE:-1}"
 CAPTURE_TABLET="${CAPTURE_TABLET:-1}"
+SCREENSHOT_SCENE="${SCREENSHOT_SCENE:-}"
 
 if command -v python3 >/dev/null && python3 -c 'import xml.etree.ElementTree' 2>/dev/null; then
     PYTHON=python3
 else
     PYTHON=python
-    "$PYTHON" -c 'import xml.etree.ElementTree; import sys; assert sys.version_info.major == 3'
+fi
+"$PYTHON" -c 'from PIL import Image; import sys; assert sys.version_info.major == 3'
+if [[ -n $SCREENSHOT_SCENE && ! $SCREENSHOT_SCENE =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+    echo "SCREENSHOT_SCENE must be a filename stem with letters, digits, or hyphens." >&2
+    exit 1
 fi
 
 detect_package() {
@@ -47,9 +53,20 @@ detect_package() {
 }
 
 capture() {
-    local serial="$1" name="$2" file
+    local serial="$1" pkg="$2" name="$3" file
+    if ! find_node "$serial" "$pkg" clean >/dev/null; then
+        echo "Open the app and resolve any permission notice before capturing $name." >&2
+        return 1
+    fi
     file=$(mktemp "$OUT_DIR/.capture.XXXXXX")
-    if ! adb -s "$serial" exec-out screencap -p > "$file" || [ ! -s "$file" ]; then
+    if ! adb -s "$serial" exec-out screencap -p | "$PYTHON" -c '
+from io import BytesIO
+import sys
+from PIL import Image
+
+with Image.open(BytesIO(sys.stdin.buffer.read())) as screenshot:
+    screenshot.convert("RGB").save(sys.stdout.buffer, "PNG", optimize=True)
+' > "$file" || [ ! -s "$file" ]; then
         rm -f "$file"
         return 1
     fi
@@ -64,7 +81,7 @@ find_node() {
     local serial="$1" pkg="$2"
     shift 2
     local dump="/data/local/tmp/tpt-capture-$$.xml"
-    adb -s "$serial" shell "uiautomator dump $dump >/dev/null && cat $dump && rm -f $dump" |
+    adb -s "$serial" shell "rm -f $dump && uiautomator dump $dump >/dev/null 2>&1 && test -s $dump && cat $dump && rm -f $dump" |
         "$PYTHON" -c '
 import re
 import sys
@@ -76,35 +93,32 @@ except ET.ParseError:
     sys.exit(1)
 package, *keys = sys.argv[1:]
 labels = {
-    "start": ("إسكات الهاتف وقت الصلاة", "مواقيت الصلاة في منطقتك"),
-    "manual": ("اختيار مدينة",),
     "picker": ("ابحث عن مدينة أو حيّ…",),
-    "silence": ("الإسكات وقت الصلاة", "لاحقًا، عرض المواقيت"),
-    "continue": ("المتابعة بدون إسكات تلقائي", "لاحقًا، عرض المواقيت", "عرض مواقيت الصلاة"),
-    "today": ("الصلاة القادمة",),
+    "silence": ("إسكات الهاتف وقت الصلاة", "الإسكات وقت الصلاة"),
+    "continue": ("المتابعة دون إسكات تلقائي", "المتابعة بدون إسكات تلقائي", "لاحقًا، عرض المواقيت"),
+    "today": ("اليوم السابق", "الصلاة القادمة"),
     "prayers": ("الصلاة",),
     "worship": ("عباداتي",),
+    "qibla": ("القبلة",),
 }
 tags = {
-    "manual": ("onboarding_location_pick",),
     "picker": ("locality_search",),
     "silence": ("onboarding_silence", "onboarding_silence_title", "onboarding_silence_continue"),
     "continue": ("onboarding_silence_continue",),
 }
 place_sources = ("حسب الموقع المختار", "حسب آخر موقع معروف", "حسب موقعك الحالي")
+nodes = [node.attrib for node in root.iter("node") if node.get("package") == package
+         and node.get("visible-to-user") != "false"]
+if keys == ["clean"]:
+    has_notice = any(a.get(field, "").startswith("مراجعة أذون")
+                     for a in nodes for field in ("text", "content-desc"))
+    sys.exit(0 if nodes and not has_notice else 1)
+
 for key in keys:
-    for node in root.iter("node"):
-        a = node.attrib
-        if a.get("package") != package or a.get("visible-to-user") == "false":
-            continue
+    for a in nodes:
         label, desc = a.get("text", ""), a.get("content-desc", "")
         tag = a.get("resource-id", "").rsplit("/", 1)[-1]
-        if key == "row":
-            matches = a.get("enabled") == "true" and a.get("clickable") == "true" and (
-                tag.startswith(("locality_row_", "city_row_")) or a.get("checkable") == "true"
-                or a.get("class") == "android.widget.RadioButton"
-            )
-        elif key == "direction":
+        if key == "direction":
             matches = label.startswith(place_sources) or desc.startswith(place_sources)
         elif key == "scroll":
             matches = a.get("scrollable") == "true"
@@ -147,42 +161,32 @@ tap_node() {
 }
 
 capture_device() {
-    local serial="$1" prefix="$2" pkg first manual row step action area attempt key x lower upper worship
+    local serial="$1" prefix="$2" pkg first step action area attempt key x lower upper worship qibla
     pkg=$(detect_package "$serial")
     echo "Capturing $pkg on $serial."
+    if [[ -n $SCREENSHOT_SCENE ]]; then
+        capture "$serial" "$pkg" "$prefix-$SCREENSHOT_SCENE.png"
+        return
+    fi
     adb -s "$serial" shell am start -W -n "$pkg/com.tunisianprayertimes.MainActivity" >/dev/null
-    first=$(wait_node "$serial" "$pkg" picker start silence today prayers)
-    # The first-run picker and an established user's change-city sheet are the
-    # same component. Uncover their owner before selecting a city. Back may
-    # close the keyboard first.
+    first=$(wait_node "$serial" "$pkg" picker silence today prayers)
+    # Back can close the picker or, if open, its keyboard first.
     for attempt in 1 2; do
         [[ $first == picker\ * ]] || break
         adb -s "$serial" shell input keyevent KEYCODE_BACK
-        first=$(wait_node "$serial" "$pkg" picker start silence today prayers)
+        first=$(wait_node "$serial" "$pkg" picker silence today prayers)
     done
     if [[ $first == picker\ * ]]; then
         echo "Could not identify which screen owns the open city picker on $serial." >&2
         return 1
     fi
 
-    case "${first%% *}" in
-        start)
-            capture "$serial" "${prefix}-onboarding-place.png"
-            manual=$(wait_node "$serial" "$pkg" manual)
-            tap_node "$serial" "$manual"
-            wait_node "$serial" "$pkg" picker >/dev/null
-            row=$(wait_node "$serial" "$pkg" row)
-            capture "$serial" "${prefix}-onboarding-city-picker.png"
-            tap_node "$serial" "$row"
-            ;;
-        prayers)
-            # A running, configured app may have reopened another tab.
-            tap_node "$serial" "$first"
-            ;;
-    esac
+    if [[ $first == prayers\ * ]]; then
+        tap_node "$serial" "$first"
+    fi
     step=$(wait_node "$serial" "$pkg" silence today)
     if [[ $step == silence\ * ]]; then
-        capture "$serial" "${prefix}-onboarding-silence.png"
+        capture "$serial" "$pkg" "${prefix}-onboarding-silence.png"
         # At large font sizes the secondary action can be below the fold.
         for attempt in 1 2 3 4 5; do
             if action=$(find_node "$serial" "$pkg" continue); then break; fi
@@ -194,14 +198,18 @@ capture_device() {
         tap_node "$serial" "$action"
     fi
     wait_node "$serial" "$pkg" today >/dev/null
-    capture "$serial" "${prefix}-main-screen.png"
+    capture "$serial" "$pkg" "${prefix}-main-screen.png"
 
     # The compass can use the selected locality or an existing device fix.
     # An unavailable direction is not a publishable compass screenshot.
     worship=$(wait_node "$serial" "$pkg" worship)
     tap_node "$serial" "$worship"
+    qibla=$(wait_node "$serial" "$pkg" direction qibla)
+    if [[ $qibla == qibla\ * ]]; then
+        tap_node "$serial" "$qibla"
+    fi
     if wait_node "$serial" "$pkg" direction >/dev/null; then
-        capture "$serial" "${prefix}-qibla.png"
+        capture "$serial" "$pkg" "${prefix}-qibla.png"
     else
         echo "  Skipping Qibla screenshot because a location is unavailable on $serial." >&2
     fi

@@ -72,7 +72,7 @@ import com.tunisianprayertimes.adhkar.DhikrEntry
                     shape = RoundedCornerShape(14.dp), colors = fieldColors,
                     modifier = Modifier.fillMaxWidth().testTag("adhkar_custom_text"))
                 OutlinedTextField(reference, { if (it.length <= 200) reference = it }, singleLine = true,
-                    label = { Text("المصدر أو ملاحظة (اختياري)") }, shape = RoundedCornerShape(14.dp), colors = fieldColors,
+                    label = { Text("المصدر (اختياري)") }, shape = RoundedCornerShape(14.dp), colors = fieldColors,
                     modifier = Modifier.fillMaxWidth().testTag("adhkar_custom_reference"))
                 Text("عدد مرات التكرار عند القراءة", color = AdhkarHeading, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
