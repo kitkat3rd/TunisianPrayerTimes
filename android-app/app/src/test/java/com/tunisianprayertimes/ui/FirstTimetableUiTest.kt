@@ -79,25 +79,25 @@ class FirstTimetableUiTest {
         }
     }
 
-    @Test fun fridayUsesJumuaInPlaceOfDhuhrAndPlacesEidByItsActualTime() {
+    @Test fun fridayKeepsJumuaAtTheBottomAndPlacesSameDayEidByItsActualTime() {
         val friday = LocalDate.of(2026, 11, 27)
         val timetable = anchors(friday)
         val sunrise = friday.atTime(8, 0).atZone(ZoneId.of("Africa/Tunis")).toInstant()
         assertEquals(
-            listOf(Prayer.FAJR, Prayer.AID_FITR, null, Prayer.JOMOAA, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA),
+            listOf(Prayer.FAJR, Prayer.AID_FITR, null, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA, Prayer.JOMOAA),
             prayerTimetableOrder(friday, timetable, sunrise, showFitr = true, showAdha = false),
         )
         assertEquals(
-            listOf(Prayer.FAJR, null, Prayer.AID_ADHA, Prayer.JOMOAA, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA),
+            listOf(Prayer.FAJR, null, Prayer.AID_ADHA, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA, Prayer.JOMOAA),
             prayerTimetableOrder(friday, timetable, sunrise, showFitr = false, showAdha = true),
         )
     }
 
-    @Test fun ordinaryDayShowsOnlyItsFivePrayersAndSunrise() {
+    @Test fun ordinaryDayShowsItsFivePrayersAndSunriseWithJumuaAtTheBottom() {
         val thursday = LocalDate.of(2026, 11, 26)
         val sunrise = thursday.atTime(7, 30).atZone(ZoneId.of("Africa/Tunis")).toInstant()
         assertEquals(
-            listOf(Prayer.FAJR, null, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA),
+            listOf(Prayer.FAJR, null, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA, Prayer.JOMOAA),
             prayerTimetableOrder(thursday, anchors(thursday), sunrise, showFitr = false, showAdha = false),
         )
     }
@@ -209,12 +209,12 @@ class FirstTimetableUiTest {
             .assert(hasText(expectedEnd, substring = true))
     }
 
-    @Test fun previewableEidOutsideTheSelectedDateStaysOutOfTheTimetable() {
+    @Test fun previewableEidAppearsAfterTheDailyPrayersAndBeforeJumua() {
         val date = LocalDate.of(2026, 11, 26)
         val futureEid = anchors(date.plusDays(1)).getValue(Prayer.AID_FITR)
         val timetable = anchors(date) + (Prayer.AID_FITR to futureEid)
         assertEquals(
-            listOf(Prayer.FAJR, null, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA),
+            listOf(Prayer.FAJR, null, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA, Prayer.AID_FITR, Prayer.JOMOAA),
             prayerTimetableOrder(date, timetable, sunrise = null, showFitr = true, showAdha = false),
         )
     }
@@ -255,7 +255,7 @@ class FirstTimetableUiTest {
                 LocalLayoutDirection provides LayoutDirection.Rtl) {
                 TunisianPrayerTimesTheme(fontFamily = AppFontFamily) {
                     Column(Modifier.background(PrayerSilencePalette.Surface)) {
-                        CompactPrayerTimeRow(anchor.prayer, name, anchor, false, { open.value = true })
+                        CompactPrayerTimeRow(anchor.prayer, name, anchor, false, { open.value = true }, otherDate = day)
                         if (open.value) TimetablePrayerEditorSheet(onDismiss = { open.value = false }, otherDate = null) {
                             EidDateSilenceSwitch(name, day, chosen.value) { chosen.value = it }
                         }
@@ -264,7 +264,7 @@ class FirstTimetableUiTest {
             }
         }
         val row = compose.onNodeWithTag("today_time_AID_FITR").assertIsDisplayed()
-            .assert(hasText(name) and hasText("07:00", substring = true))
+            .assert(hasText(name) and hasText("11 مارس") and hasText("07:00", substring = true))
         saveEidPreview("timetable-${(scale * 100).toInt()}", row.fetchSemanticsNode().boundsInWindow)
         row.performClick()
         val control = compose.onNodeWithTag("eid_date_silence").assertIsDisplayed()

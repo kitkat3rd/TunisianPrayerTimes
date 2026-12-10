@@ -39,18 +39,6 @@
     <string name="prayer_silence_saved">تم تعديل فترة الإسكات</string>
     <string name="prayer_silence_save_failed">تعذّر حفظ الإعداد، ولم يتم تغيير فترة الإسكات.</string>
 
-    <string name="prayer_silence_shared_title">ضبط الإسكات لعدة صلوات</string>
-    <string name="prayer_silence_shared_body">تسري الأوقات على الصلوات اليومية التي تختارها. يبقى تشغيل الإسكات أو إيقافه مستقلًا لكل صلاة. للجمعة والعيد إعدادات منفصلة.</string>
-    <string name="prayer_silence_shared_select_prayers">الصلوات اليومية</string>
-    <string name="prayer_silence_shared_start">بداية الإسكات من الأذان (دقائق)</string>
-    <string name="prayer_silence_shared_end">نهاية الإسكات من الأذان (دقائق)</string>
-    <string name="prayer_silence_shared_help">القيمة السالبة قبل الأذان والموجبة بعده. مثال: من -5 إلى +15 يعني إسكاتًا مدته 20 دقيقة.</string>
-    <string name="prayer_silence_shared_result">المدة الناتجة: %1$s</string>
-    <string name="prayer_silence_shared_apply">تطبيق على الصلوات المختارة</string>
-    <string name="prayer_silence_shared_cancel">إلغاء</string>
-    <string name="prayer_silence_shared_invalid">يجب أن تكون النهاية بعد البداية بدقيقة واحدة على الأقل.</string>
-    <string name="prayer_silence_shared_empty">اختر صلاة واحدة على الأقل.</string>
-    <string name="prayer_silence_shared_applied">تم تطبيق الإعداد الموحّد</string>
     <string name="prayer_silence_undo">تراجع</string>
     <string name="prayer_silence_numeric_field">قيمة رقمية بالدقائق</string>
 
@@ -81,9 +69,6 @@
     <string name="prayer_silence_expanded_state">موسّع</string>
     <string name="prayer_silence_collapsed_state">مطوي</string>
     <string name="prayer_silence_end_before_start_error">نهاية الإسكات يجب أن تكون بعد بدايته.</string>
-    <string name="prayer_silence_shared_start_rule">بداية الإسكات</string>
-    <string name="prayer_silence_shared_end_rule">نهاية الإسكات</string>
-    <string name="prayer_silence_shared_invalid_prayer">الإعداد غير صالح لصلاة %1$s.</string>
 
     <string name="prayer_editor_at_adhan">مع الأذان</string>
     <string name="prayer_editor_editing_start">تعديل بداية الإسكات · الأذان %1$s</string>

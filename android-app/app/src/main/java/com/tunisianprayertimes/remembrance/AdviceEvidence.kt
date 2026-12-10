@@ -41,6 +41,9 @@ internal object AdviceEvidenceIndex {
         return AdviceNotificationHadith(link.value, excerpt)
     }
 
+    fun notificationSaying(context: Context, card: AdviceCard): String? =
+        links(context)[card.id]?.firstOrNull { it.kind == "shared" }?.notificationExcerpt
+
     fun notificationQuran(context: Context, card: AdviceCard): AdviceNotificationQuran? {
         val link = links(context)[card.id]?.firstOrNull { it.quran } ?: return null
         val passage = quranEvidenceText(context, link)

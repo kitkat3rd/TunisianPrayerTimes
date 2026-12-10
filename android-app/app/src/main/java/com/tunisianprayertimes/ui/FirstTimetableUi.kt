@@ -61,7 +61,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Null is sunrise. Unavailable times retain their conventional slot; dated events follow their actual instants. */
+/** Null is sunrise. The day's rows follow time order, followed by upcoming Eid and the weekly Jumu'a row. */
 internal fun prayerTimetableOrder(
     date: LocalDate,
     anchors: Map<Prayer, PrayerTimelineAnchor>,
@@ -69,19 +69,23 @@ internal fun prayerTimetableOrder(
     showFitr: Boolean,
     showAdha: Boolean,
 ): List<Prayer?> {
+    val eidAnchors = listOfNotNull(
+        anchors[Prayer.AID_FITR]?.takeIf { showFitr },
+        anchors[Prayer.AID_ADHA]?.takeIf { showAdha },
+    )
     val rows = buildList<Prayer?> {
         add(Prayer.FAJR)
         add(null)
-        if (showFitr && anchors[Prayer.AID_FITR]?.prayerDay == date) add(Prayer.AID_FITR)
-        if (showAdha && anchors[Prayer.AID_ADHA]?.prayerDay == date) add(Prayer.AID_ADHA)
-        add(if (date.dayOfWeek == DayOfWeek.FRIDAY) Prayer.JOMOAA else Prayer.DHUHR)
+        eidAnchors.filter { it.prayerDay == date }.forEach { add(it.prayer) }
+        if (date.dayOfWeek != DayOfWeek.FRIDAY) add(Prayer.DHUHR)
         add(Prayer.ASR)
         add(Prayer.MAGHRIB)
         add(Prayer.ISHA)
     }
     fun at(prayer: Prayer?): Instant? = if (prayer == null) sunrise else anchors[prayer]?.adhan
     val knownTimes = rows.filter { at(it) != null }.sortedBy(::at).iterator()
-    return rows.map { if (at(it) == null) it else knownTimes.next() }
+    val upcomingEids = eidAnchors.filter { it.prayerDay > date }.sortedBy { it.adhan }.map { it.prayer }
+    return rows.map { if (at(it) == null) it else knownTimes.next() } + upcomingEids + Prayer.JOMOAA
 }
 
 /** Offer the selected possible Eid day, or the next one from the timetable's two-day preview. */
@@ -174,6 +178,8 @@ internal fun FirstRunFeatureSuggestion() {
     }
 }
 
+private val timetableRowDateFormatter = DateTimeFormatter.ofPattern("d MMMM", calendarLocale)
+
 @Composable
 internal fun CompactPrayerTimeRow(
     prayer: Prayer,
@@ -183,12 +189,22 @@ internal fun CompactPrayerTimeRow(
     onOpenEditor: (() -> Unit)?,
     modifier: Modifier = Modifier,
     silenceSummary: String? = null,
+    otherDate: LocalDate? = null,
 ) {
     CompactTimetableRow(
         name = name,
         isNext = isNext,
         modifier = modifier.testTag("today_time_${prayer.name}"),
-        markers = { if (anchor != null) PrayerDayMarker(prayer.name, prayerDayOffset(anchor.minutes)) },
+        markers = {
+            if (otherDate != null) {
+                Text(
+                    remember(otherDate) { timetableRowDateFormatter.format(otherDate) },
+                    fontSize = 12.sp,
+                    color = LocalAppAppearance.current.secondaryText,
+                )
+            }
+            if (anchor != null) PrayerDayMarker(prayer.name, prayerDayOffset(anchor.minutes))
+        },
         onOpenEditor = onOpenEditor,
         silenceSummary = silenceSummary,
     ) {

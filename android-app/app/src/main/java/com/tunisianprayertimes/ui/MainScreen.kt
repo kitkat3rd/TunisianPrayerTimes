@@ -72,8 +72,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -2188,9 +2186,7 @@ private fun PrayerSettingsCard(
 ) {
     val context = LocalContext.current
     var refreshTick by remember { mutableIntStateOf(0) }
-    var sharedSheetOpen by rememberSaveable { mutableStateOf(false) }
-    var sharedUndoBefore by remember { mutableStateOf<Map<Prayer, SavedPrayerSilence>?>(null) }
-    var sharedUndoAfter by remember { mutableStateOf<Map<Prayer, SavedPrayerSilence>?>(null) }
+
     val correctedCalendar = rememberTunisianHijriCalendar()
     val selectedHijriYear = correctedCalendar.date(calendarLocalDate(selectedDate)).year
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -2282,14 +2278,12 @@ private fun PrayerSettingsCard(
     // Jumu'a's chooser (6.9, A18): the default, an hour before Asr (about one Tunisian user in ten), or a fixed time.
     var jumuaChooserOpen by rememberSaveable { mutableStateOf(false) }
     var editorPrayer by rememberSaveable(delegationId, selectedDate) { mutableStateOf<Prayer?>(null) }
-    var moreTimetableSettings by rememberSaveable { mutableStateOf(false) }
 
     // Across midnight the hero can still be counting down to yesterday's Isha, or tomorrow's Fajr.
     val nextPrayer = remember(delegationId, refreshTick, currentTimeMillis, correctedCalendar, dailyAnchors.isNotEmpty()) {
         if (dailyAnchors.isEmpty()) null else resolveNextPrayerCountdown(context, currentTimeMillis)
     }?.prayerOn(selectedLocalDate)
 
-    val dailyPrayers = remember { listOf(Prayer.FAJR, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA) }
     // The editors' anchors (6.9, D8): each adhan as an instant; Jumu'a on the Friday on or after the date shown.
     val sectionAnchors: Map<Prayer, PrayerTimelineAnchor> = remember(
         delegationId, selectedLocalDate, refreshTick, silenceTimesRevision, eidDates, phoneZone,
@@ -2310,13 +2304,6 @@ private fun PrayerSettingsCard(
     }
     val timetable = remember(selectedLocalDate, sectionAnchors, sunrise, eidDates) {
         prayerTimetableOrder(selectedLocalDate, sectionAnchors, sunrise?.at, Prayer.AID_FITR in eidDates, Prayer.AID_ADHA in eidDates)
-    }
-    LaunchedEffect(sharedUndoAfter) {
-        if (sharedUndoAfter != null) {
-            delay(6_000L)
-            sharedUndoBefore = null
-            sharedUndoAfter = null
-        }
     }
 
     Column(
@@ -2399,67 +2386,14 @@ private fun PrayerSettingsCard(
                             prayer = prayer,
                             name = prayerName(context, prayer),
                             anchor = anchor,
-                            isNext = nextPrayer == prayer,
+                            isNext = nextPrayer == prayer && anchor?.prayerDay == selectedLocalDate,
                             onOpenEditor = anchor?.let { { editorPrayer = prayer } },
                             silenceSummary = summary,
+                            otherDate = anchor?.prayerDay?.takeIf { it != selectedLocalDate },
                             modifier = if (isToday && timetableUncovered && editorPrayer == null && anchor != null) {
                                 firstTimetableRowModifier(activity, displayedPlace, placeConfirmed)
                             } else Modifier,
                         )
-                    }
-                }
-                HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
-                Box {
-                    PrayerSettingsLink(
-                        title = stringResource(R.string.timetable_more_settings),
-                        onClick = { moreTimetableSettings = true },
-                        modifier = Modifier.testTag("timetable_more_settings"),
-                    )
-                    DropdownMenu(expanded = moreTimetableSettings, onDismissRequest = { moreTimetableSettings = false }) {
-                        // Weekly and upcoming holiday rules remain editable outside their dated timetable.
-                        val otherPrayers = listOf(Prayer.JOMOAA, Prayer.DHUHR, Prayer.AID_FITR, Prayer.AID_ADHA)
-                        otherPrayers.filter { it !in timetable && sectionAnchors[it] != null }.forEach { prayer ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.timetable_edit_prayer, prayerName(context, prayer, prayer in estimatedEids))) },
-                                onClick = { moreTimetableSettings = false; editorPrayer = prayer },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.prayer_silence_shared_title)) },
-                            onClick = { moreTimetableSettings = false; sharedSheetOpen = true },
-                        )
-                    }
-                }
-                if (sharedUndoBefore != null && sharedUndoAfter != null) {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(AppAccent.copy(alpha = 0.06f))
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.prayer_silence_shared_applied),
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                            fontSize = 12.sp,
-                            color = TextMuted,
-                        )
-                        TextButton(
-                            onClick = {
-                                if (sharedUndoAfter?.all { (prayer, saved) -> SavedPrayerSilence.capture(context, prayer) == saved } == true) {
-                                    sharedUndoBefore?.forEach { (prayer, saved) -> saved.restore(context, prayer) }
-                                }
-                                sharedUndoBefore = null
-                                sharedUndoAfter = null
-                                refreshTick++
-                                onConfigChanged()
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(R.string.prayer_silence_undo), color = AppStrongAccent)
-                        }
                     }
                 }
             } else {
@@ -2598,95 +2532,6 @@ private fun PrayerSettingsCard(
                 }
             },
             onDismiss = { jumuaChooserOpen = false },
-        )
-    }
-    if (sharedSheetOpen) {
-        val sharedAnchors = dailyPrayers.mapNotNull { prayer -> sectionAnchors[prayer]?.let { prayer to it } }.toMap()
-        val sharedInitial = remember(sharedAnchors, refreshTick, displayedPlace, correctedCalendar) {
-            val entries = sharedAnchors.map { (prayer, anchor) ->
-                anchor to PrefsManager.getEffectiveConfig(context, prayer, displayedPlace, anchor.prayerDay)
-            }
-            fun uniformStart(): Pair<EndpointRuleMode, Int>? {
-                if (entries.isEmpty()) return null
-                if (entries.all { (_, config) -> config.startRuleMode() == EndpointRuleMode.ADHAN }) {
-                    val offsets = entries.map { (anchor, config) ->
-                        anchor.offsetAt(resolvePrayerTimelineWindow(anchor, config).startMinutes)
-                    }
-                    return offsets.distinct().singleOrNull()?.let { EndpointRuleMode.ADHAN to it }
-                }
-                if (entries.all { (_, config) -> config.startRuleMode() == EndpointRuleMode.FIXED_TIME }) {
-                    // Clock times as the phone shows them (D8).
-                    val clocks = entries.map { (anchor, config) -> Math.floorMod(resolvePrayerTimelineWindow(anchor, config).startMinutes, 1440) }
-                    return clocks.distinct().singleOrNull()?.let { EndpointRuleMode.FIXED_TIME to it }
-                }
-                return null
-            }
-            fun uniformEnd(): Pair<EndpointRuleMode, Int>? {
-                if (entries.isEmpty()) return null
-                if (entries.all { (_, config) -> config.endRuleMode() == EndpointRuleMode.ADHAN }) {
-                    val offsets = entries.map { (anchor, config) ->
-                        anchor.offsetAt(resolvePrayerTimelineWindow(anchor, config).endMinutes)
-                    }
-                    return offsets.distinct().singleOrNull()?.let { EndpointRuleMode.ADHAN to it }
-                }
-                if (entries.all { (_, config) -> config.endRuleMode() == EndpointRuleMode.FIXED_TIME }) {
-                    val clocks = entries.map { (anchor, config) -> Math.floorMod(resolvePrayerTimelineWindow(anchor, config).endMinutes, 1440) }
-                    return clocks.distinct().singleOrNull()?.let { EndpointRuleMode.FIXED_TIME to it }
-                }
-                return null
-            }
-            val start = uniformStart() ?: (EndpointRuleMode.ADHAN to 0)
-            val end = uniformEnd() ?: (EndpointRuleMode.ADHAN to 30)
-            val fallbackStartClock = entries.firstOrNull()?.let { (anchor, config) ->
-                Math.floorMod(resolvePrayerTimelineWindow(anchor, config).startMinutes, 1440)
-            } ?: 0
-            val fallbackEndClock = entries.firstOrNull()?.let { (anchor, config) ->
-                Math.floorMod(resolvePrayerTimelineWindow(anchor, config).endMinutes, 1440)
-            } ?: 0
-            SharedSilenceRuleDraft(
-                startMode = start.first,
-                startOffsetMinutes = if (start.first == EndpointRuleMode.ADHAN) start.second else 0,
-                startClockMinutes = if (start.first == EndpointRuleMode.FIXED_TIME) start.second else fallbackStartClock,
-                endMode = end.first,
-                endOffsetMinutes = if (end.first == EndpointRuleMode.ADHAN) end.second else 30,
-                endClockMinutes = if (end.first == EndpointRuleMode.FIXED_TIME) end.second else fallbackEndClock,
-            )
-        }
-        SharedSilenceSettingsSheet(
-            prayerNames = dailyPrayers.map { it to prayerName(context, it) },
-            anchors = sharedAnchors,
-            initialDraft = sharedInitial,
-            onDismiss = { sharedSheetOpen = false },
-            onApply = { prayers, draft ->
-                val previous = prayers.associateWith { SavedPrayerSilence.capture(context, it) }
-                val intended = prayers.mapNotNull { prayer ->
-                    val anchor = sharedAnchors[prayer] ?: return@mapNotNull null
-                    prayer to draft.applyTo(PrefsManager.getEffectiveConfig(context, prayer, displayedPlace, anchor.prayerDay), anchor)
-                }.toMap()
-                intended.forEach { (prayer, config) ->
-                    persistPrayerSilenceConfig(context, prayer, config, sharedAnchors[prayer])
-                }
-                val persisted = intended.size == prayers.size && intended.all { (prayer, config) ->
-                    val anchor = sharedAnchors.getValue(prayer)
-                    resolvePrayerTimelineWindow(anchor, PrefsManager.getEffectiveConfig(context, prayer, displayedPlace, anchor.prayerDay)) == resolvePrayerTimelineWindow(anchor, config)
-                }
-                if (!persisted) {
-                    previous.forEach { (prayer, saved) -> saved.restore(context, prayer) }
-                    sharedUndoBefore = null
-                    sharedUndoAfter = null
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.prayer_silence_save_failed),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                } else {
-                    sharedUndoBefore = previous
-                    sharedUndoAfter = intended.keys.associateWith { SavedPrayerSilence.capture(context, it) }
-                }
-                sharedSheetOpen = false
-                refreshTick++
-                onConfigChanged()
-            },
         )
     }
 }

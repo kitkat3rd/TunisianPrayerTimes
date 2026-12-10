@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="timetable_edit_prayer">إعدادات صلاة %1$s</string>
-    <string name="timetable_more_settings">خيارات أخرى لجدول الإسكات</string>
     <string name="timetable_silence_settings">إعدادات الإسكات</string>
     <string name="timetable_rules_saved_while_off">الإسكات التلقائي متوقّف. تُحفَظ اختياراتك إلى أن تفعّله.</string>
     <!-- Each clock is LTR. Keep the dash with the clocks when the label wraps. -->

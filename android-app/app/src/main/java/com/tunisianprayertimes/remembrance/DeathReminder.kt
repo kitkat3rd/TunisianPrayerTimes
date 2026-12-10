@@ -288,7 +288,8 @@ object DeathReminder {
         val hadith = AdviceEvidenceIndex.notificationHadith(context, item)
         val quran = if (hadith == null) AdviceEvidenceIndex.notificationQuran(context, item) else null
         val (collapsedVerse, expandedVerse) = quran?.forNotification(context.resources) ?: (null to null)
-        val body = collapsedVerse ?: hadith?.excerpt ?: item.source.adviceCitation()
+        val body = collapsedVerse ?: hadith?.excerpt
+            ?: AdviceEvidenceIndex.notificationSaying(context, item) ?: item.source.adviceCitation()
         // The system owns the layout. Use a conservative budget so larger text gets the key passage first.
         val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
         val expandedBody = expandedVerse ?: hadith?.report?.takeIf { report ->
