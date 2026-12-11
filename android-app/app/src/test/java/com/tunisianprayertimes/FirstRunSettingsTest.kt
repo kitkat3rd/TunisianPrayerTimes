@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.adhan.AdhanSettings
+import com.tunisianprayertimes.mosque.MosqueSilenceSettings
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.place.ZoneSource
@@ -46,7 +47,6 @@ class FirstRunSettingsTest {
         assertTrue(PrefsManager.isFirstLaunch(context))
         assertTrue(PrefsManager.isFirstRunSilencePending(context))
         assertFalse(PrefsManager.hasConfirmedPlace(context))
-        assertFalse(PrefsManager.isFirstRunSetupSuggested(context))
         assertFalse(PrefsManager.isEnabled(context))
         assertFalse(PrefsManager.isCallEndVibrationEnabled(context))
         assertEquals(ManualSilenceMode.DURATION, PrefsManager.getManualSilenceMode(context))
@@ -65,7 +65,6 @@ class FirstRunSettingsTest {
         settings.edit().putBoolean("first_launch_done", true).commit()
         PrefsManager.initializeFirstRun(context)
         assertFalse(PrefsManager.isFirstLaunch(context))
-        assertFalse(PrefsManager.isFirstRunSetupSuggested(context))
         assertFalse(PrefsManager.isFreshOnboarding(context))
         assertFalse(PrefsManager.isFirstRunSilencePending(context))
         assertTrue(PrefsManager.isEnabled(context))
@@ -78,6 +77,53 @@ class FirstRunSettingsTest {
         assertTrue(PrefsManager.isFirstLaunch(context))
         assertFalse(PrefsManager.isFreshOnboarding(context))
         assertTrue(PrefsManager.isFirstRunSilencePending(context))
+        assertFalse(PrefsManager.claimMosqueUpgradeIntroduction(context))
+    }
+
+    @Test fun aCompletedUpgradeCanShowTheMosqueIntroductionOnceWithoutChangingSilence() {
+        setPackageDates(1000, 2000)
+        settings.edit().putBoolean("first_launch_done", true).putBoolean("silence_enabled", false).commit()
+        PrefsManager.initializeFirstRun(context)
+        assertTrue(PrefsManager.claimMosqueUpgradeIntroduction(context))
+        setPackageDates(1000, 3000)
+        PrefsManager.initializeFirstRun(context)
+        assertFalse(PrefsManager.claimMosqueUpgradeIntroduction(context))
+        assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
+        assertEquals(AutomaticSilenceMode.TIME_ONLY, MosqueSilenceSettings.mode(context))
+    }
+
+    @Test fun aFreshInstallNeverGetsTheUpgradeIntroductionAfterFinishingOnboarding() {
+        PrefsManager.initializeFirstRun(context)
+        PrefsManager.completeFirstRun(context, FirstRunPlaceChoice.Local(sfax))
+        PrefsManager.declineFirstRunSilence(context)
+        assertFalse(PrefsManager.claimMosqueUpgradeIntroduction(context))
+        setPackageDates(1000, 2000)
+        PrefsManager.initializeFirstRun(context)
+        assertFalse(PrefsManager.claimMosqueUpgradeIntroduction(context))
+    }
+
+    @Test fun restoringAnInstallationClearsTheUpgradeIntroduction() {
+        setPackageDates(1000, 2000)
+        settings.edit().putBoolean("first_launch_done", true).commit()
+        PrefsManager.initializeFirstRun(context)
+        PrefsManager.markOnboardingRestored(context)
+        assertFalse(PrefsManager.claimMosqueUpgradeIntroduction(context))
+    }
+
+    @Test fun aUserWhoAlreadyChoseMosqueSilenceSkipsTheIntroduction() {
+        setPackageDates(1000, 2000)
+        settings.edit().putBoolean("first_launch_done", true).commit()
+        MosqueSilenceSettings.saveMode(context, AutomaticSilenceMode.TIME_AND_MOSQUE)
+        PrefsManager.initializeFirstRun(context)
+        assertFalse(PrefsManager.claimMosqueUpgradeIntroduction(context))
+    }
+
+    @Test @Config(sdk = [28])
+    fun anOlderPhoneWithoutMosqueDetectionSkipsTheIntroduction() {
+        setPackageDates(1000, 2000)
+        settings.edit().putBoolean("first_launch_done", true).commit()
+        PrefsManager.initializeFirstRun(context)
+        assertFalse(PrefsManager.claimMosqueUpgradeIntroduction(context))
     }
 
     @Test fun unfinishedLegacyTourWithSavedPlaceAndExplicitSettingsResumesAtTheTimetable() {
@@ -110,7 +156,6 @@ class FirstRunSettingsTest {
         assertFalse(PrefsManager.canUsePlaceForAutomation(context))
         PrefsManager.completeFirstRun(context, FirstRunPlaceChoice.Browse(PrayerPlace.Inm(615), null))
         assertFalse(PrefsManager.isEnabled(context))
-        PrefsManager.dismissFirstRunSetup(context)
         assertFalse(PrefsManager.canUsePlaceForAutomation(context))
         PrefsManager.setPlaceProvisional(context, false)
         assertTrue(PrefsManager.isEnabled(context))
@@ -286,7 +331,6 @@ class FirstRunSettingsTest {
         PrefsManager.initializeFirstRun(context)
         assertFalse(PrefsManager.isFirstLaunch(context))
         assertFalse(PrefsManager.hasConfirmedPlace(context))
-        assertTrue(PrefsManager.isFirstRunSetupSuggested(context))
         assertEquals(paris, PrefsManager.getPlace(context))
         assertEquals("باريس", PrefsManager.getPlaceNameSnapshot(context))
         PrefsManager.finishFirstRunSilenceOffer(context)
@@ -295,9 +339,6 @@ class FirstRunSettingsTest {
         assertFalse(PrefsManager.hasConfirmedPlace(context))
         PrefsManager.setPlaceProvisional(context, false)
         assertTrue(PrefsManager.hasConfirmedPlace(context))
-        PrefsManager.dismissFirstRunSetup(context)
-        PrefsManager.initializeFirstRun(context)
-        assertFalse(PrefsManager.isFirstRunSetupSuggested(context))
     }
 
     @Test fun aLateCompletionFromAnotherActivityCannotReplaceAConfirmedLocality() {

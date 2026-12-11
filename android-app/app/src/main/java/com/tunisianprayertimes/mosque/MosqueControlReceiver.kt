@@ -13,6 +13,7 @@ class MosqueControlReceiver : BroadcastReceiver() {
     companion object {
         const val DEADLINE = "com.tunisianprayertimes.mosque.DEADLINE"
         const val RECHECK = "com.tunisianprayertimes.mosque.RECHECK"
+        internal const val RECHECK_EDIT = "com.tunisianprayertimes.mosque.RECHECK_EDIT"
         const val GEOFENCE = "com.tunisianprayertimes.mosque.GEOFENCE"
         const val MANUAL = "com.tunisianprayertimes.mosque.MANUAL"
         const val UNDO_MANUAL = "com.tunisianprayertimes.mosque.UNDO_MANUAL"
@@ -30,6 +31,7 @@ class MosqueControlReceiver : BroadcastReceiver() {
             UNDO_MANUAL -> if (intent.getLongExtra("end", -1) == PrefsManager.getManualSilenceEndsAtMillis(context)) MosquePrayerActions.undo(context)
             DEADLINE -> MosqueSilenceMonitor.deadlineDelivered(context)
             RECHECK -> MosqueSilenceMonitor.recheckDelivered(context, intent)
+            RECHECK_EDIT -> MosqueSilenceMonitor.editedWindowRecheckDelivered(context, intent)
             GEOFENCE -> {
                 val token = intent.data?.lastPathSegment
                 if (token == null || !MosqueObservationService.validGeofenceToken(context, token)) {

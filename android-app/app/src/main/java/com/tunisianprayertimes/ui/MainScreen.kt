@@ -208,6 +208,7 @@ import com.tunisianprayertimes.SilenceMode
 import com.tunisianprayertimes.SilenceModeController
 import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.SilenceStatus
+import com.tunisianprayertimes.SilenceWindowEdit
 import com.tunisianprayertimes.WAKE_RECURRING_LOOKAHEAD_DAYS
 import com.tunisianprayertimes.WAKE_SUPPORTED_PRAYERS
 import com.tunisianprayertimes.WakeMainAlarmConfig
@@ -271,11 +272,12 @@ private enum class MainDestination(val labelRes: Int, val iconRes: Int, val sele
 
 private enum class ManualSilenceIssue { Dnd, Rule }
 
-private enum class FirstRunStep { Place, Silence }
+private enum class FirstRunStep { Place, ProvisionalPlace, Silence }
 
 private fun pendingFirstRunStep(context: Context): FirstRunStep? = when {
     PrefsManager.isFirstLaunch(context) -> FirstRunStep.Place
-    PrefsManager.isFirstRunSilencePending(context) -> FirstRunStep.Silence
+    PrefsManager.isFirstRunSilencePending(context) ->
+        if (PrefsManager.hasConfirmedPlace(context)) FirstRunStep.Silence else FirstRunStep.ProvisionalPlace
     else -> null
 }
 
@@ -450,10 +452,7 @@ fun MainScreen(
     if (selectedDestination == MainDestination.Today && !directedPicker && !deferSilenceOffer &&
         firstRunStep == FirstRunStep.Silence
     ) {
-        FirstRunSilenceScreen {
-            PrefsManager.finishFirstRunSilenceOffer(context)
-            refreshFirstRun()
-        }
+        FirstRunSilenceScreen(onContinue = ::refreshFirstRun)
         return
     }
     val notificationManager = remember { context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager }
@@ -829,11 +828,17 @@ fun MainScreen(
     }
 
     // Reschedule helper
-    fun rescheduleIfEnabled(editedWake: PrayerWakeConfig? = null) {
-        schedulerScope.launch {
+    fun rescheduleIfEnabled(editedWake: PrayerWakeConfig? = null, silenceEdit: SilenceWindowEdit? = null) {
+        schedulerScope.launch(start = CoroutineStart.UNDISPATCHED) {
             // Runs even if the screen goes before its turn comes: the change it follows is already saved.
             val silenceApplied = withContext(NonCancellable + ScheduleRefreshCoordinator.scheduling) {
-                ScheduleRefreshCoordinator.syncSilence(context)
+                if (silenceEdit == null) {
+                    ScheduleRefreshCoordinator.syncSilence(context)
+                } else {
+                    ScheduleRefreshCoordinator.syncSilenceAfterEdit(context, silenceEdit) {
+                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    }
+                }
                 syncWakeScheduling()
                 editedWake == null || WakeAlarmScheduler.applyEditedTimerSilence(context, editedWake)
             }
@@ -1120,14 +1125,13 @@ fun MainScreen(
                     // The place's and the method's questions, under the header they are about.
                     if (!usesPlaceOnboarding) methodConfirmation()
                     if (placeProvisional) {
-                        ProvisionalPlaceBanner(
-                            onConfirm = {
-                                PrefsManager.setPlaceProvisional(context, false)
+                        val shownPlace = PrefsManager.getPlace(context)
+                        ProvisionalPlaceBanner {
+                            if (PrefsManager.confirmSuggestedPlace(context, shownPlace)) {
                                 placeProvisional = false
                                 rescheduleIfEnabled()
-                            },
-                            onChange = { locationPickerRequested = true },
-                        )
+                            }
+                        }
                     }
                 } else {
                     // No page title: the selected bottom tab already names the page.
@@ -1193,9 +1197,7 @@ fun MainScreen(
                             onSelectedDateChange = { selectedDate ->
                                 pickedPrayerEpochDay = calendarLocalDate(selectedDate).takeUnless { it == prayerToday }?.toEpochDay()
                             },
-                            onConfigChanged = {
-                                rescheduleIfEnabled()
-                            },
+                            onConfigChanged = { rescheduleIfEnabled(silenceEdit = it) },
                             onEidChoiceApplied = { refreshSilenceState(); refreshTick++ },
                             silenceSetupIssues = if (autoSilenceRequested && !autoSilenceEnabled)
                                 listOf(R.string.mosque_waiting_for_place) else silenceIssues,
@@ -1339,7 +1341,7 @@ fun MainScreen(
                             onConfirmAwake = {
                                 AwakeCheckService.confirmAwake(context)
                             },
-                            onConfigChanged = ::rescheduleIfEnabled,
+                            onConfigChanged = { rescheduleIfEnabled(editedWake = it) },
                             onPresetSelected = ::createWakeAlarm,
                             onEditAlarm = { config -> editingWakeAlarm = config },
                             onAddFajrAlarm = ::addSuggestedFajrAlarm,
@@ -1558,23 +1560,27 @@ fun MainScreen(
                     // without its name, so the fasting card never replaces or deletes it.
                     val suhoorMadeOwn = edited.id == FastingReminder.SUHOOR_ALARM_ID && edited.repeatMode != WakeRepeatMode.ONCE
                     val config = if (suhoorMadeOwn) edited.copy(id = UUID.randomUUID().toString(), title = "") else edited
-                    val stagedSilenceEditor = wakeSilenceConflictEditor
-                    if (stagedSilenceEditor?.hasEditedSilenceWindow == true && !config.ringDuringSilenceWindow) {
-                        val conflict = stagedSilenceEditor.originalConflict
-                        persistPrayerSilenceConfig(
-                            context = context,
-                            prayer = conflict.silencePrayer,
-                            config = stagedSilenceEditor.effectiveSilenceDraft(context),
-                            anchor = timelineAnchorFor(context, conflict.silencePrayer, conflict.prayerDayAt(context)),
-                            prayerDay = conflict.prayerDayAt(context),
-                        )
-                    }
+                    val silenceEdit = wakeSilenceConflictEditor
+                        ?.takeIf { it.hasEditedSilenceWindow && !config.ringDuringSilenceWindow }
+                        ?.let { editor ->
+                            val conflict = editor.originalConflict
+                            val prayerDay = conflict.prayerDayAt(context)
+                            SilenceWindowEdit.record(context, conflict.silencePrayer) {
+                                persistPrayerSilenceConfig(
+                                    context = context,
+                                    prayer = conflict.silencePrayer,
+                                    config = editor.effectiveSilenceDraft(context),
+                                    anchor = timelineAnchorFor(context, conflict.silencePrayer, prayerDay),
+                                    prayerDay = prayerDay,
+                                )
+                            }
+                        }
                     mainScope.launch {
                         if (suhoorMadeOwn) wakeRepository.deleteWakeAlarm(edited.id)
                         wakeRepository.saveWakeConfig(config)
                         editingWakeAlarm = null
                         wakeSilenceConflictEditor = null
-                        rescheduleIfEnabled(config)
+                        rescheduleIfEnabled(config, silenceEdit)
                     }
                 },
                 onEditSilenceWindowRequest = { draftConfig, conflict ->
@@ -2179,7 +2185,7 @@ private fun PrayerSettingsCard(
     pendingMethodRow: (@Composable () -> Unit)?,
     selectedDate: Long,
     onSelectedDateChange: (Long) -> Unit,
-    onConfigChanged: () -> Unit,
+    onConfigChanged: (SilenceWindowEdit?) -> Unit,
     onEidChoiceApplied: () -> Unit,
     silenceSetupIssues: List<Int>?,
     onOpenSilenceSetup: () -> Unit,
@@ -2409,9 +2415,6 @@ private fun PrayerSettingsCard(
         }
     }
 
-    if (placeConfirmed && isToday && dailyAnchors.isNotEmpty()) {
-        FirstRunFeatureSuggestion()
-    }
     editorPrayer?.let { prayer ->
         val anchor = sectionAnchors[prayer]
         if (anchor != null) {
@@ -2455,7 +2458,10 @@ private fun PrayerSettingsCard(
                     nextAnchor = nextAnchor,
                     timelineScale = scale,
                     isNextPrayer = nextPrayer == prayer && anchor.prayerDay == selectedLocalDate,
-                    onConfigChanged = { refreshTick++; onConfigChanged() },
+                    onConfigChanged = { edit ->
+                        refreshTick++
+                        onConfigChanged(edit)
+                    },
                     onPrayerTimeClick = when (prayer) {
                         Prayer.JOMOAA -> { { jumuaChooserOpen = true } }
                         Prayer.AID_FITR, Prayer.AID_ADHA -> { {
@@ -2468,11 +2474,13 @@ private fun PrayerSettingsCard(
                                 .build()
                             picker.addOnPositiveButtonClickListener {
                                 val clock = pickedPlaceClock(anchor, picker.hour, picker.minute)
-                                if (fitr) PrefsManager.setAidFitrTime(context, clock.hour, clock.minute)
-                                else PrefsManager.setAidAdhaTime(context, clock.hour, clock.minute)
+                                val edit = SilenceWindowEdit.record(context, prayer) {
+                                    if (fitr) PrefsManager.setAidFitrTime(context, clock.hour, clock.minute)
+                                    else PrefsManager.setAidAdhaTime(context, clock.hour, clock.minute)
+                                }
                                 silenceTimesRevision++
                                 refreshTick++
-                                onConfigChanged()
+                                onConfigChanged(edit)
                             }
                             picker.show(activity.supportFragmentManager, "aid_time_picker")
                         } }
@@ -2489,10 +2497,11 @@ private fun PrayerSettingsCard(
         val friday = jumua?.prayerDay ?: selectedLocalDate
         val fixed = PrefsManager.getJumuaTime(context, place)
         fun shown(at: java.time.Instant?) = at?.let { formatTimeOfDay(it.toEpochMilli()) }
-        fun saved() {
+        fun saveTime(save: () -> Unit) {
+            val edit = SilenceWindowEdit.record(context, Prayer.JOMOAA, save)
             silenceTimesRevision++
             refreshTick++
-            onConfigChanged()
+            onConfigChanged(edit)
         }
         JumuaTimeDialog(
             current = when {
@@ -2507,13 +2516,11 @@ private fun PrayerSettingsCard(
             onPick = { mode ->
                 jumuaChooserOpen = false
                 when (mode) {
-                    JumuaMode.DEFAULT -> {
+                    JumuaMode.DEFAULT -> saveTime {
                         PrefsManager.setJumuaTime(context, place, null)
-                        saved()
                     }
-                    JumuaMode.BEFORE_ASR -> {
+                    JumuaMode.BEFORE_ASR -> saveTime {
                         PrefsManager.setJumuaMinutesBeforeAsr(context, place, PrayerTimesRepository.JUMUA_MINUTES_BEFORE_ASR)
-                        saved()
                     }
                     JumuaMode.FIXED -> {
                         val start = jumua?.let { Math.floorMod(it.minutes, 1440) } ?: (13 * 60)
@@ -2524,8 +2531,9 @@ private fun PrayerSettingsCard(
                             .setTitleText(context.getString(R.string.pick_jomoaa_time))
                             .build()
                         picker.addOnPositiveButtonClickListener {
-                            PrefsManager.setJumuaTime(context, place, pickedPlaceClock(jumua, picker.hour, picker.minute))
-                            saved()
+                            saveTime {
+                                PrefsManager.setJumuaTime(context, place, pickedPlaceClock(jumua, picker.hour, picker.minute))
+                            }
                         }
                         picker.show(activity.supportFragmentManager, "jomoaa_time_picker")
                     }
@@ -3602,7 +3610,7 @@ private fun PrayerRow(
     highlighted: Boolean = false,
     draftSilenceConfig: PrayerSilenceConfig? = null,
     onDraftSilenceConfigChange: ((PrayerSilenceConfig) -> Unit)? = null,
-    onConfigChanged: () -> Unit,
+    onConfigChanged: (SilenceWindowEdit?) -> Unit,
     onPrayerTimeClick: (() -> Unit)? = null,
     timelineScale: PrayerTimelineScale? = null,
     showEnableSwitch: Boolean = true,
@@ -3670,10 +3678,13 @@ private fun PrayerRow(
     }
 
     fun applyConfig(updated: PrayerSilenceConfig): Boolean {
-        if (usesDraft) {
+        val windowEdit = if (usesDraft) {
             onDraftSilenceConfigChange?.invoke(updated)
+            null
         } else {
-            persistPrayerSilenceConfig(context, prayer, updated, anchor)
+            val edit = SilenceWindowEdit.record(context, prayer) {
+                persistPrayerSilenceConfig(context, prayer, updated, anchor)
+            }
             val persisted = effective()
             savedConfig = persisted
             // Compared by the window armed: an endpoint left at its default is stored as unset (6.9).
@@ -3686,11 +3697,12 @@ private fun PrayerRow(
                     context.getString(R.string.prayer_silence_save_failed),
                     Toast.LENGTH_LONG,
                 ).show()
-                onConfigChanged()
+                onConfigChanged(null)
                 return false
             }
+            edit
         }
-        onConfigChanged()
+        onConfigChanged(windowEdit)
         return true
     }
 
@@ -3767,8 +3779,10 @@ private fun PrayerRow(
                         return@changePrayer
                     }
                     prayerEnabled = newValue
-                    PrefsManager.setPrayerSilenceEnabled(context, prayer, newValue)
-                    onConfigChanged()
+                    val edit = SilenceWindowEdit.record(context, prayer) {
+                        PrefsManager.setPrayerSilenceEnabled(context, prayer, newValue)
+                    }
+                    onConfigChanged(edit)
                 },
                 onPreviewWindow = { previewWindow = it },
                 onCommitWindow = { candidate ->
@@ -3820,9 +3834,11 @@ private fun PrayerRow(
                         if (usesDraft) {
                             applyConfig(edit.previous)
                         } else if (SavedPrayerSilence.capture(context, prayer) == edit.savedAfter) {
-                            edit.savedBefore?.restore(context, prayer)
+                            val windowEdit = SilenceWindowEdit.record(context, prayer) {
+                                edit.savedBefore?.restore(context, prayer)
+                            }
                             savedConfig = effective()
-                            onConfigChanged()
+                            onConfigChanged(windowEdit)
                         }
                         undo = null
                     },
@@ -3840,11 +3856,11 @@ private fun PrayerRow(
         fun useDefaultEnd() {
             val previous = effective()
             val before = SavedPrayerSilence.capture(context, prayer)
-            PrefsManager.useDefaultIshaEnd(context)
+            val edit = SilenceWindowEdit.record(context, prayer) { PrefsManager.useDefaultIshaEnd(context) }
             savedConfig = effective()
             undo = PrayerSilenceUndo(previous, savedConfig, before, SavedPrayerSilence.capture(context, prayer))
             editorEndpoint = null
-            onConfigChanged()
+            onConfigChanged(edit)
         }
         PrayerSilenceEditorSheet(
             prayer = prayer,
@@ -4844,11 +4860,7 @@ internal fun scheduledWakeAlarmTriggersForDay(
 
 /** «تأكيد الموقع» (6.8): the place a skipped first run chose, until the user confirms it or picks another. */
 @Composable
-private fun ProvisionalPlaceBanner(onConfirm: () -> Unit, onChange: () -> Unit) {
-    val context = LocalContext.current
-    val place = PrefsManager.getPlace(context)
-    val label = PlaceResolution.suggestedPlaceLabel(context, place)
-    // Inside the page's own 16 dp margins, under the place header.
+private fun ProvisionalPlaceBanner(onConfirm: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -4861,16 +4873,11 @@ private fun ProvisionalPlaceBanner(onConfirm: () -> Unit, onChange: () -> Unit) 
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = if (label == null) stringResource(R.string.today_unnamed_suggestion) else stringResource(R.string.today_suggested_place, label),
+            text = stringResource(R.string.today_provisional_times),
             fontSize = 15.sp, fontWeight = FontWeight.Bold, color = BannerText,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.location_confirm_title), color = AppStrongAccent, fontWeight = FontWeight.SemiBold)
-            }
-            TextButton(onClick = onChange, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.today_change_place), color = AppStrongAccent)
-            }
+        TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.location_confirm_title), color = AppStrongAccent, fontWeight = FontWeight.SemiBold)
         }
     }
 }

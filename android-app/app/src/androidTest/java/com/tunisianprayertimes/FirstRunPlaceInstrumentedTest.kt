@@ -1,7 +1,6 @@
 package com.tunisianprayertimes
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Context
@@ -188,29 +187,19 @@ class FirstRunPlaceInstrumentedTest {
     }
 
     @NeedsCoarseLocation
-    @Test fun leavingLookupKeepsPlaceProvisionalAcrossRecreation() {
+    @Test fun temporaryTimesOpenPrayerWithoutSilenceSetupAndSurviveRecreation() {
+        waitFor("onboarding_use_location")
+        assertEquals(0, locationReads.get())
+        tapOnboardingAction("onboarding_use_location")
+        compose.waitUntil(10_000) { locationReads.get() > 0 }
         tapOnboardingAction("onboarding_choose_place_later")
         fix.complete(tunisFix())
-        waitFor("onboarding_silence")
-        compose.onNodeWithTag("silence_method_time").assertIsSelected()
+        waitFor("provisional_place_banner")
+        compose.onNodeWithTag("onboarding_silence").assertDoesNotExist()
         scenario.recreate()
-        waitFor("onboarding_silence")
+        waitFor("provisional_place_banner")
         compose.onNodeWithTag("onboarding_place").assertDoesNotExist()
-        assertTrue(PrefsManager.isPlaceProvisional(context))
-
-        tapOnboardingAction("onboarding_silence_setup")
-        waitFor("feature_cancel_place")
-        val automation = InstrumentationRegistry.getInstrumentation()
-            .getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-        assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("feature_cancel_place").fetchSemanticsNodes().isEmpty() }
-        assertTrue(PrefsManager.isPlaceProvisional(context))
-        assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
-        tapOnboardingAction("onboarding_silence_continue")
-        waitFor(TestTags.LOCATION_PICKER)
         assertFalse(PrefsManager.isFirstRunSilencePending(context))
-        scenario.recreate()
-        waitFor(TestTags.LOCATION_PICKER)
         compose.onNodeWithTag("onboarding_silence").assertDoesNotExist()
         compose.onNodeWithTag("onboarding_quran_downloads").assertDoesNotExist()
         assertTrue(PrefsManager.isPlaceProvisional(context))
@@ -218,6 +207,9 @@ class FirstRunPlaceInstrumentedTest {
         assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
         assertTrue(locationReads.get() > 0)
         assertTrue("Unexpected system request: $permissionLaunches", permissionLaunches.isEmpty())
+        selectRow("Paris", "city_row_2988507")
+        compose.onNodeWithTag("provisional_place_banner").assertDoesNotExist()
+        compose.onNodeWithTag("onboarding_silence").assertDoesNotExist()
     }
 
     @AfterCitySelection
@@ -257,7 +249,7 @@ class FirstRunPlaceInstrumentedTest {
                 val expected = MosqueSettingsActivity.onboardingIntent(context, mode)
                 assertEquals(expected.action, launches[index].action)
                 assertEquals(mode.name, launches[index].getStringExtra("onboarding_mode"))
-                waitFor("onboarding_silence_status")
+                waitFor("onboarding_silence_setup")
                 assertTrue(PrefsManager.isFirstRunSilencePending(context))
                 assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
                 assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
@@ -337,7 +329,11 @@ class FirstRunPlaceInstrumentedTest {
     }
 
     @NeedsCoarseLocation
-    @Test fun automaticGpsLookupSurvivesRotationAndSavesWithoutConfirmation() {
+    @Test fun explicitGpsLookupSurvivesRotationAndSavesWithoutConfirmation() {
+        waitFor("onboarding_use_location")
+        assertEquals(0, locationReads.get())
+        assertTrue(permissionLaunches.isEmpty())
+        tapOnboardingAction("onboarding_use_location")
         waitFor("onboarding_choose_place_later")
         assertTrue(PrefsManager.isFirstLaunch(context))
         scenario.recreate()
@@ -351,14 +347,21 @@ class FirstRunPlaceInstrumentedTest {
     }
 
     @NeedsCoarseLocation
-    @Test fun unavailableFixContinuesAndCityCanBeChosenFromPrayerTab() {
+    @Test fun unavailableFixOffersDirectCitySelectionBeforeSilenceSetup() {
+        tapOnboardingAction("onboarding_use_location")
         fix.complete(null)
+        waitFor("onboarding_retry_place")
+        assertTrue(PrefsManager.isFirstLaunch(context))
+        tapOnboardingAction("onboarding_choose_city")
+        waitFor("locality_search")
+        compose.onNodeWithTag("locality_search").performTextInput("Paris")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        waitFor("city_row_2988507")
+        compose.onNodeWithTag("city_row_2988507").performScrollTo().assertIsDisplayed().performClick()
         waitFor("onboarding_silence")
-        assertTrue(PrefsManager.isPlaceProvisional(context))
         tapOnboardingAction("onboarding_silence_continue")
         waitFor(TestTags.LOCATION_PICKER)
         compose.onNodeWithTag("locality_search").assertDoesNotExist()
-        selectRow("Paris", "city_row_2988507")
         val place = PrefsManager.getPlace(context) as PrayerPlace.Coordinates
         assertEquals(2988507L, place.catalogueId)
         assertFalse(PrefsManager.getLocationSelection(context).fromGps)

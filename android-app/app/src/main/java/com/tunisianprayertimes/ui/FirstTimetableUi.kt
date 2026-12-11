@@ -1,6 +1,5 @@
 package com.tunisianprayertimes.ui
 
-import android.content.Intent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,7 +18,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -49,9 +46,7 @@ import com.tunisianprayertimes.MainActivity
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.RamadanNight
 import com.tunisianprayertimes.PrayerSilenceConfig
-import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.adhan.AdhanSettingsActivity
 import com.tunisianprayertimes.engine.EventTime
 import com.tunisianprayertimes.place.PrayerPlace
 import java.time.DayOfWeek
@@ -150,31 +145,6 @@ internal fun firstTimetableRowModifier(activity: AppCompatActivity, displayedPla
     return Modifier.onGloballyPositioned { coordinates ->
         val clipped = coordinates.boundsInWindow()
         visible = clipped.width > 0 && clipped.height >= minVisibleHeight
-    }
-}
-
-@Composable
-internal fun FirstRunFeatureSuggestion() {
-    val context = LocalContext.current
-    var visible by remember { mutableStateOf(PrefsManager.isFirstRunSetupSuggested(context)) }
-    if (!visible) return
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("first_timetable_setup")) {
-        PrayerSettingsGroup(title = stringResource(R.string.today_optional_setup)) {
-            PrayerSettingsLink(
-                title = stringResource(R.string.today_setup_adhan),
-                onClick = { context.startActivity(Intent(context, AdhanSettingsActivity::class.java)) },
-            )
-            PrayerSettingsDivider()
-            TextButton(
-                onClick = {
-                    PrefsManager.dismissFirstRunSetup(context)
-                    visible = false
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.today_dismiss_setup), color = AppStrongAccent)
-            }
-        }
     }
 }
 

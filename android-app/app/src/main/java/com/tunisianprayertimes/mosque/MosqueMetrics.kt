@@ -70,18 +70,24 @@ internal object MosqueMetrics {
     fun setEnabled(c: Context, enabled: Boolean) {
         val store = MosqueReportStore.get(c)
         store.db.atomic {
-            val previous = store.value("participation")
-            val choice = if (enabled) MosqueReportStore.FIRST_PARTY_BOUNDARY_ON else "off"
-            if (previous != choice || !enabled) {
-                if (!enabled || previous != MosqueReportStore.FIRST_PARTY_ON) {
-                    generation.incrementAndGet()
-                    store.clearMetrics()
-                }
-                store.put("participation", choice)
-            }
+            if (enabled && store.automaticAllowed(2)) return@atomic
+            generation.incrementAndGet()
+            store.clearMetrics()
+            store.put("participation", if (enabled) MosqueReportStore.FIRST_PARTY_ON else "off")
         }
         if (!enabled) MosqueReportDelivery.cancelMetrics(c)
         resume(c)
+    }
+
+    @Synchronized
+    fun enablePublicBoundaryReports(c: Context) {
+        val store = MosqueReportStore.get(c)
+        val changed = store.db.atomic {
+            if (store.value("participation") != MosqueReportStore.FIRST_PARTY_ON) return@atomic false
+            store.put("participation", MosqueReportStore.FIRST_PARTY_BOUNDARY_ON)
+            true
+        }
+        if (changed) resume(c)
     }
 
     fun adoption(c: Context, selected: Boolean) {

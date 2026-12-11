@@ -1,7 +1,6 @@
 package com.tunisianprayertimes.mosque
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -28,10 +27,14 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +60,7 @@ import com.tunisianprayertimes.ui.PrayerSettingsDivider
 import com.tunisianprayertimes.ui.PrayerSettingsGroup
 import com.tunisianprayertimes.ui.PrayerSettingsLink
 import com.tunisianprayertimes.ui.PrayerSilencePalette
+import com.tunisianprayertimes.ui.ScrollableAppDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -150,7 +154,11 @@ private fun MosqueSettingsScreen(
     var enabled by remember { mutableStateOf(PrefsManager.isEnabled(context)) }
     var masterRequested by remember { mutableStateOf(PrefsManager.isAutomaticSilenceRequested(context)) }
     var checkingActivation by remember { mutableStateOf(false) }
-    var activationCommitted by rememberSaveable { mutableStateOf(false) }
+    var activationCommitted by rememberSaveable {
+        mutableStateOf(
+            firstRun && activationMode != null && PrefsManager.hasPendingSilenceActivation(context, activationMode),
+        )
+    }
     var schedulingActivation by rememberSaveable { mutableStateOf(false) }
     if (firstRun) {
         var pending by remember { mutableStateOf(PrefsManager.isFirstRunSilencePending(context)) }
@@ -160,22 +168,9 @@ private fun MosqueSettingsScreen(
             reload()
             onDispose { unsubscribe() }
         }
-        if (!pending && !activationCommitted) {
+        if (!pending) {
             LaunchedEffect(Unit) { onBack() }
             return
-        }
-    }
-    if (activationMode != null) {
-        // The user chose setup. Returning from Android, even after a denial, stays on the checklist.
-        var checkedInitialDnd by rememberSaveable { mutableStateOf(false) }
-        LifecycleResumeEffect(activationMode) {
-            if (!checkedInitialDnd) {
-                checkedInitialDnd = true
-                if (PrefsManager.hasConfirmedPlace(context) &&
-                    !context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
-                ) SilenceAccessSettings.openDnd(context)
-            }
-            onPauseOrDispose { }
         }
     }
     var snapshot by remember { mutableStateOf<MosqueSettingsSnapshot?>(null) }
@@ -231,6 +226,22 @@ private fun MosqueSettingsScreen(
         } else {
             preciseRequested = true
             foreground.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+    fun requestBackgroundLocation() {
+        refresh++
+        if (Build.VERSION.SDK_INT < 29 || ContextCompat.checkSelfPermission(context,
+                Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+        ) return
+        if (Build.VERSION.SDK_INT == 29 && (!backgroundRequested ||
+                activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == true)
+        ) {
+            backgroundRequested = true
+            background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        } else {
+            settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true)
         }
     }
     fun openEditor(next: AreaDraft) {
@@ -305,7 +316,8 @@ private fun MosqueSettingsScreen(
     val combined = displayedMode == AutomaticSilenceMode.TIME_AND_MOSQUE
     val autostart = if (combined && repairOwner == null) rememberMosqueAutostartPage() else null
     fun ownsCurrentChoice(chosen: AutomaticSilenceMode) =
-        activationCommitted && PrefsManager.isEnabled(context) && MosqueSilenceSettings.mode(context) == chosen
+        activationCommitted && if (firstRun) PrefsManager.hasPendingSilenceActivation(context, chosen)
+        else PrefsManager.isEnabled(context) && MosqueSilenceSettings.mode(context) == chosen
 
     fun activate(chosen: AutomaticSilenceMode) {
         if (checkingActivation || schedulingActivation) return
@@ -328,7 +340,11 @@ private fun MosqueSettingsScreen(
                 }
                 if (!activationCommitted) {
                     if (!PrefsManager.activateConfiguredSilence(context, chosen, firstRun)) {
-                        if (firstRun && !PrefsManager.isFirstRunSilencePending(context)) onBack()
+                        val savedMode = MosqueSilenceSettings.mode(context)
+                        if (firstRun && (!PrefsManager.isFirstRunSilencePending(context) ||
+                                PrefsManager.isAutomaticSilenceRequested(context) &&
+                                savedMode != null && savedMode != chosen)
+                        ) onBack()
                         else {
                             Toast.makeText(context, R.string.mosque_save_failed, Toast.LENGTH_LONG).show()
                             refresh++
@@ -336,8 +352,6 @@ private fun MosqueSettingsScreen(
                         return@launch
                     }
                     activationCommitted = true
-                    if (chosen == AutomaticSilenceMode.TIME_AND_MOSQUE)
-                        MosqueSilenceMonitor.reconcile(context, canStart = true)
                 }
                 if (ownsCurrentChoice(chosen)) schedulingActivation = true else onBack()
             } finally {
@@ -353,7 +367,8 @@ private fun MosqueSettingsScreen(
         }
         val scheduled = withContext(NonCancellable + ScheduleRefreshCoordinator.scheduling) {
             try {
-                ScheduleRefreshCoordinator.syncSilence(context.applicationContext) == ScheduleRefreshCoordinator.RESULT_SUCCESS
+                ScheduleRefreshCoordinator.syncSilence(context.applicationContext) == ScheduleRefreshCoordinator.RESULT_SUCCESS &&
+                    ScheduleRefreshCoordinator.hasSilencePermissions(context)
             } catch (error: RuntimeException) {
                 Log.w("MosqueSettings", "Could not schedule the requested silence", error)
                 false
@@ -366,7 +381,10 @@ private fun MosqueSettingsScreen(
         if (!scheduled) {
             schedulingActivation = false
             refresh++
-            Toast.makeText(context, R.string.mosque_onboarding_schedule_pending, Toast.LENGTH_LONG).show()
+            return@LaunchedEffect
+        }
+        if (firstRun && !PrefsManager.finishFirstRunSilenceActivation(context, activationMode)) {
+            onBack()
             return@LaunchedEffect
         }
         if (combined && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -414,10 +432,53 @@ private fun MosqueSettingsScreen(
         }
     }
 
+    @Composable
+    fun ActivationActions(chosen: AutomaticSilenceMode) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (activationCommitted && !schedulingActivation) {
+                Text(
+                    stringResource(R.string.mosque_onboarding_schedule_pending),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            Button(
+                onClick = { activate(chosen) },
+                enabled = issues?.isEmpty() == true && !checkingActivation && !schedulingActivation,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("onboarding_activate_silence"),
+            ) {
+                Text(stringResource(when {
+                    schedulingActivation -> R.string.mosque_onboarding_scheduling
+                    activationCommitted -> R.string.first_run_retry
+                    else -> R.string.mosque_enable_auto
+                }))
+            }
+            TextButton(
+                onClick = {
+                    if (firstRun) {
+                        PrefsManager.declineFirstRunSilence(context, setupMode = chosen)
+                        onBack()
+                    } else back()
+                },
+                enabled = !checkingActivation && !schedulingActivation,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("onboarding_postpone_silence"),
+            ) {
+                Text(stringResource(when {
+                    !firstRun -> R.string.mosque_back
+                    activationCommitted -> R.string.first_silence_turn_off
+                    else -> R.string.first_silence_decline
+                }))
+            }
+        }
+    }
+
     BackHandler(enabled = page != MosqueSettingsPage.Method) { back() }
     val title = stringResource(if (page == MosqueSettingsPage.Setup && activationMode != null) {
         if (combined) R.string.mosque_mode_combined else R.string.mosque_mode_time
     } else page.title)
+    val density = LocalDensity.current
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val pinActivation = page == MosqueSettingsPage.Setup && activationMode != null &&
+        windowHeight >= 540.dp && windowHeight.value / density.fontScale >= 300f
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().semantics { paneTitle = title },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -443,7 +504,9 @@ private fun MosqueSettingsScreen(
         HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
         pages.SaveableStateProvider(page.name) {
             Column(
-                Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.widthIn(max = 600.dp).fillMaxWidth()
+                    .then(if (pinActivation) Modifier.weight(1f) else Modifier)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -555,40 +618,20 @@ private fun MosqueSettingsScreen(
                             },
                             onDnd = { SilenceAccessSettings.openDnd(context) },
                             onPrecise = ::requestPreciseLocation,
-                            onBackground = { disclosure = true },
+                            onBackground = {
+                                if (MosqueSilenceSettings.backgroundDisclosureAccepted(context)) requestBackgroundLocation()
+                                else disclosure = true
+                            },
                             onExact = { SilenceAccessSettings.openExactAlarms(context) },
                             onLocation = { settings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
                             onAppSettings = { settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true) },
                             onAreas = ::showAreas,
-                            showSystemShortcuts = activationMode == null,
+                            onAddFirstArea = if (areas.available && areas.areas.isEmpty()) {
+                                { openEditor(AreaDraft(null, "", "")) }
+                            } else null,
+                            activating = activationMode != null,
                         )
-                        if (activationMode != null) {
-                            if (activationCommitted && !schedulingActivation) {
-                                Text(stringResource(R.string.mosque_onboarding_schedule_pending))
-                            }
-                            Button(
-                                onClick = { activate(activationMode) },
-                                enabled = issues?.isEmpty() == true && !checkingActivation && !schedulingActivation,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("onboarding_activate_silence"),
-                            ) {
-                                Text(stringResource(when {
-                                    schedulingActivation -> R.string.mosque_onboarding_scheduling
-                                    activationCommitted -> R.string.first_run_retry
-                                    else -> R.string.mosque_enable_auto
-                                }))
-                            }
-                            val canDecline = firstRun && !activationCommitted
-                            TextButton(
-                                onClick = {
-                                    if (canDecline) {
-                                        PrefsManager.declineFirstRunSilence(context)
-                                        onBack()
-                                    } else back()
-                                },
-                                enabled = !checkingActivation && !schedulingActivation,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("onboarding_postpone_silence"),
-                            ) { Text(stringResource(if (canDecline) R.string.first_silence_decline else R.string.mosque_back)) }
-                        }
+                        if (!pinActivation && activationMode != null) ActivationActions(activationMode)
                     }
                     MosqueSettingsPage.Areas -> MosqueAreasSettings(
                         areas = areas,
@@ -608,6 +651,12 @@ private fun MosqueSettingsScreen(
                         onExport = { exportPreview = PrivateSilenceAreaStore.exportGeoJson(context) },
                     )
                 }
+            }
+        }
+        if (pinActivation) {
+            HorizontalDivider(color = PrayerSilencePalette.SoftBorder)
+            Box(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                ActivationActions(activationMode)
             }
         }
     }
@@ -631,30 +680,19 @@ private fun MosqueSettingsScreen(
         )
     }
     if (placeRequired) PrayerPlaceRequiredDialog(onPlaceConfirmed = { refresh++ }) { placeRequired = false }
-    if (disclosure) AlertDialog(onDismissRequest = { disclosure = false }, title = { Text(stringResource(R.string.mosque_disclosure_title)) },
-        text = {
-            Text(stringResource(R.string.mosque_background_disclosure),
-                Modifier.verticalScroll(rememberScrollState()))
-        },
-        confirmButton = { TextButton(onClick = {
-            disclosure = false
-            val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            if (!fine) requestPreciseLocation()
-            else {
+    if (disclosure) {
+        ScrollableAppDialog(
+            title = stringResource(R.string.mosque_disclosure_title),
+            confirmLabel = stringResource(R.string.mosque_accept_background_disclosure),
+            secondaryLabel = stringResource(R.string.mosque_cancel),
+            onConfirm = {
+                disclosure = false
                 MosqueSilenceSettings.acceptBackgroundDisclosure(context)
-                if (Build.VERSION.SDK_INT >= 29 && ContextCompat.checkSelfPermission(context,
-                        Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                    if (Build.VERSION.SDK_INT == 29 && (!backgroundRequested ||
-                            activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == true)) {
-                        backgroundRequested = true
-                        background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                    } else {
-                        settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true)
-                    }
-                }
-                refresh++
-            }
-        }) { Text(stringResource(R.string.mosque_continue)) } }, dismissButton = { TextButton(onClick = { disclosure = false }) { Text(stringResource(R.string.mosque_cancel)) } })
+                requestBackgroundLocation()
+            },
+            onDismissRequest = { disclosure = false },
+        ) { Text(stringResource(R.string.mosque_background_disclosure)) }
+    }
     deleting?.let { area -> AlertDialog(onDismissRequest = { deleting = null }, title = { Text(stringResource(R.string.mosque_delete)) },
         text = { Text(stringResource(R.string.mosque_delete_question, area.name)) },
         confirmButton = { TextButton(onClick = { PrivateSilenceAreaStore.delete(context, area.geometry.id); deleting = null; refresh++ }) { Text(stringResource(R.string.mosque_delete)) } },

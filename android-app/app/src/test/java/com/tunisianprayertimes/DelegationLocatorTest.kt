@@ -53,6 +53,24 @@ class DelegationLocatorTest {
     }
 
     @Test
+    fun `foreground refresh keeps a city selected manually during first run`() = runBlocking {
+        PrefsManager.initializeFirstRun(context)
+        val city = LocalityRepository.loadAll(context).first { it.delegationId != 447 }
+        assertTrue(PrefsManager.completeFirstRun(context, FirstRunPlaceChoice.Local(city)))
+        var reads = 0
+        DelegationLocator.locationProvider = object : DelegationLocationProvider by FakeLocationProvider(null) {
+            override suspend fun findRecentLocation(context: Context, permissionState: LocationPermissionState): Location {
+                reads++
+                return mouroujLocation()
+            }
+        }
+
+        assertFalse(DelegationLocator.updateDelegationFromLastLocation(context))
+        assertEquals(0, reads)
+        assertEquals(city.id, PrefsManager.getLocationSelection(context).localityId)
+    }
+
+    @Test
     @Config(sdk = [34])
     fun aFixReturningAfterBackgroundPermissionIsRevokedKeepsTheSelectedPlace() = runBlocking {
         PrefsManager.setDelegationId(context, 386)

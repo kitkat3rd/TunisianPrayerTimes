@@ -39,7 +39,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -68,8 +67,8 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
     var selected by rememberSaveable {
         mutableStateOf(MosqueSilenceSettings.mode(context)?.takeIf { supportsMosques } ?: AutomaticSilenceMode.TIME_ONLY)
     }
-    var awaitingSetup by remember { mutableStateOf(false) }
-    var returnedFromSetup by rememberSaveable { mutableStateOf(false) }
+    var previewRequest by rememberSaveable { mutableIntStateOf(0) }
+    var awaitingSetup by rememberSaveable { mutableStateOf(false) }
     var confirmPlace by rememberSaveable { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
@@ -78,6 +77,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
     }
     val savedMode = remember(revision) { MosqueSilenceSettings.mode(context) }
     val requested = remember(revision) { PrefsManager.isAutomaticSilenceRequested(context) }
+    val resumeMode = savedMode?.takeIf { requested }
     var issues by remember(revision) { mutableStateOf<List<Int>?>(null) }
     var checkFailed by remember(revision) { mutableStateOf(false) }
     LaunchedEffect(revision) {
@@ -92,11 +92,8 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
     }
     val setup = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         awaitingSetup = false
-        returnedFromSetup = true
         revision++
-        if (result.resultCode == Activity.RESULT_OK && PrefsManager.isEnabled(context) &&
-            MosqueSilenceSettings.mode(context) == selected
-        ) finish()
+        if (result.resultCode == Activity.RESULT_OK && !PrefsManager.isFirstRunSilencePending(context)) finish()
     }
     fun openSetup() {
         if (awaitingSetup) return
@@ -105,33 +102,37 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
             return
         }
         awaitingSetup = true
-        setup.launch(MosqueSettingsActivity.onboardingIntent(context, selected))
+        setup.launch(MosqueSettingsActivity.onboardingIntent(context, resumeMode ?: selected))
     }
 
     val savedLabel = stringResource(
         if (savedMode == AutomaticSilenceMode.TIME_AND_MOSQUE) R.string.mosque_mode_combined else R.string.mosque_mode_time,
     )
     val firstIssue = issues?.firstOrNull()
-    val ready = requested && savedMode != null && issues?.isEmpty() == true && PrefsManager.hasConfirmedPlace(context)
     val status = when {
         requested && (savedMode == null || checkFailed) -> stringResource(R.string.first_silence_check_failed)
         requested && !PrefsManager.hasConfirmedPlace(context) -> stringResource(R.string.mosque_waiting_for_place)
         requested && firstIssue != null -> stringResource(R.string.first_silence_pending, savedLabel, stringResource(firstIssue))
-        ready -> stringResource(R.string.first_silence_ready, savedLabel)
-        requested -> stringResource(R.string.first_silence_checking)
-        returnedFromSetup -> stringResource(R.string.first_silence_off)
+        requested -> stringResource(R.string.first_silence_incomplete, savedLabel)
         else -> null
     }
-    val currentChoiceReady = ready && savedMode == selected
     val title = stringResource(R.string.first_silence_title)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(AppBackground).safeDrawingPadding()
             .testTag("onboarding_silence").semantics { paneTitle = title },
         contentAlignment = Alignment.Center,
     ) {
-        // Keep the action in reach on tall phones. In a shallow window the whole page can scroll.
-        val pinActions = maxHeight >= 480.dp && maxHeight.value / LocalDensity.current.fontScale >= 400f
-        val sidePadding = 20.dp
+        // Keep the choices scrollable while the main actions stay visible on phones in portrait.
+        val pinActions = maxHeight >= 480.dp
+        val largeText = LocalDensity.current.fontScale >= 1.4f
+        val shortScreen = largeText && maxHeight < 700.dp && resumeMode == null
+        val compact = maxHeight < 680.dp || largeText
+        val sidePadding = if (shortScreen) 16.dp else 20.dp
+        val spacing = when {
+            shortScreen -> 6.dp
+            compact -> 8.dp
+            else -> 16.dp
+        }
         val scroll = rememberScrollState()
         Column(
             Modifier.widthIn(max = 504.dp).fillMaxSize()
@@ -139,13 +140,12 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
         ) {
             Column(
                 Modifier.then(if (pinActions) Modifier.weight(1f).verticalScroll(scroll) else Modifier)
-                    .fillMaxWidth().padding(horizontal = sidePadding, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                    .fillMaxWidth().padding(horizontal = sidePadding, vertical = spacing),
+                verticalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterVertically),
             ) {
                 FirstRunHeader(
-                    title = title,
-                    description = null,
-                    art = FirstRunArt.Silence,
+                    title = if (shortScreen) stringResource(R.string.first_silence_compact_title) else title,
+                    art = if (resumeMode == null) null else FirstRunArt.Silence,
                     titleModifier = Modifier.testTag("onboarding_silence_title"),
                 )
                 if (status != null) {
@@ -160,15 +160,25 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                         color = PrayerSilencePalette.PrimaryText,
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.first_silence_methods),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AppStrongAccent,
+                if (resumeMode == null) {
+                    FirstRunSilencePreview(
+                        selected = selected,
+                        supportsMosques = supportsMosques,
+                        playRequest = previewRequest,
+                        diagramHeight = when {
+                            shortScreen -> 84.dp
+                            largeText -> 96.dp
+                            compact -> 144.dp
+                            else -> 200.dp
+                        },
                     )
-                    MosqueMethodChoices(selected, supportsMosques) { selected = it }
+                    MosqueMethodChoices(
+                        selected, supportsMosques, compact = largeText,
+                        onSelect = { mode ->
+                            selected = mode
+                            previewRequest++
+                        },
+                    )
                 }
             }
             HorizontalDivider(Modifier.padding(horizontal = sidePadding), color = AppBorder)
@@ -176,28 +186,16 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                PrayerSettingsGroup {
-                    AppReportingSwitch(Modifier.testTag("onboarding_contribution"))
-                }
-                val primaryLabel = when {
-                    currentChoiceReady -> R.string.first_silence_continue
-                    requested && savedMode == selected -> R.string.first_silence_resume
-                    else -> R.string.first_silence_setup
-                }
-                val setupTag = if (currentChoiceReady) "onboarding_silence_view_times" else "onboarding_silence_setup"
                 Button(
-                    onClick = {
-                        if (currentChoiceReady) {
-                            finish()
-                        } else openSetup()
-                    },
+                    onClick = ::openSetup,
                     enabled = !awaitingSetup,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(setupTag),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("onboarding_silence_setup"),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 ) {
                     Text(
-                        stringResource(primaryLabel), fontWeight = FontWeight.SemiBold,
+                        stringResource(if (requested) R.string.first_silence_resume else R.string.first_silence_setup),
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 17.sp, lineHeight = 24.sp, textAlign = TextAlign.Center,
                     )
                 }
@@ -215,6 +213,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                         fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center,
                     )
                 }
+                AppReportingSwitch(Modifier.testTag("onboarding_contribution"), compact = true)
             }
         }
     }

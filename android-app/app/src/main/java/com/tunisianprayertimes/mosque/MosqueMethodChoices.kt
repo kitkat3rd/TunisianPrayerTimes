@@ -33,6 +33,7 @@ internal fun MosqueMethodChoices(
     mode: AutomaticSilenceMode?,
     supportsMosque: Boolean,
     onSelect: (AutomaticSilenceMode) -> Unit,
+    compact: Boolean = false,
 ) {
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AutomaticSilenceMode.entries.forEach { option ->
@@ -40,44 +41,55 @@ internal fun MosqueMethodChoices(
             val selected = option == mode
             val enabled = timeOnly || supportsMosque
             val title = stringResource(if (timeOnly) R.string.mosque_mode_time else R.string.mosque_mode_combined)
+            val summary = when {
+                timeOnly -> null
+                supportsMosque -> stringResource(R.string.mosque_method_arrival_summary)
+                else -> stringResource(R.string.mosque_needs_android)
+            }
+            val choice = Modifier
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(option) })
+                .testTag(if (timeOnly) "silence_method_time" else "silence_method_mosque")
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 color = if (selected) PrayerSilencePalette.TintedStrip else PrayerSilencePalette.Surface,
                 border = BorderStroke(1.dp, if (selected) PrayerSilencePalette.Interactive else PrayerSilencePalette.SoftBorder),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f)
-                            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(option) })
-                            .testTag(if (timeOnly) "silence_method_time" else "silence_method_mosque")
-                            .heightIn(min = 56.dp).padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = selected, onClick = null, enabled = enabled,
-                            colors = RadioButtonDefaults.colors(selectedColor = PrayerSilencePalette.Interactive),
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                                color = PrayerSilencePalette.PrimaryText,
+                Column(if (compact) choice else Modifier) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val inset = if (compact) 4.dp else 10.dp
+                        Row(
+                            Modifier.weight(1f).then(if (compact) Modifier else choice)
+                                .heightIn(min = 56.dp).padding(start = 14.dp, end = 8.dp, top = inset, bottom = inset),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = selected, onClick = null, enabled = enabled,
+                                colors = RadioButtonDefaults.colors(selectedColor = PrayerSilencePalette.Interactive),
                             )
-                            if (!timeOnly) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    stringResource(if (supportsMosque) R.string.mosque_method_arrival_summary else R.string.mosque_needs_android),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = PrayerSilencePalette.SecondaryText,
+                                    title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                                    color = PrayerSilencePalette.PrimaryText,
                                 )
+                                if (!compact && summary != null) {
+                                    Text(summary, style = MaterialTheme.typography.bodySmall, color = PrayerSilencePalette.SecondaryText)
+                                }
                             }
                         }
+                        if (!timeOnly && supportsMosque) {
+                            AppInfoButton(
+                                title = title,
+                                text = stringResource(R.string.mosque_method_arrival_detail),
+                                modifier = Modifier.testTag("mosque_method_info"),
+                            )
+                        }
                     }
-                    if (!timeOnly && supportsMosque) {
-                        AppInfoButton(
-                            title = title,
-                            text = stringResource(R.string.mosque_method_arrival_detail),
-                            modifier = Modifier.testTag("mosque_method_info"),
+                    if (compact && summary != null) {
+                        Text(
+                            summary, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                            style = MaterialTheme.typography.bodySmall, color = PrayerSilencePalette.SecondaryText,
                         )
                     }
                 }

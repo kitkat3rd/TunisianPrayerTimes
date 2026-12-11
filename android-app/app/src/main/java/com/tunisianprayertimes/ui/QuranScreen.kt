@@ -3080,9 +3080,9 @@ private fun QuranReader(
                                 beforeHidden = hifzBeforeHidden(reviewTarget, reviewPages, reviewUpcoming, highlights),
                                 // As «عد إلى الموضع» above: paged away, the question names its surah.
                                 pointInView = reviewPages.isEmpty() || reviewRestPage + 1 in reviewPages,
-                                // Rows draw no page header: there the question names its surah too.
+                                // The question names its surah when the page heading is cropped or may be off-screen.
                                 pageNamesSurah = (reviewPages.isEmpty() || reviewRestPage + 1 in reviewPages) &&
-                                    !readsInRows(reviewRestPage + 1),
+                                    !framelessPages && !zoomed && !readsInRows(reviewRestPage + 1),
                                 eraserHint = reviewEraserHint, onEraserHintClosed = { hideHint("hint_review_eraser_seen") },
                                 protectedVerses = reviewUpcoming,
                                 sessionFeedback = { HifzSessionFeedback(hifzSessions) },

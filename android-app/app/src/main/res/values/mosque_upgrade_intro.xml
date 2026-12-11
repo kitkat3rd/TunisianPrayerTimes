@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mosque_upgrade_intro_title">يصمت هاتفك عند دخول المسجد</string>
+    <string name="mosque_upgrade_intro_setup">بدء الإعداد</string>
+    <string name="mosque_upgrade_intro_continue">متابعة بإعداداتي</string>
+    <string name="mosque_demo_description">عند دخول نطاق مسجد محفوظ خلال فترة الإسكات، يصمت الهاتف أثناء الصلاة. ينتهي إسكات التطبيق بعد تأكيد المغادرة.</string>
+    <string name="mosque_demo_approach">يتّجه إلى المسجد</string>
+    <string name="mosque_demo_arrival">الهاتف صامت</string>
+    <string name="mosque_demo_prayer">أثناء الصلاة</string>
+    <string name="mosque_demo_departure">يغادر المسجد</string>
+    <string name="mosque_demo_sound_restored">انتهى الإسكات</string>
+    <string name="mosque_demo_after_visit">ينتهي الإسكات بالخروج</string>
+    <string name="mosque_demo_replay">إعادة العرض</string>
+</resources>

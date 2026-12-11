@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="first_silence_title">إسكات الهاتف وقت الصلاة</string>
-    <string name="first_silence_methods">طريقة الإسكات</string>
+    <string name="first_silence_compact_title">إسكات وقت الصلاة</string>
+    <string name="first_silence_mosque_preview">معاينة · عند دخول المسجد</string>
+    <string name="first_silence_time_preview">معاينة · في الموعد أينما كنت</string>
+    <string name="first_silence_mosque_short">معاينة\nفي المسجد</string>
+    <string name="first_silence_time_short">معاينة\nأينما كنت</string>
+    <string name="first_silence_time_description">يُسكت التطبيق الهاتف عند بدء الفترة المحدّدة، وينتهي الإسكات عند انتهاء الفترة أينما كنت.</string>
     <string name="first_silence_setup">إعداد الإسكات</string>
     <string name="first_silence_resume">متابعة إعداد الإسكات</string>
-    <string name="first_silence_decline">المتابعة دون إسكات تلقائي</string>
+    <string name="first_silence_decline">المواقيت دون إسكات</string>
     <string name="first_silence_turn_off">إيقاف الإسكات التلقائي والمتابعة</string>
-    <string name="first_silence_continue">متابعة</string>
-    <string name="first_silence_off">الإسكات التلقائي متوقّف.</string>
-    <string name="first_silence_ready">طريقة الإسكات المفعّلة: %1$s.</string>
+    <string name="first_silence_incomplete">لم يكتمل إعداد الإسكات (%1$s).</string>
     <string name="first_silence_pending">لإكمال إعداد الإسكات (%1$s)، %2$s</string>
-    <string name="first_silence_checking">جارٍ التحقّق من إعداد الإسكات…</string>
     <string name="first_silence_check_failed">تعذّر التحقّق من إعداد الإسكات.</string>
 </resources>

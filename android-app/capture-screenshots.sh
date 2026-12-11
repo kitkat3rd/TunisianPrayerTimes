@@ -94,8 +94,9 @@ except ET.ParseError:
 package, *keys = sys.argv[1:]
 labels = {
     "picker": ("ابحث عن مدينة أو حيّ…",),
+    "use_location": ("استخدام موقعي",),
     "silence": ("إسكات الهاتف وقت الصلاة", "الإسكات وقت الصلاة"),
-    "continue": ("المتابعة دون إسكات تلقائي", "المتابعة بدون إسكات تلقائي", "لاحقًا، عرض المواقيت"),
+    "continue": ("المواقيت دون إسكات", "المتابعة دون إسكات تلقائي", "المتابعة بدون إسكات تلقائي", "لاحقًا، عرض المواقيت"),
     "today": ("اليوم السابق", "الصلاة القادمة"),
     "prayers": ("الصلاة",),
     "worship": ("عباداتي",),
@@ -103,6 +104,7 @@ labels = {
 }
 tags = {
     "picker": ("locality_search",),
+    "use_location": ("onboarding_use_location",),
     "silence": ("onboarding_silence", "onboarding_silence_title", "onboarding_silence_continue"),
     "continue": ("onboarding_silence_continue",),
 }
@@ -169,19 +171,19 @@ capture_device() {
         return
     fi
     adb -s "$serial" shell am start -W -n "$pkg/com.tunisianprayertimes.MainActivity" >/dev/null
-    first=$(wait_node "$serial" "$pkg" picker silence today prayers)
+    first=$(wait_node "$serial" "$pkg" picker use_location silence today prayers)
     # Back can close the picker or, if open, its keyboard first.
     for attempt in 1 2; do
         [[ $first == picker\ * ]] || break
         adb -s "$serial" shell input keyevent KEYCODE_BACK
-        first=$(wait_node "$serial" "$pkg" picker silence today prayers)
+        first=$(wait_node "$serial" "$pkg" picker use_location silence today prayers)
     done
     if [[ $first == picker\ * ]]; then
         echo "Could not identify which screen owns the open city picker on $serial." >&2
         return 1
     fi
 
-    if [[ $first == prayers\ * ]]; then
+    if [[ $first == prayers\ * || $first == use_location\ * ]]; then
         tap_node "$serial" "$first"
     fi
     step=$(wait_node "$serial" "$pkg" silence today)

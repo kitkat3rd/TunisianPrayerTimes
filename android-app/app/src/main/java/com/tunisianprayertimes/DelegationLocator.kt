@@ -208,8 +208,12 @@ object DelegationLocator {
         background: Boolean,
         locationSource: suspend (LocationPermissionState) -> Location?
     ): FixOutcome {
-        fun canUpdatePlace(): Boolean = if (background) canUpdateTravelInBackground(context)
-            else PrefsManager.canUsePlaceForAutomation(context) && hasLocationPermission(context)
+        fun canUpdatePlace(): Boolean {
+            if (background) return canUpdateTravelInBackground(context)
+            if (!PrefsManager.canUsePlaceForAutomation(context) || !hasLocationPermission(context)) return false
+            // In the revised flow, choosing a city is an explicit alternative to following the device.
+            return !PrefsManager.usesPlaceOnboarding(context) || PrefsManager.getLocationSelection(context).fromGps
+        }
         if (!canUpdatePlace()) return FixOutcome.NO_FIX
         val permissionState = locationPermissionState(context)
         if (!permissionState.hasAny) return FixOutcome.NO_FIX

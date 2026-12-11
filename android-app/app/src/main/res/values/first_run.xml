@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="first_run_place_title">مواقيت الصلاة في منطقتك</string>
-    <string name="first_run_place_description">نستخدم موقعك لضبط مواقيت الصلاة تلقائيًا. يمكنك تغيير المدينة من تبويب الصلاة.</string>
-    <string name="first_run_choose_place_later">اختيار المدينة لاحقًا</string>
+    <string name="first_run_use_location">استخدام موقعي</string>
+    <string name="first_run_choose_city">اختيار المدينة</string>
+    <string name="first_run_location_denied">لم يُمنح إذن الموقع.</string>
+    <string name="first_run_show_provisional">عرض مواقيت مؤقتة</string>
     <string name="first_run_preparing_city">جارٍ إعداد مواقيت %1$s…</string>
     <string name="first_run_preparing">جارٍ إعداد المواقيت…</string>
     <string name="first_run_source_error">تعذّر إعداد المواقيت.</string>
     <string name="first_run_catalog_error">تعذّر تحميل بعض أسماء الأماكن.</string>
     <string name="first_run_retry">إعادة المحاولة</string>
-    <string name="first_run_window_example">فترة إسكات %1$s في جدول منطقتك تبدأ %2$s وتنتهي %3$s.</string>
 </resources>

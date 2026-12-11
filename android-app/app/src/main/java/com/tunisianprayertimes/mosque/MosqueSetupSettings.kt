@@ -33,7 +33,8 @@ internal fun MosqueSetupSettings(
     onLocation: () -> Unit,
     onAppSettings: () -> Unit,
     onAreas: () -> Unit,
-    showSystemShortcuts: Boolean = true,
+    onAddFirstArea: (() -> Unit)?,
+    activating: Boolean,
 ) {
     val supportsRules = Build.VERSION.SDK_INT >= 29
     if (repairOwner != null) SetupMessage(repairOwner.title)
@@ -71,25 +72,36 @@ internal fun MosqueSetupSettings(
         return
     }
 
+    val needsPrecise = R.string.mosque_needs_precise in issues
+    val needsDisclosure = R.string.mosque_needs_disclosure in issues
     val required = buildList {
         for (issue in issues) {
             val row = when (issue) {
                 R.string.mosque_needs_dnd -> {
                     if (enrollmentFailed && supportsRules) continue
-                    SetupRow(R.string.mosque_allow_dnd, issue, onDnd)
+                    SetupRow(R.string.mosque_allow_dnd, issue.takeUnless { activating }, onDnd)
                 }
                 R.string.mosque_needs_rules -> {
                     if (enrollmentFailed || !supportsRules) continue
                     SetupRow(R.string.mosque_prepare_rules, issue, onPrepareRules)
                 }
                 R.string.mosque_needs_precise -> SetupRow(R.string.mosque_allow_precise, onClick = onPrecise)
-                R.string.mosque_needs_disclosure, R.string.mosque_needs_background ->
+                R.string.mosque_needs_disclosure -> {
+                    if (needsPrecise) continue
+                    SetupRow(R.string.mosque_disclosure_title, onClick = onBackground)
+                }
+                R.string.mosque_needs_background -> {
+                    if (needsPrecise || needsDisclosure) continue
                     SetupRow(R.string.mosque_allow_background, issue, onBackground)
+                }
                 R.string.mosque_needs_exact -> SetupRow(R.string.mosque_allow_exact, onClick = onExact)
                 R.string.mosque_needs_location -> SetupRow(R.string.mosque_location_settings, onClick = onLocation)
                 // The battery settings row shows this issue with its direct repair action.
                 R.string.mosque_background_restricted -> continue
-                R.string.mosque_no_areas, R.string.mosque_too_many_areas, R.string.mosque_store_unavailable ->
+                R.string.mosque_no_areas -> if (onAddFirstArea != null) {
+                    SetupRow(R.string.mosque_add_area, onClick = onAddFirstArea)
+                } else SetupRow(R.string.mosque_areas_title, issue, onAreas)
+                R.string.mosque_too_many_areas, R.string.mosque_store_unavailable ->
                     SetupRow(R.string.mosque_areas_title, issue, onAreas)
                 R.string.mosque_needs_android -> {
                     if (enrollmentFailed) continue
@@ -107,8 +119,8 @@ internal fun MosqueSetupSettings(
         }
     }
     if (required.isNotEmpty()) {
-        SetupGroup(R.string.mosque_status_setup, required)
-    } else if (issues.isEmpty() && !enrollmentFailed) {
+        SetupGroup(R.string.mosque_status_setup.takeUnless { activating }, required)
+    } else if (issues.isEmpty() && !enrollmentFailed && !activating) {
         PrayerSettingsGroup {
             SetupMessage(when {
                 repairOwner != null -> R.string.mosque_owned_rule_ready
@@ -134,14 +146,14 @@ internal fun MosqueSetupSettings(
         if (supportsRules && !enrollmentFailed) add(SetupRow(R.string.mosque_prepare_rules, onClick = onPrepareRules))
         add(SetupRow(R.string.prayer_open_app_settings, onClick = onAppSettings))
     }.filter { row -> required.none { it.title == row.title } }
-    if (showSystemShortcuts && system.isNotEmpty()) SetupGroup(R.string.mosque_setup_phone_settings, system)
+    if (!activating && system.isNotEmpty()) SetupGroup(R.string.mosque_setup_phone_settings, system)
 }
 
 private data class SetupRow(val title: Int, val detail: Int? = null, val onClick: (() -> Unit)? = null)
 
 @Composable
-private fun SetupGroup(title: Int, rows: List<SetupRow>) {
-    PrayerSettingsGroup(title = stringResource(title)) {
+private fun SetupGroup(title: Int?, rows: List<SetupRow>) {
+    PrayerSettingsGroup(title = title?.let { stringResource(it) }) {
         rows.forEachIndexed { index, row ->
             if (index > 0) PrayerSettingsDivider()
             if (row.onClick == null) {

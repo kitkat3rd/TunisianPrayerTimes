@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.ui.theme.TextMuted
 
 internal enum class FirstRunArt(@DrawableRes val image: Int) {
     Place(R.drawable.first_run_place_art),
@@ -32,8 +31,7 @@ internal enum class FirstRunArt(@DrawableRes val image: Int) {
 @Composable
 internal fun FirstRunHeader(
     title: String,
-    description: String?,
-    art: FirstRunArt,
+    art: FirstRunArt?,
     modifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier,
 ) {
@@ -41,18 +39,16 @@ internal fun FirstRunHeader(
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     Column(modifier.fillMaxWidth()) {
         // Reserve the first viewport for the choices in landscape and when text is enlarged.
-        if (windowHeight >= 460.dp * density.fontScale.coerceAtLeast(1f)) {
+        if (art != null && windowHeight >= 460.dp * density.fontScale.coerceAtLeast(1f)) {
             Image(
                 painterResource(art.image), contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().aspectRatio(3f).clip(RoundedCornerShape(18.dp)),
             )
             Spacer(Modifier.height(16.dp))
         }
+        val compactTitle = art == null && density.fontScale >= 1.4f
         Text(title, titleModifier.semantics { heading() }, color = AppStrongAccent,
-            fontWeight = FontWeight.Bold, fontSize = 29.sp, lineHeight = 39.sp)
-        if (!description.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(description, color = TextMuted, fontSize = 15.sp, lineHeight = 23.sp)
-        }
+            fontWeight = FontWeight.Bold, fontSize = if (compactTitle) 23.sp else 29.sp,
+            lineHeight = if (compactTitle) 29.sp else 39.sp)
     }
 }

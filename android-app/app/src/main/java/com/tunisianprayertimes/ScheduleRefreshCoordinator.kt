@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import com.tunisianprayertimes.adhkar.DhikrReminderReceiver
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
+import com.tunisianprayertimes.mosque.MosqueSilenceMonitor
 import com.tunisianprayertimes.wake.WakeAlarmScheduler
 import com.tunisianprayertimes.wake.WakeAlarmVerifyWorker
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +93,14 @@ object ScheduleRefreshCoordinator {
         SilenceGuardService.stopIfNotNeeded(appContext)
 
         return RESULT_SUCCESS
+    }
+
+    internal suspend fun syncSilenceAfterEdit(context: Context, edit: SilenceWindowEdit, isVisible: () -> Boolean) {
+        if (syncSilence(context) != RESULT_SUCCESS) return
+        val window = edit.activeWindow(context, SilenceScheduler.now()) ?: return
+        withContext(Dispatchers.Main.immediate) {
+            MosqueSilenceMonitor.checkEditedWindow(context, window, canStart = isVisible())
+        }
     }
 
     suspend fun syncWake(context: Context): String {

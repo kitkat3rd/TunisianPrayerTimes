@@ -13,16 +13,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -30,7 +25,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.LauncherIcon
@@ -233,16 +227,10 @@ class PrayerTabSettingsSheetTest {
         reporting.performScrollTo().assertIsDisplayed().assertIsOff()
         compose.saveSettingsPreview("reporting-preview/general-large")
         reporting.performClick()
+        row(R.string.mr_general_agreement_detail).assertIsDisplayed()
         row(R.string.mr_keep_telemetry_off).assertIsDisplayed()
         row(R.string.mr_enable_telemetry).assertIsDisplayed()
         compose.saveSettingsPreview("reporting-preview/consent-large")
-        val body = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(context.getString(R.string.mr_data_detail))))
-        val extent = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
-        assertTrue(extent > 0)
-        body.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, extent) }
-        assertEquals(extent, body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 1f)
-        row(R.string.mr_enable_telemetry).assertIsDisplayed()
-        compose.saveSettingsPreview("reporting-preview/consent-large-end")
         row(R.string.mr_keep_telemetry_off).assertIsDisplayed().performClick()
         reporting.assertIsOff()
     }

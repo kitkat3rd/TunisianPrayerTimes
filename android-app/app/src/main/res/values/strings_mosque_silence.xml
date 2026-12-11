@@ -36,8 +36,8 @@
     <string name="mosque_needs_android">يتطلب الإسكات المرتبط بالمسجد Android 10 أو أحدث.</string>
     <string name="mosque_needs_rules">أعِدّ أوضاع الإسكات، وتحقق من تفعيلها في إعدادات عدم الإزعاج.</string>
     <string name="mosque_needs_precise">اسمح بالموقع الدقيق.</string>
-    <string name="mosque_needs_background">اسمح بالموقع طوال الوقت ليعمل التحقق أثناء إغلاق التطبيق.</string>
-    <string name="mosque_needs_disclosure">راجع شرح استخدام الموقع في الخلفية.</string>
+    <string name="mosque_needs_background">اختر «السماح طوال الوقت» في أذونات الموقع.</string>
+    <string name="mosque_needs_disclosure">راجع استخدام الموقع في الخلفية.</string>
     <string name="mosque_needs_location">شغّل خدمة الموقع في الهاتف.</string>
     <string name="mosque_needs_dnd">اسمح للتطبيق بالوصول إلى عدم الإزعاج.</string>
     <string name="mosque_needs_exact">اسمح بالتنبيهات والتذكيرات الدقيقة لفتح الفترة وإنهائها.</string>
@@ -127,7 +127,8 @@
     <string name="mosque_save_failed">تعذر حفظ الملف.</string>
     <string name="mosque_privacy">يجري التحقق من حدود المسجد على هاتفك. إذا وافقت على تقارير الحدود، يتلقّى الفريق رمز المسجد في الدليل ونسخة حدوده وإحصاءات العبور التقريبية. ولمشاركة مقاطع دقيقة من المسار وتوقيتها وحدود المسجد خيار مستقل. تبقى المساحات والمسودات وحالة الإسكات خارج النسخ الاحتياطي ونقل بيانات الهاتف. يمكنك تصدير المساحات بنفسك.</string>
     <string name="mosque_disclosure_title">استخدام الموقع في الخلفية</string>
-    <string name="mosque_background_disclosure">يستخدم التطبيق موقعك أثناء إغلاقه لضبط مواقيت الصلاة عند تنقّلك. وفي وضع الإسكات حسب الوقت وموقع المسجد، يتحقّق من وصولك إلى مسجد محفوظ قرب الصلاة. قد تستمرّ المتابعة والإسكات حتى مغادرتك، لمدة تصل إلى 15 دقيقة بعد انتهاء فترة الإسكات. إذا تعذّر تحديد موقعك، قد يتّبع التطبيق الجدول حتى في المنزل. يبقى موقعك على هاتفك ما لم تفعّل مشاركة مسارات المسجد.\n\nامنح إذن الموقع الدقيق، ثم اختر «السماح طوال الوقت» في أذونات الموقع.</string>
+    <string name="mosque_background_disclosure">يتحقّق التطبيق من وصولك إلى مسجد محفوظ وقت الصلاة حتى عند إغلاقه. قد يستمرّ الإسكات إلى أن تغادر، لمدة تصل إلى 15 دقيقة بعد انتهاء فترة الإسكات. إذا تعذّر تحديد موقعك، قد يتّبع التطبيق جدول الإسكات حتى في المنزل.\n\nاختر «السماح طوال الوقت» في أذونات الموقع.</string>
+    <string name="mosque_accept_background_disclosure">الموافقة والمتابعة</string>
     <string name="mosque_continue">متابعة</string>
     <string name="mosque_cancel">إلغاء</string>
     <string name="mosque_back">رجوع</string>

@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.mosque
 
 import android.annotation.SuppressLint
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -41,7 +42,7 @@ class MosqueObservationService : Service() {
             return true
         }
 
-        fun start(context: Context, token: String) {
+        fun start(context: Context, token: String, onForegroundStartDenied: (() -> Unit)? = null) {
             if (Build.VERSION.SDK_INT < 29 || MosqueSilenceMonitor.plan(context, token) == null) {
                 SilenceDiagnostics.record(context, "mosque_service_start_skipped", "reason" to "unsupported_or_obsolete_plan")
                 return
@@ -55,6 +56,9 @@ class MosqueObservationService : Service() {
                 // A denied background/while-in-use start is a real loss of readiness, never a reason
                 // to run a receiver-side location request or claim confirmation.
                 observationFailed(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && error is ForegroundServiceStartNotAllowedException) {
+                    onForegroundStartDenied?.invoke()
+                }
             }
         }
         internal fun observationFailed(context: Context) {

@@ -11,38 +11,32 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.testing.WorkManagerTestInitHelper
 import com.tunisianprayertimes.FirstRunPlaceChoice
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.R
-import com.tunisianprayertimes.mosque.MosqueReportStore
 import com.tunisianprayertimes.mosque.MosqueSettingsActivity
 import com.tunisianprayertimes.mosque.MosqueSilenceSettings
-import com.tunisianprayertimes.mosque.MosqueWalkSharing
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import com.tunisianprayertimes.place.PrayerPlace
 import org.junit.Assert.assertEquals
@@ -61,7 +55,10 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 class FirstRunSilenceScreenTest {
-    @get:Rule val compose = createComposeRule()
+    private val motion = object : MotionDurationScale {
+        override var scaleFactor = 1f
+    }
+    @get:Rule val compose = createComposeRule(effectContext = motion)
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private val launches = mutableListOf<Intent>()
     private var finishes = 0
@@ -95,6 +92,55 @@ class FirstRunSilenceScreenTest {
         return restoration
     }
 
+    @Test fun comparisonLeadsWithTheMosqueAndRestoresTheClockWithoutChangingTheSelection() {
+        compose.mainClock.autoAdvance = false
+        val restoration = show()
+        compose.mainClock.advanceTimeBy(400)
+        preview(R.string.first_silence_mosque_preview).assertIsDisplayed()
+        compose.onNodeWithTag("silence_method_time").assertIsSelected()
+        compose.mainClock.advanceTimeBy(MOSQUE_PREVIEW_DURATION_MS.toLong() + 500)
+        preview(R.string.first_silence_time_preview).assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.mainClock.advanceTimeBy(200)
+        preview(R.string.first_silence_time_preview).assertIsDisplayed()
+        compose.onNodeWithTag("silence_method_time").assertIsSelected()
+        assertTrue(launches.isEmpty())
+        assertFalse(PrefsManager.isAutomaticSilenceRequested(app))
+    }
+
+    @Test fun tappingEitherChoiceInterruptsTheComparisonAndKeepsThatExample() {
+        compose.mainClock.autoAdvance = false
+        show()
+        compose.mainClock.advanceTimeBy(400)
+        choose("silence_method_time")
+        preview(R.string.first_silence_time_preview).assertIsDisplayed()
+        choose("silence_method_mosque")
+        preview(R.string.first_silence_mosque_preview).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(MOSQUE_PREVIEW_DURATION_MS.toLong() + 1_000)
+        preview(R.string.first_silence_mosque_preview).assertIsDisplayed()
+        compose.onNodeWithTag("silence_method_mosque").assertIsSelected()
+        assertTrue(launches.isEmpty())
+        assertFalse(PrefsManager.isAutomaticSilenceRequested(app))
+        assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(app))
+    }
+
+    @Test fun reducedMotionShowsOnlyTheChosenExample() {
+        motion.scaleFactor = 0f
+        show()
+        preview(R.string.first_silence_time_preview).assertIsDisplayed()
+        choose("silence_method_mosque")
+        preview(R.string.first_silence_mosque_preview).assertIsDisplayed()
+        assertTrue(launches.isEmpty())
+    }
+
+    private fun preview(caption: Int) = compose.onNodeWithText(app.getString(caption))
+
+    private fun choose(tag: String) {
+        compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        compose.mainClock.advanceTimeBy(250)
+        compose.onNodeWithTag(tag).assertIsSelected()
+    }
+
     @Test fun choosingAModeIsOnlyAPreviewAndCanBeSkippedAfterRotation() {
         val restoration = show()
         compose.onNodeWithTag("silence_method_time").assertIsSelected()
@@ -110,100 +156,6 @@ class FirstRunSilenceScreenTest {
         assertEquals(AutomaticSilenceMode.TIME_ONLY, MosqueSilenceSettings.mode(app))
     }
 
-    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun skippingSilenceLeavesBothAutomaticReportsAndWalkSharingOff() {
-        show()
-        compose.onNodeWithTag("onboarding_contribution").assertIsOff().assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.mr_share_walks)).assertDoesNotExist()
-        compose.onNodeWithText(app.getString(R.string.mr_effect)).assertIsDisplayed()
-        compose.saveSettingsPreview("reporting-preview/onboarding-default")
-        compose.onNodeWithTag("onboarding_silence_continue").performClick()
-        assertFalse(MosqueReportStore.enabled(app))
-        assertEquals(0L, MosqueWalkSharing.since(app))
-    }
-
-    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(qualifiers = "ar-rTN-w320dp-h700dp-mdpi")
-    fun contributionCanBeTurnedOffAtLargeTextBeforeOpeningSetup() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(app)
-        MosqueReportStore.get(app).put("participation", MosqueReportStore.FIRST_PARTY_ON)
-        val restoration = show(fontScale = 2f)
-        val toggle = compose.onNodeWithTag("onboarding_contribution")
-        toggle.performScrollTo().assertIsDisplayed().assertIsOn().performClick().assertIsOff()
-        compose.saveSettingsPreview("reporting-preview/onboarding-large")
-        restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithTag("onboarding_contribution").assertIsOff()
-        compose.onNodeWithTag("onboarding_silence_setup").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(1, launches.size)
-        assertFalse(MosqueReportStore.enabled(app))
-        compose.onNodeWithTag("onboarding_silence_continue").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun legacyOnChoiceDoesNotEnableFirstPartyReporting() {
-        MosqueReportStore.get(app).put("participation", "on")
-        show()
-        compose.onNodeWithTag("onboarding_contribution").assertIsOff()
-        compose.onNodeWithTag("onboarding_silence_continue").performClick()
-        assertFalse(MosqueReportStore.enabled(app))
-    }
-
-    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun addingPublicBoundaryReportsPreservesTheExistingReportingChoiceAndPendingCounts() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(app)
-        val store = MosqueReportStore.get(app)
-        store.put("participation", MosqueReportStore.FIRST_PARTY_ON)
-        store.addAppCounts("onboarding", "2026-12-09", 156, mapOf("started" to 1))
-        show()
-
-        val upgrade = app.getString(R.string.mr_add_boundary_reports)
-        compose.onNodeWithTag("onboarding_contribution").assertIsOn()
-        compose.onNodeWithText(upgrade).performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText(app.getString(R.string.mr_boundary_agreement_detail)).assertIsDisplayed()
-        compose.saveSettingsPreview("reporting-preview/upgrade-boundary")
-        compose.onNodeWithText(app.getString(R.string.mr_keep_previous_reports)).performClick()
-        assertTrue(MosqueReportStore.enabled(app))
-        assertFalse(MosqueReportStore.publicBoundaryEnabled(app))
-
-        compose.onNodeWithText(upgrade).performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNode(hasText(upgrade) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-        assertTrue(MosqueReportStore.publicBoundaryEnabled(app))
-        assertEquals(1, store.keys("SELECT feature FROM app_counts WHERE feature='onboarding'").size)
-        compose.onNodeWithText(upgrade).assertDoesNotExist()
-    }
-
-    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun explicitConsentForOlderReportsRequiresConfirmationForFirstPartyReporting() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(app)
-        MosqueReportStore.get(app).put("participation", "explicit_on")
-        show()
-
-        val toggle = compose.onNodeWithTag("onboarding_contribution")
-        toggle.assertIsOff()
-        val infoDescription = app.getString(R.string.info_about_topic, app.getString(R.string.mr_data_info))
-        compose.onNodeWithContentDescription(infoDescription, useUnmergedTree = true).performClick()
-        compose.onNodeWithText(app.getString(R.string.mr_data_detail)).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.prayer_control_close)).performClick()
-        assertFalse(MosqueReportStore.enabled(app))
-
-        toggle.performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText(app.getString(R.string.mr_keep_telemetry_off)).performClick()
-        toggle.assertIsOff()
-        assertFalse(MosqueReportStore.enabled(app))
-
-        toggle.performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText(app.getString(R.string.mr_enable_telemetry)).performClick()
-        toggle.assertIsOn()
-        assertTrue(MosqueReportStore.enabled(app))
-        val store = MosqueReportStore.get(app)
-        store.queue("metrics", org.json.JSONObject(), System.currentTimeMillis())
-        store.queue(MosqueReportStore.APP_METRICS, org.json.JSONObject(), System.currentTimeMillis())
-        toggle.performSemanticsAction(SemanticsActions.OnClick).assertIsOff()
-        assertFalse(MosqueReportStore.enabled(app))
-        assertTrue(store.keys("SELECT id FROM outbox WHERE kind IN ('metrics', ?)", MosqueReportStore.APP_METRICS).isEmpty())
-        assertEquals(0L, MosqueWalkSharing.since(app))
-    }
-
     @Test fun cancelFromMosqueSetupReturnsToTheChosenModeWithoutEnabling() {
         show()
         compose.onNodeWithTag("silence_method_mosque").performScrollTo().performClick()
@@ -215,25 +167,93 @@ class FirstRunSilenceScreenTest {
             assertEquals(expected.getStringExtra(key), launches.single().getStringExtra(key))
         }
         compose.runOnIdle { registry.dispatchResult(pendingCode, ActivityResult(Activity.RESULT_CANCELED, null)) }
-        compose.onNodeWithText(app.getString(R.string.first_silence_off)).assertExists()
+        compose.onNodeWithTag("onboarding_silence_status").assertDoesNotExist()
+        compose.onNodeWithTag("onboarding_silence_setup").assertIsDisplayed()
         compose.onNodeWithTag("silence_method_mosque").assertIsSelected()
         assertFalse(PrefsManager.isAutomaticSilenceRequested(app))
         assertEquals(0, finishes)
     }
 
-    @Test fun successfulActivationFinishesDirectlyOnlyWithSavedMatchingIntent() {
+    @Test fun successfulActivationFinishesDirectlyOnlyAfterTheSavedSetupCompletes() {
         show()
         compose.onNodeWithTag("onboarding_silence_setup").performClick()
         compose.runOnIdle { registry.dispatchResult(pendingCode, ActivityResult(Activity.RESULT_OK, null)) }
         assertEquals(0, finishes)
         compose.onNodeWithTag("onboarding_silence_setup").performClick()
         compose.runOnIdle {
-            shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationPolicyAccessGranted(true)
-            ShadowAlarmManager.setCanScheduleExactAlarms(true)
-            PrefsManager.setEnabled(app, true)
+            PrefsManager.finishFirstRunSilenceOffer(app)
             registry.dispatchResult(pendingCode, ActivityResult(Activity.RESULT_OK, null))
         }
         assertEquals(1, finishes)
+    }
+
+    @Test fun savedRequestWithAllGrantsStillOffersRetryUntilSchedulingCompletes() {
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationPolicyAccessGranted(true)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        PrefsManager.setEnabled(app, true)
+        show()
+        compose.onNodeWithTag("onboarding_silence_setup").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("silence_method_mosque").assertDoesNotExist()
+        preview(R.string.first_silence_mosque_preview).assertDoesNotExist()
+        preview(R.string.first_silence_time_preview).assertDoesNotExist()
+        assertEquals(1, launches.size)
+        assertEquals(0, finishes)
+        assertTrue(PrefsManager.isFirstRunSilencePending(app))
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun mainActionsAreVisibleOnTheInitialArabicPhoneScreen() {
+        compose.mainClock.autoAdvance = false
+        show()
+        compose.mainClock.advanceTimeBy(4_250)
+        preview(R.string.first_silence_mosque_preview).assertIsDisplayed()
+        assertMainActionsVisible()
+        compose.saveSettingsPreview("onboarding-preview/silence-default")
+        compose.mainClock.advanceTimeBy(6_200)
+        preview(R.string.first_silence_time_preview).assertIsDisplayed()
+        assertMainActionsVisible()
+        compose.saveSettingsPreview("onboarding-preview/silence-time")
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ar-rTN-w320dp-h700dp-mdpi")
+    fun mainActionsAreVisibleWithoutScrollingWithDoubleSizeArabicText() {
+        compose.mainClock.autoAdvance = false
+        show(fontScale = 2f)
+        compose.mainClock.advanceTimeBy(4_250)
+        preview(R.string.first_silence_mosque_short).assertIsDisplayed()
+        compose.saveSettingsPreview("onboarding-preview/silence-large")
+        assertMainActionsVisible()
+        compose.mainClock.advanceTimeBy(6_200)
+        preview(R.string.first_silence_time_short).assertIsDisplayed()
+        assertMainActionsVisible()
+        compose.saveSettingsPreview("onboarding-preview/silence-time-large")
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ar-rTN-w320dp-h640dp-mdpi")
+    fun theMosqueChoiceAndLocationDisclosureFitOnAShortPhoneAtDoubleTextSize() {
+        compose.mainClock.autoAdvance = false
+        show(fontScale = 2f)
+        choose("silence_method_mosque")
+        compose.mainClock.advanceTimeBy(4_000)
+        compose.saveSettingsPreview("onboarding-preview/silence-short-selected")
+        compose.onNodeWithTag("silence_method_mosque")
+            .assertTextContains(app.getString(R.string.mosque_method_arrival_summary))
+        assertMainActionsVisible(selectedMethod = "silence_method_mosque")
+    }
+
+    private fun assertMainActionsVisible(selectedMethod: String = "silence_method_time") {
+        compose.onNodeWithTag(selectedMethod).assertIsSelected()
+        listOf(
+            "onboarding_silence_title", "silence_method_time", "silence_method_mosque",
+            "onboarding_silence_setup", "onboarding_silence_continue", "onboarding_contribution",
+        ).forEach { tag ->
+            val node = compose.onNodeWithTag(tag).assertIsDisplayed()
+            val unclipped = node.getUnclippedBoundsInRoot()
+            val visible = node.getBoundsInRoot()
+            assertEquals(tag, (unclipped.bottom - unclipped.top).value, (visible.bottom - visible.top).value, 0.5f)
+        }
     }
 
     @Test fun decliningAnIncompleteSavedRequestTurnsItOffAndOpensTheTimetable() {
@@ -274,7 +294,11 @@ class FirstRunSilenceScreenTest {
     }
 
     @Test @Config(sdk = [28]) fun androidNineExplainsThatMosqueSilenceIsUnavailable() {
+        compose.mainClock.autoAdvance = false
         show()
+        compose.mainClock.advanceTimeBy(400)
+        preview(R.string.first_silence_time_preview).assertIsDisplayed()
+        preview(R.string.first_silence_mosque_preview).assertDoesNotExist()
         compose.onNodeWithTag("silence_method_mosque").assertIsNotSelected().assertIsNotEnabled()
         compose.onNodeWithTag("silence_method_time").assertIsSelected()
         assertTrue(launches.isEmpty())

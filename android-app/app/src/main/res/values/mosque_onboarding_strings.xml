@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mosque_onboarding_schedule_pending">حُفظ اختيارك وتعذّرت جدولة الإسكات. راجع المتطلبات وأعد المحاولة.</string>
+    <string name="mosque_onboarding_schedule_pending">لم تكتمل جدولة الإسكات.</string>
     <string name="mosque_onboarding_scheduling">جارٍ جدولة فترات الإسكات…</string>
+    <string name="mosque_onboarding_window_example">مثال لإسكات %1$s من %2$s إلى %3$s بتوقيت هاتفك.</string>
 </resources>

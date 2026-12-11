@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.app.NotificationManager
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.tunisianprayertimes.method.CountryMethodDefaults
@@ -55,7 +56,7 @@ object PrefsManager {
     private const val KEY_FIRST_RUN_DEFAULTS_INITIALIZED = "place_onboarding_defaults_initialized"
     private const val KEY_FIRST_RUN_SILENCE_PENDING = "first_run_silence_pending"
     private const val KEY_FRESH_ONBOARDING = "fresh_place_onboarding"
-    private const val KEY_FIRST_RUN_SETUP_SUGGESTED = "suggest_prayer_setup"
+    private const val KEY_MOSQUE_UPGRADE_INTRO_PENDING = "mosque_upgrade_intro_pending"
     private const val KEY_AUTO_SILENCE_ACTIVE = "auto_silence_active"
     private const val KEY_AUTO_SILENCE_PREVIOUS_RINGER_MODE = "auto_silence_previous_ringer_mode"
     private const val KEY_AUTO_SILENCE_PREVIOUS_INTERRUPTION_FILTER = "auto_silence_previous_interruption_filter"
@@ -410,16 +411,26 @@ object PrefsManager {
     @Synchronized
     internal fun initializeFirstRun(context: Context) {
         val settings = prefs(context)
+        val edit = settings.edit()
+        if (!settings.contains(KEY_MOSQUE_UPGRADE_INTRO_PENDING)) {
+            // Decide before onboarding can turn first_launch_done on for this installation.
+            val eligible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                !isFirstLaunch(context) && !isFirstRunSilencePending(context) &&
+                MosqueSilenceSettings.mode(context) == AutomaticSilenceMode.TIME_ONLY &&
+                installInfo(context)?.let { it.firstInstallTime > 0 && it.lastUpdateTime > it.firstInstallTime } == true
+            edit.putBoolean(KEY_MOSQUE_UPGRADE_INTRO_PENDING, eligible)
+        }
         if (settings.getBoolean(KEY_FIRST_RUN_DEFAULTS_INITIALIZED, false)) {
             if (!settings.contains(KEY_FIRST_RUN_SILENCE_PENDING)) {
                 // The previous onboarding could have been interrupted before its place decision.
                 val unfinished = isFirstLaunch(context) && isFreshOnboarding(context) &&
                     !isAutomaticSilenceRequested(context) && !hasSavedMosqueSettings(context)
-                settings.edit().putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, unfinished).apply()
+                edit.putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, unfinished)
             }
+            edit.apply()
             return
         }
-        val edit = settings.edit().putBoolean(KEY_FIRST_RUN_DEFAULTS_INITIALIZED, true)
+        edit.putBoolean(KEY_FIRST_RUN_DEFAULTS_INITIALIZED, true)
             .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
         if (!settings.getBoolean(KEY_FIRST_LAUNCH, false)) {
             // A restored install has a negative marker from the backup agent, even when this preference
@@ -427,12 +438,9 @@ object PrefsManager {
             // An unused install may receive an APK update before it is opened for the first time.
             // Its onboarding still includes silence. First-run measurement is for new installs only.
             val unconfigured = settings.all.isEmpty() && !hasRecoveredFeatureChoices(context)
-            val fresh = unconfigured && runCatching {
-                @Suppress("DEPRECATION")
-                val info = context.packageManager.getPackageInfo(context.packageName, 0)
-                info.firstInstallTime > 0 && info.firstInstallTime == info.lastUpdateTime
-            }.getOrDefault(false)
-            edit.putBoolean(KEY_FRESH_ONBOARDING, fresh).putBoolean(KEY_FIRST_RUN_SETUP_SUGGESTED, true)
+            val fresh = unconfigured &&
+                installInfo(context)?.let { it.firstInstallTime > 0 && it.firstInstallTime == it.lastUpdateTime } == true
+            edit.putBoolean(KEY_FRESH_ONBOARDING, fresh)
                 .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, unconfigured)
             if (unconfigured) edit.putString(KEY_MANUAL_SILENCE_MODE, ManualSilenceMode.DURATION.name)
             // An unfinished tour could already have saved individual choices before it was closed.
@@ -450,6 +458,20 @@ object PrefsManager {
             }
         }
         edit.apply()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installInfo(context: Context) = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }.getOrNull()
+
+    @Synchronized
+    internal fun claimMosqueUpgradeIntroduction(context: Context): Boolean {
+        val settings = prefs(context)
+        if (!settings.getBoolean(KEY_MOSQUE_UPGRADE_INTRO_PENDING, false)) return false
+        val show = MosqueSilenceSettings.mode(context) == AutomaticSilenceMode.TIME_ONLY
+        // Claim it before showing it so another launcher task or process cannot show it again.
+        return settings.edit().putBoolean(KEY_MOSQUE_UPGRADE_INTRO_PENDING, false).commit() && show
     }
 
     /** A device-copy tool can restore individual feature settings without invoking Android's restore callback.
@@ -470,7 +492,8 @@ object PrefsManager {
     internal fun markOnboardingRestored(context: Context) = synchronized(SilenceCoordinator.serial) {
         synchronized(this) {
             prefs(context).edit().putBoolean(KEY_FRESH_ONBOARDING, false)
-                .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false).apply()
+                .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
+                .putBoolean(KEY_MOSQUE_UPGRADE_INTRO_PENDING, false).apply()
         }
     }
 
@@ -492,33 +515,40 @@ object PrefsManager {
         prefs(context).edit().putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false).apply()
     }
 
-    internal fun declineFirstRunSilence(context: Context) = synchronized(SilenceCoordinator.serial) {
+    internal fun declineFirstRunSilence(context: Context, setupMode: AutomaticSilenceMode? = null) = synchronized(SilenceCoordinator.serial) {
         if (!isFirstRunSilencePending(context)) return@synchronized
         val wasRequested = isAutomaticSilenceRequested(context)
+        val savedMode = MosqueSilenceSettings.mode(context)
+        if (wasRequested && setupMode != null && savedMode != null && savedMode != setupMode) return@synchronized
         prefs(context).edit().putBoolean(KEY_ENABLED, false).putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false).apply()
         if (wasRequested && MosqueSilenceSettings.usesOwnedRules(context)) SilenceCoordinator.releaseAuto(context)
         // The timetable's schedule refresh cancels any previous windows and restores legacy automatic silence.
     }
 
-    /** Commit the selected mode before publishing the master switch and any first-run decision together. */
+    /** Publish the request so the scheduler can use it. First-run setup stays open until the schedule is armed. */
     internal fun activateConfiguredSilence(context: Context, chosen: AutomaticSilenceMode, firstRun: Boolean): Boolean =
         synchronized(SilenceCoordinator.serial) {
             if ((firstRun && !isFirstRunSilencePending(context)) || !hasConfirmedPlace(context)) return@synchronized false
+            val savedMode = MosqueSilenceSettings.mode(context)
+            if (firstRun && isAutomaticSilenceRequested(context) && savedMode != null) {
+                return@synchronized savedMode == chosen
+            }
             if (!SilenceCoordinator.switchMode(context, chosen)) return@synchronized false
-            val edit = prefs(context).edit().putBoolean(KEY_ENABLED, true)
-            if (firstRun) edit.putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
-            edit.apply()
+            prefs(context).edit().putBoolean(KEY_ENABLED, true).apply()
+            true
+        }
+
+    internal fun hasPendingSilenceActivation(context: Context, mode: AutomaticSilenceMode): Boolean =
+        isFirstRunSilencePending(context) && isEnabled(context) && MosqueSilenceSettings.mode(context) == mode
+
+    internal fun finishFirstRunSilenceActivation(context: Context, mode: AutomaticSilenceMode): Boolean =
+        synchronized(SilenceCoordinator.serial) {
+            if (!hasPendingSilenceActivation(context, mode)) return@synchronized false
+            prefs(context).edit().putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false).apply()
             true
         }
 
     fun usesPlaceOnboarding(context: Context): Boolean = prefs(context).contains(KEY_FRESH_ONBOARDING)
-
-    fun isFirstRunSetupSuggested(context: Context): Boolean =
-        !isFirstLaunch(context) && prefs(context).getBoolean(KEY_FIRST_RUN_SETUP_SUGGESTED, false)
-
-    fun dismissFirstRunSetup(context: Context) {
-        prefs(context).edit().putBoolean(KEY_FIRST_RUN_SETUP_SUGGESTED, false).apply()
-    }
 
     fun hasConfirmedPlace(context: Context): Boolean = !isFirstLaunch(context) && !isPlaceProvisional(context)
 
@@ -530,9 +560,13 @@ object PrefsManager {
 
     /** Publish a single decision even if two activities finish preparing different places. */
     @Synchronized
-    fun completeFirstRun(context: Context, choice: FirstRunPlaceChoice): Boolean {
+    fun completeFirstRun(
+        context: Context,
+        choice: FirstRunPlaceChoice,
+        finishSilenceOffer: Boolean = false,
+    ): Boolean {
         if (!isFirstLaunch(context)) return false
-        savePlaceDecision(context, choice)
+        savePlaceDecision(context, choice, finishSilenceOffer)
         return true
     }
 
@@ -553,10 +587,11 @@ object PrefsManager {
         return true
     }
 
-    private fun savePlaceDecision(context: Context, choice: FirstRunPlaceChoice) {
+    private fun savePlaceDecision(context: Context, choice: FirstRunPlaceChoice, finishSilenceOffer: Boolean = false) {
         val edit = prefs(context).edit()
             .putBoolean(KEY_FIRST_LAUNCH, true)
             .remove(KEY_PICK_PLACE_ON_START)
+        if (finishSilenceOffer) edit.putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
         when (choice) {
             is FirstRunPlaceChoice.Local ->
                 edit.putTunisianPlace(choice.locality.delegationId, choice.locality, fromGps = false)

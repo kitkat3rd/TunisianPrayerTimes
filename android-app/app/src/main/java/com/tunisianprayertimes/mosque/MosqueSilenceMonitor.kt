@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.location.Location
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -13,6 +14,7 @@ import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.SilenceDiagnostics
 import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.mosque.presence.*
+import com.tunisianprayertimes.silence.SilenceWindow
 
 internal fun Location.toMosqueFix(): PresenceFix {
     val mock = if (Build.VERSION.SDK_INT >= 31) isMock else @Suppress("DEPRECATION") isFromMockProvider
@@ -37,6 +39,7 @@ data class MosqueObservationPlan(val token: String, val endElapsed: Long, val de
 
 /** Production authority: actual planner intervals, never the future-prayer/45-minute bridge lookup. */
 object MosqueSilenceMonitor {
+    private const val EDITED_WINDOW = "edited_window"
     private var recoveryDone = false
     // Only a successful AlarmManager call in this process can establish this value.
     private var armedDeadline: Long? = null
@@ -93,7 +96,8 @@ object MosqueSilenceMonitor {
 
     /** canStart identifies a visible action, a scoped exact alarm, or a platform-exempt broadcast. */
     internal fun reconcile(context: Context, canStart: Boolean = false, deliberate: Boolean = false,
-        burst: Boolean = false, transition: Int? = null, trigger: (MosqueObservationDiagnostics.() -> Unit)? = null) {
+        burst: Boolean = false, transition: Int? = null, onForegroundStartDenied: (() -> Unit)? = null,
+        trigger: (MosqueObservationDiagnostics.() -> Unit)? = null) {
         val app = context.applicationContext
         val plan = synchronized(SilenceCoordinator.serial) {
             recoverLocked(app)
@@ -102,8 +106,58 @@ object MosqueSilenceMonitor {
             }
         }
         MosqueMetrics.finish(app, SilenceScheduler.now().toEpochMilli())
-        if (plan != null && canStart) MosqueObservationService.start(app, plan.token)
+        if (plan != null && canStart) MosqueObservationService.start(app, plan.token, onForegroundStartDenied)
         else if (plan == null) MosqueObservationService.stop(app)
+    }
+
+    private fun isEditedWindowOpen(context: Context, key: String): Boolean {
+        val now = SilenceScheduler.now()
+        return AdaptiveMosqueMonitor.periods(context).targets.any {
+            now in it && MosqueVisitCheckpoint.windowKey(it) == key
+        }
+    }
+
+    internal fun checkEditedWindow(context: Context, window: SilenceWindow, canStart: Boolean) {
+        val app = context.applicationContext
+        synchronized(SilenceCoordinator.serial) {
+            if (!isEditedWindowOpen(app, MosqueVisitCheckpoint.windowKey(window))) return
+            if (canStart) {
+                SilenceDiagnostics.record(app, "mosque_window_edit_check", "prayer" to window.prayer)
+                reconcile(app, canStart = true, burst = true, onForegroundStartDenied = {
+                    requestEditedWindowRecheck(app, window)
+                })
+            } else {
+                requestEditedWindowRecheck(app, window)
+            }
+        }
+    }
+
+    private fun requestEditedWindowRecheck(context: Context, window: SilenceWindow) {
+        val delay = 1_000L
+        if (window.end.toEpochMilli() - SilenceScheduler.now().toEpochMilli() <= delay ||
+            !MosqueReadiness.ready(context)) return
+        val intent = Intent(context, MosqueControlReceiver::class.java)
+            .setAction(MosqueControlReceiver.RECHECK_EDIT)
+            .setData(Uri.fromParts("prayer", MosquePrayerActions.key(window), null))
+            .putExtra(EDITED_WINDOW, MosqueVisitCheckpoint.windowKey(window))
+        val pending = PendingIntent.getBroadcast(context, 81_204, stampObservation(context, intent),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+        try {
+            deadlineManager(context).setExactAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + delay, pending)
+            SilenceDiagnostics.record(context, "mosque_window_edit_recheck_armed", "prayer" to window.prayer)
+        } catch (error: RuntimeException) {
+            SilenceDiagnostics.record(context, "mosque_window_edit_recheck_failed", "reason" to error.javaClass.simpleName)
+        }
+    }
+
+    internal fun editedWindowRecheckDelivered(context: Context, intent: Intent) {
+        val window = intent.getStringExtra(EDITED_WINDOW) ?: return
+        synchronized(SilenceCoordinator.serial) {
+            if (stillObserving(context, intent) && isEditedWindowOpen(context, window)) {
+                reconcile(context, canStart = true, burst = true)
+            }
+        }
     }
 
     internal fun canActivateLocked(context: Context, alreadyRequested: Boolean = false) =

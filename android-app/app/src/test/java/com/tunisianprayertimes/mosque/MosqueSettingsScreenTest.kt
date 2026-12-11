@@ -2,8 +2,10 @@ package com.tunisianprayertimes.mosque
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.Application
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.provider.Settings
 import android.graphics.Bitmap
@@ -34,6 +36,8 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.SilenceAccessSettings
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
+import com.tunisianprayertimes.place.PrayerPlace
+import com.tunisianprayertimes.place.ZoneSource
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
@@ -52,7 +56,21 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAlarmManager
+
+@Implements(AlarmManager::class)
+class OnboardingAlarmShadow : ShadowAlarmManager() {
+    @Volatile var rejectAlarmClock = false
+
+    @Implementation
+    override fun setAlarmClock(info: AlarmManager.AlarmClockInfo, operation: PendingIntent) {
+        if (rejectAlarmClock) throw SecurityException("Alarm registration failed")
+        super.setAlarmClock(info, operation)
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-xhdpi", application = Application::class)
@@ -93,10 +111,13 @@ class MosqueSettingsScreenTest {
 
     private fun row(label: Int) = compose.onNodeWithText(context.getString(label))
 
-    private fun openOnboarding(mode: AutomaticSilenceMode, alreadyEnabled: Boolean = false) {
+    private fun openOnboarding(
+        mode: AutomaticSilenceMode,
+        alreadyEnabled: Boolean = false,
+        place: FirstRunPlaceChoice = FirstRunPlaceChoice.Local(Locality("sfax", "صفاقس", "", 1, 386, "صفاقس")),
+    ) {
         PrefsManager.initializeFirstRun(context)
-        val sfax = Locality("sfax", "صفاقس", "", 1, 386, "صفاقس")
-        assertTrue(PrefsManager.completeFirstRun(context, FirstRunPlaceChoice.Local(sfax)))
+        assertTrue(PrefsManager.completeFirstRun(context, place))
         assertTrue(PrefsManager.isFirstRunSilencePending(context))
         PrefsManager.setEnabled(context, alreadyEnabled)
         val intent = MosqueSettingsActivity.onboardingIntent(context, mode)
@@ -128,7 +149,8 @@ class MosqueSettingsScreenTest {
         row(R.string.mosque_battery_settings).assertDoesNotExist()
         assertFalse(onboardingActivationAvailable())
         assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
-        assertOpenedDndForThisApp()
+        assertNull(shadowOf(controller.get()).nextStartedActivity)
+        savePreview("onboarding-time-default")
 
         controller.pause().stop().restart().start().resume().visible()
         controller.recreate()
@@ -145,10 +167,11 @@ class MosqueSettingsScreenTest {
         compose.waitUntil(10_000) { onboardingActivationAvailable() }
         assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
         assertFalse(controller.get().isFinishing)
-        compose.onNodeWithTag("onboarding_activate_silence").performScrollTo().performClick()
+        compose.onNodeWithTag("onboarding_activate_silence").assertIsDisplayed().performClick()
         compose.waitUntil(10_000) { controller.get().isFinishing }
         assertEquals(Activity.RESULT_OK, shadowOf(controller.get()).resultCode)
         assertTrue(PrefsManager.isAutomaticSilenceRequested(context))
+        assertFalse(PrefsManager.isFirstRunSilencePending(context))
         assertEquals(AutomaticSilenceMode.TIME_ONLY, MosqueSilenceSettings.mode(context))
         assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
     }
@@ -164,10 +187,11 @@ class MosqueSettingsScreenTest {
         openOnboarding(AutomaticSilenceMode.TIME_AND_MOSQUE)
         controller.recreate()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(context.getString(R.string.mosque_areas_title)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText(context.getString(R.string.mosque_add_area)).fetchSemanticsNodes().isNotEmpty()
         }
         row(R.string.mosque_allow_precise).assertExists()
-        row(R.string.mosque_allow_background).assertExists()
+        row(R.string.mosque_allow_background).assertDoesNotExist()
+        row(R.string.mosque_disclosure_title).assertDoesNotExist()
         row(R.string.mosque_battery_settings).assertExists()
         row(R.string.mosque_battery_guidance_body).assertDoesNotExist()
         assertNull(shadowOf(controller.get()).nextStartedActivity)
@@ -183,14 +207,20 @@ class MosqueSettingsScreenTest {
     }
 
     @Test
-    fun missingDndInMosqueSetupOpensSettingsOnceAndCanBeDeclinedImmediately() {
+    @Config(qualifiers = "ar-rTN-w320dp-h740dp-xhdpi")
+    fun missingDndInMosqueSetupOnlyOpensSettingsFromItsRowAndAllowsSkippingAtLargeText() {
+        RuntimeEnvironment.setFontScale(2f)
         shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationPolicyAccessGranted(false)
         openOnboarding(AutomaticSilenceMode.TIME_AND_MOSQUE)
+        assertNull(shadowOf(controller.get()).nextStartedActivity)
+        savePreview("onboarding-mosque-font-200")
+        row(R.string.first_silence_decline).assertIsDisplayed()
+        row(R.string.mosque_allow_dnd).performScrollTo().performClick()
         assertOpenedDndForThisApp()
         controller.pause().stop().restart().start().resume().visible()
         compose.waitForIdle()
         assertNull(shadowOf(controller.get()).nextStartedActivity)
-        row(R.string.first_silence_decline).performScrollTo().performClick()
+        row(R.string.first_silence_decline).assertIsDisplayed().performClick()
         assertTrue(controller.get().isFinishing)
         assertFalse(PrefsManager.isFirstRunSilencePending(context))
         assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
@@ -236,6 +266,7 @@ class MosqueSettingsScreenTest {
         openOnboarding(AutomaticSilenceMode.TIME_AND_MOSQUE)
         controller.pause().stop()
         assertTrue(PrefsManager.activateConfiguredSilence(context, AutomaticSilenceMode.TIME_ONLY, firstRun = true))
+        assertTrue(PrefsManager.finishFirstRunSilenceActivation(context, AutomaticSilenceMode.TIME_ONLY))
         controller.restart().start().resume().visible()
         compose.waitUntil(10_000) { controller.get().isFinishing }
         assertEquals(Activity.RESULT_CANCELED, shadowOf(controller.get()).resultCode)
@@ -243,6 +274,76 @@ class MosqueSettingsScreenTest {
         assertTrue(PrefsManager.isAutomaticSilenceRequested(context))
         assertEquals(AutomaticSilenceMode.TIME_ONLY, MosqueSilenceSettings.mode(context))
         assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
+    }
+
+    @Test
+    @Config(shadows = [OnboardingAlarmShadow::class])
+    fun failedSchedulingReopensAsAnUnfinishedActivationAndCanBeRetried() {
+        shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationPolicyAccessGranted(true)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val mode = AutomaticSilenceMode.TIME_ONLY
+        openOnboarding(mode)
+        val alarms = Shadow.extract<OnboardingAlarmShadow>(context.getSystemService(AlarmManager::class.java))
+        alarms.rejectAlarmClock = true
+        compose.waitUntil(10_000) { onboardingActivationAvailable() }
+        compose.onNodeWithTag("onboarding_activate_silence").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(context.getString(R.string.mosque_onboarding_schedule_pending))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(PrefsManager.hasPendingSilenceActivation(context, mode))
+        val otherMode = AutomaticSilenceMode.TIME_AND_MOSQUE
+        assertFalse(PrefsManager.activateConfiguredSilence(context, otherMode, firstRun = true))
+        assertFalse(PrefsManager.finishFirstRunSilenceActivation(context, otherMode))
+        PrefsManager.declineFirstRunSilence(context, setupMode = otherMode)
+        assertTrue(PrefsManager.hasPendingSilenceActivation(context, mode))
+
+        compose.runOnIdle { controller.get().onBackPressedDispatcher.onBackPressed() }
+        assertTrue(controller.get().isFinishing)
+        controller.pause().stop().destroy()
+        controller = Robolectric.buildActivity(MosqueSettingsActivity::class.java, MosqueSettingsActivity.onboardingIntent(context, mode)).setup()
+        compose.waitUntil(10_000) { onboardingActivationAvailable() }
+        row(R.string.mosque_onboarding_schedule_pending).assertIsDisplayed()
+        row(R.string.first_silence_turn_off).assertIsDisplayed()
+        alarms.rejectAlarmClock = false
+        row(R.string.first_run_retry).performClick()
+        compose.waitUntil(10_000) { controller.get().isFinishing }
+        assertEquals(Activity.RESULT_OK, shadowOf(controller.get()).resultCode)
+        assertFalse(PrefsManager.isFirstRunSilencePending(context))
+        assertTrue(PrefsManager.isEnabled(context))
+    }
+
+    @Test
+    fun backgroundConsentIsShownOnceAndRetriesOpenThePermissionSettings() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        openOnboarding(AutomaticSilenceMode.TIME_AND_MOSQUE)
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(context.getString(R.string.mosque_disclosure_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+        row(R.string.mosque_disclosure_title).performScrollTo().performClick()
+        compose.onNode(isDialog()).assertIsDisplayed()
+        row(R.string.mosque_accept_background_disclosure).performClick()
+        assertTrue(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(controller.get()).nextStartedActivity?.action)
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(context.getString(R.string.mosque_allow_background)).fetchSemanticsNodes().isNotEmpty()
+        }
+        row(R.string.mosque_allow_background).performScrollTo().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(controller.get()).nextStartedActivity?.action)
+    }
+
+    @Test
+    fun chooserCountryCanReviewItsCalculationMethodBeforeActivating() {
+        val paris = PrayerPlace.Coordinates(4886000, 235000, null, "Europe/Paris", ZoneSource.CATALOGUE, "FR")
+        openOnboarding(AutomaticSilenceMode.TIME_ONLY, place = FirstRunPlaceChoice.Abroad(paris, "باريس", fromGps = false))
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText(context.getString(R.string.prayer_settings_calculation_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+        row(R.string.prayer_settings_calculation_title).performScrollTo().performClick()
+        compose.onNodeWithTag("method_chooser_sheet").assertIsDisplayed()
+        assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
     }
 
     @Test
@@ -307,6 +408,8 @@ class MosqueSettingsScreenTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(context.getString(R.string.mosque_allow_dnd)).fetchSemanticsNodes().isNotEmpty()
         }
+        assertNull(shadowOf(controller.get()).nextStartedActivity)
+        row(R.string.mosque_allow_dnd).performScrollTo().performClick()
         assertOpenedDndForThisApp()
         assertFalse(onboardingActivationAvailable())
         row(R.string.mosque_allow_background).assertDoesNotExist()
@@ -314,7 +417,7 @@ class MosqueSettingsScreenTest {
         controller.recreate()
         compose.waitUntil(10_000) { onboardingActivationAvailable() }
         assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
-        compose.onNodeWithTag("onboarding_activate_silence").performScrollTo().performClick()
+        compose.onNodeWithTag("onboarding_activate_silence").assertIsDisplayed().performClick()
         compose.waitUntil(10_000) { controller.get().isFinishing }
         assertTrue(PrefsManager.isEnabled(context))
     }

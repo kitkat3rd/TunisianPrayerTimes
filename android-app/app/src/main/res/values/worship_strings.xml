@@ -11,7 +11,7 @@
     <string name="duha_reminder_next_day">ابتداءً من الغد</string>
     <string name="worship_reminder_failed">تعذّر ضبط التذكير. حاول مرة أخرى.</string>
     <string name="duha_reminder_message">يمتدّ وقت الضحى اليوم إلى %1$s تقريبًا.</string>
-    <string name="worship_period_estimate">%1$s · وقت تقريبي</string>
+    <string name="worship_period_estimate">%1$s</string>
     <string name="worship_today">اليوم</string>
     <string name="worship_tomorrow">غدًا</string>
     <string name="worship_duha_start">من</string>

@@ -25,10 +25,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
+import com.tunisianprayertimes.mosque.MosqueSettingsActivity
+import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 import com.tunisianprayertimes.mosque.trace.WalkStepPermission
 import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.ui.AppBackground
 import com.tunisianprayertimes.ui.MainScreen
+import com.tunisianprayertimes.ui.MosqueUpgradeIntroduction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.tunisianprayertimes.wake.WakeAlarmQueueHolder
@@ -141,12 +144,15 @@ internal class MainTabRequests {
  * the user left. That fresh one closes at once, and the task shows as it was left.
  */
 internal fun isLauncherTapOverLeftTask(intent: Intent?, isTaskRoot: Boolean, savedInstanceState: Bundle?): Boolean =
-    savedInstanceState == null && !isTaskRoot && intent != null &&
-        intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+    savedInstanceState == null && !isTaskRoot && isPlainLauncherIntent(intent)
+
+private fun isPlainLauncherIntent(intent: Intent?): Boolean =
+    intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
         // The launcher shortcuts carry a destination: theirs is a request to follow.
         !intent.hasExtra(MainTabNavigation.EXTRA_DESTINATION)
 
 class MainActivity : AppCompatActivity() {
+    private var showMosqueUpgradeIntro by mutableStateOf(false)
     private var dateNetworkRegistered = false
     private val dateNetwork = object : ConnectivityManager.NetworkCallback() {
         private var validated: Network? = null
@@ -183,6 +189,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
         tabRequests.onCreate(intent, savedInstanceState)
+        showMosqueUpgradeIntro = savedInstanceState?.takeIf { it.containsKey(STATE_MOSQUE_UPGRADE_INTRO) }
+            ?.getBoolean(STATE_MOSQUE_UPGRADE_INTRO)
+            ?: claimMosqueUpgradeIntro(intent)
         LauncherShortcuts.refresh(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -191,8 +200,7 @@ class MainActivity : AppCompatActivity() {
         firstRunTimetable = FirstRunTimetableSession.open(
             this,
             taskId = taskId,
-            freshOrdinaryLaunch = intent?.action == Intent.ACTION_MAIN &&
-                intent.hasCategory(Intent.CATEGORY_LAUNCHER) && tabRequests.current.destination == null &&
+            freshOrdinaryLaunch = isPlainLauncherIntent(intent) &&
                 PrefsManager.isFirstLaunch(this) && PrefsManager.isFreshOnboarding(this),
             savedInstanceState = savedInstanceState,
         )
@@ -230,6 +238,15 @@ class MainActivity : AppCompatActivity() {
                         requestedWorshipAction = tabRequest.worshipAction,
                     )
                 }
+                if (showMosqueUpgradeIntro) {
+                    MosqueUpgradeIntroduction(
+                        onSetup = {
+                            showMosqueUpgradeIntro = false
+                            startActivity(MosqueSettingsActivity.enableIntent(this, AutomaticSilenceMode.TIME_AND_MOSQUE))
+                        },
+                        onContinue = { showMosqueUpgradeIntro = false },
+                    )
+                }
             }
         }
     }
@@ -239,6 +256,9 @@ class MainActivity : AppCompatActivity() {
         if (intent.hasExtra(MainTabNavigation.EXTRA_DESTINATION)) {
             firstRunTimetable?.detach()
             firstRunTimetable = null
+            showMosqueUpgradeIntro = false
+        } else if (!showMosqueUpgradeIntro) {
+            showMosqueUpgradeIntro = claimMosqueUpgradeIntro(intent)
         }
         setIntent(intent)
         tabRequests.onNewIntent(intent)
@@ -248,7 +268,11 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         tabRequests.onSaveInstanceState(outState)
         firstRunTimetable?.save(outState)
+        outState.putBoolean(STATE_MOSQUE_UPGRADE_INTRO, showMosqueUpgradeIntro)
     }
+
+    private fun claimMosqueUpgradeIntro(intent: Intent?): Boolean =
+        isPlainLauncherIntent(intent) && PrefsManager.claimMosqueUpgradeIntroduction(this)
 
     override fun onDestroy() {
         firstRunTimetable?.detach()
@@ -281,5 +305,9 @@ class MainActivity : AppCompatActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
         }
+    }
+
+    private companion object {
+        const val STATE_MOSQUE_UPGRADE_INTRO = "com.tunisianprayertimes.state.MOSQUE_UPGRADE_INTRO"
     }
 }

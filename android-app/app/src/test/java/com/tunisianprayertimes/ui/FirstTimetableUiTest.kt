@@ -33,7 +33,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import com.tunisianprayertimes.FirstRunPlaceChoice
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerSilenceConfig
@@ -348,16 +347,5 @@ class FirstTimetableUiTest {
             .assert(hasText(context.getString(R.string.adhkar_shuruk)) and hasText("19:10", substring = true))
         compose.onNodeWithTag("marker_day_SUNRISE", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("marker_estimated_SUNRISE", useUnmergedTree = true).assertDoesNotExist()
-    }
-
-    @Test fun dismissingSetupKeepsTheCompactTimetableCohort() {
-        PrefsManager.initializeFirstRun(context)
-        PrefsManager.completeFirstRun(context, FirstRunPlaceChoice.Browse(PrayerPlace.Inm(615), null))
-        PrefsManager.setPlaceProvisional(context, false)
-        compose.setContent { TunisianPrayerTimesTheme { FirstRunFeatureSuggestion() } }
-        compose.onNodeWithText(context.getString(R.string.today_dismiss_setup)).performClick()
-        compose.onNodeWithTag("first_timetable_setup").assertDoesNotExist()
-        assertFalse(PrefsManager.isFirstRunSetupSuggested(context))
-        assertTrue(PrefsManager.usesPlaceOnboarding(context))
     }
 }
