@@ -6,7 +6,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -22,7 +21,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.roundToInt
+import kotlin.math.ceil
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -114,11 +113,15 @@ private fun Float.smoothStep(): Float {
 
 private fun Float.transition(start: Int, end: Int): Float = fraction(start, end).smoothStep()
 
-// Keep the clock and captions in sync with the two seconds of stillness in the shorter walk.
+// Only signal a change once the walker has both feet across the edge. All readouts
+// use this same conversion, including the two seconds of stillness during prayer.
 private const val PREVIEW_OFFSET_MS = 400f
 private const val PREVIEW_SPEED = 1.2f
-internal val previewPrayerStartMs = ((PRAYER_START_MS - PREVIEW_OFFSET_MS) / PREVIEW_SPEED).roundToInt()
-internal val previewPrayerEndMs = ((PRAYER_END_MS - PREVIEW_OFFSET_MS) / PREVIEW_SPEED).roundToInt()
+private fun previewMs(walkMs: Int) = ceil((walkMs - PREVIEW_OFFSET_MS) / PREVIEW_SPEED).toInt()
+internal val previewArrivalMs = previewMs(ARRIVAL_CONFIRMED_MS)
+internal val previewPrayerStartMs = previewMs(PRAYER_START_MS)
+internal val previewPrayerEndMs = previewMs(PRAYER_END_MS)
+internal val previewDepartureMs = previewMs(DEPARTURE_CONFIRMED_MS)
 
 internal fun mosquePreviewTime(elapsedMs: Float): Float =
     PREVIEW_OFFSET_MS + elapsedMs.coerceIn(0f, MOSQUE_PREVIEW_DURATION_MS.toFloat()) * PREVIEW_SPEED
@@ -448,9 +451,9 @@ private fun DrawScope.drawHandset(palette: AppAppearancePalette, frame: MosqueDe
     if (visibility == 0f) return
     val cue = frame.soundCue
     val topLeft = hand + Offset(-2.8f, -6.3f)
-    val screen = if (frame.phone.silenced) palette.accent else palette.background
+    val screen = lerp(palette.background, palette.accent, frame.phone.focus)
     drawCircle(
-        palette.accent.copy(alpha = (1f - cue) * 0.72f),
+        palette.accent.copy(alpha = visibility * (1f - cue) * 0.72f),
         radius = 4.2f + cue * 7f,
         center = topLeft + Offset(2.8f, 4.1f),
         style = Stroke(1.3f),
@@ -462,35 +465,63 @@ private fun DrawScope.drawHandset(palette: AppAppearancePalette, frame: MosqueDe
 internal fun DrawScope.drawPhoneReadout(
     palette: AppAppearancePalette,
     phone: DemoPhoneState,
-    soundIcon: Painter,
     phoneScale: Float = 1f,
     caseColor: Color = palette.heroShade,
 ) = scale(phoneScale, pivot = PhoneCenter) {
-    val (silenced, cue, focus) = phone
+    val (_, cue, focus) = phone
     val iconCenter = PhoneCenter
     drawCircle(palette.accent.copy(alpha = 0.07f + focus * 0.11f), 30f, iconCenter)
     drawCircle(
-        palette.accent.copy(alpha = (1f - cue) * 0.62f),
-        radius = 23f + cue * 13f,
+        palette.accent.copy(alpha = (1f - cue) * 0.67f),
+        radius = 21f + 16f * FastOutSlowInEasing.transform(cue),
         center = iconCenter,
         style = Stroke(1.5f),
     )
     drawRoundRect(palette.heroShade.copy(alpha = 0.15f), Offset(254f, 84f), Size(41f, 77f), CornerRadius(10f))
     drawRoundRect(caseColor, Offset(252f, 81f), Size(42f, 77f), CornerRadius(10f))
     val mutedScreen = lerp(palette.accent, palette.heroShade, 0.18f)
-    val screen = if (silenced) mutedScreen else palette.background
+    val screen = lerp(palette.background, mutedScreen, focus)
     drawRoundRect(screen, Offset(255f, 84f), Size(36f, 71f), CornerRadius(7.5f))
-    val phoneDetail = if (silenced) Color.White else palette.strongAccent
+    val phoneDetail = lerp(palette.strongAccent, Color.White, focus)
     drawRoundRect(phoneDetail.copy(alpha = 0.5f), Offset(269f, 89f), Size(8f, 1.7f), CornerRadius(0.85f))
-    drawCircle(phoneDetail.copy(alpha = 0.12f), 13.8f, iconCenter)
-    // Rasterize the enlarged phone's icon at the final pixel size, then cancel the extra canvas scale.
-    val rasterScale = if (phoneScale == 1f) 1f else {
-        (phoneScale * minOf(size.width / SCENE_WIDTH, size.height / SCENE_HEIGHT)).coerceAtLeast(1f)
-    }
-    translate(262f, 108f) {
-        scale(1f / rasterScale, pivot = Offset.Zero) {
-            with(soundIcon) { draw(Size(22f, 22f) * rasterScale, colorFilter = ColorFilter.tint(phoneDetail)) }
+    val emphasis = 1f + 0.10f * sin(PI * cue).toFloat()
+    scale(emphasis, pivot = iconCenter) {
+        drawCircle(lerp(palette.selectedFill, Color.White, focus), 13.8f, iconCenter)
+        translate(iconCenter.x, iconCenter.y) {
+            drawSpeaker(palette.strongAccent, focus)
         }
     }
     drawRoundRect(phoneDetail.copy(alpha = 0.5f), Offset(267f, 149f), Size(12f, 1.4f), CornerRadius(0.7f))
+}
+
+private val speakerCone = Path().apply {
+    moveTo(-8f, -3f)
+    lineTo(-5f, -3f)
+    lineTo(0f, -7.5f)
+    lineTo(0f, 7.5f)
+    lineTo(-5f, 3f)
+    lineTo(-8f, 3f)
+    close()
+}
+
+/** Retract the waves into the speaker, then draw the two strokes of the mute mark. */
+private fun DrawScope.drawSpeaker(ink: Color, muted: Float) {
+    drawPath(speakerCone, ink)
+    val waves = (1f - muted / 0.55f).coerceIn(0f, 1f)
+    if (waves > 0f) {
+        val stroke = Stroke(width = 1.85f, cap = StrokeCap.Round)
+        for (i in 0..1) {
+            val r = 2f + (2.4f + 3.7f * i) * waves
+            drawArc(ink, -43f * waves, 86f * waves, false, Offset(-r, -r), Size(2 * r, 2 * r),
+                alpha = waves, style = stroke)
+        }
+    }
+    val cross = ((muted - 0.4f) / 0.6f).coerceIn(0f, 1f)
+    if (cross > 0f) {
+        val center = Offset(5.6f, 0f)
+        val arm = Offset(2.6f, 2.6f) * cross
+        drawLine(ink, center - arm, center + arm, 2.1f, StrokeCap.Round, alpha = cross)
+        val other = Offset(arm.x, -arm.y)
+        drawLine(ink, center - other, center + other, 2.1f, StrokeCap.Round, alpha = cross)
+    }
 }

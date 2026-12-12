@@ -664,6 +664,13 @@ private fun QuranReader(
     val focus by rememberUpdatedState(
         ((zoomHides || focusChosen) && panel == null && (pagesReady || media?.pagesStateKnown != true)) || reviewOnPage,
     )
+    /**
+     * The page fills the width and scrolls up and down from its top, the header, the dock and the app's bar taking their
+     * room from it: on a phone on its side ([pageFillsWidth]), and whatever the phone's shape for the vector page without
+     * its frame («بعرض الشاشة»), whose text is made to fill the width. Not under the review on the page, which keeps the
+     * page fitted whole below its card. Through a State, as the reader's other flags.
+     */
+    val pageAtWidth by rememberUpdatedState(pageFillsWidth || (framelessPages && !reviewOnPage))
     val hifzPoints by HifzRepository.points.collectAsStateWithLifecycle()
     var hifzSettings by remember { mutableStateOf(HifzSettings.read(context)) }
     // Every verse a point asks: a forgotten passage is marked, and opens from, each of its verses.
@@ -2584,7 +2591,7 @@ private fun QuranReader(
         // Fitted whole, the page has the whole reader: the header, the dock, the app's bar and the cards come over it,
         // and showing or hiding them never moves it. Filling the width, it scrolls, and the header, the dock and the bar
         // take their room from it, for the end of the page to scroll into view above them.
-        val headerOverlap = !pageFillsWidth && !focus
+        val headerOverlap = !pageAtWidth && !focus
         // As tall as the dock is drawn: taller with large text.
         val dockHeight = quranDockHeight()
         // A notice in two tiers, with large text, makes the dock taller for a while: what is over the page keeps clear of it.
@@ -2670,8 +2677,8 @@ private fun QuranReader(
             }
             Box(
                 Modifier.fillMaxSize().layout { measurable, constraints ->
-                    val top = if (pageFillsWidth && !focus) headerHeightPx else 0
-                    val bottom = if (pageFillsWidth) dockRoomPx() else 0
+                    val top = if (pageAtWidth && !focus) headerHeightPx else 0
+                    val bottom = if (pageAtWidth) dockRoomPx() else 0
                     val placeable = measurable.measure(constraints.offset(vertical = -(top + bottom)))
                     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, top) }
                 },
@@ -2793,7 +2800,7 @@ private fun QuranReader(
                      * The page shows only a part of itself and scrolls: filling the width, or its words in rows (large
                      * text), whatever the phone's shape.
                      */
-                    val scrolls = pageFillsWidth || readsInRows(number)
+                    val scrolls = pageAtWidth || readsInRows(number)
                     val keep = when {
                         // The review on the page: the pages beside the one in front rest already where they will stay,
                         // so that none moves up or down as it is swiped in or out.
@@ -2865,7 +2872,7 @@ private fun QuranReader(
                             } else emptyList(),
                             selectedRects = selected,
                         ),
-                        fillWidth = pageFillsWidth,
+                        fillWidth = pageAtWidth,
                         scrollBehindOverlay = reviewOnPage || sizing,
                         textScale = textScale,
                         frameless = framelessPages,
@@ -3009,7 +3016,7 @@ private fun QuranReader(
                         // Fitted whole, the page goes on under the dock and the bar: what comes over its foot stays above
                         // them, and their height counts in what covers the page.
                         .layout { measurable, constraints ->
-                            val pad = if (pageFillsWidth) 0 else dockRoomPx()
+                            val pad = if (pageAtWidth) 0 else dockRoomPx()
                             val placeable = measurable.measure(constraints.offset(vertical = -pad))
                             layout(placeable.width, placeable.height + pad) { placeable.place(0, 0) }
                         },
@@ -3122,11 +3129,11 @@ private fun QuranReader(
                 // what they are about into view above them.
                 // The places as the page is drawn (without its frame, in the frame of its text).
                 val shownHighlights = pageHighlights
-                val cardAbout = remember(selection, chosenSurah, rangeFrom, rangeTo, page.number, shownHighlights, catalog, pageFillsWidth) {
+                val cardAbout = remember(selection, chosenSurah, rangeFrom, rangeTo, page.number, shownHighlights, catalog, pageAtWidth) {
                     val from = rangeFrom
                     val highlights = shownHighlights
                     when {
-                        pageFillsWidth || highlights == null -> emptyList()
+                        pageAtWidth || highlights == null -> emptyList()
                         from != null -> {
                             val to = rangeTo ?: from
                             val (a, b) = if (to < from) to to from else from to to
@@ -4598,7 +4605,8 @@ internal fun QuranPageImage(
     pagesReady: Boolean,
     marks: QuranPageMarks,
     /**
-     * The page fills the width of the view and scrolls up and down in it, from its top: see [quranPageFillsWidth].
+     * The page fills the width of the view and scrolls up and down in it, from its top: on a phone on its side
+     * ([quranPageFillsWidth]), and for the vector page without its frame ([frameless]) outside the review on the page.
      * Otherwise it is fitted whole.
      */
     fillWidth: Boolean = false,

@@ -11,9 +11,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.sin
+
+private fun Float.officeGesture(start: Int, rise: Int, hold: Int, fall: Int): Float {
+    val t = progressFrom(start, rise) - progressFrom(start + rise + hold, fall)
+    return t * t * (3f - 2f * t)
+}
 
 // Left side of the shared 320 x 206 scene. The dial and each person's phone stay on the right.
 internal fun DrawScope.drawOffice(ms: Float) {
@@ -23,9 +26,15 @@ internal fun DrawScope.drawOffice(ms: Float) {
     val skin = Color(0xFFBD7952)
     val shirt = Color(0xFF4277A6)
     val time = ms / 1_000f
-    val glance = (1f - cos(time * 2.25f)) / 2f
-    val tapping = sin(time * 19f) * ((abs(ms - 1_650f) - 250f) / 180f).coerceIn(0f, 1f)
-    val wrist = 116f + 1.1f * tapping
+    // Glance down in short bursts, then pause to read. Let the eyes lead the head.
+    fun glanceAt(t: Float) = t.officeGesture(530, 380, 420, 510) +
+        t.officeGesture(3_090, 450, 180, 400)
+    val glance = glanceAt(ms)
+    val gaze = glanceAt(ms + 120f)
+    val blink = ms.officeGesture(1_830, 55, 25, 80) + ms.officeGesture(4_480, 60, 25, 75)
+    val typing = 1f - ms.officeGesture(1_320, 220, 550, 170) - ms.officeGesture(4_310, 230, 420, 180)
+    val wrist = 116f + 1.35f * sin(time * 19f) * typing
+    val farWrist = 116f + 1.25f * sin(time * 16f + 1.7f) * typing
 
     drawOfficeWindow()
     drawOval(Color(0x14112E35), Offset(10f, 174f), Size(211f, 22f))
@@ -47,7 +56,7 @@ internal fun DrawScope.drawOffice(ms: Float) {
     drawLine(trousers, Offset(114f, 136f), Offset(135f, 177f), 12f, StrokeCap.Round)
     drawLine(Color(0xFF1D313C), Offset(133f, 180f), Offset(148f, 180f), 8f, StrokeCap.Round)
     drawLine(Color(0xFF2C5880), Offset(78f, 92f), Offset(105f, 109f), 11f, StrokeCap.Round)
-    drawLine(skin, Offset(104f, 109f), Offset(135f, 116f - tapping), 7f, StrokeCap.Round)
+    drawLine(skin, Offset(104f, 109f), Offset(135f, farWrist), 7f, StrokeCap.Round)
 
     // Near leg and the shirt over the lap.
     drawLine(steel, Offset(66f, 126f), Offset(105f, 137f), 16f, StrokeCap.Round)
@@ -96,7 +105,9 @@ internal fun DrawScope.drawOffice(ms: Float) {
         drawCircle(Color(0xFF9A573B), 2.1f, Offset(70f, 62f))
         drawLine(hair, Offset(74f, 59f), Offset(85f, 59f), 1.6f)
         drawRoundRect(hair, Offset(84f, 56f), Size(12f, 8f), CornerRadius(3f), style = Stroke(1.6f))
-        if (ms !in 1_830f..1_950f) drawCircle(hair, 1.35f, Offset(90f, 60f + glance))
+        val eye = Offset(90f - gaze, 60f + gaze)
+        val lid = Offset(1.4f, 1.35f - 0.94f * blink)
+        drawOval(hair, eye - lid, Size(2f * lid.x, 2f * lid.y))
         drawLine(Color(0xFF7C3E2D), Offset(88f, 71f), Offset(92f, 71f), 1.5f, StrokeCap.Round)
     }
     drawLine(Color(0xFF305D88), Offset(63f, 96f), Offset(81f, 117f), 14f, StrokeCap.Round)

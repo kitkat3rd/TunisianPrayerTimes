@@ -3,6 +3,8 @@ package com.tunisianprayertimes.ui
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -132,12 +134,13 @@ internal fun OnboardingScreen(skipLocation: Boolean = false, onFinish: () -> Uni
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.widthIn(max = 504.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.widthIn(max = 504.dp).fillMaxWidth().firstRunEntrance()
+                .verticalScroll(rememberScrollState()).animateContentSize(tween(210))
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FirstRunHeader(title = title, art = FirstRunArt.Place)
+            FirstRunHeader(title = title, art = FirstRunArt.Place, locating = step == LocationSetup.Locating)
             if (status != null) {
                 Text(
                     status,

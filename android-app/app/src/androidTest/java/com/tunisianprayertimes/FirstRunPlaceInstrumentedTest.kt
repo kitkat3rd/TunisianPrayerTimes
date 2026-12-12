@@ -167,6 +167,13 @@ class FirstRunPlaceInstrumentedTest {
         action.assertIsDisplayed().performClick()
     }
 
+    private fun continueWithoutSilence() {
+        tapOnboardingAction("silence_method_none")
+        waitFor("onboarding_manual_preview")
+        compose.onNodeWithTag("silence_method_none").assertIsSelected()
+        tapOnboardingAction("onboarding_silence_setup")
+    }
+
     private fun selectRow(query: String, tag: String) {
         val openButton = hasClickAction() and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER)) and
             !hasContentDescription(context.getString(R.string.gps_auto_detect))
@@ -217,10 +224,11 @@ class FirstRunPlaceInstrumentedTest {
         // This activity has no saved bundle; the place was confirmed by an earlier launch.
         waitFor("onboarding_silence")
         compose.onNodeWithTag("onboarding_place").assertDoesNotExist()
-        compose.onNodeWithTag("silence_method_time").assertIsSelected()
         val modes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            compose.onNodeWithTag("silence_method_mosque").assertIsSelected()
             AutomaticSilenceMode.entries
         } else {
+            compose.onNodeWithTag("silence_method_time").assertIsSelected()
             listOf(AutomaticSilenceMode.TIME_ONLY)
         }
         val launches = CopyOnWriteArrayList<Intent>()
@@ -254,7 +262,7 @@ class FirstRunPlaceInstrumentedTest {
                 assertFalse(PrefsManager.isAutomaticSilenceRequested(context))
                 assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(context))
             }
-            tapOnboardingAction("onboarding_silence_continue")
+            continueWithoutSilence()
             waitFor(TestTags.LOCATION_PICKER)
             assertFalse(PrefsManager.isFirstRunSilencePending(context))
             assertEquals(0, locationReads.get())
@@ -267,7 +275,7 @@ class FirstRunPlaceInstrumentedTest {
     @AfterCitySelection
     @Test fun editingASavedPrayerRuleAfterOptOutKeepsAutomaticSilencingOff() {
         waitFor("onboarding_silence")
-        tapOnboardingAction("onboarding_silence_continue")
+        continueWithoutSilence()
         waitFor("today_time_FAJR")
         compose.onNodeWithTag("today_time_FAJR").performScrollTo().performClick()
         val inclusion = compose.onNodeWithContentDescription(
@@ -359,7 +367,7 @@ class FirstRunPlaceInstrumentedTest {
         waitFor("city_row_2988507")
         compose.onNodeWithTag("city_row_2988507").performScrollTo().assertIsDisplayed().performClick()
         waitFor("onboarding_silence")
-        tapOnboardingAction("onboarding_silence_continue")
+        continueWithoutSilence()
         waitFor(TestTags.LOCATION_PICKER)
         compose.onNodeWithTag("locality_search").assertDoesNotExist()
         val place = PrefsManager.getPlace(context) as PrayerPlace.Coordinates

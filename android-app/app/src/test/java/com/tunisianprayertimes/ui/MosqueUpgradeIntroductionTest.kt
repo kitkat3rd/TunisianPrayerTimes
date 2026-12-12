@@ -11,7 +11,9 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
@@ -40,7 +42,7 @@ class MosqueUpgradeIntroductionTest {
 
     @Test fun introductionFitsTheArabicPhoneScreen() {
         show(fontScale = 1f)
-        compose.mainClock.advanceTimeBy(5_100)
+        compose.mainClock.advanceTimeBy(6_900)
         assertCaption(R.string.mosque_demo_prayer)
         assertIntroductionIsVisible(fontScale = 1f)
         compose.saveSettingsPreview("mosque-upgrade-intro/courtyard-default")
@@ -49,50 +51,55 @@ class MosqueUpgradeIntroductionTest {
     @Test @Config(qualifiers = "ar-rTN-w320dp-h640dp-mdpi")
     fun introductionAndBothActionsFitWithDoubleSizeArabicText() {
         show(fontScale = 2f)
-        assertCaption(R.string.mosque_demo_approach)
+        assertCaption(R.string.first_silence_office)
         assertIntroductionIsVisible(fontScale = 2f)
         compose.saveSettingsPreview("mosque-upgrade-intro/courtyard-large-approach")
 
-        compose.mainClock.advanceTimeBy(5_100)
+        compose.mainClock.advanceTimeBy(6_900)
         assertCaption(R.string.mosque_demo_prayer)
         assertIntroductionIsVisible(fontScale = 2f)
         compose.saveSettingsPreview("mosque-upgrade-intro/courtyard-large-prayer")
 
         compose.mainClock.advanceTimeBy(MOSQUE_DEMO_DURATION_MS.toLong())
-        assertCaption(R.string.mosque_demo_after_visit)
+        assertCaption(R.string.first_silence_restored)
         assertIntroductionIsVisible(fontScale = 2f)
         compose.saveSettingsPreview("mosque-upgrade-intro/courtyard-large-resting")
     }
 
     @Test fun demonstrationShowsArrivalPrayerAndDepartureAndCanBeReplayed() {
         show(fontScale = 1f)
-        assertCaption(R.string.mosque_demo_approach)
+        assertCaption(R.string.first_silence_office)
         compose.mainClock.advanceTimeBy(3_200)
+        assertCaption(R.string.first_silence_approach)
+        compose.mainClock.advanceTimeBy(2_000)
         assertCaption(R.string.mosque_demo_arrival)
-        compose.mainClock.advanceTimeBy(1_800)
+        compose.mainClock.advanceTimeBy(1_700)
         assertCaption(R.string.mosque_demo_prayer)
-        compose.mainClock.advanceTimeBy(2_900)
-        assertCaption(R.string.mosque_demo_departure)
-        compose.mainClock.advanceTimeBy(2_150)
-        assertCaption(R.string.mosque_demo_sound_restored)
-        compose.mainClock.advanceTimeBy(4_000)
-        assertCaption(R.string.mosque_demo_after_visit)
+        compose.mainClock.advanceTimeBy(2_000)
+        assertCaption(R.string.mosque_demo_arrival)
+        compose.mainClock.advanceTimeBy(2_500)
+        assertCaption(R.string.first_silence_restored)
         compose.onNodeWithText(context.getString(R.string.mosque_demo_replay))
             .assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
-        val approach = compose.onNodeWithText(context.getString(R.string.mosque_demo_approach))
+        val office = compose.onNodeWithText(context.getString(R.string.first_silence_office))
         compose.waitUntil(5_000) {
             compose.mainClock.advanceTimeByFrame()
-            approach.isDisplayed()
+            office.isDisplayed()
         }
     }
 
-    @Test fun disabledMotionShowsTheSummaryInsteadOfAnUnusableReplayControl() {
+    @Test fun disabledMotionShowsAStillAndAdvancesOnDemand() {
         animationScale.scaleFactor = 0f
         show(fontScale = 1f)
-        assertCaption(R.string.mosque_demo_after_visit)
+        compose.mainClock.autoAdvance = true
+        assertCaption(R.string.first_silence_office)
         assertIntroductionIsVisible(fontScale = 1f, replay = false)
         compose.onNodeWithText(context.getString(R.string.mosque_demo_replay)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.mosque_demo_next))
+            .assertIsDisplayed().performClick()
+        assertCaption(R.string.mosque_demo_prayer)
+        compose.saveSettingsPreview("mosque-upgrade-intro/courtyard-reduced-prayer")
     }
 
     @Test fun phoneSilencesInsideTheBoundaryAndRestoresSoundAfterThePersonLeaves() {
@@ -280,7 +287,7 @@ class MosqueUpgradeIntroductionTest {
             assertEquals(text, (unclipped.bottom - unclipped.top).value, (visible.bottom - visible.top).value, 0.5f)
         }
         compose.onNodeWithContentDescription(context.getString(R.string.mosque_demo_description)).assertIsDisplayed()
-        if (replay) compose.onNodeWithText(context.getString(R.string.mosque_demo_replay)).assertIsDisplayed()
+        if (replay) compose.onNodeWithTag("mosque_upgrade_replay").assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(context.getString(R.string.mosque_upgrade_intro_title))
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

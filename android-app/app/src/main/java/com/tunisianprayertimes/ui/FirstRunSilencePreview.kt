@@ -2,19 +2,23 @@ package com.tunisianprayertimes.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,28 +29,28 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -59,15 +63,11 @@ import com.tunisianprayertimes.R
 import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
 
 private const val PERIOD_START_MS = 1_100
-// First steps across the front edge in the shared walk.
-private const val VISIT_ARRIVAL_MS = 2_200
-private const val VISIT_DEPARTURE_MS = 7_700
 private const val VISIT_PERIOD_END_MS = MOSQUE_PREVIEW_DURATION_MS + 1_000
-private const val OFFICE_PERIOD_END_MS = 5_800
-private const val FADE_MS = 200
-private const val VISIT_END_MS = VISIT_PERIOD_END_MS + 1_100
-private const val TRANSITION_MS = 2 * FADE_MS
-private const val PREVIEW_END_MS = VISIT_END_MS + TRANSITION_MS + OFFICE_PERIOD_END_MS + 1_400
+private const val OFFICE_PERIOD_END_MS = 4_900
+private const val TRANSITION_MS = 360
+private const val OFFICE_DURATION_MS = OFFICE_PERIOD_END_MS + 1_200
+private const val TIME_VISIT_MS = VISIT_PERIOD_END_MS + 1_100
 private const val UPGRADE_OFFICE_MS = 2_200
 internal const val MOSQUE_DEMO_DURATION_MS = UPGRADE_OFFICE_MS + TRANSITION_MS + MOSQUE_PREVIEW_DURATION_MS
 private val AudiblePhone = DemoPhoneState(silenced = false, cue = 1f, focus = 0f)
@@ -83,8 +83,10 @@ private enum class Scene(
 
 // New users compare the same two scenarios. The upgrade tells one story in chronological order.
 private enum class Story(val first: Scene, val switchMs: Int, val endMs: Int) {
-    Mosque(Scene.Visit, VISIT_END_MS, PREVIEW_END_MS),
-    Time(Scene.Visit, VISIT_END_MS, PREVIEW_END_MS),
+    // Sound has already returned on leaving the mosque. Only time-based silence
+    // needs to hold on the road until the end of the prayer window.
+    Mosque(Scene.Visit, MOSQUE_PREVIEW_DURATION_MS, MOSQUE_PREVIEW_DURATION_MS + TRANSITION_MS + OFFICE_DURATION_MS),
+    Time(Scene.Visit, TIME_VISIT_MS, TIME_VISIT_MS + TRANSITION_MS + OFFICE_DURATION_MS),
     Upgrade(Scene.Office, UPGRADE_OFFICE_MS, MOSQUE_DEMO_DURATION_MS);
 
     val second get() = if (first == Scene.Visit) Scene.Office else Scene.Visit
@@ -93,29 +95,23 @@ private enum class Story(val first: Scene, val switchMs: Int, val endMs: Int) {
 
 private enum class Still(val scene: Scene, val elapsedMs: Float, @get:StringRes val nextLabel: Int) {
     Prayer(Scene.Visit, 5_000f, R.string.first_silence_show_exit),
-    Outside(Scene.Visit, VISIT_DEPARTURE_MS + 600f, R.string.first_silence_show_work),
+    Outside(Scene.Visit, previewDepartureMs + 600f, R.string.first_silence_show_work),
     Work(Scene.Office, 3_800f, R.string.first_silence_show_mosque),
 }
 
-private val PreviewTimeSaver = Saver<Animatable<Float, AnimationVector1D>, Float>(
-    save = { it.value },
-    restore = { Animatable(it) },
-)
-
-@Composable
-internal fun rememberSilencePreviewTime(
-    durationMs: Int,
-    motionEnabled: Boolean,
-    vararg replayKeys: Any,
-): Animatable<Float, AnimationVector1D> {
-    val time = rememberSaveable(durationMs, motionEnabled, *replayKeys, saver = PreviewTimeSaver) { Animatable(0f) }
-    LaunchedEffect(time) {
-        val remaining = durationMs - time.value.toInt()
-        if (motionEnabled && remaining > 0) {
-            time.animateTo(durationMs.toFloat(), tween(remaining, easing = LinearEasing))
-        }
+// Keep the outgoing illustration on its own clock until it has left the screen.
+// The clock is read during drawing, so a new frame doesn't recompose the layout.
+private data class Illustration(
+    val story: Story,
+    val scene: Scene,
+    val time: State<Float>,
+    val still: Still?,
+) {
+    val elapsedMs: Float get() = when {
+        still != null -> still.elapsedMs
+        scene == story.second -> (time.value - story.switchMs - TRANSITION_MS).coerceAtLeast(0f)
+        else -> time.value.coerceAtMost(story.switchMs.toFloat())
     }
-    return time
 }
 
 // Both modes follow the same clock. Hold briefly at the moments when a phone changes state
@@ -124,24 +120,26 @@ private fun Scene.minuteAt(ms: Float, upgrade: Boolean): Float {
     val start = DhuhrExample.START.toFloat()
     val end = DhuhrExample.END.toFloat()
     val prayer = (start + end) / 2f
-    val prayerStart = if (upgrade) previewPrayerStartMs else 4_750
-    val prayerEnd = if (upgrade) previewPrayerEndMs else 5_300
-    fun advance(from: Int, until: Int, a: Float, b: Float) =
-        a + (b - a) * ((ms - from) / (until - from)).coerceIn(0f, 1f)
+    fun advance(from: Int, until: Int, a: Float, b: Float): Float {
+        val t = ms.progressFrom(from, until - from)
+        // Ease the hands into and out of each hold. Don't round up to the end
+        // minute while the phone is still muted.
+        return if (t == 1f) b else minOf(a + (b - a) * t * t * (3f - 2f * t), Math.nextDown(b))
+    }
 
     // The upgrade never rewinds the clock between scenes or waits for the interval to end.
     if (upgrade) {
         if (this == Scene.Office) return advance(0, PERIOD_START_MS, start - 1, start)
-        if (ms < VISIT_ARRIVAL_MS) return advance(600, VISIT_ARRIVAL_MS, start + 3, start + 5)
-        if (ms >= VISIT_DEPARTURE_MS) return end - 5
+        if (ms < previewArrivalMs) return advance(0, previewArrivalMs, start, start + 5)
+        if (ms >= previewDepartureMs) return end - 5
     }
     return when {
         ms < PERIOD_START_MS -> advance(0, PERIOD_START_MS, start - 3, start)
-        this == Scene.Office -> advance(1_800, periodEndMs, start, end)
-        ms < VISIT_ARRIVAL_MS -> advance(PERIOD_START_MS + 450, VISIT_ARRIVAL_MS, start, start + 5)
-        ms < prayerStart -> advance(VISIT_ARRIVAL_MS + 500, prayerStart, start + 5, prayer)
-        ms < VISIT_DEPARTURE_MS -> advance(prayerEnd, VISIT_DEPARTURE_MS, prayer, end - 5)
-        else -> advance(VISIT_DEPARTURE_MS + 600, periodEndMs, end - 5, end)
+        this == Scene.Office -> advance(1_650, periodEndMs, start, end)
+        ms < previewArrivalMs -> advance(PERIOD_START_MS + 450, previewArrivalMs, start, start + 5)
+        ms < 4_750 -> advance(previewArrivalMs + 420, 4_750, start + 5, prayer)
+        ms < previewDepartureMs -> advance(5_300, previewDepartureMs, prayer, end - 5)
+        else -> advance(previewDepartureMs + 500, periodEndMs, end - 5, end)
     }
 }
 
@@ -163,9 +161,9 @@ private enum class Example(@get:StringRes val location: Int?, @get:StringRes val
 private fun Scene.exampleAt(ms: Float, story: Story): Example = when (this) {
     Scene.Visit -> when {
         ms < PERIOD_START_MS -> Example.Approach
-        ms < VISIT_ARRIVAL_MS -> if (story.mosque) Example.Approach else Example.ApproachMuted
+        ms < previewArrivalMs -> if (story.mosque) Example.Approach else Example.ApproachMuted
         story == Story.Upgrade && ms >= previewPrayerStartMs && ms < previewPrayerEndMs -> Example.Prayer
-        ms < VISIT_DEPARTURE_MS -> Example.Inside
+        ms < previewDepartureMs -> Example.Inside
         story.mosque -> Example.Outside
         ms < periodEndMs -> Example.OutsideMuted
         else -> Example.RoadEnd
@@ -202,22 +200,19 @@ private fun DhuhrPreview(
     inlineReplay: Boolean = true,
 ) {
     val upgrade = story == Story.Upgrade
-    val motionEnabled = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+    val motionEnabled = firstRunMotionEnabled()
     var replay by remember { mutableIntStateOf(0) }
     var still by rememberSaveable(story, playRequest) { mutableStateOf(if (upgrade) Still.Work else Still.Prayer) }
-    val time = rememberSilencePreviewTime(story.endMs, motionEnabled, story, playRequest, replay)
-    val scene by remember(time) {
-        derivedStateOf {
-            when {
-                !motionEnabled -> still.scene
-                time.value >= story.switchMs -> story.second
-                else -> story.first
-            }
-        }
+    val time = rememberFirstRunTime(story.endMs, motionEnabled, story, playRequest, replay)
+    val playing by remember(time) {
+        derivedStateOf { if (time.value >= story.switchMs) story.second else story.first }
     }
+    val scene = if (motionEnabled) playing else still.scene
+    val illustration = Illustration(story, scene, time, if (motionEnabled) null else still)
     val replayOrAdvance = {
         if (motionEnabled) replay += 1 else still = Still.entries[(still.ordinal + 1) % Still.entries.size]
     }
+    val caption by remember(illustration) { derivedStateOf { scene.exampleAt(illustration.elapsedMs, story) } }
     val palette = LocalAppAppearance.current
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
@@ -225,43 +220,23 @@ private fun DhuhrPreview(
                 .background(lerp(palette.selectedFill, PrayerSilencePalette.Surface, 0.28f)),
         ) {
             DhuhrHeader(story, motionEnabled, still, inlineReplay, replayOrAdvance)
-            key(story, playRequest, replay, motionEnabled) {
-                AnimatedContent(
-                    targetState = scene,
-                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                    transitionSpec = {
-                        fadeIn(tween(FADE_MS, delayMillis = FADE_MS)) togetherWith fadeOut(tween(FADE_MS))
-                    },
-                    label = "Dhuhr examples",
-                ) { shown ->
-                    // Freeze the incoming scene until it is fully visible.
-                    val localTime = {
-                        when {
-                            !motionEnabled -> still.elapsedMs
-                            shown == story.second -> (time.value - story.switchMs - TRANSITION_MS).coerceAtLeast(0f)
-                            else -> time.value
-                        }
-                    }
-                    val caption by remember(time, shown) { derivedStateOf { shown.exampleAt(localTime(), story) } }
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val description = stringResource(
-                            when {
-                                upgrade -> R.string.mosque_demo_description
-                                story.mosque -> shown.mosqueDescription
-                                else -> shown.timeDescription
-                            },
-                        )
-                        ExampleIllustration(
-                            scene = shown,
-                            story = story,
-                            modifier = Modifier.weight(1f, fill = false).aspectRatio(SILENCE_SCENE_ASPECT_RATIO)
-                                .testTag(if (upgrade) "mosque_upgrade_scene" else "onboarding_silence_scene")
-                                .semantics { contentDescription = description },
-                            elapsedMs = localTime,
-                        )
-                        PreviewCaption(caption, upgrade)
-                    }
-                }
+            val description = stringResource(
+                when {
+                    upgrade -> R.string.mosque_demo_description
+                    story.mosque -> scene.mosqueDescription
+                    else -> scene.timeDescription
+                },
+            )
+            // Replace stills immediately, even when the previous image was in another scene.
+            key(illustration.still) {
+                ExampleIllustration(
+                    illustration,
+                    Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally)
+                        .aspectRatio(SILENCE_SCENE_ASPECT_RATIO)
+                        .testTag(if (upgrade) "mosque_upgrade_scene" else "onboarding_silence_scene")
+                        .semantics { contentDescription = description },
+                )
+                PreviewCaption(caption, upgrade)
             }
         }
         if (!inlineReplay) {
@@ -334,54 +309,97 @@ private fun DhuhrHeader(
     }
 }
 
+private fun Scene.phoneAt(ms: Float, mosque: Boolean) = when {
+    !mosque -> demoPhoneState(ms, PERIOD_START_MS, periodEndMs)
+    this == Scene.Visit -> demoPhoneState(ms, previewArrivalMs, previewDepartureMs)
+    else -> AudiblePhone
+}
+
 @Composable
-private fun ExampleIllustration(scene: Scene, story: Story, modifier: Modifier, elapsedMs: () -> Float) {
+private fun ExampleIllustration(illustration: Illustration, modifier: Modifier) {
+    val (story, scene) = illustration
     val mosque = story.mosque
     val upgrade = story == Story.Upgrade
     val palette = LocalAppAppearance.current
     val dial = remember(palette) { DhuhrPreviewClock(palette) }
-    val art = if (scene == Scene.Visit) painterResource(R.drawable.mosque_upgrade_art) else null
-    val soundOn = painterResource(R.drawable.ic_volume_on)
-    val soundOff = painterResource(R.drawable.ic_silence_muted)
-    Canvas(modifier) {
-        inSilenceScene {
-            val elapsed = elapsedMs()
-            val minutes = scene.minuteAt(elapsed, upgrade)
-            val phone = when {
-                !mosque -> demoPhoneState(elapsed, PERIOD_START_MS, scene.periodEndMs)
-                scene == Scene.Visit -> demoPhoneState(elapsed, VISIT_ARRIVAL_MS, VISIT_DEPARTURE_MS)
-                else -> AudiblePhone
+    val caseColor by animateColorAsState(
+        if (scene == Scene.Office) Color(0xFF344960) else palette.heroShade,
+        tween(TRANSITION_MS), label = "Phone case",
+    )
+    Box(modifier) {
+        AnimatedContent(
+            targetState = illustration,
+            // The left 70% holds the scenery. Mask the moving edge before the clock.
+            modifier = Modifier.matchParentSize().drawWithContent {
+                clipRect(right = size.width * 0.7f) { this@drawWithContent.drawContent() }
+            },
+            transitionSpec = {
+                if (initialState.scene == targetState.scene) {
+                    // Replay or switch rule in the same setting without moving the building.
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+                } else {
+                    (fadeIn(tween(240)) + slideInHorizontally(tween(TRANSITION_MS)) { -it * 7 / 10 })
+                        .togetherWith(fadeOut(tween(240, delayMillis = 100)) +
+                            slideOutHorizontally(tween(TRANSITION_MS)) { it * 7 / 10 })
+                        .using(null)
+                }
+            },
+            label = "Mosque and office",
+        ) { shown ->
+            val art = if (shown.scene == Scene.Visit) painterResource(R.drawable.mosque_upgrade_art) else null
+            Canvas(Modifier.fillMaxSize()) {
+                inSilenceScene {
+                    val ms = shown.elapsedMs
+                    if (art == null) {
+                        drawOffice(ms)
+                    } else {
+                        val frame = mosqueDemoFrame(mosquePreviewTime(ms), shown.scene.phoneAt(ms, shown.story.mosque))
+                        drawMosqueVisit(frame, art, palette, showBoundary = shown.story.mosque)
+                    }
+                }
             }
-            if (art != null) {
-                val frame = mosqueDemoFrame(mosquePreviewTime(elapsed), phone)
-                drawMosqueVisit(frame, art, palette, showBoundary = mosque)
-            } else {
-                drawOffice(elapsed)
+        }
+        // Keep the clock and the phone anchored while the surroundings change.
+        Canvas(Modifier.matchParentSize()) {
+            inSilenceScene {
+                val ms = illustration.elapsedMs
+                val phone = scene.phoneAt(ms, mosque)
+                translate(left = -2f, top = 32f) {
+                    drawPhoneReadout(palette, phone, phoneScale = 1.20f, caseColor = caseColor)
+                }
+                val highlight = when {
+                    !mosque -> 1f - phone.cue
+                    upgrade && scene == Scene.Office && ms >= PERIOD_START_MS ->
+                        1f - ms.progressFrom(PERIOD_START_MS, 580)
+                    else -> 0f
+                }
+                dial.draw(this, scene.minuteAt(ms, upgrade), highlight)
             }
-            translate(left = -2f, top = 32f) {
-                drawPhoneReadout(
-                    palette, phone, if (phone.silenced) soundOff else soundOn,
-                    phoneScale = 1.20f,
-                    caseColor = if (scene == Scene.Office) Color(0xFF344960) else palette.heroShade,
-                )
-            }
-            val highlight = when {
-                !mosque -> 1f - phone.cue
-                upgrade && scene == Scene.Office && elapsed >= PERIOD_START_MS ->
-                    (1f - (elapsed - PERIOD_START_MS) / 580f).coerceAtLeast(0f)
-                else -> 0f
-            }
-            dial.draw(this, minutes, highlight)
         }
     }
 }
 
 @Composable
 private fun PreviewCaption(example: Example, upgrade: Boolean) {
+    AnimatedContent(
+        targetState = example,
+        modifier = Modifier.fillMaxWidth().background(AppAccent.copy(alpha = 0.06f)),
+        transitionSpec = {
+            (fadeIn(tween(125, delayMillis = 65)) + slideInVertically(tween(190)) { it / 6 })
+                .togetherWith(fadeOut(tween(85)) + slideOutVertically(tween(110)) { -it / 8 })
+        },
+        contentAlignment = Alignment.Center,
+        label = "Phone status",
+    ) { shown ->
+        CaptionRow(shown, upgrade, if (shown == example) Modifier else Modifier.clearAndSetSemantics { })
+    }
+}
+
+@Composable
+private fun CaptionRow(example: Example, upgrade: Boolean, modifier: Modifier) {
     val large = LocalDensity.current.fontScale >= 1.4f
     Row(
-        Modifier.fillMaxWidth().background(AppAccent.copy(alpha = 0.06f))
-            .heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,11 +26,9 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -53,15 +52,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
 
-private const val REVEAL_DURATION_MS = 3_000
+private const val REVEAL_DURATION_MS = 1_600
 private val IllustrationHeight = 166.dp
 
 @Composable
 internal fun FirstRunManualSilencePreview(playRequest: Int, onReplay: () -> Unit, modifier: Modifier = Modifier) {
-    val motionEnabled = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-    val time = rememberSilencePreviewTime(REVEAL_DURATION_MS, motionEnabled, playRequest)
-    // With animations disabled, hold the close-up while the tooltip is fully visible.
-    val elapsed = { if (motionEnabled) time.value else 1_600f }
+    val motionEnabled = firstRunMotionEnabled()
+    val time = rememberFirstRunTime(REVEAL_DURATION_MS, motionEnabled, playRequest)
+    val elapsed = { if (motionEnabled) time.value else REVEAL_DURATION_MS.toFloat() }
     val large = LocalDensity.current.fontScale >= 1.4f
     BoxWithConstraints(modifier.fillMaxWidth().testTag("onboarding_manual_preview")) {
         val captionSize = when {
@@ -104,8 +102,6 @@ internal fun FirstRunManualSilencePreview(playRequest: Int, onReplay: () -> Unit
     }
 }
 
-private fun Float.progressFrom(startMs: Int, durationMs: Int) = ((this - startMs) / durationMs).coerceIn(0f, 1f)
-
 @Composable
 private fun ManualCrescentIllustration(elapsed: () -> Float, modifier: Modifier) {
     val palette = LocalAppAppearance.current
@@ -137,8 +133,8 @@ private fun ManualCrescentIllustration(elapsed: () -> Float, modifier: Modifier)
                 .background(Brush.radialGradient(listOf(palette.selectedFill, palette.background))),
         ) {
             Box(Modifier.matchParentSize().graphicsLayer {
-                val enter = FastOutSlowInEasing.transform(elapsed().progressFrom(0, 860))
-                val zoom = 0.93f + 0.16f * enter
+                val enter = FastOutSlowInEasing.transform(elapsed().progressFrom(110, 640))
+                val zoom = 0.96f + 0.13f * enter
                 transformOrigin = TransformOrigin(crescentX / width, 0.5f)
                 scaleX = zoom
                 scaleY = zoom
@@ -159,14 +155,21 @@ private fun ManualCrescentIllustration(elapsed: () -> Float, modifier: Modifier)
                             palette.heroShade.copy(alpha = 0.35f))),
                     ) {
                         Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(x = 12.dp, y = 12.dp).drawBehind {
-                            val pulse = elapsed().progressFrom(600, 900)
+                            val pulse = elapsed().progressFrom(810, 790)
                             if (pulse > 0f && pulse < 1f) {
-                                val opacity = minOf(pulse / 0.2f, (1f - pulse) / 0.8f)
+                                val opacity = minOf(pulse * 8f, 1f - pulse)
                                 drawCircle(HeroIconRingIconTint.copy(alpha = 0.78f * opacity),
-                                    radius = size.minDimension / 2f * (1f + 0.66f * pulse), style = Stroke(1.6.dp.toPx()))
+                                    radius = size.minDimension / 2f * (1f + 0.68f * LinearOutSlowInEasing.transform(pulse)),
+                                    style = Stroke(1.6.dp.toPx()))
                             }
                         }) {
-                            PrayerHeroCrescent(silenced = false)
+                            Box(Modifier.graphicsLayer {
+                                val t = elapsed()
+                                val press = FastOutSlowInEasing.transform(t.progressFrom(690, 130)) -
+                                    LinearOutSlowInEasing.transform(t.progressFrom(820, 220))
+                                scaleX = 1f - 0.14f * press
+                                scaleY = scaleX
+                            }) { PrayerHeroCrescent(silenced = false) }
                         }
                         Text(stringResource(R.string.prayer_dhuhr),
                             Modifier.align(AbsoluteAlignment.TopRight).padding(horizontal = 13.dp, vertical = 13.dp),
@@ -176,9 +179,12 @@ private fun ManualCrescentIllustration(elapsed: () -> Float, modifier: Modifier)
                 // Place the tooltip above the crescent, outside the handset's clipped hero.
                 Box(
                     Modifier.align(AbsoluteAlignment.TopLeft).size(crescentX * 2, top + 27.dp).graphicsLayer {
-                        val t = elapsed()
-                        alpha = t.progressFrom(800, 280) * (1f - t.progressFrom(2_600, 400))
-                        translationY = 3.dp.toPx() * (1f - alpha)
+                        val reveal = LinearOutSlowInEasing.transform(elapsed().progressFrom(840, 290))
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        alpha = reveal
+                        scaleX = 0.86f + 0.14f * reveal
+                        scaleY = scaleX
+                        translationY = 5.dp.toPx() * (1f - reveal)
                     },
                     contentAlignment = Alignment.BottomCenter,
                 ) {

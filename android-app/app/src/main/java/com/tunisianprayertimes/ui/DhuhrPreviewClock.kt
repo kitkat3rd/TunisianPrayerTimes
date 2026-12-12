@@ -62,8 +62,17 @@ internal class DhuhrPreviewClock(private val palette: AppAppearancePalette) {
         drawCircle(palette.background, radius, center)
         drawArc(palette.accent.copy(alpha = if (active) 0.18f else 0.07f), startAngle, sweep, true, topLeft, diameter)
         drawCircle(ink.copy(alpha = 0.38f), radius, center, style = Stroke(radius * 0.032f))
-        drawArc(palette.accent, startAngle, sweep, false, topLeft, diameter,
-            style = Stroke(radius * 0.065f, cap = StrokeCap.Round))
+        val elapsed = ((minutes - DhuhrExample.START) / DhuhrExample.DURATION).coerceIn(0f, 1f)
+        val track = Stroke(radius * 0.075f, cap = StrokeCap.Round)
+        drawArc(palette.accent.copy(alpha = 0.42f), startAngle, sweep, false, topLeft, diameter, style = track)
+        if (elapsed > 0f) {
+            drawArc(palette.accent, startAngle, sweep * elapsed, false, topLeft, diameter, style = track)
+        }
+        if (active) {
+            val tip = at(minutes / 60f, 1f)
+            drawCircle(palette.background, 3.3f, tip)
+            drawCircle(palette.accent, 2.45f, tip)
+        }
         if (highlight > 0f) {
             drawCircle(palette.accent.copy(alpha = highlight), radius - 0.5f, center, style = Stroke(3.5f))
             drawCircle(palette.accent.copy(alpha = 0.16f * highlight), radius, center)

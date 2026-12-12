@@ -5,6 +5,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -159,7 +166,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
         }
         val scroll = rememberScrollState()
         Column(
-            Modifier.widthIn(max = 504.dp).fillMaxSize()
+            Modifier.widthIn(max = 504.dp).fillMaxSize().firstRunEntrance()
                 .then(if (pinActions) Modifier else Modifier.verticalScroll(scroll)),
         ) {
             SilenceOfferContent(
@@ -186,12 +193,28 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                     )
                 }
                 if (resumeMode == null) {
-                    val mode = selected.mode
-                    val slot = Modifier.layoutId(PreviewSlot)
-                    if (mode == null) {
-                        FirstRunManualSilencePreview(previewRequest, onReplay = { previewRequest++ }, modifier = slot)
-                    } else {
-                        FirstRunSilencePreview(mode, previewRequest, slot)
+                    // Both automatic modes share a clock, replay button and caption strip.
+                    // Only the manual example replaces the entire card.
+                    AnimatedContent(
+                        targetState = selected,
+                        contentKey = { it == SilenceChoice.Off },
+                        modifier = Modifier.layoutId(PreviewSlot).fillMaxWidth(),
+                        transitionSpec = {
+                            (fadeIn(tween(190)) + slideInVertically(tween(210)) { it / 28 })
+                                .togetherWith(fadeOut(tween(145))).using(null)
+                        },
+                        label = "Silence example",
+                    ) { example ->
+                        val mode = example.mode
+                        val current = example == selected
+                        val slot = if (current) Modifier else Modifier.clearAndSetSemantics { }
+                        if (mode == null) {
+                            FirstRunManualSilencePreview(
+                                previewRequest, onReplay = { if (current) previewRequest++ }, modifier = slot,
+                            )
+                        } else {
+                            FirstRunSilencePreview(mode, previewRequest, slot)
+                        }
                     }
                     val choices = if (supportsMosques) {
                         SilenceChoice.entries
@@ -210,8 +233,7 @@ internal fun FirstRunSilenceScreen(onContinue: () -> Unit) {
                                 summary = if (enabled) null else stringResource(R.string.mosque_needs_android),
                                 compact = true,
                             ) {
-                                selected = choice
-                                previewRequest++
+                                if (selected == choice) previewRequest++ else selected = choice
                             }
                         }
                     }

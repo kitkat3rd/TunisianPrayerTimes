@@ -1,5 +1,7 @@
 package com.tunisianprayertimes.mosque
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -65,11 +68,15 @@ internal fun SilenceMethodRow(
     compact: Boolean = false,
     onSelect: () -> Unit,
 ) {
+    val target = if (selected) 1f else 0f
+    val selection = if (compact) {
+        animateFloatAsState(target, tween(170), label = "Silence method selection").value
+    } else target
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) PrayerSilencePalette.TintedStrip else PrayerSilencePalette.Surface,
-        border = BorderStroke(1.dp, if (selected) PrayerSilencePalette.Interactive else PrayerSilencePalette.SoftBorder),
+        color = lerp(PrayerSilencePalette.Surface, PrayerSilencePalette.TintedStrip, selection),
+        border = BorderStroke(1.dp, lerp(PrayerSilencePalette.SoftBorder, PrayerSilencePalette.Interactive, selection)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val inset = if (compact) 4.dp else 10.dp
