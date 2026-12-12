@@ -45,18 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -65,13 +59,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,11 +74,8 @@ import com.tunisianprayertimes.ui.theme.Gold
 import com.tunisianprayertimes.ui.theme.GoldLight
 import com.tunisianprayertimes.ui.theme.TextMuted
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.sin
 
 internal data class NightThirdSegment(
     val startTime: String,
@@ -131,11 +120,6 @@ internal fun PrayerDayOverviewCard(
     data: NightTimesCardData,
     onEditWakeAlarm: (String) -> Unit,
 ) {
-    val selectedStopColor = AppStrongAccent
-    val skyBlue = Color(0xFF92D8F3)
-    val deepNight = Color(0xFF16345C)
-    // The dial's texts follow the phone's full text size, like the rest of the page: at a large size its panel grows
-    // taller to make room for them.
     var selectedAlarmCluster by remember(data.selectedDateLabel) { mutableStateOf<List<NightTimelineAlarm>?>(null) }
 
     selectedAlarmCluster?.let { alarms ->
@@ -169,944 +153,316 @@ internal fun PrayerDayOverviewCard(
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     val dialTextSizes = rememberDialTextSizes()
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val panelWidth = maxWidth.value
-                    // The layout ignores what changes every few seconds (the time, the sun's altitude), so it is
-                    // worked out again only when the day, the place, the alarms or the text size change.
-                    val layoutData = remember(data) {
-                        data.copy(currentMinuteOfDay = 0, sunAltitudeDeg = data.sunAltitudeDeg?.let { 0.0 })
-                    }
-                    val layout = remember(layoutData, panelWidth, dialTextSizes) {
-                        layoutDayDial(layoutData, panelWidth, dialTextSizes)
-                    }
-                    // The panel is as tall as the layout needs: taller at a large text size.
-                    val panelHeight = layout.panelHeight
-                    // TalkBack reads the dial, and the list under it, in the day's order: from Fajr round to the last
-                    // third of the night.
-                    val fajrMinute = data.timelinePrayers.firstOrNull { it.prayer == Prayer.FAJR }?.minuteOfDay ?: data.thirds[2].endMinuteOfDay
-                    fun readOrder(minuteOfDay: Int): Float = minutesBetweenInDay(fajrMinute, minuteOfDay).toFloat()
-                    Column(modifier = Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(panelHeight.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(deepNight)
-                            .border(BorderStroke(1.dp, Divider), RoundedCornerShape(22.dp)),
-                    ) {
-                    val circleCenterX = layout.centerX
-                    val circleCenterY = layout.centerY
-                    val circleRadius = layout.radius
-                    val circleTop = circleCenterY - circleRadius
-                    val circleBottom = circleCenterY + circleRadius
-                    val sunriseAngleDegrees = layout.sunriseAngle
-                    val daylightSweepDegrees = layout.daylightSweep
-                    val twilightSweepDegrees = layout.twilightSweep
-                    val fajrAngleDegrees = layout.fajrAngle
-                    val sunriseX = layout.point(layout.sunriseAngle).x
-                    val sunriseY = layout.point(layout.sunriseAngle).y
-                    val sunsetX = layout.point(layout.sunsetAngle).x
-                    val sunsetY = layout.point(layout.sunsetAngle).y
-                    val sunsetPanelBorderX = layout.sunsetBorderEnd.x
-                    val sunsetPanelBorderY = layout.sunsetBorderEnd.y
-                    val secondThirdX = layout.point(layout.secondThirdAngle).x
-                    val secondThirdY = layout.point(layout.secondThirdAngle).y
-                    val finalThirdX = layout.point(layout.finalThirdAngle).x
-                    val finalThirdY = layout.point(layout.finalThirdAngle).y
-                    val fajrX = layout.point(layout.fajrAngle).x
-                    val fajrY = layout.point(layout.fajrAngle).y
-                    val timelinePrayerAngles = layout.prayerAngles
-                    val timelineAlarmPlacements = layout.alarms
-                    val (activeSegmentStartAngle, activeSegmentSweep) = layout.activeArc(data.currentMinuteOfDay)
-                    val liveSunMinute = data.currentMinuteOfDay.takeIf { data.showCurrentTime && data.sunAltitudeDeg != null }
-                    val liveSun = remember(layout, liveSunMinute) { liveSunMinute?.let(layout::liveSun) }
-                    val eventLabels = listOf(layout.sunrise, layout.maghrib, layout.fajr, layout.secondThird, layout.finalThird) +
-                        layout.prayerLabels.map { it.second }
-                    // Texts that moved away from their dot, with the colour of the sky they sit on.
-                    val leaderLines = eventLabels.mapNotNull { label ->
-                        label.leaderFrom?.let { marker ->
-                            leaderEnds(marker, label.rect)?.let { ends -> ends to layout.onDaySky(label.rect.center) }
+                        val panelWidth = maxWidth.value
+                        // The layout ignores what changes every few seconds (the time, the sun's altitude), so it is
+                        // worked out again only when the day, the place, the alarms or the text size change.
+                        val layoutData = remember(data) {
+                            data.copy(currentMinuteOfDay = 0, sunAltitudeDeg = data.sunAltitudeDeg?.let { 0.0 })
                         }
-                    }
-
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val scaleX = size.width / panelWidth
-                        val scaleY = size.height / panelHeight
-                        val circleCenter = Offset(circleCenterX * scaleX, circleCenterY * scaleY)
-                        val circleRadiusPx = circleRadius * scaleX
-                        val circleTopPx = circleTop * scaleY
-                        val circleBottomPx = circleBottom * scaleY
-                        val circleLeftPx = (circleCenterX - circleRadius) * scaleX
-                        val circleRightPx = (circleCenterX + circleRadius) * scaleX
-                        val sunrisePoint = Offset(sunriseX * scaleX, sunriseY * scaleY)
-                        val sunsetPoint = Offset(sunsetX * scaleX, sunsetY * scaleY)
-                        val crescentCenter = layout.moon?.let { Offset(it.x * scaleX, it.y * scaleY) }
-                        val secondThirdPoint = Offset(secondThirdX * scaleX, secondThirdY * scaleY)
-                        val finalThirdPoint = Offset(finalThirdX * scaleX, finalThirdY * scaleY)
-                        val fajrPoint = Offset(fajrX * scaleX, fajrY * scaleY)
-                        val nightApex = Offset(circleCenter.x, circleBottomPx - 8f * scaleY)
-                        val nightHeightPx = circleBottomPx - circleCenter.y
-                        val sunsetBoundaryEnd = Offset(sunsetPanelBorderX * scaleX, sunsetPanelBorderY * scaleY)
-                        val fajrRayDx = fajrPoint.x - circleCenter.x
-                        val fajrRayDy = fajrPoint.y - circleCenter.y
-                        val fajrRayToLeft = if (fajrRayDx < 0f) (0f - fajrPoint.x) / fajrRayDx else Float.POSITIVE_INFINITY
-                        val fajrRayToBottom = if (fajrRayDy > 0f) (size.height - fajrPoint.y) / fajrRayDy else Float.POSITIVE_INFINITY
-                        val fajrRayScale = minOf(fajrRayToLeft, fajrRayToBottom).coerceAtLeast(0f)
-                        val fajrBoundaryEnd = Offset(
-                            x = fajrPoint.x + fajrRayDx * fajrRayScale,
-                            y = fajrPoint.y + fajrRayDy * fajrRayScale,
+                        val layout = remember(layoutData, panelWidth, dialTextSizes) {
+                            layoutDayDial(layoutData, panelWidth, dialTextSizes)
+                        }
+                        DayDialContents(
+                            layout = layout,
+                            data = data,
+                            onEditWakeAlarm = onEditWakeAlarm,
+                            onSelectCluster = { selectedAlarmCluster = it },
                         )
-                        val circleRect = Rect(circleLeftPx, circleTopPx, circleRightPx, circleBottomPx)
-                        val circlePath = Path().apply {
-                            addOval(circleRect)
-                        }
-                        val dayPath = Path().apply {
-                            moveTo(circleCenter.x, circleCenter.y)
-                            lineTo(sunrisePoint.x, sunrisePoint.y)
-                            arcTo(circleRect, sunriseAngleDegrees, daylightSweepDegrees, false)
-                            lineTo(circleCenter.x, circleCenter.y)
-                            close()
-                        }
-                        val twilightPath = Path().apply {
-                            moveTo(circleCenter.x, circleCenter.y)
-                            lineTo(fajrPoint.x, fajrPoint.y)
-                            arcTo(circleRect, fajrAngleDegrees, twilightSweepDegrees, false)
-                            lineTo(circleCenter.x, circleCenter.y)
-                            close()
-                        }
-                        // The sky outside the ring, day above the horizon and the sunset ray, night below: both
-                        // outlines walk the panel's corners, so neither leaves a strip uncovered when the ray meets
-                        // the top edge (short days) or the bottom edge (long days).
-                        fun outline(points: List<Offset>) = Path().apply {
-                            moveTo(points.first().x * scaleX, points.first().y * scaleY)
-                            points.drop(1).forEach { lineTo(it.x * scaleX, it.y * scaleY) }
-                            close()
-                        }
-                        val lowerNightField = outline(layout.nightSkyOutline)
-                        val daylightField = outline(layout.daySkyOutline)
-                        val twilightField = Path().apply {
-                            moveTo(0f, sunrisePoint.y)
-                            lineTo(sunrisePoint.x, sunrisePoint.y)
-                            lineTo(fajrPoint.x, fajrPoint.y)
-                            lineTo(fajrBoundaryEnd.x, fajrBoundaryEnd.y)
-                            if (fajrBoundaryEnd.y >= size.height - 1f) {
-                                lineTo(0f, size.height)
-                            }
-                            close()
-                        }
-                        // Keep small times clear of the more detailed parts of the illustration.
-                        val artworkClearance = buildList {
-                            add(layout.sunAngleLine)
-                            eventLabels.filterNot { it.inList }.forEach { add(it.rect) }
-                            timelineAlarmPlacements.filter { it.showsLabel }.forEach { alarm ->
-                                add(Rect(alarm.labelX, alarm.labelY, alarm.labelX + alarm.labelWidth, alarm.labelY + alarm.labelHeight))
-                            }
-                            layout.moon?.let { center -> add(Rect(center, DIAL_MOON_RADIUS)) }
-                        }.map { box ->
-                            Rect(box.left * scaleX, box.top * scaleY, box.right * scaleX, box.bottom * scaleY).inflate(3f * scaleX)
-                        }
-                        fun artworkShift(bounds: Rect, direction: Float): Float? =
-                            listOf(0f, 8f, -8f, 16f, -16f, 24f, -24f).asSequence()
-                                .map { it * scaleY * direction }
-                                .firstOrNull { shift ->
-                                    val placed = bounds.translate(Offset(0f, shift))
-                                    placed.top >= 0f && placed.bottom <= size.height && artworkClearance.none { placed.overlaps(it) }
-                                }
-
-                        fun drawCloud(anchorX: Float, preferredY: Float, cloudScale: Float, alpha: Float = 0.36f) {
-                            val cloudScalePx = scaleX * cloudScale
-                            val shift = artworkShift(
-                                Rect(anchorX, preferredY - 5f * cloudScalePx, anchorX + 77f * cloudScalePx, preferredY + 45f * cloudScalePx),
-                                direction = -1f,
-                            )
-                            val anchorY = preferredY + (shift ?: 0f)
-                            val opacity = if (shift == null) alpha * 0.45f else alpha
-                            val cloudColor = Color.White.copy(alpha = opacity)
-                            val cloudPath = Path().apply {
-                                moveTo(anchorX, anchorY + 28f * cloudScalePx)
-                                cubicTo(
-                                    anchorX + 5f * cloudScalePx,
-                                    anchorY + 16f * cloudScalePx,
-                                    anchorX + 15f * cloudScalePx,
-                                    anchorY + 17f * cloudScalePx,
-                                    anchorX + 21f * cloudScalePx,
-                                    anchorY + 10f * cloudScalePx,
-                                )
-                                cubicTo(
-                                    anchorX + 27f * cloudScalePx,
-                                    anchorY - 4f * cloudScalePx,
-                                    anchorX + 44f * cloudScalePx,
-                                    anchorY - 2f * cloudScalePx,
-                                    anchorX + 49f * cloudScalePx,
-                                    anchorY + 12f * cloudScalePx,
-                                )
-                                cubicTo(
-                                    anchorX + 60f * cloudScalePx,
-                                    anchorY + 7f * cloudScalePx,
-                                    anchorX + 75f * cloudScalePx,
-                                    anchorY + 15f * cloudScalePx,
-                                    anchorX + 76f * cloudScalePx,
-                                    anchorY + 28f * cloudScalePx,
-                                )
-                                cubicTo(
-                                    anchorX + 76f * cloudScalePx,
-                                    anchorY + 40f * cloudScalePx,
-                                    anchorX + 57f * cloudScalePx,
-                                    anchorY + 43f * cloudScalePx,
-                                    anchorX + 45f * cloudScalePx,
-                                    anchorY + 39f * cloudScalePx,
-                                )
-                                cubicTo(
-                                    anchorX + 31f * cloudScalePx,
-                                    anchorY + 45f * cloudScalePx,
-                                    anchorX + 10f * cloudScalePx,
-                                    anchorY + 42f * cloudScalePx,
-                                    anchorX,
-                                    anchorY + 28f * cloudScalePx,
-                                )
-                                close()
-                            }
-                            val lowerWisp = Path().apply {
-                                moveTo(anchorX + 8f * cloudScalePx, anchorY + 34f * cloudScalePx)
-                                cubicTo(
-                                    anchorX + 24f * cloudScalePx,
-                                    anchorY + 41f * cloudScalePx,
-                                    anchorX + 49f * cloudScalePx,
-                                    anchorY + 42f * cloudScalePx,
-                                    anchorX + 70f * cloudScalePx,
-                                    anchorY + 31f * cloudScalePx,
-                                )
-                            }
-                            drawPath(cloudPath, cloudColor)
-                            drawPath(
-                                path = cloudPath,
-                                color = Color.White.copy(alpha = opacity * 0.50f),
-                                style = Stroke(width = 1.4f * cloudScalePx),
-                            )
-                            drawPath(
-                                path = lowerWisp,
-                                color = Color.White.copy(alpha = opacity * 0.62f),
-                                style = Stroke(width = 1.1f * cloudScalePx),
-                            )
-                        }
-                        fun drawStar(center: Offset, radius: Float, alpha: Float = 0.70f) {
-                            drawCircle(GoldLight.copy(alpha = alpha), radius = radius * 0.34f, center = center)
-                            drawCircle(
-                                Color.White.copy(alpha = alpha * 0.50f),
-                                radius = radius * 0.13f,
-                                center = Offset(center.x + radius * 0.15f, center.y - radius * 0.12f),
-                            )
-                        }
-                        fun drawCrescent(center: Offset) {
-                            val moonRadius = DIAL_MOON_RADIUS * scaleX
-                            val outerMoonPath = Path().apply {
-                                addOval(
-                                    Rect(
-                                        left = center.x - moonRadius,
-                                        top = center.y - moonRadius,
-                                        right = center.x + moonRadius,
-                                        bottom = center.y + moonRadius,
-                                    ),
-                                )
-                            }
-                            val innerMoonRadius = moonRadius * 0.96f
-                            val innerMoonCenter = Offset(
-                                x = center.x + moonRadius * 0.50f,
-                                y = center.y,
-                            )
-                            val innerMoonPath = Path().apply {
-                                addOval(
-                                    Rect(
-                                        left = innerMoonCenter.x - innerMoonRadius,
-                                        top = innerMoonCenter.y - innerMoonRadius,
-                                        right = innerMoonCenter.x + innerMoonRadius,
-                                        bottom = innerMoonCenter.y + innerMoonRadius,
-                                    ),
-                                )
-                            }
-                            drawPath(Path.combine(PathOperation.Difference, outerMoonPath, innerMoonPath), GoldLight)
-                        }
-                        fun drawNightMosqueSilhouette(
-                            centerX: Float,
-                            preferredBaseY: Float,
-                            silhouetteScale: Float,
-                            alpha: Float,
-                            color: Color = Color(0xFF061D32),
-                        ) {
-                            val xScale = scaleX * silhouetteScale
-                            val yScale = scaleY * silhouetteScale
-                            val shift = artworkShift(
-                                Rect(centerX - 108f * xScale, preferredBaseY - 91f * yScale, centerX + 108f * xScale, preferredBaseY + 12f * yScale),
-                                direction = 1f,
-                            )
-                            val baseY = preferredBaseY + (shift ?: 0f)
-                            val opacity = if (shift == null) alpha * 0.45f else alpha
-                            val silhouetteColor = color.copy(alpha = opacity)
-                            val detailColor = Color(0xFF86AFC2).copy(alpha = opacity * 0.22f)
-
-                            fun drawRectangle(leftOffset: Float, topOffset: Float, rightOffset: Float, bottomOffset: Float) {
-                                val rectangle = Path().apply {
-                                    moveTo(centerX + leftOffset * xScale, baseY + topOffset * yScale)
-                                    lineTo(centerX + rightOffset * xScale, baseY + topOffset * yScale)
-                                    lineTo(centerX + rightOffset * xScale, baseY + bottomOffset * yScale)
-                                    lineTo(centerX + leftOffset * xScale, baseY + bottomOffset * yScale)
-                                    close()
-                                }
-                                drawPath(rectangle, silhouetteColor)
-                            }
-
-                            fun drawArchedOpening(centerOffset: Float, bottomOffset: Float, width: Float, height: Float) {
-                                val halfWidth = width * xScale / 2f
-                                val openingCenterX = centerX + centerOffset * xScale
-                                val openingBottomY = baseY + bottomOffset * yScale
-                                val openingHeight = height * yScale
-                                val openingPath = Path().apply {
-                                    moveTo(openingCenterX - halfWidth, openingBottomY)
-                                    lineTo(openingCenterX - halfWidth, openingBottomY - openingHeight * 0.56f)
-                                    cubicTo(
-                                        openingCenterX - halfWidth,
-                                        openingBottomY - openingHeight * 0.88f,
-                                        openingCenterX - halfWidth * 0.45f,
-                                        openingBottomY - openingHeight,
-                                        openingCenterX,
-                                        openingBottomY - openingHeight,
-                                    )
-                                    cubicTo(
-                                        openingCenterX + halfWidth * 0.45f,
-                                        openingBottomY - openingHeight,
-                                        openingCenterX + halfWidth,
-                                        openingBottomY - openingHeight * 0.88f,
-                                        openingCenterX + halfWidth,
-                                        openingBottomY - openingHeight * 0.56f,
-                                    )
-                                    lineTo(openingCenterX + halfWidth, openingBottomY)
-                                    close()
-                                }
-                                drawPath(openingPath, detailColor)
-                            }
-
-                            fun drawFinial(finialCenterX: Float, finialBaseY: Float, finialHeight: Float, finialRadius: Float) {
-                                drawLine(
-                                    color = silhouetteColor,
-                                    start = Offset(finialCenterX, finialBaseY),
-                                    end = Offset(finialCenterX, finialBaseY - finialHeight),
-                                    strokeWidth = 1.1f * xScale,
-                                )
-                                drawCircle(
-                                    color = silhouetteColor,
-                                    radius = finialRadius,
-                                    center = Offset(finialCenterX, finialBaseY - finialHeight * 0.58f),
-                                )
-                            }
-
-                            fun drawDome(centerOffset: Float, baseOffset: Float, halfWidth: Float, height: Float, finialHeight: Float) {
-                                val domeCenterX = centerX + centerOffset * xScale
-                                val domeBaseY = baseY + baseOffset * yScale
-                                val halfWidthPx = halfWidth * xScale
-                                val heightPx = height * yScale
-                                val domePath = Path().apply {
-                                    moveTo(domeCenterX - halfWidthPx, domeBaseY)
-                                    cubicTo(
-                                        domeCenterX - halfWidthPx * 1.03f,
-                                        domeBaseY - heightPx * 0.32f,
-                                        domeCenterX - halfWidthPx * 0.64f,
-                                        domeBaseY - heightPx * 0.64f,
-                                        domeCenterX - halfWidthPx * 0.14f,
-                                        domeBaseY - heightPx * 0.83f,
-                                    )
-                                    quadraticTo(
-                                        domeCenterX,
-                                        domeBaseY - heightPx,
-                                        domeCenterX + halfWidthPx * 0.14f,
-                                        domeBaseY - heightPx * 0.83f,
-                                    )
-                                    cubicTo(
-                                        domeCenterX + halfWidthPx * 0.64f,
-                                        domeBaseY - heightPx * 0.64f,
-                                        domeCenterX + halfWidthPx * 1.03f,
-                                        domeBaseY - heightPx * 0.32f,
-                                        domeCenterX + halfWidthPx,
-                                        domeBaseY,
-                                    )
-                                    close()
-                                }
-                                drawPath(domePath, silhouetteColor)
-                                drawFinial(
-                                    finialCenterX = domeCenterX,
-                                    finialBaseY = domeBaseY - heightPx + 1.5f * yScale,
-                                    finialHeight = finialHeight * yScale,
-                                    finialRadius = 1.2f * xScale,
-                                )
-                            }
-
-                            fun drawMinaret(centerOffset: Float, height: Float, width: Float, balconyLevels: List<Float>) {
-                                val towerCenterX = centerX + centerOffset * xScale
-                                val towerBaseY = baseY + 5f * yScale
-                                val towerHeightPx = height * yScale
-                                val towerWidthPx = width * xScale
-                                val shaftTopY = towerBaseY - towerHeightPx
-                                val shaftPath = Path().apply {
-                                    moveTo(towerCenterX - towerWidthPx * 0.48f, towerBaseY)
-                                    lineTo(towerCenterX - towerWidthPx * 0.36f, shaftTopY + towerWidthPx * 1.1f)
-                                    lineTo(towerCenterX + towerWidthPx * 0.36f, shaftTopY + towerWidthPx * 1.1f)
-                                    lineTo(towerCenterX + towerWidthPx * 0.48f, towerBaseY)
-                                    close()
-                                }
-                                drawPath(shaftPath, silhouetteColor)
-                                drawArchedOpening(centerOffset, -height * 0.28f, width * 0.38f, height * 0.10f)
-                                drawArchedOpening(centerOffset, -height * 0.48f, width * 0.34f, height * 0.09f)
-                                balconyLevels.forEach { level ->
-                                    val balconyY = towerBaseY - towerHeightPx * level
-                                    val balconyPath = Path().apply {
-                                        moveTo(towerCenterX - towerWidthPx * 0.86f, balconyY - 1.4f * yScale)
-                                        lineTo(towerCenterX + towerWidthPx * 0.86f, balconyY - 1.4f * yScale)
-                                        lineTo(towerCenterX + towerWidthPx * 0.76f, balconyY + 2.4f * yScale)
-                                        lineTo(towerCenterX - towerWidthPx * 0.76f, balconyY + 2.4f * yScale)
-                                        close()
-                                    }
-                                    drawPath(balconyPath, silhouetteColor)
-                                }
-                                val capBaseY = shaftTopY + towerWidthPx * 1.1f
-                                val capHeightPx = towerWidthPx * 2.2f
-                                val capPath = Path().apply {
-                                    moveTo(towerCenterX - towerWidthPx * 0.62f, capBaseY)
-                                    cubicTo(
-                                        towerCenterX - towerWidthPx * 0.62f,
-                                        capBaseY - capHeightPx * 0.52f,
-                                        towerCenterX - towerWidthPx * 0.22f,
-                                        capBaseY - capHeightPx * 0.92f,
-                                        towerCenterX,
-                                        capBaseY - capHeightPx,
-                                    )
-                                    cubicTo(
-                                        towerCenterX + towerWidthPx * 0.22f,
-                                        capBaseY - capHeightPx * 0.92f,
-                                        towerCenterX + towerWidthPx * 0.62f,
-                                        capBaseY - capHeightPx * 0.52f,
-                                        towerCenterX + towerWidthPx * 0.62f,
-                                        capBaseY,
-                                    )
-                                    close()
-                                }
-                                drawPath(capPath, silhouetteColor)
-                                drawFinial(
-                                    finialCenterX = towerCenterX,
-                                    finialBaseY = capBaseY - capHeightPx + 1f * yScale,
-                                    finialHeight = 7f * yScale,
-                                    finialRadius = 0.9f * xScale,
-                                )
-                            }
-
-                            fun drawNeedle(centerOffset: Float, baseOffset: Float, height: Float) {
-                                val needleCenterX = centerX + centerOffset * xScale
-                                val needleBaseY = baseY + baseOffset * yScale
-                                val needlePath = Path().apply {
-                                    moveTo(needleCenterX - 2.4f * xScale, needleBaseY)
-                                    lineTo(needleCenterX, needleBaseY - height * yScale)
-                                    lineTo(needleCenterX + 2.4f * xScale, needleBaseY)
-                                    close()
-                                }
-                                drawPath(needlePath, silhouetteColor)
-                                drawFinial(needleCenterX, needleBaseY - height * yScale, 4.5f * yScale, 0.6f * xScale)
-                            }
-
-                            drawRectangle(-108f, 6f, 108f, 12f)
-                            drawRectangle(-100f, -3f, 100f, 7f)
-                            drawRectangle(-82f, -16f, -50f, 1f)
-                            drawRectangle(-43f, -20f, 43f, 1f)
-                            drawRectangle(50f, -16f, 82f, 1f)
-                            drawRectangle(-99f, -25f, -87f, 1f)
-                            drawRectangle(87f, -25f, 99f, 1f)
-
-                            drawMinaret(-88f, 74f, 8f, listOf(0.35f, 0.66f))
-                            drawMinaret(-63f, 58f, 6.5f, listOf(0.50f))
-                            drawMinaret(63f, 58f, 6.5f, listOf(0.50f))
-                            drawMinaret(88f, 74f, 8f, listOf(0.35f, 0.66f))
-
-                            drawDome(-73f, -16f, 14f, 29f, 7f)
-                            drawDome(-35f, -18f, 22f, 45f, 8f)
-                            drawDome(0f, -19f, 31f, 62f, 10f)
-                            drawDome(35f, -18f, 22f, 45f, 8f)
-                            drawDome(73f, -16f, 14f, 29f, 7f)
-
-                            drawNeedle(-18f, -21f, 16f)
-                            drawNeedle(18f, -21f, 16f)
-                            drawNeedle(-51f, -19f, 12f)
-                            drawNeedle(51f, -19f, 12f)
-                            listOf(-82f, -62f, -40f, -20f, 0f, 20f, 40f, 62f, 82f).forEach { offset ->
-                                drawArchedOpening(offset, 6f, 5.6f, 9f)
-                            }
-                            listOf(-35f, 0f, 35f).forEach { offset ->
-                                drawArchedOpening(offset, -3f, 7.2f, 12f)
-                            }
-                            drawLine(
-                                color = detailColor,
-                                start = Offset(centerX - 96f * xScale, baseY - 4f * yScale),
-                                end = Offset(centerX + 96f * xScale, baseY - 4f * yScale),
-                                strokeWidth = 0.9f * yScale,
-                            )
-                            drawLine(
-                                color = detailColor,
-                                start = Offset(centerX - 84f * xScale, baseY - 16f * yScale),
-                                end = Offset(centerX + 84f * xScale, baseY - 16f * yScale),
-                                strokeWidth = 0.8f * yScale,
-                            )
-                        }
-                        drawRect(color = deepNight.copy(alpha = 0.96f), topLeft = Offset.Zero, size = size)
-                        drawPath(
-                            path = daylightField,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color(0xFFCFF5FF), skyBlue, Color(0xFF88D5F1)),
-                                startY = 0f,
-                                endY = sunsetPoint.y + 18f * scaleY,
-                            ),
-                        )
-                        clipPath(daylightField) {
-                            drawCloud(24f * scaleX, 54f * scaleY, 0.70f, alpha = 0.24f)
-                            drawCloud(size.width - 120f * scaleX, 70f * scaleY, 0.64f, alpha = 0.20f)
-                        }
-                        drawPath(lowerNightField, Color(0xFF12375D))
-                        drawNightMosqueSilhouette(
-                            centerX = circleCenter.x - circleRadiusPx * 0.96f,
-                            preferredBaseY = circleBottomPx + 82f * scaleY,
-                            silhouetteScale = 0.78f,
-                            alpha = 0.18f,
-                        )
-                        drawNightMosqueSilhouette(
-                            centerX = circleCenter.x + circleRadiusPx * 0.96f,
-                            preferredBaseY = circleBottomPx + 84f * scaleY,
-                            silhouetteScale = 0.78f,
-                            alpha = 0.17f,
-                        )
-                        drawNightMosqueSilhouette(
-                            centerX = circleCenter.x,
-                            preferredBaseY = size.height - 16f * scaleY,
-                            silhouetteScale = 1.04f,
-                            alpha = 0.12f,
-                        )
-                        listOf(
-                            Offset(32f * scaleX, 210f * scaleY) to 1.5f,
-                            Offset(82f * scaleX, 258f * scaleY) to 1.0f,
-                            Offset(132f * scaleX, 350f * scaleY) to 1.3f,
-                            Offset(54f * scaleX, 384f * scaleY) to 1.1f,
-                            Offset(118f * scaleX, 416f * scaleY) to 1.2f,
-                            Offset(190f * scaleX, 400f * scaleY) to 0.9f,
-                            Offset(236f * scaleX, 378f * scaleY) to 1.0f,
-                            Offset(size.width - 42f * scaleX, 238f * scaleY) to 1.4f,
-                            Offset(size.width - 92f * scaleX, 318f * scaleY) to 1.1f,
-                            Offset(size.width - 160f * scaleX, 376f * scaleY) to 1.2f,
-                            Offset(size.width - 76f * scaleX, 398f * scaleY) to 0.9f,
-                            Offset(size.width - 128f * scaleX, 424f * scaleY) to 1.1f,
-                        ).forEach { (star, radius) -> drawStar(star, radius * scaleX, alpha = 0.55f) }
-                        drawPath(
-                            path = twilightField,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color(0xFF12375D).copy(alpha = 0.0f),
-                                    Color(0xFF3F86A8).copy(alpha = 0.48f),
-                                    Color(0xFFBFEFFF).copy(alpha = 0.68f),
-                                ),
-                                start = fajrBoundaryEnd,
-                                end = sunrisePoint,
-                            ),
-                        )
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.34f),
-                            start = Offset(0f, sunrisePoint.y),
-                            end = sunrisePoint,
-                            strokeWidth = 1.6f * scaleY,
-                        )
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.34f),
-                            start = sunsetPoint,
-                            end = sunsetBoundaryEnd,
-                            strokeWidth = 1.6f * scaleY,
-                        )
-                        clipPath(circlePath) {
-                            drawRect(
-                                brush = Brush.verticalGradient(listOf(Color(0xFF173F68), deepNight, Color(0xFF09223C))),
-                                topLeft = Offset(circleLeftPx, circleTopPx),
-                                size = Size(circleRadiusPx * 2f, circleRadiusPx * 2f),
-                            )
-                            val secondNightSector = Path().apply {
-                                moveTo(circleRightPx, circleCenter.y)
-                                lineTo(circleCenter.x, circleBottomPx)
-                                lineTo(nightApex.x, nightApex.y)
-                                close()
-                            }
-                            val thirdNightSector = Path().apply {
-                                moveTo(circleCenter.x, circleBottomPx)
-                                lineTo(sunrisePoint.x, sunrisePoint.y)
-                                lineTo(nightApex.x, nightApex.y)
-                                close()
-                            }
-                            drawPath(secondNightSector, Color(0xFF082A4A).copy(alpha = 0.22f))
-                            drawPath(thirdNightSector, Color(0xFF0F5F83).copy(alpha = 0.18f))
-                            drawPath(
-                                path = twilightPath,
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFFBFEFFF).copy(alpha = 0.66f),
-                                        Color(0xFF3F86A8).copy(alpha = 0.44f),
-                                        Color(0xFF12375D).copy(alpha = 0.0f),
-                                    ),
-                                    center = sunrisePoint,
-                                    radius = circleRadiusPx * 0.82f,
-                                ),
-                            )
-                            drawPath(dayPath, Brush.verticalGradient(listOf(Color(0xFFCFF5FF), skyBlue, Color(0xFF75C9EA))))
-                            clipPath(dayPath) {
-                                drawCloud(circleCenter.x - circleRadiusPx * 0.72f, circleTopPx + circleRadiusPx * 0.25f, 0.68f)
-                                drawCloud(circleCenter.x + circleRadiusPx * 0.30f, circleTopPx + circleRadiusPx * 0.23f, 0.72f)
-                            }
-
-                            // The lines from the centre stop at the two big words instead of crossing them.
-                            fun wordPx(word: Rect?) = word?.inflate(2f)?.let { Rect(it.left * scaleX, it.top * scaleY, it.right * scaleX, it.bottom * scaleY) } ?: Rect.Zero
-                            val dayWordPx = wordPx(layout.dayWord)
-                            val nightWordPx = wordPx(layout.nightWord)
-                            clipRect(dayWordPx.left, dayWordPx.top, dayWordPx.right, dayWordPx.bottom, ClipOp.Difference) {
-                                clipRect(nightWordPx.left, nightWordPx.top, nightWordPx.right, nightWordPx.bottom, ClipOp.Difference) {
-                                    listOf(sunrisePoint, sunsetPoint).forEach { daylightBoundaryEnd ->
-                                        drawLine(
-                                            color = Color.White.copy(alpha = 0.74f),
-                                            start = circleCenter,
-                                            end = daylightBoundaryEnd,
-                                            strokeWidth = 2.6f * scaleY,
-                                        )
-                                    }
-                                    listOf(secondThirdPoint, finalThirdPoint).forEach { separatorEnd ->
-                                        drawLine(Color(0xFF071D31).copy(alpha = 0.24f), start = circleCenter, end = separatorEnd, strokeWidth = 1.4f * scaleY)
-                                        drawLine(GoldLight.copy(alpha = 0.20f), start = circleCenter, end = separatorEnd, strokeWidth = 0.75f * scaleY)
-                                    }
-                                }
-                            }
-
-                            listOf(
-                                Offset(circleCenter.x - circleRadiusPx * 0.63f, circleCenter.y + nightHeightPx * 0.33f) to 2.2f,
-                                Offset(circleCenter.x - circleRadiusPx * 0.53f, circleCenter.y + nightHeightPx * 0.48f) to 1.6f,
-                                Offset(circleCenter.x - circleRadiusPx * 0.40f, circleCenter.y + nightHeightPx * 0.61f) to 1.4f,
-                                Offset(circleCenter.x - circleRadiusPx * 0.26f, circleCenter.y + nightHeightPx * 0.44f) to 1.4f,
-                                Offset(circleCenter.x + circleRadiusPx * 0.20f, circleCenter.y + nightHeightPx * 0.50f) to 1.3f,
-                                Offset(circleCenter.x + circleRadiusPx * 0.42f, circleCenter.y + nightHeightPx * 0.34f) to 1.8f,
-                                Offset(circleCenter.x + circleRadiusPx * 0.58f, circleCenter.y + nightHeightPx * 0.55f) to 1.5f,
-                                Offset(circleCenter.x + circleRadiusPx * 0.70f, circleCenter.y + nightHeightPx * 0.42f) to 1.2f,
-                            ).forEach { (star, radius) -> drawStar(star, radius * scaleX) }
-
-                            val mosqueBaseY = circleCenter.y + nightHeightPx * 0.78f
-                            drawNightMosqueSilhouette(
-                                centerX = circleCenter.x,
-                                preferredBaseY = mosqueBaseY,
-                                silhouetteScale = 0.64f,
-                                alpha = 0.62f,
-                                color = Color(0xFF05192B),
-                            )
-
-                        }
-                        crescentCenter?.let { drawCrescent(it) }
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.76f),
-                            radius = circleRadiusPx,
-                            center = circleCenter,
-                            style = Stroke(width = 3f * scaleX),
-                        )
-                        drawCircle(
-                            color = Color(0xFF6F8491).copy(alpha = 0.52f),
-                            radius = circleRadiusPx + 2f * scaleX,
-                            center = circleCenter,
-                            style = Stroke(width = 1.4f * scaleX),
-                        )
-                        if (data.showCurrentTime) {
-                            drawArc(
-                                color = Color(0xFFFFC247),
-                                startAngle = activeSegmentStartAngle,
-                                sweepAngle = activeSegmentSweep,
-                                useCenter = false,
-                                topLeft = circleCenter - Offset(circleRadiusPx, circleRadiusPx),
-                                size = Size(circleRadiusPx * 2f, circleRadiusPx * 2f),
-                                style = Stroke(width = 3f * scaleX),
-                            )
-                        }
-                        // The same lines the layout kept clear of every other text, dot and line.
-                        timelineAlarmPlacements.forEach { placement ->
-                            placement.leader?.let { (from, to) ->
-                                val onDaySky = layout.onDaySky(Offset(placement.labelCenterX, placement.labelCenterY))
-                                drawLine(
-                                    color = if (onDaySky) {
-                                        Color(0xFF173F68).copy(alpha = 0.45f)
-                                    } else {
-                                        Color(0xFFFFC247).copy(alpha = if (placement.nearNonAlarmMarker) 0.72f else 0.46f)
-                                    },
-                                    start = Offset(from.x * scaleX, from.y * scaleY),
-                                    end = Offset(to.x * scaleX, to.y * scaleY),
-                                    strokeWidth = 1.15f * scaleX,
-                                )
-                            }
-                        }
-                        leaderLines.forEach { (ends, onDaySky) ->
-                            drawLine(
-                                color = if (onDaySky) Color(0xFF22364F).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.45f),
-                                start = Offset(ends.first.x * scaleX, ends.first.y * scaleY),
-                                end = Offset(ends.second.x * scaleX, ends.second.y * scaleY),
-                                strokeWidth = 1.1f * scaleX,
-                            )
-                        }
-                        liveSun?.let { sun ->
-                            val sunCenter = circleCenter + (sun.center - Offset(circleCenterX, circleCenterY)) * scaleX
-                            val sunScale = sun.scale * scaleX
-                            val outline = Color(0xFFFFF8E5)
-                            val rayColor = Color(0xFFD98B17)
-                            repeat(8) { ray ->
-                                val rayRadians = ray * PI / 4.0
-                                val unit = Offset(cos(rayRadians).toFloat(), sin(rayRadians).toFloat())
-                                val start = sunCenter + unit * (8.3f * sunScale)
-                                val end = sunCenter + unit * (DIAL_SUN_RAY_TIP * sunScale)
-                                drawLine(outline, start, end, strokeWidth = DIAL_SUN_RAY_STROKE * sunScale, cap = StrokeCap.Round)
-                                drawLine(rayColor, start, end, strokeWidth = 1.5f * sunScale, cap = StrokeCap.Round)
-                            }
-                            drawCircle(outline, radius = 6.5f * sunScale, center = sunCenter)
-                            drawCircle(Color(0xFFFFC247), radius = 4.7f * sunScale, center = sunCenter)
-                        }
-                        // Keep the event or alarm symbol readable when the sun reaches the same spot.
-                        fun drawTimelineMarker(center: Offset) {
-                            drawCircle(Color.White.copy(alpha = 0.96f), radius = 5.2f * scaleX, center = center)
-                            drawCircle(Color(0xFF173F68), radius = 2.4f * scaleX, center = center)
-                        }
-                        fun drawPrayerTimelineMarker(center: Offset) {
-                            drawCircle(Color.White.copy(alpha = 0.96f), radius = 5.0f * scaleX, center = center)
-                            drawCircle(selectedStopColor.copy(alpha = 0.94f), radius = 3.0f * scaleX, center = center)
-                            drawCircle(GoldLight.copy(alpha = 0.72f), radius = 1.05f * scaleX, center = center)
-                        }
-                        // Prayer/event markers stay visible even in a very narrow gap between events.
-                        timelineAlarmPlacements.forEach { placement ->
-                            drawDayDialAlarm(
-                                center = Offset(placement.iconCenterX * scaleX, placement.iconCenterY * scaleY),
-                                scale = scaleX,
-                                cluster = placement.isCluster,
-                                extra = placement.hasSubAlarm,
-                            )
-                        }
-                        val timelineEventPoints = listOf(sunrisePoint, sunsetPoint, secondThirdPoint, finalThirdPoint, fajrPoint)
-                        timelineEventPoints.forEach(::drawTimelineMarker)
-                        timelinePrayerAngles.forEach { angleDegrees ->
-                            val radians = angleDegrees * PI / 180.0
-                            drawPrayerTimelineMarker(
-                                Offset(
-                                    x = (circleCenterX + circleRadius * cos(radians).toFloat()) * scaleX,
-                                    y = (circleCenterY + circleRadius * sin(radians).toFloat()) * scaleY,
-                                ),
-                            )
-                        }
-                    }
-
-                    val readByLabel = timelineAlarmPlacements.filter { it.showsLabel }.flatMap { it.labelAlarms }.map { it.id }.toSet()
-
-                    timelineAlarmPlacements.forEach { placement ->
-                        key(placement.id) {
-                            val accessibilityDescription = timelineAlarmAccessibilityDescription(placement.alarms)
-                            val actionLabel = timelineAlarmActionLabel(placement.alarms)
-                            // Transparent hit target over the alarm clock (the clock itself is drawn in the
-                            // Canvas below the non-alarm markers). Single → edit directly; cluster → sheet.
-                            // A dot whose time is written next to it is read once, with that time.
-                            // Its target is as large as it can be without reaching a neighbouring alarm dot's, so a
-                            // tap between two dots never opens the wrong alarm.
-                            val nearestDot = timelineAlarmPlacements.filter { it !== placement }
-                                .minOfOrNull { other -> hypot(other.iconCenterX - placement.iconCenterX, other.iconCenterY - placement.iconCenterY) }
-                            val touchSize = (nearestDot ?: 30f).coerceIn(12f, 30f)
-                            val readByItsTime = placement.alarms.all { it.id in readByLabel }
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = (placement.iconCenterX - touchSize / 2f).dp, y = (placement.iconCenterY - touchSize / 2f).dp)
-                                    .size(touchSize.dp)
-                                    .testTag("prayer_original_alarm")
-                                    // Cleared before the click: a dot TalkBack reads through its time is not a second,
-                                    // unnamed button. A finger still opens it.
-                                    .then(if (readByItsTime) Modifier.clearAndSetSemantics {} else Modifier)
-                                    .clip(CircleShape)
-                                    .clickable(role = Role.Button, onClickLabel = actionLabel) {
-                                        if (placement.isCluster) {
-                                            selectedAlarmCluster = placement.alarms
-                                        } else {
-                                            onEditWakeAlarm(placement.alarms.first().wakeAlarmId)
-                                        }
-                                    }
-                                    .then(
-                                        if (readByItsTime) {
-                                            Modifier
-                                        } else {
-                                            Modifier.semantics {
-                                                contentDescription = accessibilityDescription
-                                                traversalIndex = readOrder(placement.alarms.first().minuteOfDay)
-                                            }
-                                        },
-                                    ),
-                            )
-                        }
-                    }
-
-                    // The line at the top: the sun's altitude now, or, on another day, which day the dial shows.
-                    val altitude = data.sunAltitudeDeg.takeIf { data.showCurrentTime }
-                    if (altitude != null) {
-                        // A real minus sign (U+2212), kept left of the digits by the isolate around it.
-                        val formattedAngle = String.format(Locale.US, "%.1f°", if (abs(altitude) < 0.05) 0.0 else altitude).replace('-', '−')
-                        val altitudeDescription = stringResource(R.string.prayer_day_overview_sun_angle_description, "⁦$formattedAngle⁩")
-                        Text(
-                            text = "${stringResource(R.string.prayer_day_overview_sun_angle)}  ⁦$formattedAngle⁩",
-                            modifier = Modifier.offset(x = 12.dp, y = 14.dp).width((panelWidth - 24f).dp)
-                                .testTag("prayer_day_sun_angle")
-                                .semantics {
-                                    contentDescription = altitudeDescription
-                                    traversalIndex = -1f
-                                },
-                            color = Color(0xFF22364F),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            style = TextStyle(fontFamily = AppFontFamily, textDirection = TextDirection.Rtl).merge(SunAngleStyle),
-                        )
-                    } else {
-                        Text(
-                            text = data.selectedDateLabel,
-                            modifier = Modifier.offset(x = 12.dp, y = 14.dp).width((panelWidth - 24f).dp)
-                                .testTag("prayer_day_date")
-                                .semantics { traversalIndex = -1f },
-                            color = Color(0xFF22364F),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            style = TextStyle(fontFamily = AppFontFamily, textDirection = TextDirection.Rtl).merge(SunAngleStyle),
-                        )
-                    }
-
-                    // Each text sits in the box the layout measured and placed for it; one spare dp on each side
-                    // keeps a rounding step from cutting its last letter.
-                    fun Modifier.placedAt(box: Rect): Modifier = offset(x = (box.left - 1f).dp, y = box.top.dp).width((box.width + 2f).dp)
-                    // The big words and the wedge's name only name what the picture shows: TalkBack skips them.
-                    layout.dayWord?.let { word ->
-                        Text(
-                            text = "النهار",
-                            modifier = Modifier.placedAt(word).clearAndSetSemantics {},
-                            color = Color(0xFF22364F),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            style = LocalTextStyle.current.merge(BigWordStyle),
-                        )
-                    }
-                    layout.nightWord?.let { word ->
-                        Text(
-                            text = "الليل",
-                            modifier = Modifier.placedAt(word).clearAndSetSemantics {},
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            style = LocalTextStyle.current.merge(BigWordStyle),
-                        )
-                    }
-                    layout.twilight?.let { wedgeName ->
-                        Text(
-                            text = DIAL_FAJR_TIME,
-                            modifier = Modifier.placedAt(wedgeName).clearAndSetSemantics {},
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            // The wedge brightens towards sunrise: a dark halo keeps the white name readable on it.
-                            style = LocalTextStyle.current.merge(TwilightStyle).merge(TextStyle(shadow = NightTextHalo)),
-                        )
-                    }
-                    // Each text takes the colour that reads on the sky it sits on: navy on day, white on night.
-                    @Composable
-                    fun horizonTime(label: String, time: String, placed: DialLabel, minuteOfDay: Int) {
-                        if (placed.inList) return
-                        DayNightHorizonTime(
-                            label = label,
-                            time = time,
-                            dark = layout.onDaySky(placed.rect.center),
-                            modifier = Modifier.placedAt(placed.rect).semantics { traversalIndex = readOrder(minuteOfDay) },
-                        )
-                    }
-                    horizonTime(DIAL_SUNRISE, data.sunriseTime, layout.sunrise, data.sunriseMinuteOfDay)
-                    val maghrib = data.timelinePrayers.firstOrNull { it.prayer == Prayer.MAGHRIB }
-                    horizonTime(DIAL_MAGHRIB, maghrib?.time ?: data.thirds[0].startTime, layout.maghrib, maghrib?.minuteOfDay ?: data.thirds[0].startMinuteOfDay)
-                    val fajr = data.timelinePrayers.firstOrNull { it.prayer == Prayer.FAJR }
-                    horizonTime(DIAL_FAJR, fajr?.time ?: data.thirds[2].endTime, layout.fajr, fajrMinute)
-                    horizonTime(DIAL_FINAL_THIRD, data.thirds[2].startTime, layout.finalThird, data.thirds[2].startMinuteOfDay)
-                    horizonTime(DIAL_SECOND_THIRD, data.thirds[1].startTime, layout.secondThird, data.thirds[1].startMinuteOfDay)
-                    // A time stands for one dot, or, as a range, for a run of dots too close to show each time.
-                    timelineAlarmPlacements.filter { it.showsLabel }.forEach { placement ->
-                        key("label_${placement.id}") {
-                            val accessibilityDescription = timelineAlarmAccessibilityDescription(placement.labelAlarms)
-                            val actionLabel = timelineAlarmActionLabel(placement.labelAlarms)
-                            val labelBox = Rect(placement.labelX, placement.labelY, placement.labelX + placement.labelWidth, placement.labelY + placement.labelHeight)
-                            val labelModifier = Modifier
-                                .placedAt(labelBox)
-                                .then(
-                                    if (placement.labelAlarms.size > 1) {
-                                        Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable(role = Role.Button, onClickLabel = actionLabel) { selectedAlarmCluster = placement.labelAlarms }
-                                    } else {
-                                        Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable(role = Role.Button, onClickLabel = actionLabel) { onEditWakeAlarm(placement.labelAlarms.first().wakeAlarmId) }
-                                    },
-                                )
-                                .semantics {
-                                    contentDescription = accessibilityDescription
-                                    traversalIndex = readOrder(placement.labelAlarms.first().minuteOfDay)
-                                }
-                            DayNightHorizonAlarmTime(
-                                time = placement.time,
-                                onDaySky = layout.onDaySky(labelBox.center),
-                                modifier = labelModifier,
-                            )
-                        }
-                    }
-                    layout.prayerLabels.filterNot { (_, label) -> label.inList }.forEach { (prayer, label) ->
-                        key(prayer.prayer.name) {
-                            DayNightHorizonPrayerTime(
-                                label = prayer.title,
-                                time = prayer.time,
-                                dark = layout.onDaySky(label.rect.center),
-                                modifier = Modifier.placedAt(label.rect).semantics { traversalIndex = readOrder(prayer.minuteOfDay) },
-                            )
-                        }
-                    }
-                    }
-                    // The names the dial had no room for (the largest text sizes): listed under it, in the day's order.
-                    val maghribPrayer = data.timelinePrayers.firstOrNull { it.prayer == Prayer.MAGHRIB }
-                    val fajrPrayer = data.timelinePrayers.firstOrNull { it.prayer == Prayer.FAJR }
-                    val unplaced = buildList {
-                        if (layout.sunrise.inList) add(DialListEntry(DIAL_SUNRISE, data.sunriseTime, data.sunriseMinuteOfDay))
-                        if (layout.maghrib.inList) {
-                            add(DialListEntry(DIAL_MAGHRIB, maghribPrayer?.time ?: data.thirds[0].startTime, maghribPrayer?.minuteOfDay ?: data.thirds[0].startMinuteOfDay))
-                        }
-                        if (layout.fajr.inList) add(DialListEntry(DIAL_FAJR, fajrPrayer?.time ?: data.thirds[2].endTime, fajrMinute))
-                        if (layout.secondThird.inList) add(DialListEntry(DIAL_SECOND_THIRD, data.thirds[1].startTime, data.thirds[1].startMinuteOfDay))
-                        if (layout.finalThird.inList) add(DialListEntry(DIAL_FINAL_THIRD, data.thirds[2].startTime, data.thirds[2].startMinuteOfDay))
-                        layout.prayerLabels.filter { (_, label) -> label.inList }.forEach { (prayer, _) ->
-                            add(DialListEntry(prayer.title, prayer.time, prayer.minuteOfDay))
-                        }
-                    }.sortedBy { readOrder(it.minuteOfDay) }
-                    if (unplaced.isNotEmpty()) {
-                        DialUnplacedList(unplaced, readOrder = ::readOrder)
-                    }
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun DayDialContents(
+    layout: DayDialLayout,
+    data: NightTimesCardData,
+    onEditWakeAlarm: (String) -> Unit,
+    onSelectCluster: (List<NightTimelineAlarm>) -> Unit,
+) {
+    val panelWidth = layout.panelWidth
+    // The panel is as tall as the layout needs: taller at a large text size.
+    val panelHeight = layout.panelHeight
+    // TalkBack reads the dial, and the list under it, in the day's order: from Fajr round to the last
+    // third of the night.
+    val fajrMinute = data.timelinePrayers.firstOrNull { it.prayer == Prayer.FAJR }?.minuteOfDay ?: data.thirds[2].endMinuteOfDay
+    fun readOrder(minuteOfDay: Int): Float = minutesBetweenInDay(fajrMinute, minuteOfDay).toFloat()
+    Column(modifier = Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(panelHeight.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .border(BorderStroke(1.dp, Divider), RoundedCornerShape(22.dp)),
+        ) {
+            DayDialArtwork(
+                layout = layout,
+                currentMinute = data.currentMinuteOfDay.takeIf { data.showCurrentTime },
+                sunRays = data.showDialSunRays(),
+            )
+            val timelineAlarmPlacements = layout.alarms
+            val readByLabel = timelineAlarmPlacements.filter { it.showsLabel }.flatMap { it.labelAlarms }.map { it.id }.toSet()
+
+            timelineAlarmPlacements.forEach { placement ->
+                key(placement.id) {
+                    val accessibilityDescription = timelineAlarmAccessibilityDescription(placement.alarms)
+                    val actionLabel = timelineAlarmActionLabel(placement.alarms)
+                    // Transparent hit target over the alarm clock (the clock itself is drawn in the
+                    // Canvas below the non-alarm markers). Single → edit directly; cluster → sheet.
+                    // A dot whose time is written next to it is read once, with that time.
+                    // Its target is as large as it can be without reaching a neighbouring alarm dot's, so a
+                    // tap between two dots never opens the wrong alarm.
+                    val nearestDot = timelineAlarmPlacements.filter { it !== placement }
+                        .minOfOrNull { other -> hypot(other.iconCenterX - placement.iconCenterX, other.iconCenterY - placement.iconCenterY) }
+                    val touchSize = (nearestDot ?: 30f).coerceIn(12f, 30f)
+                    val readByItsTime = placement.alarms.all { it.id in readByLabel }
+                    Box(
+                        modifier = Modifier
+                            .offset(x = (placement.iconCenterX - touchSize / 2f).dp, y = (placement.iconCenterY - touchSize / 2f).dp)
+                            .size(touchSize.dp)
+                            .testTag("prayer_original_alarm")
+                            // Cleared before the click: a dot TalkBack reads through its time is not a second,
+                            // unnamed button. A finger still opens it.
+                            .then(if (readByItsTime) Modifier.clearAndSetSemantics {} else Modifier)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = actionLabel) {
+                                if (placement.isCluster) {
+                                    onSelectCluster(placement.alarms)
+                                } else {
+                                    onEditWakeAlarm(placement.alarms.first().wakeAlarmId)
+                                }
+                            }
+                            .then(
+                                if (readByItsTime) {
+                                    Modifier
+                                } else {
+                                    Modifier.semantics {
+                                        contentDescription = accessibilityDescription
+                                        traversalIndex = readOrder(placement.alarms.first().minuteOfDay)
+                                    }
+                                },
+                            ),
+                    )
+                }
+            }
+
+            // The line at the top: the sun's altitude now, or, on another day, which day the dial shows.
+            val altitude = data.sunAltitudeDeg.takeIf { data.showCurrentTime }
+            if (altitude != null) {
+                // A real minus sign (U+2212), kept left of the digits by the isolate around it.
+                val formattedAngle = String.format(Locale.US, "%.1f°", if (abs(altitude) < 0.05) 0.0 else altitude).replace('-', '−')
+                val altitudeDescription = stringResource(R.string.prayer_day_overview_sun_angle_description, "⁦$formattedAngle⁩")
+                Text(
+                    text = "${stringResource(R.string.prayer_day_overview_sun_angle)}  ⁦$formattedAngle⁩",
+                    modifier = Modifier.offset(x = 12.dp, y = 14.dp).width((panelWidth - 24f).dp)
+                        .testTag("prayer_day_sun_angle")
+                        .semantics {
+                            contentDescription = altitudeDescription
+                            traversalIndex = -1f
+                        },
+                    color = DialDayInk,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    style = TextStyle(fontFamily = AppFontFamily, textDirection = TextDirection.Rtl).merge(SunAngleStyle),
+                )
+            } else {
+                Text(
+                    text = data.selectedDateLabel,
+                    modifier = Modifier.offset(x = 12.dp, y = 14.dp).width((panelWidth - 24f).dp)
+                        .testTag("prayer_day_date")
+                        .semantics { traversalIndex = -1f },
+                    color = DialDayInk,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    style = TextStyle(fontFamily = AppFontFamily, textDirection = TextDirection.Rtl).merge(SunAngleStyle),
+                )
+            }
+
+            // Each text sits in the box the layout measured and placed for it; one spare dp on each side
+            // keeps a rounding step from cutting its last letter.
+            fun Modifier.placedAt(box: Rect): Modifier = offset(x = (box.left - 1f).dp, y = box.top.dp).width((box.width + 2f).dp)
+            // The period names and the wedge's name only name what the picture shows: TalkBack skips them.
+            layout.dayWord?.let { word ->
+                Text(
+                    text = "النهار",
+                    modifier = Modifier.placedAt(word).clearAndSetSemantics {},
+                    color = DialDayInk,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    style = LocalTextStyle.current.merge(PeriodNameStyle),
+                )
+            }
+            layout.nightWord?.let { word ->
+                Text(
+                    text = "الليل",
+                    modifier = Modifier.placedAt(word).clearAndSetSemantics {},
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    style = LocalTextStyle.current.merge(PeriodNameStyle),
+                )
+            }
+            layout.twilight?.let { wedgeName ->
+                Text(
+                    text = DIAL_FAJR_TIME,
+                    modifier = Modifier.placedAt(wedgeName).clearAndSetSemantics {},
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    // The wedge brightens towards sunrise: a dark halo keeps the white name readable on it.
+                    style = LocalTextStyle.current.merge(TwilightStyle).merge(TextStyle(shadow = NightTextHalo)),
+                )
+            }
+            // Each text takes the colour that reads on the sky it sits on: navy on day, white on night.
+            @Composable
+            fun horizonTime(label: String, time: String, placed: DialLabel, minuteOfDay: Int) {
+                if (placed.inList) return
+                DayNightHorizonTime(
+                    label = label,
+                    time = time,
+                    dark = layout.onDaySky(placed.rect.center),
+                    modifier = Modifier.placedAt(placed.rect).semantics { traversalIndex = readOrder(minuteOfDay) },
+                )
+            }
+            horizonTime(DIAL_SUNRISE, data.sunriseTime, layout.sunrise, data.sunriseMinuteOfDay)
+            val maghrib = data.timelinePrayers.firstOrNull { it.prayer == Prayer.MAGHRIB }
+            horizonTime(DIAL_MAGHRIB, maghrib?.time ?: data.thirds[0].startTime, layout.maghrib, maghrib?.minuteOfDay ?: data.thirds[0].startMinuteOfDay)
+            val fajr = data.timelinePrayers.firstOrNull { it.prayer == Prayer.FAJR }
+            horizonTime(DIAL_FAJR, fajr?.time ?: data.thirds[2].endTime, layout.fajr, fajrMinute)
+            horizonTime(DIAL_FINAL_THIRD, data.thirds[2].startTime, layout.finalThird, data.thirds[2].startMinuteOfDay)
+            horizonTime(DIAL_SECOND_THIRD, data.thirds[1].startTime, layout.secondThird, data.thirds[1].startMinuteOfDay)
+            // A time stands for one dot, or, as a range, for a run of dots too close to show each time.
+            timelineAlarmPlacements.filter { it.showsLabel }.forEach { placement ->
+                key("label_${placement.id}") {
+                    val accessibilityDescription = timelineAlarmAccessibilityDescription(placement.labelAlarms)
+                    val actionLabel = timelineAlarmActionLabel(placement.labelAlarms)
+                    val labelBox = Rect(placement.labelX, placement.labelY, placement.labelX + placement.labelWidth, placement.labelY + placement.labelHeight)
+                    val labelModifier = Modifier
+                        .placedAt(labelBox)
+                        .then(
+                            if (placement.labelAlarms.size > 1) {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(role = Role.Button, onClickLabel = actionLabel) { onSelectCluster(placement.labelAlarms) }
+                            } else {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(role = Role.Button, onClickLabel = actionLabel) { onEditWakeAlarm(placement.labelAlarms.first().wakeAlarmId) }
+                            },
+                        )
+                        .semantics {
+                            contentDescription = accessibilityDescription
+                            traversalIndex = readOrder(placement.labelAlarms.first().minuteOfDay)
+                        }
+                    DayNightHorizonAlarmTime(
+                        time = placement.time,
+                        onDaySky = layout.onDaySky(labelBox.center),
+                        modifier = labelModifier,
+                    )
+                }
+            }
+            layout.prayerLabels.filterNot { (_, label) -> label.inList }.forEach { (prayer, label) ->
+                key(prayer.prayer.name) {
+                    DayNightHorizonPrayerTime(
+                        label = prayer.title,
+                        time = prayer.time,
+                        dark = layout.onDaySky(label.rect.center),
+                        modifier = Modifier.placedAt(label.rect).semantics { traversalIndex = readOrder(prayer.minuteOfDay) },
+                    )
+                }
+            }
+        }
+        // The names the dial had no room for (the largest text sizes): listed under it, in the day's order.
+        val maghribPrayer = data.timelinePrayers.firstOrNull { it.prayer == Prayer.MAGHRIB }
+        val fajrPrayer = data.timelinePrayers.firstOrNull { it.prayer == Prayer.FAJR }
+        val unplaced = buildList {
+            if (layout.sunrise.inList) add(DialListEntry(DIAL_SUNRISE, data.sunriseTime, data.sunriseMinuteOfDay))
+            if (layout.maghrib.inList) {
+                add(DialListEntry(DIAL_MAGHRIB, maghribPrayer?.time ?: data.thirds[0].startTime, maghribPrayer?.minuteOfDay ?: data.thirds[0].startMinuteOfDay))
+            }
+            if (layout.fajr.inList) add(DialListEntry(DIAL_FAJR, fajrPrayer?.time ?: data.thirds[2].endTime, fajrMinute))
+            if (layout.secondThird.inList) add(DialListEntry(DIAL_SECOND_THIRD, data.thirds[1].startTime, data.thirds[1].startMinuteOfDay))
+            if (layout.finalThird.inList) add(DialListEntry(DIAL_FINAL_THIRD, data.thirds[2].startTime, data.thirds[2].startMinuteOfDay))
+            layout.prayerLabels.filter { (_, label) -> label.inList }.forEach { (prayer, _) ->
+                add(DialListEntry(prayer.title, prayer.time, prayer.minuteOfDay))
+            }
+        }.sortedBy { readOrder(it.minuteOfDay) }
+        if (unplaced.isNotEmpty()) {
+            DialUnplacedList(unplaced, readOrder = ::readOrder)
+        }
+    }
+}
+
+private val DialDayInk = Color(0xFF133C49)
+private val DialPrayerInk = Color(0xFF113B4A)
+
+/** The clock changes by the minute. Updating the altitude text alone need not repaint the sky. */
+@Composable
+private fun DayDialArtwork(layout: DayDialLayout, currentMinute: Int?, sunRays: Boolean) {
+    val prayerColor = AppStrongAccent
+    val live = remember(layout, currentMinute) { currentMinute?.let(layout::liveSun) }
+    val labels = remember(layout) {
+        listOf(layout.sunrise, layout.maghrib, layout.fajr, layout.secondThird, layout.finalThird) +
+            layout.prayerLabels.map { it.second }
+    }
+    val leaders = remember(layout) {
+        labels.mapNotNull { label ->
+            label.leaderFrom?.let { marker ->
+                leaderEnds(marker, label.rect)?.let { ends -> ends to layout.onDaySky(label.rect.center) }
+            }
+        }
+    }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        drawCoastalDial(layout, currentMinute, sunRays, labels, live)
+        // Lines, clocks and markers share the exact coordinate system used to place the text.
+        withTransform({ scale(size.width / layout.panelWidth, size.height / layout.panelHeight, Offset.Zero) }) {
+            layout.alarms.forEach { alarm ->
+                alarm.leader?.let { (from, to) ->
+                    val color = if (layout.onDaySky(Offset(alarm.labelCenterX, alarm.labelCenterY))) {
+                        DialPrayerInk.copy(alpha = 0.45f)
+                    } else {
+                        Color(0xFFFFC247).copy(alpha = if (alarm.nearNonAlarmMarker) 0.72f else 0.46f)
+                    }
+                    drawLine(color, from, to, strokeWidth = 1.15f)
+                }
+            }
+            leaders.forEach { (ends, day) ->
+                val color = if (day) DialDayInk else Color.White
+                drawLine(color.copy(alpha = 0.45f), ends.first, ends.second, strokeWidth = 1.1f)
+            }
+            // Draw the dots last so neither the time indicator nor a nearby alarm covers a prayer.
+            layout.alarms.forEach { alarm ->
+                drawDayDialAlarm(Offset(alarm.iconCenterX, alarm.iconCenterY), 1f, alarm.isCluster, alarm.hasSubAlarm)
+            }
+            listOf(layout.sunriseAngle, layout.secondThirdAngle, layout.finalThirdAngle, layout.sunsetAngle, layout.fajrAngle)
+                .forEach { angle ->
+                    val point = layout.point(angle)
+                    drawCircle(Color.White.copy(alpha = 0.96f), 4.1f, point)
+                    drawCircle(DialPrayerInk, 2.2f, point)
+                }
+            layout.prayerAngles.forEach { angle ->
+                val point = layout.point(angle)
+                drawCircle(Color.White.copy(alpha = 0.96f), 5f, point)
+                drawCircle(prayerColor.copy(alpha = 0.94f), 3.45f, point)
+                drawCircle(Color(0xFFFFDC86), 1.45f, point)
+            }
+        }
+    }
 }
 
 /** A soft dark halo round light text on the night sky, which brightens towards sunrise. */
 private val NightTextHalo = Shadow(color = Color(0xFF061D32).copy(alpha = 0.9f), offset = Offset.Zero, blurRadius = 4f)
 
 // The dial's text styles: the texts below are drawn with them and the layout measures them, so the two agree.
-// Names were 8 and 9 sp, too small to read at a glance; the layout makes room for these sizes.
-private val HorizonNameStyle = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
-private val HorizonTimeStyle = TextStyle(fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Black)
-private val PrayerNameStyle = TextStyle(fontSize = 10.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold)
-private val PrayerTimeStyle = TextStyle(fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Black)
+private val DialNameStyle = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold)
+private val DialTimeStyle = TextStyle(fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Black)
 // Alarm times stay at 10 sp: a run of close alarms then still fits as one time per dot.
 private val AlarmTimeStyle = TextStyle(fontSize = 10.sp, lineHeight = 11.sp, fontWeight = FontWeight.Black)
 private val TwilightStyle = TextStyle(fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
-private val BigWordStyle = TextStyle(fontSize = 24.sp, lineHeight = 26.sp, fontWeight = FontWeight.Black)
+private val PeriodNameStyle = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
 private val SunAngleStyle = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
 
 /** The dial's text sizes (dp) at the phone's font and font size. */
@@ -1123,19 +479,18 @@ internal fun rememberDialTextSizes(): DialTextSizes {
         }
         fun twoLines(top: DialSize, bottom: DialSize, gap: Float) =
             DialSize(maxOf(top.width, bottom.width), top.height + gap + bottom.height)
-        val horizonName = baseStyle.merge(HorizonNameStyle)
-        val horizonTime = baseStyle.merge(HorizonTimeStyle)
-        val prayerName = baseStyle.merge(PrayerNameStyle)
-        val prayerTime = baseStyle.merge(PrayerTimeStyle)
+        val nameStyle = baseStyle.merge(DialNameStyle)
+        val timeStyle = baseStyle.merge(DialTimeStyle)
         val alarmTime = TextStyle(fontFamily = AppFontFamily).merge(AlarmTimeStyle)
-        val bigWord = baseStyle.merge(BigWordStyle)
+        val periodName = baseStyle.merge(PeriodNameStyle)
         DialTextSizes(
-            horizon = { name, time -> twoLines(line(name, horizonName), line(time, horizonTime), 1f) },
-            prayer = { name, time -> twoLines(line(name, prayerName), line(time, prayerTime), 0f) },
+            fontScale = density.fontScale,
+            horizon = { name, time -> twoLines(line(name, nameStyle), line(time, timeStyle), 1f) },
+            prayer = { name, time -> twoLines(line(name, nameStyle), line(time, timeStyle), 0f) },
             alarmTime = { time -> line(time, alarmTime) },
             twilight = line(DIAL_FAJR_TIME, baseStyle.merge(TwilightStyle)),
-            dayWord = line("النهار", bigWord),
-            nightWord = line("الليل", bigWord),
+            dayWord = line("النهار", periodName),
+            nightWord = line("الليل", periodName),
             // Measured with its widest value, so it never grows past the space kept for it.
             sunAngle = line("$sunAngleLabel  ⁦−88.8°⁩", TextStyle(fontFamily = AppFontFamily).merge(SunAngleStyle)),
             dateLine = { date -> line(date, TextStyle(fontFamily = AppFontFamily).merge(SunAngleStyle)) },
@@ -1282,8 +637,8 @@ private fun DialUnplacedList(entries: List<DialListEntry>, readOrder: (Int) -> F
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(text = entry.label, color = Color(0xFF22364F), maxLines = 1, style = LocalTextStyle.current.merge(DialListNameStyle))
-                    Text(text = entry.time, color = Color(0xFF22364F), maxLines = 1, style = LocalTextStyle.current.merge(DialListTimeStyle))
+                    Text(text = entry.label, color = DialDayInk, maxLines = 1, style = LocalTextStyle.current.merge(DialListNameStyle))
+                    Text(text = entry.time, color = DialDayInk, maxLines = 1, style = LocalTextStyle.current.merge(DialListTimeStyle))
                 }
             }
         }
@@ -1305,17 +660,17 @@ private fun DayNightHorizonTime(
     ) {
         Text(
             text = label,
-            color = if (dark) Color(0xFF22364F) else Color.White,
+            color = if (dark) DialDayInk else Color.White,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            style = LocalTextStyle.current.merge(HorizonNameStyle).merge(TextStyle(shadow = if (dark) null else NightTextHalo)),
+            style = LocalTextStyle.current.merge(DialNameStyle).merge(TextStyle(shadow = if (dark) null else NightTextHalo)),
         )
         Text(
             text = time,
-            color = if (dark) Color(0xFF22364F) else Color.White,
+            color = if (dark) DialDayInk else Color.White,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            style = LocalTextStyle.current.merge(HorizonTimeStyle).merge(TextStyle(shadow = if (dark) null else NightTextHalo)),
+            style = LocalTextStyle.current.merge(DialTimeStyle).merge(TextStyle(shadow = if (dark) null else NightTextHalo)),
         )
     }
 }
@@ -1334,7 +689,7 @@ private fun DayNightHorizonAlarmTime(
         // Amber with a dark shadow reads on the night; on the day sky the time is navy, as the prayers there are.
         Text(
             text = time,
-            color = if (onDaySky) Color(0xFF173F68) else Color(0xFFFFD479),
+            color = if (onDaySky) DialPrayerInk else Color(0xFFFFD479),
             textAlign = TextAlign.Center,
             maxLines = 1,
             style = TextStyle(
@@ -1360,18 +715,18 @@ private fun DayNightHorizonPrayerTime(
     ) {
         Text(
             text = label,
-            color = if (dark) Color(0xFF173F68) else Color.White.copy(alpha = 0.92f),
+            color = if (dark) DialPrayerInk else Color.White.copy(alpha = 0.92f),
             textAlign = TextAlign.Center,
             maxLines = 1,
-            style = LocalTextStyle.current.merge(PrayerNameStyle).merge(TextStyle(shadow = if (dark) null else NightTextHalo)),
+            style = LocalTextStyle.current.merge(DialNameStyle).merge(TextStyle(shadow = if (dark) null else NightTextHalo)),
         )
         Text(
             text = time,
             modifier = Modifier.offset(y = (-2).dp),
-            color = if (dark) Color(0xFF173F68) else Color.White,
+            color = if (dark) DialPrayerInk else Color.White,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            style = LocalTextStyle.current.merge(PrayerTimeStyle).merge(TextStyle(shadow = if (dark) null else NightTextHalo)),
+            style = LocalTextStyle.current.merge(DialTimeStyle).merge(TextStyle(shadow = if (dark) null else NightTextHalo)),
         )
     }
 }

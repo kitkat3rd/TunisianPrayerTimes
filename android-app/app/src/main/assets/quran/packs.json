@@ -6,7 +6,7 @@
    "name": "quran_vector",
    "kind": "vector",
    "delivery": "play",
-   "bytes": 34196725,
+   "bytes": 34587492,
    "files": [
     {
      "path": "quran/vector/shared.mv3s",
@@ -19,6 +19,10 @@
     {
      "path": "quran/vector/headings.json",
      "bytes": 7001
+    },
+    {
+     "path": "quran/vector/margins.bin",
+     "bytes": 390767
     },
     {
      "path": "quran/vector/pages/page_001.mvp3",
@@ -2434,9 +2438,9 @@
     }
    ],
    "archive": {
-    "key": "v1/packs/quran_vector-e812ed5f7d65.zip",
-    "bytes": 33610956,
-    "sha256": "e812ed5f7d65dafbe603638d89f4dabe5cc972a6459dab694784db44306c49cb"
+    "key": "v1/packs/quran_vector-5aa4edd09da1.zip",
+    "bytes": 34001847,
+    "sha256": "5aa4edd09da14474d70c88fa9c8f4068c14d3a43e1e7be5656cf6b8c006fe63e"
    }
   },
   {

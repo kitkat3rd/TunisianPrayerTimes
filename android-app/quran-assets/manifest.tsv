@@ -3,6 +3,7 @@ pack	path	bytes	sha256	origin	delivery
 quran_vector	quran/vector/shared.mv3s	2283887	2f415fb6dc75b0dee54e945cfd8762b50a215b6242477fc6c6b4541695632b08	-	play
 quran_vector	quran/vector/highlights.json	850618	b0d54d0c690312736cb947a2e7a6d0a691cb31914c3df4bc108e91c13743c466	-	play
 quran_vector	quran/vector/headings.json	7001	a7f291418b932e56ef7148da8b26a3ee3da96aee83bd93a0203ac00e5c62c603	-	play
+quran_vector	quran/vector/margins.bin	390767	1a612cc427ec293439eae28b0aaa34a50d4a617b977a63be7dfd4ceeab41d609	-	play
 quran_vector	quran/vector/pages/page_001.mvp3	39703	e49115afa084ca5ca7bd839ec127806209bb0ac2816835263826eaaf3b7cd5c2	-	play
 quran_vector	quran/vector/pages/page_002.mvp3	50168	a4d4139ae947ca7421fc8a4119bc37711b906b1280de6179f350985bcca3acb8	-	play
 quran_vector	quran/vector/pages/page_003.mvp3	47847	dea8e5ff67f23adba060ec7be6f87334a1e38d80304b177bcdf5512f207ffe35	-	play

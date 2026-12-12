@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
@@ -98,51 +99,80 @@ class FirstRunSilenceScreenTest {
         return restoration
     }
 
-    @Test fun visitRestoresInTheOfficeAndReplayStartsOnTheRoadWithoutChangingTheSelection() {
+    @Test fun oneVisitFromWorkRestoresInsideTheMosqueAndReplaysFromWork() {
         compose.mainClock.autoAdvance = false
         val restoration = show()
-        compose.mainClock.advanceTimeBy(400)
+        val start = compose.mainClock.currentTime
+        advanceVisitTo(start, 1_200)
+        preview(R.string.first_silence_office).assertIsDisplayed()
         assertScene(R.string.first_silence_mosque_description, R.string.first_silence_audible)
         compose.onNodeWithTag("silence_method_mosque").assertIsSelected()
-        compose.mainClock.advanceTimeBy(2_600)
+        advanceVisitTo(start, previewArrivalMs - 400)
+        preview(R.string.first_silence_approach).assertIsDisplayed()
+        assertScene(R.string.first_silence_mosque_description, R.string.first_silence_audible)
+        advanceVisitTo(start, previewArrivalMs + 450)
         assertScene(R.string.first_silence_mosque_description, R.string.mosque_demo_arrival)
-        compose.mainClock.advanceTimeBy(5_800)
-        assertScene(R.string.first_silence_mosque_description, R.string.first_silence_restored)
-        compose.mainClock.advanceTimeBy(1_500)
-        assertScene(R.string.first_silence_office_description, R.string.first_silence_audible)
+        advanceVisitTo(start, previewPrayerStartMs + 700)
+        assertScene(R.string.first_silence_mosque_description, R.string.mosque_demo_arrival)
         restoration.emulateSavedInstanceStateRestore()
         compose.mainClock.advanceTimeBy(200)
-        assertScene(R.string.first_silence_office_description, R.string.first_silence_audible)
-        compose.mainClock.advanceTimeBy(5_000)
-        assertScene(R.string.first_silence_office_description, R.string.first_silence_office_end)
+        assertScene(R.string.first_silence_mosque_description, R.string.mosque_demo_arrival)
+        advanceVisitTo(start, previewDepartureMs + 550)
+        assertScene(R.string.first_silence_mosque_description, R.string.first_silence_restored)
+        advanceVisitTo(start, MOSQUE_PREVIEW_DURATION_MS + 300)
+        assertScene(R.string.first_silence_mosque_description, R.string.first_silence_restored)
         replay()
         assertScene(R.string.first_silence_mosque_description, R.string.first_silence_audible)
+        preview(R.string.first_silence_office).assertIsDisplayed()
         compose.onNodeWithTag("silence_method_mosque").assertIsSelected()
         assertTrue(launches.isEmpty())
         assertFalse(PrefsManager.isAutomaticSilenceRequested(app))
     }
 
-    @Test fun timeOnlyMutesOnTheRoadUntilTheEndAndAlsoAtWork() {
+    @Test fun timeOnlyMutesAtWorkAndStaysMutedAfterLeavingTheMosque() {
         compose.mainClock.autoAdvance = false
         show()
         compose.mainClock.advanceTimeBy(400)
+        val start = compose.mainClock.currentTime
         choose("silence_method_time")
         assertScene(R.string.first_silence_time_description, R.string.first_silence_audible)
-        compose.mainClock.advanceTimeBy(1_400)
-        assertScene(R.string.first_silence_time_description, R.string.first_silence_started)
-        compose.mainClock.advanceTimeBy(7_500)
+        advanceVisitTo(start, previewLeaveWorkMs - 150)
+        preview(R.string.first_silence_office).assertDoesNotExist()
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_started, "12:45")
+        advanceVisitTo(start, 3_600)
+        preview(R.string.first_silence_approach).assertIsDisplayed()
+        assertScene(R.string.first_silence_time_description, R.string.mosque_demo_arrival)
+        advanceVisitTo(start, previewDepartureMs + 550)
         assertScene(R.string.first_silence_time_description, R.string.first_silence_still_muted)
-        compose.mainClock.advanceTimeBy(1_900)
-        assertScene(R.string.first_silence_time_description, R.string.first_silence_ended)
-        compose.mainClock.advanceTimeBy(3_900)
-        assertScene(R.string.first_silence_time_office_description, R.string.mosque_demo_arrival)
-        compose.mainClock.advanceTimeBy(2_500)
-        assertScene(R.string.first_silence_time_office_description, R.string.first_silence_ended)
+        advanceVisitTo(start, previewBackAtWorkMs + 1_000)
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_last_minute)
+        advanceVisitTo(start, previewPeriodEndMs - 100)
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_last_minute)
+        advanceVisitTo(start, previewPeriodEndMs + 450)
+        preview(R.string.first_silence_office).assertDoesNotExist()
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_ended, "13:15")
         choose("silence_method_mosque")
         assertScene(R.string.first_silence_mosque_description, R.string.first_silence_audible)
         assertTrue(launches.isEmpty())
         assertFalse(PrefsManager.isAutomaticSilenceRequested(app))
         assertFalse(MosqueSilenceSettings.backgroundDisclosureAccepted(app))
+    }
+
+    @Test fun lastMinuteOfTheTimedExamplePassesInsideTheOffice() {
+        val atWork = cityWalkerAt(previewBackAtWorkMs.toFloat()).position
+        assertTrue(atWork.y < OfficeDoor.y)
+        assertEquals(13 * 60f + 14, dhuhrMinuteAt(previewBackAtWorkMs.toFloat(), mosque = false), 0f)
+        for (ms in previewBackAtWorkMs until previewPeriodEndMs) {
+            val minute = dhuhrMinuteAt(ms.toFloat(), mosque = false)
+            assertEquals(13 * 60 + 14, minute.toInt())
+            assertTrue(DhuhrExample.isActive(minute))
+        }
+        val end = dhuhrMinuteAt(previewPeriodEndMs.toFloat(), mosque = false)
+        assertEquals(13 * 60 + 15, end.toInt())
+        assertFalse(DhuhrExample.isActive(end))
+        val after = cityWalkerAt(previewPeriodEndMs.toFloat())
+        assertEquals(atWork, after.position)
+        assertEquals(0f, after.officeOpen, 0f)
     }
 
     @Test fun returningFromSetupResumesTheVisitAtTheSamePoint() {
@@ -152,14 +182,14 @@ class FirstRunSilenceScreenTest {
         }
         compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
         show(lifecycleOwner = owner)
-        compose.mainClock.advanceTimeBy(4_000)
+        compose.mainClock.advanceTimeBy(previewPrayerStartMs.toLong() + 700)
         assertScene(R.string.first_silence_mosque_description, R.string.mosque_demo_arrival)
         compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
-        compose.mainClock.advanceTimeBy(18_000)
+        compose.mainClock.advanceTimeBy(MOSQUE_PREVIEW_DURATION_MS.toLong() + 1_000)
         compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
         compose.mainClock.advanceTimeBy(300)
         assertScene(R.string.first_silence_mosque_description, R.string.mosque_demo_arrival)
-        compose.mainClock.advanceTimeBy(4_500)
+        compose.mainClock.advanceTimeBy((previewDepartureMs - previewPrayerStartMs).toLong())
         assertScene(R.string.first_silence_mosque_description, R.string.first_silence_restored)
     }
 
@@ -175,9 +205,9 @@ class FirstRunSilenceScreenTest {
             compose.onNodeWithTag(controls[index]).assertIsSelected()
             assertEquals(bounds, controls.map { compose.onNodeWithTag(it).getBoundsInRoot() })
         }
-        compose.mainClock.advanceTimeBy(1_500)
+        compose.mainClock.advanceTimeBy(1_350)
         compose.onNodeWithTag("onboarding_manual_replay").assertDoesNotExist()
-        assertScene(R.string.first_silence_time_description, R.string.first_silence_started)
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_started, "12:45")
         replay()
         assertScene(R.string.first_silence_time_description, R.string.first_silence_audible)
         assertTrue(launches.isEmpty())
@@ -186,28 +216,45 @@ class FirstRunSilenceScreenTest {
     @Test fun reducedMotionStepsThroughStillExamplesAndKeepsTheManualHint() {
         motion.scaleFactor = 0f
         show()
+        assertScene(R.string.first_silence_mosque_description, R.string.first_silence_audible)
+        replay()
         assertScene(R.string.first_silence_mosque_description, R.string.mosque_demo_arrival)
         replay()
         assertScene(R.string.first_silence_mosque_description, R.string.first_silence_restored)
         replay()
-        assertScene(R.string.first_silence_office_description, R.string.first_silence_audible)
+        assertScene(R.string.first_silence_mosque_description, R.string.first_silence_audible)
         choose("silence_method_time")
         replay()
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_started, "12:45")
+        replay()
+        assertScene(R.string.first_silence_time_description, R.string.mosque_demo_arrival)
+        replay()
         assertScene(R.string.first_silence_time_description, R.string.first_silence_still_muted)
+        replay()
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_last_minute)
+        replay()
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_ended, "13:15")
+        replay()
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_audible)
         choose("silence_method_none")
         preview(R.string.first_silence_manual_hint).assertIsDisplayed()
         compose.onNodeWithTag("onboarding_manual_replay").assertDoesNotExist()
         assertTrue(launches.isEmpty())
     }
 
-    private fun assertScene(description: Int, caption: Int) {
+    private fun assertScene(description: Int, caption: Int, vararg args: String) {
         compose.onNodeWithTag("onboarding_silence_scene").assertIsDisplayed()
             .assertContentDescriptionEquals(app.getString(description))
-        compose.onNodeWithTag("onboarding_silence_caption").assertIsDisplayed().assertTextEquals(app.getString(caption))
+        compose.onNodeWithTag("onboarding_silence_caption").assertIsDisplayed().assertTextEquals(app.getString(caption, *args))
+    }
+
+    private fun advanceVisitTo(start: Long, elapsedMs: Int) {
+        compose.mainClock.advanceTimeBy(start + elapsedMs - compose.mainClock.currentTime)
     }
 
     private fun replay() {
         compose.onNodeWithTag("onboarding_silence_replay").performClick()
+        compose.waitForIdle()
         compose.mainClock.advanceTimeBy(300)
     }
 
@@ -280,25 +327,49 @@ class FirstRunSilenceScreenTest {
         assertTrue(PrefsManager.isFirstRunSilencePending(app))
     }
 
+    private fun captureVisit(large: Boolean) {
+        val start = compose.mainClock.currentTime
+        val suffix = if (large) "-large" else ""
+        fun capture(ms: Int, location: Int, sound: Int, name: String) {
+            advanceVisitTo(start, ms)
+            preview(location).assertIsDisplayed()
+            assertScene(R.string.first_silence_mosque_description, sound)
+            assertMainActionsVisible()
+            compose.saveSettingsPreview("onboarding-preview/silence-$name")
+        }
+        capture(1_200, R.string.first_silence_office, R.string.first_silence_audible, "office$suffix")
+        capture(3_600, R.string.first_silence_approach, R.string.first_silence_audible, "approach$suffix")
+        capture(
+            previewPrayerStartMs + 700,
+            if (large) R.string.first_silence_mosque_short else R.string.first_silence_mosque_preview,
+            R.string.mosque_demo_arrival, if (large) "large" else "default",
+        )
+        capture(previewDepartureMs + 550, R.string.first_silence_left, R.string.first_silence_restored, "outside$suffix")
+    }
+
+    private fun captureTimedReturn(start: Long, suffix: String) {
+        advanceVisitTo(start, previewBackAtWorkMs + 1_200)
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_last_minute)
+        assertMainActionsVisible("silence_method_time")
+        compose.saveSettingsPreview("onboarding-preview/silence-minute$suffix")
+        advanceVisitTo(start, previewPeriodEndMs + 700)
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_ended, "13:15")
+        assertMainActionsVisible("silence_method_time")
+        compose.saveSettingsPreview("onboarding-preview/silence-end$suffix")
+    }
+
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun mainActionsAreVisibleOnTheInitialArabicPhoneScreen() {
         compose.mainClock.autoAdvance = false
         show()
-        compose.mainClock.advanceTimeBy(4_250)
-        preview(R.string.first_silence_mosque_preview).assertIsDisplayed()
-        assertMainActionsVisible()
-        compose.saveSettingsPreview("onboarding-preview/silence-default")
-        compose.mainClock.advanceTimeBy(5_400)
-        compose.saveSettingsPreview("onboarding-preview/silence-transition")
-        compose.mainClock.advanceTimeBy(800)
-        assertScene(R.string.first_silence_office_description, R.string.first_silence_audible)
-        assertMainActionsVisible()
-        compose.saveSettingsPreview("onboarding-preview/silence-office")
+        captureVisit(large = false)
+        val start = compose.mainClock.currentTime
         choose("silence_method_time")
-        compose.mainClock.advanceTimeBy(1_400)
-        assertScene(R.string.first_silence_time_description, R.string.first_silence_started)
+        advanceVisitTo(start, previewLeaveWorkMs - 150)
+        assertScene(R.string.first_silence_time_description, R.string.first_silence_started, "12:45")
         assertMainActionsVisible("silence_method_time")
         compose.saveSettingsPreview("onboarding-preview/silence-time")
+        captureTimedReturn(start, "")
         choose("silence_method_none")
         compose.mainClock.advanceTimeBy(2_000)
         assertMainActionsVisible("silence_method_none")
@@ -312,14 +383,7 @@ class FirstRunSilenceScreenTest {
     fun mainActionsAreVisibleWithoutScrollingWithDoubleSizeArabicText() {
         compose.mainClock.autoAdvance = false
         show(fontScale = 2f)
-        compose.mainClock.advanceTimeBy(4_250)
-        preview(R.string.first_silence_mosque_short).assertIsDisplayed()
-        compose.saveSettingsPreview("onboarding-preview/silence-large")
-        assertMainActionsVisible()
-        compose.mainClock.advanceTimeBy(6_200)
-        assertScene(R.string.first_silence_office_description, R.string.first_silence_audible)
-        assertMainActionsVisible()
-        compose.saveSettingsPreview("onboarding-preview/silence-office-large")
+        captureVisit(large = true)
         choose("silence_method_none")
         compose.mainClock.advanceTimeBy(1_500)
         assertMainActionsVisible("silence_method_none")
@@ -331,15 +395,19 @@ class FirstRunSilenceScreenTest {
     fun allThreeChoicesFitOnAShortPhoneAtDoubleTextSize() {
         compose.mainClock.autoAdvance = false
         show(fontScale = 2f)
+        val start = compose.mainClock.currentTime
         choose("silence_method_mosque")
-        compose.mainClock.advanceTimeBy(4_000)
+        advanceVisitTo(start, previewPrayerStartMs + 700)
+        assertScene(R.string.first_silence_mosque_description, R.string.mosque_demo_arrival)
         compose.saveSettingsPreview("onboarding-preview/silence-short-selected")
         assertMainActionsVisible()
+        val timeStart = compose.mainClock.currentTime
         choose("silence_method_time")
-        compose.mainClock.advanceTimeBy(8_800)
+        advanceVisitTo(timeStart, previewDepartureMs + 550)
         assertScene(R.string.first_silence_time_description, R.string.first_silence_still_muted)
         assertMainActionsVisible("silence_method_time")
         compose.saveSettingsPreview("onboarding-preview/silence-time-large")
+        captureTimedReturn(timeStart, "-large")
         choose("silence_method_none")
         compose.mainClock.advanceTimeBy(1_500)
         assertMainActionsVisible("silence_method_none")
@@ -348,6 +416,17 @@ class FirstRunSilenceScreenTest {
 
     private fun assertMainActionsVisible(selectedMethod: String = "silence_method_mosque") {
         compose.onNodeWithTag(selectedMethod).assertIsSelected()
+        if (selectedMethod != "silence_method_none") {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("onboarding_silence_period").assertIsDisplayed()
+                .assertTextEquals("12:45 – 13:15")
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val range = layouts.single()
+            assertEquals(1, range.lineCount)
+            val start = range.getBoundingBox(0)
+            val end = range.getBoundingBox(range.layoutInput.text.lastIndex)
+            assertTrue("The start time must appear to the right of the end time", start.left > end.right)
+        }
         listOf(
             "onboarding_silence_title", "silence_method_time", "silence_method_mosque",
             "silence_method_none", "onboarding_silence_setup", "onboarding_contribution",

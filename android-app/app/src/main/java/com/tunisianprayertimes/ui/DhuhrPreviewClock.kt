@@ -25,8 +25,9 @@ internal object DhuhrExample {
     const val DURATION = END - START
     fun isActive(minutes: Float) = minutes >= START && minutes < END
 
-    val range = ClockFormat.format(LocalTime.ofSecondOfDay(START * 60L)) + " – " +
-        ClockFormat.format(LocalTime.ofSecondOfDay(END * 60L))
+    val startText = ClockFormat.format(LocalTime.ofSecondOfDay(START * 60L))
+    val endText = ClockFormat.format(LocalTime.ofSecondOfDay(END * 60L))
+    val range = "$startText – $endText"
 }
 
 /** The clock stays in the same place throughout both examples. */

@@ -4782,12 +4782,16 @@ internal fun QuranPageImage(
     val scrollsVertically by rememberUpdatedState(fillWidth || scrollBehindOverlay || printedScale > 1f)
     val scrollsBehindOverlay by rememberUpdatedState(scrollBehindOverlay || printedScale > 1f)
     val currentBottomInsetPx by rememberUpdatedState(bottomInsetPx)
+    // The book's outer margin beside the page with its frame fitted whole (QuranVectorMargins): the page is fitted to
+    // leave room for it on both sides. Through a State: the layout and the gestures read it.
+    val margins = rememberQuranMargins()
+    val marginShare by rememberUpdatedState(quranPageMarginShare(margins, bitmap, fillWidth, textScale))
     LaunchedEffect(scale, active) { if (active) onZoomChanged(scale > 1.01f) }
     /** Fitted whole, the height the page keeps clear of what can come over its head and its foot. */
     fun roomHeight(): Int = if (fillsWidth) size.height
         else (size.height - headRoomPx() - footRoomPx()).coerceAtLeast(size.height / 2)
     fun fit(image: QuranPageArt): Float {
-        val byWidth = size.width.toFloat() / image.width
+        val byWidth = quranMarginFitWidth(size.width.toFloat(), marginShare) / image.width
         val fitted = if (fillsWidth) byWidth else minOf(byWidth, roomHeight().toFloat() / image.height)
         return fitted * printedScale
     }
@@ -5403,7 +5407,8 @@ internal fun QuranPageImage(
                         // Fitted whole, the page keeps clear of what can come over its head and its foot (see restRaise).
                         val height = if (!fillWidth) (constraints.maxHeight - headRoomPx() - footRoomPx()).coerceAtLeast(constraints.maxHeight / 2)
                             else maxOf(constraints.maxHeight, ceil(width * loaded.height / loaded.width.toFloat()).toInt())
-                        val scaledWidth = (width * printedScale).roundToInt()
+                        // With the book's margin, narrower: room for it on both sides of the page (see fit).
+                        val scaledWidth = (quranMarginFitWidth(width.toFloat(), marginShare) * printedScale).roundToInt()
                         val scaledHeight = (height * printedScale).roundToInt()
                         val placeable = measurable.measure(Constraints.fixed(scaledWidth, scaledHeight))
                         layout(width, constraints.maxHeight) {
@@ -5424,6 +5429,7 @@ internal fun QuranPageImage(
                     is QuranPageArt.Drawn -> QuranFontCanvas(
                         loaded, pageLabel, zoomed = scale > 1.01f, moved = { Triple(scale, offset, lift) },
                         detail = sharpDetail, onShown = { drawnShown = true }, front = active, onDrawn = onFrontDrawn,
+                        margins = if (marginShare > 0f) margins else null, scan = page.number,
                     )
                 }
                 val pressedRects = pressedVerse?.let(rectsOf) ?: listOfNotNull(pressedHeading?.let(headingRect))

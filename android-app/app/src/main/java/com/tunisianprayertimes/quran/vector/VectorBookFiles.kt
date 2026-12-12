@@ -18,6 +18,12 @@ internal object QuranVectorFiles {
     const val Places = "$Folder/highlights.json"
     const val Headings = "$Folder/headings.json"
 
+    /**
+     * What the print has in the outer margin, beside its line: each eighth's stack, the sajda signs, the reading notes
+     * (QuranMargins). Not part of [complete]: a book without it is drawn without its margin.
+     */
+    const val Margins = "$Folder/margins.bin"
+
     /** The book's pages: 1 to 603, as the scans number them. */
     const val Pages = 603
 

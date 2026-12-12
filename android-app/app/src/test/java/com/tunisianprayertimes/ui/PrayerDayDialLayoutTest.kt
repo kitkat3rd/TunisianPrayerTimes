@@ -171,6 +171,49 @@ class PrayerDayDialLayoutTest {
         }
     }
 
+    @Test
+    fun maghribStaysOnTheNightSideAsTheSunsetRayPassesHorizontal() {
+        val base = requireNotNull(cardData(places[0], LocalDate.of(2027, 3, 20)))
+        val sunset = base.timelinePrayers.single { it.prayer == Prayer.MAGHRIB }.minuteOfDay
+        val alarms = listOf(-10, 10).map { offset ->
+            val minute = sunset + offset
+            NightTimelineAlarm("$offset", "$offset", "منبه", "%02d:%02d".format(minute / 60, minute % 60), minute, false)
+        }
+        for (dayLength in 719..721) {
+            val sunrise = sunset - dayLength
+            val data = base.copy(
+                sunriseMinuteOfDay = sunrise,
+                sunriseTime = "%02d:%02d".format(sunrise / 60, sunrise % 60),
+                timelineAlarms = alarms,
+            )
+            for (scale in listOf(1f, 1.5f, 2f)) {
+                val dial = layoutDayDial(data, 344f, sizes(scale))
+                val where = "$dayLength minutes at $scale"
+                assertTrue(where, !dial.maghrib.inList)
+                assertTrue(where, dial.sunsetBorderEnd.x > dial.panelWidth - 0.01f)
+                val problems = collisions(dial, where)
+                assertTrue(problems.joinToString("\n"), problems.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun onlyTodaysDaytimeMarkerHasRays() {
+        val data = requireNotNull(cardData(places[0], LocalDate.of(2027, 12, 21)))
+        val sunrise = data.sunriseMinuteOfDay
+        val sunset = data.timelinePrayers.single { it.prayer == Prayer.MAGHRIB }.minuteOfDay
+        fun hasRays(minute: Int, altitude: Double? = 1.0, today: Boolean = true) =
+            data.copy(currentMinuteOfDay = minute, sunAltitudeDeg = altitude, showCurrentTime = today).showDialSunRays()
+
+        assertTrue(!hasRays(sunrise - 1))
+        assertTrue(hasRays(sunrise))
+        assertTrue(hasRays(sunset - 1))
+        assertTrue(!hasRays(sunset))
+        assertTrue(!hasRays(sunrise, altitude = -0.5))
+        assertTrue(!hasRays(sunrise, altitude = null))
+        assertTrue(!hasRays(sunrise, today = false))
+    }
+
     // ---- What the card would show on [date] at [place], as SunriseAndNightTimesCard builds it ----
 
     private fun cardData(place: Place, date: LocalDate): NightTimesCardData? {
@@ -243,12 +286,13 @@ class PrayerDayDialLayoutTest {
         fun nameWidth(name: String, em: Float) = name.length * em * 0.40f * k
         fun timeWidth(time: String, em: Float, perEm: Float) = time.length * em * perEm * k
         return DialTextSizes(
-            horizon = { name, time -> DialSize(maxOf(nameWidth(name, 11.5f), timeWidth(time, 13.8f, 0.59f)), 39.4f * k) },
-            prayer = { name, time -> DialSize(maxOf(nameWidth(name, 11.5f), timeWidth(time, 12.65f, 0.574f)), 36.7f * k) },
+            fontScale = fontScale,
+            horizon = { name, time -> DialSize(maxOf(nameWidth(name, 12.65f), timeWidth(time, 13.8f, 0.57f)), 41f * k) },
+            prayer = { name, time -> DialSize(maxOf(nameWidth(name, 12.65f), timeWidth(time, 13.8f, 0.57f)), 40f * k) },
             alarmTime = { time -> DialSize(timeWidth(time, 11.5f, 0.527f), 17f * k) },
-            twilight = DialSize(53.4f * k, 19.4f * k),
-            dayWord = DialSize(49.4f * k, 38f * k),
-            nightWord = DialSize(48.7f * k, 38f * k),
+            twilight = DialSize(52.7f * k, 18.9f * k),
+            dayWord = DialSize(32.7f * k, 25.8f * k),
+            nightWord = DialSize(32.4f * k, 25.8f * k),
             sunAngle = DialSize(135f * k, 19f * k),
             dateLine = { date -> DialSize(date.length * 6.5f * k, 19f * k) },
         )
@@ -280,6 +324,7 @@ class PrayerDayDialLayoutTest {
             layout.sunAngleLine?.let { "ارتفاع الشمس" to it },
         )
         val texts = outsideTexts + insideTexts + alarmTexts + words
+        if ((layout.dayWord == null) != (layout.nightWord == null)) problems += "$where: unpaired period names"
 
         fun nearest(box: Rect) = hypot(center.x.coerceIn(box.left, box.right) - center.x, center.y.coerceIn(box.top, box.bottom) - center.y)
         fun farthest(box: Rect) = listOf(box.topLeft, box.topRight, box.bottomLeft, box.bottomRight).maxOf { hypot(it.x - center.x, it.y - center.y) }
@@ -307,6 +352,13 @@ class PrayerDayDialLayoutTest {
         texts.forEach { (name, box) ->
             if (skyEdges.any { (from, to) -> segmentHitsRect(from, to, box) }) problems += "$where: $name across the sky's edge"
         }
+        if (!layout.maghrib.inList) {
+            val rect = layout.maghrib.rect
+            if (listOf(rect.topLeft, rect.topRight, rect.bottomLeft, rect.bottomRight).any(layout::onDaySky)) {
+                problems += "$where: Maghrib on the day sky"
+            }
+        }
+        if (!layout.sunrise.inList && !layout.onDaySky(layout.sunrise.rect.center)) problems += "$where: sunrise on the night sky"
         // Texts with a fixed colour sit on the sky that colour reads on.
         layout.twilight?.let { if (layout.onDaySky(it.center)) problems += "$where: وقت الفجر (white) on the day sky" }
         layout.dayWord?.let { if (!layout.onDaySky(it.center)) problems += "$where: النهار (navy) on the night sky" }

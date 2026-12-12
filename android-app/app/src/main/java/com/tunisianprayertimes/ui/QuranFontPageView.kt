@@ -335,7 +335,8 @@ internal fun rememberQuranFrontHold(page: String, frameless: Boolean, holds: Boo
  * [moved] giving where it is now) the part in view drawn again sharp from the curves, kept in [detail] for what is
  * drawn over the page too (the eraser's pieces). [onShown]: the page is on screen, from its
  * bitmap. [front]: the page in front; a vector page beside it is drawn after it. [onDrawn]: its bitmap at its size is
- * made ([rememberQuranFrontHold]).
+ * made ([rememberQuranFrontHold]). [margins]: the book's outer margin, drawn beside the page with its frame (and over its
+ * paper, where a note reaches into it), for the page of scan [scan].
  */
 @Composable
 internal fun QuranFontCanvas(
@@ -347,6 +348,8 @@ internal fun QuranFontCanvas(
     onShown: () -> Unit,
     front: Boolean = true,
     onDrawn: () -> Unit = {},
+    margins: QuranMargins? = null,
+    scan: Int = 0,
 ) {
     var box by remember(art) { mutableStateOf(Size.Zero) }
     var rasterReady by remember(art) { mutableIntStateOf(0) }
@@ -423,6 +426,11 @@ internal fun QuranFontCanvas(
                 dstOffset = IntOffset((at.x + r.left * f).roundToInt(), (at.y + r.top * f).roundToInt()),
                 dstSize = IntSize((r.width * f).roundToInt().coerceAtLeast(1), (r.height * f).roundToInt().coerceAtLeast(1)),
             )
+        }
+        // The margin once the page itself shows: from its outlines, a few drawings a page, at any zoom.
+        if (margins != null && art is QuranPageArt.Vector && art.crop == null && art.anyRaster() != null) {
+            val f = drawn.width / art.width.toFloat()
+            drawIntoCanvas { margins.draw(it.nativeCanvas, scan, at.x.toFloat(), at.y.toFloat(), f) }
         }
     }
 }
