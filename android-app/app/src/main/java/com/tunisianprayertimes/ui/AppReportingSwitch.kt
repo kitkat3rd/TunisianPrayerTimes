@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.ui
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -15,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.FirstRunTimetableSession
 import com.tunisianprayertimes.R
@@ -50,9 +52,12 @@ internal fun AppReportingSwitch(modifier: Modifier = Modifier, compact: Boolean 
         TextButton(
             onClick = { if (checked) applyChoice(false) else consent = ReportingConsent.General },
             modifier = modifier.heightIn(min = 48.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
         ) {
             Text(
                 stringResource(if (checked) R.string.mr_stop_telemetry else R.string.mr_share_statistics),
+                color = PrayerSilencePalette.SecondaryText,
+                fontSize = 12.sp, lineHeight = 17.sp,
                 textAlign = TextAlign.Center,
             )
         }

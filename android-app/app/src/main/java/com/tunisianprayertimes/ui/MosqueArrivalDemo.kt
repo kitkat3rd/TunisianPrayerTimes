@@ -1,34 +1,6 @@
 package com.tunisianprayertimes.ui
 
-import androidx.annotation.StringRes
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -46,26 +18,15 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.tunisianprayertimes.R
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-internal const val MOSQUE_DEMO_DURATION_MS = 13_500
-internal const val MOSQUE_PREVIEW_DURATION_MS = 8_600
+internal const val MOSQUE_PREVIEW_DURATION_MS = 9_500
 private const val WALK_IN_START_MS = 650
 private const val WALK_IN_BRAKE_START_MS = 3_070
 private const val ARRIVAL_CONFIRMED_MS = 3_340
@@ -81,6 +42,8 @@ private const val SOUND_CUE_MS = 580
 
 private const val SCENE_WIDTH = 320f
 private const val SCENE_HEIGHT = 206f
+internal const val SILENCE_SCENE_ASPECT_RATIO = SCENE_WIDTH / SCENE_HEIGHT
+private val PhoneCenter = Offset(273f, 119f)
 private const val VISITOR_SCALE = 1.22f
 private const val WALK_STEP_COUNT = 8
 private const val ROUTE_SEGMENTS = 32
@@ -99,13 +62,13 @@ private val RouteDistances = FloatArray(ROUTE_SEGMENTS + 1).apply {
     }
 }
 
-internal enum class MosqueDemoPhase(@get:StringRes val caption: Int, val silenced: Boolean) {
-    Approach(R.string.mosque_demo_approach, false),
-    Arrival(R.string.mosque_demo_arrival, true),
-    Prayer(R.string.mosque_demo_prayer, true),
-    Departure(R.string.mosque_demo_departure, true),
-    SoundRestored(R.string.mosque_demo_sound_restored, false),
-    AfterVisit(R.string.mosque_demo_after_visit, false),
+internal enum class MosqueDemoPhase(val silenced: Boolean) {
+    Approach(false),
+    Arrival(true),
+    Prayer(true),
+    Departure(true),
+    SoundRestored(false),
+    AfterVisit(false),
 }
 
 internal data class MosqueDemoFrame(
@@ -122,15 +85,16 @@ internal data class MosqueDemoFrame(
     val foldedHands: Float,
     val handAtPocket: Float,
     val handsetOpacity: Float,
-    val soundCue: Float,
-    val boundaryFocus: Float,
+    val phone: DemoPhoneState,
 ) {
     val facingMosque: Float get() = 1f - abs(facing)
+    val soundCue: Float get() = phone.cue
+    val boundaryFocus: Float get() = phone.focus
 }
 
 internal data class MosqueDemoFoot(val ground: Offset, val lift: Float, val pitch: Float, val facing: Float)
 
-private fun mosqueDemoPhase(elapsedMs: Float) = when {
+internal fun mosqueDemoPhase(elapsedMs: Float) = when {
     elapsedMs < ARRIVAL_CONFIRMED_MS -> MosqueDemoPhase.Approach
     elapsedMs < PRAYER_START_MS -> MosqueDemoPhase.Arrival
     elapsedMs < PRAYER_END_MS -> MosqueDemoPhase.Prayer
@@ -150,12 +114,14 @@ private fun Float.smoothStep(): Float {
 
 private fun Float.transition(start: Int, end: Int): Float = fraction(start, end).smoothStep()
 
-// The comparison keeps the whole walk and turn, trimming the leads and the middle of the still pose.
-internal fun mosquePreviewTime(elapsedMs: Float): Float {
-    val holdMs = 1_300
-    val time = 400f + elapsedMs.coerceIn(0f, MOSQUE_PREVIEW_DURATION_MS.toFloat()) * 1.2f
-    return if (time < PRAYER_START_MS + holdMs) time else time + (PRAYER_END_MS - PRAYER_START_MS - holdMs)
-}
+// Keep the clock and captions in sync with the two seconds of stillness in the shorter walk.
+private const val PREVIEW_OFFSET_MS = 400f
+private const val PREVIEW_SPEED = 1.2f
+internal val previewPrayerStartMs = ((PRAYER_START_MS - PREVIEW_OFFSET_MS) / PREVIEW_SPEED).roundToInt()
+internal val previewPrayerEndMs = ((PRAYER_END_MS - PREVIEW_OFFSET_MS) / PREVIEW_SPEED).roundToInt()
+
+internal fun mosquePreviewTime(elapsedMs: Float): Float =
+    PREVIEW_OFFSET_MS + elapsedMs.coerceIn(0f, MOSQUE_PREVIEW_DURATION_MS.toFloat()) * PREVIEW_SPEED
 
 private fun routePoint(parameter: Float): Offset = lerp(
     lerp(OutsideMosque, PathBend, parameter), lerp(PathBend, PrayerSpot, parameter), parameter,
@@ -232,7 +198,20 @@ private fun walkingFoot(stepTime: Float, near: Boolean, returning: Boolean, faci
     )
 }
 
-internal fun mosqueDemoFrame(elapsedMs: Float): MosqueDemoFrame {
+internal data class DemoPhoneState(val silenced: Boolean, val cue: Float, val focus: Float)
+
+internal fun demoPhoneState(elapsedMs: Float, startMs: Int, endMs: Int): DemoPhoneState {
+    val changedAt = if (elapsedMs >= endMs) endMs else startMs
+    val cue = if (elapsedMs < changedAt) 1f else elapsedMs.fraction(changedAt, changedAt + SOUND_CUE_MS)
+    val entering = elapsedMs.ease(startMs, startMs + 350)
+    val leaving = elapsedMs.ease(endMs, endMs + 350)
+    return DemoPhoneState(elapsedMs >= startMs && elapsedMs < endMs, cue, entering * (1f - leaving))
+}
+
+internal fun mosqueDemoFrame(
+    elapsedMs: Float,
+    phone: DemoPhoneState = demoPhoneState(elapsedMs, ARRIVAL_CONFIRMED_MS, DEPARTURE_CONFIRMED_MS),
+): MosqueDemoFrame {
     val returning = elapsedMs >= WALK_OUT_START_MS
     val progress = if (returning) {
         elapsedMs.fraction(WALK_OUT_START_MS, WALK_OUT_END_MS)
@@ -263,10 +242,6 @@ internal fun mosqueDemoFrame(elapsedMs: Float): MosqueDemoFrame {
     val takingOutPhone = if (returning) ((stepTime - HEEL_STRIKE_PHASE) / 0.72f).smoothStep() else 0f
     val handAtPocket = elapsedMs.transition(3_470, 4_110) * (1f - takingOutPhone)
     val pocketed = elapsedMs.transition(3_870, 4_120)
-    val soundChangedAt = if (elapsedMs >= DEPARTURE_CONFIRMED_MS) DEPARTURE_CONFIRMED_MS else ARRIVAL_CONFIRMED_MS
-    val soundCue = if (elapsedMs < soundChangedAt) 1f else elapsedMs.fraction(soundChangedAt, soundChangedAt + SOUND_CUE_MS)
-    val entering = elapsedMs.ease(ARRIVAL_CONFIRMED_MS, ARRIVAL_CONFIRMED_MS + 350)
-    val leaving = elapsedMs.ease(DEPARTURE_CONFIRMED_MS, DEPARTURE_CONFIRMED_MS + 350)
     return MosqueDemoFrame(
         phase = mosqueDemoPhase(elapsedMs),
         position = walkPosition(stepTime, returning),
@@ -281,104 +256,25 @@ internal fun mosqueDemoFrame(elapsedMs: Float): MosqueDemoFrame {
         foldedHands = fold,
         handAtPocket = handAtPocket,
         handsetOpacity = 1f - pocketed * (1f - takingOutPhone),
-        soundCue = soundCue,
-        boundaryFocus = entering * (1f - leaving),
+        phone = phone,
     )
 }
 
-@Composable
-internal fun MosqueArrivalDemo(diagramHeight: Dp) {
-    val motionEnabled = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-    var playback by remember { mutableIntStateOf(0) }
-    val elapsedMs = remember(playback, motionEnabled) {
-        Animatable(if (motionEnabled) 0f else MOSQUE_DEMO_DURATION_MS.toFloat())
-    }
-    LaunchedEffect(elapsedMs) {
-        if (motionEnabled) {
-            elapsedMs.animateTo(MOSQUE_DEMO_DURATION_MS.toFloat(), tween(MOSQUE_DEMO_DURATION_MS, easing = LinearEasing))
-        }
-    }
-
-    val phase by remember(elapsedMs) { derivedStateOf { mosqueDemoPhase(elapsedMs.value) } }
-    val palette = LocalAppAppearance.current
-    val description = stringResource(R.string.mosque_demo_description)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(palette.selectedFill)) {
-        MosqueVisitIllustration(
-            modifier = Modifier.fillMaxWidth().height(diagramHeight)
-                .semantics { contentDescription = description },
-            elapsedMs = { elapsedMs.value },
-        )
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = palette.accent.copy(alpha = 0.16f))
-        MosqueDemoFooter(phase, motionEnabled) { playback++ }
-    }
-}
-
-@Composable
-internal fun MosqueVisitIllustration(
-    modifier: Modifier,
-    elapsedMs: () -> Float,
-    overlay: DrawScope.() -> Unit = {},
+internal fun DrawScope.drawMosqueVisit(
+    frame: MosqueDemoFrame,
+    mosqueArt: Painter,
+    palette: AppAppearancePalette,
+    showBoundary: Boolean = true,
 ) {
-    val palette = LocalAppAppearance.current
-    val mosqueArt = painterResource(R.drawable.mosque_upgrade_art)
-    val soundOn = painterResource(R.drawable.ic_volume_on)
-    val soundOff = painterResource(R.drawable.ic_volume_off)
-    Canvas(modifier) {
-        inSilenceScene {
-            val frame = mosqueDemoFrame(elapsedMs())
-            drawMosqueGround(palette, frame.boundaryFocus)
-            drawMosqueBuilding(mosqueArt, palette)
-            drawWalker(frame, palette)
-            overlay()
-            drawPhoneReadout(
-                palette, frame.phase.silenced, frame.boundaryFocus, frame.soundCue,
-                if (frame.phase.silenced) soundOff else soundOn,
-            )
-        }
-    }
+    if (showBoundary) drawMosqueGround(palette, frame.boundaryFocus) else drawMosquePath(palette)
+    drawMosqueBuilding(mosqueArt, palette)
+    drawWalker(frame, palette)
 }
 
 internal fun DrawScope.inSilenceScene(content: DrawScope.() -> Unit) {
     val fit = minOf(size.width / SCENE_WIDTH, size.height / SCENE_HEIGHT)
     translate((size.width - SCENE_WIDTH * fit) / 2f, (size.height - SCENE_HEIGHT * fit) / 2f) {
         scale(fit, pivot = Offset.Zero, block = content)
-    }
-}
-
-@Composable
-private fun MosqueDemoFooter(phase: MosqueDemoPhase, replayEnabled: Boolean, onReplay: () -> Unit) {
-    val ink = LocalAppAppearance.current.strongAccent
-    val caption = stringResource(phase.caption)
-    val captionText: @Composable (Modifier, TextAlign) -> Unit = { modifier, textAlign ->
-        Text(
-            caption, modifier, color = ink, fontSize = 14.sp, lineHeight = 21.sp,
-            fontWeight = FontWeight.SemiBold, textAlign = textAlign,
-        )
-    }
-    val replayButton: @Composable () -> Unit = {
-        if (replayEnabled) {
-            TextButton(onClick = onReplay) {
-                Text(stringResource(R.string.mosque_demo_replay), color = ink)
-            }
-        }
-    }
-    val density = LocalDensity.current
-    if (density.fontScale >= 1.5f) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            captionText(Modifier.heightIn(min = with(density) { 21.sp.toDp() }), TextAlign.Center)
-            replayButton()
-        }
-    } else {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            captionText(Modifier.weight(1f), TextAlign.Start)
-            replayButton()
-        }
     }
 }
 
@@ -394,7 +290,15 @@ private fun DrawScope.drawMosqueGround(palette: AppAppearancePalette, focus: Flo
     }
     translate(0f, 3f) { drawPath(boundary, palette.heroShade.copy(alpha = 0.09f)) }
     drawPath(boundary, lerp(palette.background, palette.accent, 0.06f + focus * 0.17f))
+    drawMosquePath(palette)
+    drawPath(boundary, palette.background.copy(alpha = 0.78f), style = Stroke(width = 4f, join = StrokeJoin.Round))
+    drawPath(
+        boundary, palette.accent.copy(alpha = 0.63f + focus * 0.35f),
+        style = Stroke(width = 1.55f + focus * 0.55f, join = StrokeJoin.Round),
+    )
+}
 
+private fun DrawScope.drawMosquePath(palette: AppAppearancePalette) {
     val paving = Path().apply {
         moveTo(103f, 103f)
         lineTo(133f, 103f)
@@ -417,11 +321,6 @@ private fun DrawScope.drawMosqueGround(palette: AppAppearancePalette, focus: Flo
     drawPath(
         route, palette.strongAccent.copy(alpha = 0.46f),
         style = Stroke(width = 1.7f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1f, 5f))),
-    )
-    drawPath(boundary, palette.background.copy(alpha = 0.78f), style = Stroke(width = 4f, join = StrokeJoin.Round))
-    drawPath(
-        boundary, palette.accent.copy(alpha = 0.63f + focus * 0.35f),
-        style = Stroke(width = 1.55f + focus * 0.55f, join = StrokeJoin.Round),
     )
 }
 
@@ -549,7 +448,7 @@ private fun DrawScope.drawHandset(palette: AppAppearancePalette, frame: MosqueDe
     if (visibility == 0f) return
     val cue = frame.soundCue
     val topLeft = hand + Offset(-2.8f, -6.3f)
-    val screen = if (frame.phase.silenced) palette.accent else palette.background
+    val screen = if (frame.phone.silenced) palette.accent else palette.background
     drawCircle(
         palette.accent.copy(alpha = (1f - cue) * 0.72f),
         radius = 4.2f + cue * 7f,
@@ -562,12 +461,13 @@ private fun DrawScope.drawHandset(palette: AppAppearancePalette, frame: MosqueDe
 
 internal fun DrawScope.drawPhoneReadout(
     palette: AppAppearancePalette,
-    silenced: Boolean,
-    focus: Float,
-    cue: Float,
+    phone: DemoPhoneState,
     soundIcon: Painter,
-) {
-    val iconCenter = Offset(273f, 119f)
+    phoneScale: Float = 1f,
+    caseColor: Color = palette.heroShade,
+) = scale(phoneScale, pivot = PhoneCenter) {
+    val (silenced, cue, focus) = phone
+    val iconCenter = PhoneCenter
     drawCircle(palette.accent.copy(alpha = 0.07f + focus * 0.11f), 30f, iconCenter)
     drawCircle(
         palette.accent.copy(alpha = (1f - cue) * 0.62f),
@@ -576,15 +476,21 @@ internal fun DrawScope.drawPhoneReadout(
         style = Stroke(1.5f),
     )
     drawRoundRect(palette.heroShade.copy(alpha = 0.15f), Offset(254f, 84f), Size(41f, 77f), CornerRadius(10f))
-    drawRoundRect(palette.heroShade, Offset(252f, 81f), Size(42f, 77f), CornerRadius(10f))
+    drawRoundRect(caseColor, Offset(252f, 81f), Size(42f, 77f), CornerRadius(10f))
     val mutedScreen = lerp(palette.accent, palette.heroShade, 0.18f)
     val screen = if (silenced) mutedScreen else palette.background
     drawRoundRect(screen, Offset(255f, 84f), Size(36f, 71f), CornerRadius(7.5f))
     val phoneDetail = if (silenced) Color.White else palette.strongAccent
     drawRoundRect(phoneDetail.copy(alpha = 0.5f), Offset(269f, 89f), Size(8f, 1.7f), CornerRadius(0.85f))
     drawCircle(phoneDetail.copy(alpha = 0.12f), 13.8f, iconCenter)
+    // Rasterize the enlarged phone's icon at the final pixel size, then cancel the extra canvas scale.
+    val rasterScale = if (phoneScale == 1f) 1f else {
+        (phoneScale * minOf(size.width / SCENE_WIDTH, size.height / SCENE_HEIGHT)).coerceAtLeast(1f)
+    }
     translate(262f, 108f) {
-        with(soundIcon) { draw(Size(22f, 22f), colorFilter = ColorFilter.tint(phoneDetail)) }
+        scale(1f / rasterScale, pivot = Offset.Zero) {
+            with(soundIcon) { draw(Size(22f, 22f) * rasterScale, colorFilter = ColorFilter.tint(phoneDetail)) }
+        }
     }
     drawRoundRect(phoneDetail.copy(alpha = 0.5f), Offset(267f, 149f), Size(12f, 1.4f), CornerRadius(0.7f))
 }

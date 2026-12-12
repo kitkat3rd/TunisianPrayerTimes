@@ -37,9 +37,6 @@ internal fun PrayerHeroSilenceControl(
     enabled: Boolean = true,
 ) {
     val action = stringResource(if (silenced) R.string.manual_silence_action_stop else R.string.manual_silence_action_indefinite)
-    val emphasis = if (enabled) 1f else 0.45f
-    val fill = if (silenced) 0.34f else 0.09f
-    val outline = if (silenced) 0.78f else 0.42f
     Box(modifier) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -54,20 +51,26 @@ internal fun PrayerHeroSilenceControl(
                     .testTag(TestTags.HERO_PHONE_SILENCE_BUTTON),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier.size(34.dp)
-                        .background(GoldLight.copy(alpha = fill * emphasis), CircleShape)
-                        .border(1.dp, GoldLight.copy(alpha = outline * emphasis), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_prayer_hero_crescent),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = HeroIconRingIconTint.copy(alpha = emphasis),
-                    )
-                }
+                PrayerHeroCrescent(silenced, enabled)
             }
         }
+    }
+}
+
+@Composable
+internal fun PrayerHeroCrescent(silenced: Boolean, enabled: Boolean = true) {
+    val emphasis = if (enabled) 1f else 0.45f
+    val fill = if (silenced) 0.34f else 0.09f
+    val outline = if (silenced) 0.78f else 0.42f
+    Box(
+        Modifier.size(34.dp)
+            .background(GoldLight.copy(alpha = fill * emphasis), CircleShape)
+            .border(1.dp, GoldLight.copy(alpha = outline * emphasis), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_prayer_hero_crescent), contentDescription = null,
+            modifier = Modifier.size(18.dp), tint = HeroIconRingIconTint.copy(alpha = emphasis),
+        )
     }
 }

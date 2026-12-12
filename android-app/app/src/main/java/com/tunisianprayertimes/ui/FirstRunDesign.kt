@@ -19,6 +19,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.R
@@ -47,7 +48,8 @@ internal fun FirstRunHeader(
             Spacer(Modifier.height(16.dp))
         }
         val compactTitle = art == null && density.fontScale >= 1.4f
-        Text(title, titleModifier.semantics { heading() }, color = AppStrongAccent,
+        Text(title, titleModifier.fillMaxWidth().semantics { heading() }, color = AppStrongAccent,
+            textAlign = if (art == null) TextAlign.Center else TextAlign.Start,
             fontWeight = FontWeight.Bold, fontSize = if (compactTitle) 23.sp else 29.sp,
             lineHeight = if (compactTitle) 29.sp else 39.sp)
     }

@@ -472,9 +472,12 @@ private fun MosqueSettingsScreen(
     }
 
     BackHandler(enabled = page != MosqueSettingsPage.Method) { back() }
-    val title = stringResource(if (page == MosqueSettingsPage.Setup && activationMode != null) {
-        if (combined) R.string.mosque_mode_combined else R.string.mosque_mode_time
-    } else page.title)
+    val title = stringResource(when {
+        page != MosqueSettingsPage.Setup || activationMode == null -> page.title
+        firstRun -> if (combined) R.string.first_silence_mosque_requirements else R.string.first_silence_time_requirements
+        combined -> R.string.mosque_mode_combined
+        else -> R.string.mosque_mode_time
+    })
     val density = LocalDensity.current
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val pinActivation = page == MosqueSettingsPage.Setup && activationMode != null &&

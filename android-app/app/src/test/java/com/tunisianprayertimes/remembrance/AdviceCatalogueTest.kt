@@ -152,6 +152,31 @@ class AdviceCatalogueTest {
     }
 
     @Test
+    fun mosqueWalkingAtNightAdviceIncludesTheFullHadithInNotificationEvidence() {
+        val card = AdviceCard("abudawud_561", "لا تُفوِّت أجر صلاة الفجر في المسجد", "سنن أبي داود 561")
+        assertEquals(card, catalogue.rotation.single { it.id == card.id })
+        assertEquals(card, catalogue.forNotification(card.id))
+        val hadith = "بَشِّرْ الْمَشَّائِينَ فِي الظُّلَمِ إِلَى الْمَسَاجِدِ بِالنُّورِ التَّامِّ يَوْمَ الْقِيَامَةِ"
+        val report = "عَنْ بُرَيْدَةَ، عَنِ النَّبِيِّ ﷺ قَالَ: «$hadith»."
+        assertEquals(listOf(AdviceEvidence(report, card.source, false)), AdviceEvidenceIndex.forCard(context, card))
+        assertEquals(AdviceNotificationHadith(report, hadith), AdviceEvidenceIndex.notificationHadith(context, card))
+    }
+
+    @Test
+    fun startingTheDayWithFajrUsesMuslim657AndItsOpeningLine() {
+        val card = AdviceCard("muslim_657", "ابدأ يومك بصلاة الفجر", "صحيح مسلم 657")
+        assertEquals(card, catalogue.rotation.single { it.id == card.id })
+        assertEquals(card, catalogue.forNotification(card.id))
+        val evidence = AdviceEvidenceIndex.forCard(context, card).single()
+        assertEquals(card.source, evidence.citation)
+        assertFalse(evidence.quran)
+        val opening = "مَنْ صَلَّى الصُّبْحَ فَهُوَ فِي ذِمَّةِ اللَّهِ"
+        assertTrue(evidence.text.startsWith("عَنْ جُنْدَبِ بْنِ عَبْدِ اللَّهِ، قَالَ: قَالَ رَسُولُ اللَّهِ ﷺ: «$opening،"))
+        assertTrue(evidence.text.endsWith("فَيُدْرِكَهُ فَيَكُبَّهُ فِي نَارِ جَهَنَّمَ»."))
+        assertEquals(AdviceNotificationHadith(evidence.text, opening), AdviceEvidenceIndex.notificationHadith(context, card))
+    }
+
+    @Test
     fun adviceCitationConvertsOnlyDigitGlyphs() {
         assertEquals("سورة البقرة، الآية 152 · البخاري 2227 · ص 433",
             "سورة البقرة، الآية ١٥٢ · البخاري ۲۲۲۷ · ص 433".adviceCitation())
@@ -200,21 +225,21 @@ class AdviceCatalogueTest {
         val fullDeletes = setOf("C409", "C430", "C436")
         val current = DeathRemembranceTexts.ALL.map { it.id }.toSet()
         val historical = setOf("tirmidhi_2307")
-        val newEditorialCards = setOf("muslim_2621", "bukhari_4686", "ahmad_3712")
-        assertEquals(499, catalogue.entries.size)
+        val newEditorialCards = setOf("muslim_2621", "bukhari_4686", "ahmad_3712", "abudawud_561", "muslim_657")
+        assertEquals(501, catalogue.entries.size)
         assertEquals(current + historical + fullDeletes + newEditorialCards, catalogue.entries.keys)
         assertEquals(
             mapOf(
                 Disposition.Featured to 30,
-                Disposition.Active to 283,
+                Disposition.Active to 285,
                 Disposition.Merged to 84,
                 Disposition.Excluded to 2,
                 Disposition.Removed to 100,
             ),
             catalogue.entries.values.groupingBy { it.disposition }.eachCount(),
         )
-        assertEquals(313, catalogue.rotation.map { it.id }.toSet().size)
-        assertEquals(313, catalogue.rotation.map { it.title }.toSet().size)
+        assertEquals(315, catalogue.rotation.map { it.id }.toSet().size)
+        assertEquals(315, catalogue.rotation.map { it.title }.toSet().size)
         listOf("C127", "C154", "C397", "C414").forEach { id ->
             assertEquals(Disposition.Removed, catalogue.entries.getValue(id).disposition)
         }

@@ -2392,6 +2392,14 @@ internal fun WakeSoundControls(
     // Vibration-only disables the sound rows in place rather than removing them,
     // so nothing moves under the finger that just toggled it.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        WakeSwitchSettingRow(
+            title = stringResource(R.string.wake_editor_vibration_only_title),
+            checked = playback.vibrationOnly,
+            onCheckedChange = { enabled ->
+                onPlaybackChange(playback.copy(vibrationOnly = enabled))
+            },
+        )
+
         WakeRingtoneSelector(
             label = ringtoneLabel,
             selected = playback.ringtone,
@@ -2403,14 +2411,6 @@ internal fun WakeSoundControls(
                 onPlaybackChange(playback.copy(ringtone = RingtonePreset.CUSTOM, customRingtoneUri = uri))
             },
             enabled = !playback.vibrationOnly,
-        )
-
-        WakeSwitchSettingRow(
-            title = stringResource(R.string.wake_editor_vibration_only_title),
-            checked = playback.vibrationOnly,
-            onCheckedChange = { enabled ->
-                onPlaybackChange(playback.copy(vibrationOnly = enabled))
-            },
         )
 
         WakeSoundTimingSetting(
