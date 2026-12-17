@@ -85,6 +85,7 @@ __pycache__/
 # ── Personal notes ──────────────────────────────────────────────────────
 /android-app/BUG_REVIEW.md
 /codex_image_usage_*.md
+/dhikr.txt
 
 # Local task plans, handoffs, and review pages
 /ARABIC_REVIEW_????-??-??.html
@@ -247,7 +248,6 @@ __pycache__/
 
 # Local documents are ignored by default.
 /docs/*
-!/docs/quran-tafsir-sources.md
 
 # Tafsir texts are generated from private inputs into the variant build directory.
 /android-app/app/src/*/assets/quran/tafsir/
