@@ -24715,7 +24715,13 @@
         "scope": "Complete current INS Ariana bodies, exact native ISIE geometry and official single-circle roster; literal registration differences retain conservative GPS fallback. Seven prior accepted complete bodies unchanged. Source maps are not survey accuracy.",
         "proposalSha256": "c34d6e12e369f83f407ff0d21b30ce7027ddfacf5a5a5e853ab051f2b57c7a55",
         "sourcePdfSha256": "76199f1e7cc4a69e5efddce0e80ddbe3e1f91185ca5d43d0af8a16cbf5626911",
-        "uncertainty": "Literal original native face, rounded once to app 1e-6 grid; registered gaps/overlaps retain conservative GPS fallback. No surveyed exactness."
+        "uncertainty": "Literal original native face, rounded once to app 1e-6 grid; registered gaps/overlaps retain conservative GPS fallback. No surveyed exactness.",
+        "geometryIdentityCorrection": {
+          "previousFeatureId": "osm:relation:7115792",
+          "packedGeometrySha256": "3853479f59b62e36d1174d240a23d5ddffa7f8ba69433910b68a1cf06c9b64eb",
+          "sourcePdfUrl": "https://www.isie.tn/wp-content/uploads/2023/CartesCirconscriptionsElectoralesLocales2023/أريانة/سيدي ثابت/سيدي ثابت.pdf",
+          "sourcePdfSha256": "127458459ad488ca7a1ff44e6be6ee1907a53f0d9474181a64cefaa7606fc114"
+        }
       }
     },
     "isie-complete-ariana-125552-20261005": {
@@ -24757,7 +24763,13 @@
         "scope": "Complete current INS Ariana bodies, exact native ISIE geometry and official single-circle roster; literal registration differences retain conservative GPS fallback. Seven prior accepted complete bodies unchanged. Source maps are not survey accuracy.",
         "proposalSha256": "c34d6e12e369f83f407ff0d21b30ce7027ddfacf5a5a5e853ab051f2b57c7a55",
         "sourcePdfSha256": "76199f1e7cc4a69e5efddce0e80ddbe3e1f91185ca5d43d0af8a16cbf5626911",
-        "uncertainty": "Literal original native face, rounded once to app 1e-6 grid; registered gaps/overlaps retain conservative GPS fallback. No surveyed exactness."
+        "uncertainty": "Literal original native face, rounded once to app 1e-6 grid; registered gaps/overlaps retain conservative GPS fallback. No surveyed exactness.",
+        "geometryIdentityCorrection": {
+          "previousFeatureId": "osm:relation:7115793",
+          "packedGeometrySha256": "c4abcc5934ce32ec9ad70b4a9d11c689e9240d829ac451c1905b7a5e72289c42",
+          "sourcePdfUrl": "https://www.isie.tn/wp-content/uploads/2023/CartesCirconscriptionsElectoralesLocales2023/أريانة/سيدي ثابت/سبالة بن عمار.pdf",
+          "sourcePdfSha256": "76199f1e7cc4a69e5efddce0e80ddbe3e1f91185ca5d43d0af8a16cbf5626911"
+        }
       }
     },
     "isie-complete-ariana-125555-20261005": {
@@ -30050,7 +30062,7 @@
     {
       "ids": [
         "osm:relation:7091763",
-        "osm:relation:7115793"
+        "osm:relation:7115792"
       ],
       "reason": "overlapping_sectors",
       "intersectionKm2": 0.0010346469596330989,
@@ -43862,7 +43874,7 @@
     {
       "ids": [
         "osm:relation:7114420",
-        "osm:relation:7115793"
+        "osm:relation:7115792"
       ],
       "reason": "overlapping_sectors",
       "intersectionKm2": 0.0019830803489788553,
@@ -43922,7 +43934,7 @@
     {
       "ids": [
         "osm:relation:7114421",
-        "osm:relation:7115793"
+        "osm:relation:7115792"
       ],
       "reason": "overlapping_sectors",
       "intersectionKm2": 0.0044835534419498425,
@@ -45386,7 +45398,7 @@
     {
       "ids": [
         "osm:relation:7115405",
-        "osm:relation:7115793"
+        "osm:relation:7115792"
       ],
       "reason": "overlapping_sectors",
       "intersectionKm2": 0.0003364734976345407,
@@ -45470,7 +45482,7 @@
     {
       "ids": [
         "osm:relation:7115407",
-        "osm:relation:7115793"
+        "osm:relation:7115792"
       ],
       "reason": "overlapping_sectors",
       "intersectionKm2": 0.002007417640820623,
@@ -45782,7 +45794,7 @@
     {
       "ids": [
         "osm:relation:7115790",
-        "osm:relation:7115792"
+        "osm:relation:7115793"
       ],
       "reason": "overlapping_sectors",
       "intersectionKm2": 0.0027712244122277897,
@@ -45794,7 +45806,7 @@
     {
       "ids": [
         "osm:relation:7115790",
-        "osm:relation:7115793"
+        "osm:relation:7115792"
       ],
       "reason": "overlapping_sectors",
       "intersectionKm2": 0.0020781441273751856,
@@ -45829,7 +45841,7 @@
     },
     {
       "ids": [
-        "osm:relation:7115792",
+        "osm:relation:7115793",
         "osm:relation:7115794"
       ],
       "reason": "overlapping_sectors",
@@ -45841,7 +45853,7 @@
     },
     {
       "ids": [
-        "osm:relation:7115793",
+        "osm:relation:7115792",
         "osm:relation:7115794"
       ],
       "reason": "overlapping_sectors",
@@ -107181,7 +107193,7 @@
       492,
       493,
       494,
-      498,
+      497,
       516,
       517,
       518,
@@ -107550,7 +107562,7 @@
       463,
       464,
       466,
-      498
+      497
     ],
     "369:102": [
       11,
@@ -108639,8 +108651,8 @@
         "معتمدية صفاقس الجنوبية"
       ],
       "governorateId": 359,
-      "lat": 34.856487,
-      "lng": 10.624914,
+      "lat": 34.876212,
+      "lng": 10.67101,
       "delegationId": 547,
       "hasBoundary": true,
       "bbox": [
@@ -123816,15 +123828,15 @@
       "delegationId": 533,
       "hasBoundary": true,
       "bbox": [
-        10.026637,
-        36.883731,
-        10.08959,
-        36.925153
+        10.05123,
+        36.870505,
+        10.117286,
+        36.950584
       ],
-      "areaKm2": 12.439290949221338,
+      "areaKm2": 21.22077383087969,
       "pickerGroupId": "osm:relation:7115792",
-      "offset": 1757268,
-      "length": 4772
+      "offset": 1762040,
+      "length": 7028
     },
     {
       "id": "osm:relation:7115793",
@@ -123847,15 +123859,15 @@
       "delegationId": 535,
       "hasBoundary": true,
       "bbox": [
-        10.05123,
-        36.870505,
-        10.117286,
-        36.950584
+        10.026637,
+        36.883731,
+        10.08959,
+        36.925153
       ],
-      "areaKm2": 21.22077383087969,
+      "areaKm2": 12.439290949221338,
       "pickerGroupId": "osm:relation:7115793",
-      "offset": 1762040,
-      "length": 7028
+      "offset": 1757268,
+      "length": 4772
     },
     {
       "id": "osm:relation:7115794",
@@ -143707,8 +143719,8 @@
         "معتمدية صفاقس الجنوبية"
       ],
       "governorateId": 359,
-      "lat": 34.876212,
-      "lng": 10.67101,
+      "lat": 34.856487,
+      "lng": 10.624914,
       "delegationId": 547,
       "hasBoundary": true,
       "bbox": [

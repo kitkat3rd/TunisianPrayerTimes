@@ -44,6 +44,23 @@ class NeighborhoodRepositoryTest {
         assertSame(localities, NeighborhoodRepository.loadLocalities(context))
     }
 
+    @Test fun `reviewed Ariana and Sfax sectors resolve at their saved points with the same prayer sources`() {
+        val index = NeighborhoodRepository.load(context)
+        val sources = GouvernoratRepository.loadAll(context).flatMap { it.delegations }
+        val reviewedSectors = listOf(
+            Triple("osm:relation:7115792", 36.910380 to 10.097879, 533), // Sabalet Ben Ammar
+            Triple("osm:relation:7115793", 36.901872 to 10.058000, 535), // Sidi Thabet
+            Triple("osm:relation:10996901", 34.876212 to 10.671010, 547), // Ayoun El Mayel
+            Triple("osm:relation:7147561", 34.856487 to 10.624914, 547), // El Aouabed
+        )
+        reviewedSectors.forEach { (id, point, timetableId) ->
+            val locality = index.localities.single { it.id == id }
+            assertEquals("Saved point for $id", point, locality.lat to locality.lng)
+            assertEquals("GPS label at $id", id, index.find(point.first, point.second)?.id)
+            assertEquals("Prayer timetable for $id", timetableId, withAvailablePrayerSource(locality, sources)?.delegationId)
+        }
+    }
+
     @Test fun `saved locality points are inside their own polygon and the country`() {
         val index = NeighborhoodRepository.load(context)
         val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
