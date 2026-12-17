@@ -89,6 +89,10 @@ __pycache__/
 # Launchers for the local locality automation (scripts/locality_automation, also local)
 /*.cmd
 
+# Local settings of the coding agents
+/.codexignore
+/.zcodeignore
+
 # Local task plans, handoffs, and review pages
 /ARABIC_REVIEW_????-??-??.html
 /HANDOFF_MUSHAF_2017_VALIDATION.md
