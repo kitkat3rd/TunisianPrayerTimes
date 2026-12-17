@@ -58,6 +58,7 @@ class LocalityPickerOpenInstrumentedBenchmark {
             compose.onAllNodesWithTag("locality_list").fetchSemanticsNodes().isNotEmpty()
         }
         val elapsed = SystemClock.elapsedRealtime() - start
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
         androidx.test.espresso.Espresso.pressBack()
         compose.waitUntil(15_000) {
             compose.onAllNodesWithTag("locality_list").fetchSemanticsNodes().isEmpty()

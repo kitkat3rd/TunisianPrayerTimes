@@ -53,6 +53,7 @@ class AdhkarReaderInstrumentedTest {
             // The edit also survives a re-created activity, and still counts as unsaved.
             scenario.recreate()
             compose.onNodeWithTag("adhkar_target_input").assertTextEquals("7")
+            Espresso.closeSoftKeyboard()
             Espresso.pressBack()
             compose.onNodeWithText("تجاهل التعديلات؟").assertIsDisplayed()
         }
