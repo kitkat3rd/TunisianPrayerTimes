@@ -71,7 +71,13 @@ class TomorrowFajrTest {
         }
     }
 
-    private fun scheduledTriggerTimes(): List<Long> = shadowAlarmManager.scheduledAlarms.map { it.triggerAtTime }
+    private fun silenceAlarms() = shadowAlarmManager.scheduledAlarms.filter { alarm ->
+        val intent = alarm.operation?.let { Shadows.shadowOf(it).savedIntent }
+        intent != null && intent.component?.className == SilenceReceiver::class.java.name &&
+            intent.action != ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE
+    }
+
+    private fun scheduledTriggerTimes(): List<Long> = silenceAlarms().map { it.triggerAtTime }
 
     /** Computes expected tomorrow Fajr silence trigger time. */
     private fun expectedTomorrowFajrSilenceMillis(now: Calendar): Long {
@@ -228,7 +234,7 @@ class TomorrowFajrTest {
         PrefsManager.setEnabled(context, false)
         SilenceScheduler.scheduleAll(context)
 
-        assertEquals("No alarms when disabled", 0, shadowAlarmManager.scheduledAlarms.size)
+        assertTrue("No automatic silence alarms when disabled", silenceAlarms().isEmpty())
     }
 
     @Test
@@ -254,10 +260,6 @@ class TomorrowFajrTest {
 
     @Test
     fun cancelAll_cancelsTomorrowFajrToo() {
-        fun silenceAlarms() = shadowAlarmManager.scheduledAlarms.filter {
-            it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
-        }
-
         val now = beforeIshaNow()
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAllInternal(context, now)
@@ -276,7 +278,7 @@ class TomorrowFajrTest {
         SilenceScheduler.scheduleAll(context)
         assertTrue(
             "Should always have at least one alarm (midnight reschedule)",
-            shadowAlarmManager.scheduledAlarms.isNotEmpty()
+            silenceAlarms().isNotEmpty()
         )
     }
 

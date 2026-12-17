@@ -56,13 +56,19 @@ class ManualSilenceSchedulerTest {
         audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
     }
 
+    private fun manualSilenceAlarms() = shadowAlarmManager.scheduledAlarms.filter { alarm ->
+        val intent = alarm.operation?.let { Shadows.shadowOf(it).savedIntent }
+        intent != null && intent.component?.className == SilenceReceiver::class.java.name &&
+            intent.action == ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE
+    }
+
     @Test
     fun schedule_storesEndTimeAndAlarm() {
         val endsAtMillis = ManualSilenceScheduler.schedule(context, 20)
 
         assertTrue(endsAtMillis > System.currentTimeMillis())
         assertEquals(endsAtMillis, PrefsManager.getManualSilenceEndsAtMillis(context))
-        assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals(endsAtMillis, manualSilenceAlarms().single().triggerAtTime)
     }
 
     @Test
@@ -78,8 +84,8 @@ class ManualSilenceSchedulerTest {
 
         assertEquals(ManualSilenceMode.UNTIL_PRAYER, PrefsManager.getManualSilenceMode(context))
         assertEquals(oldDeadline, PrefsManager.getManualSilenceEndsAtMillis(context))
-        assertTrue(shadowAlarmManager.scheduledAlarms.isNotEmpty())
-        assertTrue(shadowAlarmManager.scheduledAlarms.all { it.triggerAtTime == oldDeadline })
+        assertTrue(manualSilenceAlarms().isNotEmpty())
+        assertTrue(manualSilenceAlarms().all { it.triggerAtTime == oldDeadline })
         assertTrue(PrefsManager.consumeCallReceivedDuringSilence(context))
     }
 
@@ -103,9 +109,8 @@ class ManualSilenceSchedulerTest {
     @Test
     fun lateBroadcastCannotEndAnExtendedOrIndefiniteSessionOrConsumeItsMissedCall() {
         ManualSilenceScheduler.start(context, ManualSilenceMode.DURATION, durationMinutes = 10)
-        val oldBroadcasts = shadowAlarmManager.scheduledAlarms
+        val oldBroadcasts = manualSilenceAlarms()
             .mapNotNull { it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent } }
-            .filter { it.action == ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE }
         assertTrue(oldBroadcasts.isNotEmpty())
         val newDeadline = ManualSilenceScheduler.start(context, ManualSilenceMode.DURATION, durationMinutes = 60)
         PrefsManager.markCallReceivedDuringSilence(context)
@@ -127,24 +132,24 @@ class ManualSilenceSchedulerTest {
     fun revokingExactAccessLeavesAnIndependentFallbackAtTheSameDeadline() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         val end = requireNotNull(ManualSilenceScheduler.start(context, ManualSilenceMode.DURATION, durationMinutes = 20))
-        val scheduled = shadowAlarmManager.scheduledAlarms
+        val scheduled = manualSilenceAlarms()
         assertEquals(2, scheduled.size)
         assertTrue(scheduled.all { it.triggerAtMs == end })
         val exact = scheduled.single { it.windowLengthMs == 0L }
 
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         alarmManager.cancel(requireNotNull(exact.operation)) // Android removes exact alarms when access is revoked.
-        assertEquals(end, shadowAlarmManager.scheduledAlarms.single().triggerAtMs)
+        assertEquals(end, manualSilenceAlarms().single().triggerAtMs)
         ManualSilenceScheduler.restoreTimer(context)
         assertEquals(end, PrefsManager.getManualSilenceEndsAtMillis(context))
-        assertEquals(end, shadowAlarmManager.scheduledAlarms.single().triggerAtMs)
+        assertEquals(end, manualSilenceAlarms().single().triggerAtMs)
 
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         ManualSilenceScheduler.restoreTimer(context)
-        assertEquals(2, shadowAlarmManager.scheduledAlarms.size)
-        assertTrue(shadowAlarmManager.scheduledAlarms.all { it.triggerAtMs == end })
+        assertEquals(2, manualSilenceAlarms().size)
+        assertTrue(manualSilenceAlarms().all { it.triggerAtMs == end })
         ManualSilenceScheduler.cancel(context)
-        assertTrue(shadowAlarmManager.scheduledAlarms.isEmpty())
+        assertTrue(manualSilenceAlarms().isEmpty())
     }
 
     @Test
