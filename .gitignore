@@ -196,6 +196,7 @@ __pycache__/
 !/scripts/manual_lunar_date.py
 !/scripts/monitor_lunar_dates.py
 !/scripts/prepare_islamic_date_pr.py
+!/scripts/rehearse_lunar_dates.py
 !/scripts/sign_lunar_dates.py
 !/scripts/test_lunar*.py
 !/scripts/data/
