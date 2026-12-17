@@ -170,8 +170,7 @@ jobs:
           }
           GRADLE
 
-          # Ask Java for thread dumps before terminating a stalled suite.
-          timeout --signal=QUIT --kill-after=30s 18m ./gradlew --no-daemon --init-script "$init_script" testDebugUnitTest
+          timeout --kill-after=30s 18m ./gradlew --no-daemon --init-script "$init_script" testDebugUnitTest
 
       - name: Upload test results
         if: always()

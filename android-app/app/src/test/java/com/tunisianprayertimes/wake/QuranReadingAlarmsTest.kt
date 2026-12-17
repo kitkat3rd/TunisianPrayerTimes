@@ -4,7 +4,6 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.Prayer
@@ -15,6 +14,7 @@ import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.WakeMainAlarmMode
 import com.tunisianprayertimes.quran.QuranReading
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
  * prayer's silence come at their time all the same.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [33], application = Application::class)
 class QuranReadingAlarmsTest {
     private lateinit var context: Context
     private lateinit var notificationManager: NotificationManager
@@ -39,17 +39,12 @@ class QuranReadingAlarmsTest {
     // The scheduler's clock at 00:30 in Tunis, hours from any default window (6.9), as in the wake silence tests: an
     // open or imminent prayer window would turn an alarm into a prayer conflict.
     @Before
-    fun pinSilenceClock() {
+    fun setup() {
         val tunis = java.time.ZoneId.of("Africa/Tunis")
         SilenceScheduler.clock = { java.time.ZonedDateTime.of(java.time.LocalDate.now(tunis), java.time.LocalTime.of(0, 30), tunis).toInstant() }
-    }
 
-    @Before
-    fun setup() {
         context = ApplicationProvider.getApplicationContext()
-        // The app's own start-up runs at the main looper's first idle: let it run before the test, not inside it.
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        runBlocking { PrayerWakeRepository(context).clearAllWakeConfigs() }
+        runBlocking { withTimeout(10_000) { PrayerWakeRepository(context).clearAllWakeConfigs() } }
         listOf("prayer_silence_prefs", "wake_alarm_scheduler", "nap_prefs")
             .forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
         notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -83,7 +78,13 @@ class QuranReadingAlarmsTest {
     @Test
     fun theAwakeCheckStartsWhileTheQuranIsRead() {
         val eventId = wakeMainEventId("reading-check")
-        runBlocking { PrayerWakeRepository(context).saveWakeConfig(PrayerWakeConfig(id = "reading-check", prayer = Prayer.FAJR, enabled = true)) }
+        runBlocking {
+            withTimeout(10_000) {
+                PrayerWakeRepository(context).saveWakeConfig(
+                    PrayerWakeConfig(id = "reading-check", prayer = Prayer.FAJR, enabled = true),
+                )
+            }
+        }
 
         context.deliverWakeBroadcast(
             AwakeCheckReceiver(),

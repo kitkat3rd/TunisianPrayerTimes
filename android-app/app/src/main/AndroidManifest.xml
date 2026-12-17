@@ -133,16 +133,19 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Only the app's own dynamic shortcuts open these two. Android starts a dynamic shortcut as the app
+             that published it, so they stay closed to other apps: an exported one let any app silence the
+             phone or set an alarm. -->
         <activity
             android:name=".WakeShortcutActivity"
-            android:exported="true"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/Theme.TunisianPrayerTimes.Card" />
 
         <activity
             android:name=".SilenceShortcutActivity"
-            android:exported="true"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity=""
