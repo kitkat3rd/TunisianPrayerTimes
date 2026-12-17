@@ -94,7 +94,35 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Prepare Robolectric Android runtimes
+        shell: bash
+        run: |
+          sdk_dir="$RUNNER_TEMP/robolectric-sdks"
+          mkdir -p "$sdk_dir"
+          repository=https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented
+
+          # Robolectric 4.14.1 runtimes for the APIs exercised by this suite.
+          versions=(
+            8.0.0_r4-robolectric-r1-i7
+            9-robolectric-4913185-2-i7
+            11-robolectric-6757853-i7
+            12-robolectric-7732740-i7
+            13-robolectric-9030017-i7
+            14-robolectric-10818077-i7
+            15-robolectric-12650502-i7
+          )
+          for version in "${versions[@]}"; do
+            jar="android-all-instrumented-$version.jar"
+            url="$repository/$version/$jar"
+            echo "Preparing $jar"
+            checksum=$(curl --fail --silent --show-error --retry 3 --retry-all-errors --connect-timeout 15 --max-time 120 "$url.sha512")
+            curl --fail --silent --show-error --retry 3 --retry-all-errors --connect-timeout 15 --max-time 120 "$url" -o "$sdk_dir/$jar"
+            printf '%s  %s\n' "$checksum" "$sdk_dir/$jar" | sha512sum --check
+          done
+
       - name: Run unit tests
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric-sdks
         run: ./gradlew testDebugUnitTest
 
       - name: Upload test results
