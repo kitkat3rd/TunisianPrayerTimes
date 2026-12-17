@@ -57,14 +57,19 @@ class LauncherShortcutsTest {
         assertEquals(WakeShortcutActions.NAP, shortcut("wake_nap").intent?.action)
         for (id in listOf("wake_before_adhan", "wake_nap")) {
             val intent = requireNotNull(shortcut(id).intent)
-            assertEquals(WakeShortcutActivity::class.java.name, intent.component?.className)
-            assertTrue(context.packageManager.getActivityInfo(intent.component!!, 0).exported)
+            val component = requireNotNull(intent.component)
+            assertEquals(WakeShortcutActivity::class.java.name, component.className)
+            assertFalse(context.packageManager.getActivityInfo(component, 0).exported)
         }
         assertEquals(SilenceShortcutActions.SILENCE, shortcut("silence_toggle").intent?.action)
         assertEquals(MainTabNavigation.QURAN_ACTION_HIFZ_REVIEW,
             shortcut("hifz_review").intent?.getStringExtra(MainTabNavigation.EXTRA_QURAN_ACTION))
         assertEquals(LauncherIcon.Teal.component(context), shortcut("silence_toggle").activity)
-        assertEquals(SilenceShortcutActivity::class.java.name, shortcut("silence_toggle").intent?.component?.className)
+        for (id in listOf("silence_toggle", "silence_30_minutes")) {
+            val component = requireNotNull(shortcut(id).intent?.component)
+            assertEquals(SilenceShortcutActivity::class.java.name, component.className)
+            assertFalse(context.packageManager.getActivityInfo(component, 0).exported)
+        }
     }
 
     @Test fun launcherWithFourSlotsKeepsTheFourHighestRankedActions() {
