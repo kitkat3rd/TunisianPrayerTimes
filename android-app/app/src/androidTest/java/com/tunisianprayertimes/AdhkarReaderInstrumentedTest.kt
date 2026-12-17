@@ -66,7 +66,14 @@ class AdhkarReaderInstrumentedTest {
         try {
             val repo = DhikrRepository(context)
             val now = System.currentTimeMillis()
-            val rule = DhikrReminder(id = "adhkar-ui-verification", dhikrId = DhikrCatalog.SALAWAT_ID, targetCount = 100)
+            // This deep-link test does not set up a confirmed prayer location.
+            val rule = DhikrReminder(
+                id = "adhkar-ui-verification",
+                dhikrId = DhikrCatalog.SALAWAT_ID,
+                targetCount = 100,
+                start = DhikrTime(minuteOfDay = 480),
+                end = DhikrTime(minuteOfDay = 540),
+            )
             repo.save(rule, now)
             val savedRule = repo.state.value.reminders.single { it.id == rule.id }
             val date = LocalDate.now()
