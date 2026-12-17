@@ -77,6 +77,13 @@ jobs:
       - name: Prepare Robolectric Android runtimes
         shell: bash
         run: |
+          pinned_robolectric_version=4.14.1
+          robolectric_version=$(sed -nE 's/^[[:space:]]*testImplementation\("org\.robolectric:robolectric:([^"]+)"\).*$/\1/p' app/build.gradle.kts)
+          if [[ "$robolectric_version" != "$pinned_robolectric_version" ]]; then
+            echo "::error file=android-app/app/build.gradle.kts::Robolectric is ${robolectric_version:-undeclared}. Review the pinned SDK jars in .github/workflows/android-tests.yml for that version."
+            exit 1
+          fi
+
           sdk_dir="$RUNNER_TEMP/robolectric-sdks"
           mkdir -p "$sdk_dir"
           repositories=(
@@ -131,6 +138,7 @@ jobs:
       - name: Run unit tests
         timeout-minutes: 20
         env:
+          # A configured dependency directory selects Robolectric's local resolver.
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric-sdks
         run: |
           init_script="$RUNNER_TEMP/robolectric-progress.gradle"
