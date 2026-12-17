@@ -85,8 +85,36 @@ android-app/BUG_REVIEW.md
 
 # Design drafts and device captures
 /android-app/logo-proposals/
+/android-app/mockups/android-auto-quran.html
 /oneplus-????????-??????.png
 /pixel-6-????????-??????.png
+/00_feature_overview.png
+/01_date_navigation.png
+/02_recurrence_information.png
+/03_folded_prayer_row.png
+/04_timeline_and_markers.png
+/05_expanded_prayer_layout.png
+/06_independent_endpoint_controls.png
+/07_duration_and_rule_summary.png
+/08_relative_time_editor.png
+/09_fixed_time_editor.png
+/10_shared_settings_action.png
+/11_interaction_hint.png
+/12_friday_configuration.png
+
+# Local research exports and review renders
+/--help
+/imadas.csv
+/imadas_by_delegation.csv
+/MUSHAF_BOOK_????-??-??.html
+/MUSHAF_BOOK_DOUBTS_????-??-??.html
+/MUSHAF_FIX_SAMPLE_????-??-??.html
+/MUSHAF_INN_DOUBTS_????-??-??.html
+/MUSHAF_PLACEMENT_LINES_????-??-??.html
+/MUSHAF_PLACEMENT_LINES_????-??-??_phone.html
+/MUSHAF_BOOK_RULES_????-??-??.md.before_*
+/TEXT_VS_PRINT_UPRIGHT_ZERO_????-??-??.html
+/review/telemetry-review-2026-12-09.md
 
 # Neighborhood research workspace (evidence PDFs, review batches) is local only.
 /scripts/neighborhoods/
