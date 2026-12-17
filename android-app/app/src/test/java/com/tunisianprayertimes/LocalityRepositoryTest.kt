@@ -62,13 +62,12 @@ class LocalityRepositoryTest {
         assertNull(LocalityRepository.selected(context))
     }
 
-    @Test fun `new grouped manual selection keeps its reference and source after reload`() {
+    @Test fun `manual sector selection keeps its reference and source after reload`() {
         val sources = GouvernoratRepository.loadAllDelegations(context)
         val row = LocalityRepository.preparePicker(context, sources).localities
             .single { it.id == "osm:relation:7201552" }
-        val chosen = requireNotNull(withAvailablePrayerSource(row, sources))
-        assertEquals("osm:node:1143501777", chosen.manualReferenceId)
-        assertEquals(403, chosen.delegationId)
+        val chosen = requireNotNull(withAvailablePrayerSource(row, sources)).copy(manualReferenceId = row.id)
+        assertEquals(396, chosen.delegationId)
         PrefsManager.setLocality(context, chosen)
 
         val saved = PrefsManager.getLocationSelection(context)
@@ -80,6 +79,7 @@ class LocalityRepositoryTest {
         assertEquals(chosen.lat, repaired.lat)
         assertEquals(chosen.lng, repaired.lng)
         assertEquals(chosen.delegationId, repaired.delegationId)
+        assertEquals(chosen.manualReferenceId, repaired.manualReferenceId)
         assertFalse(saved.fromGps)
     }
 
@@ -99,14 +99,15 @@ class LocalityRepositoryTest {
         val sources = GouvernoratRepository.loadAllDelegations(context)
         val row = LocalityRepository.preparePicker(context, sources).localities
             .single { it.id == "osm:relation:7201552" }
-        PrefsManager.setLocality(context, row)
-        assertNotNull(PrefsManager.getLocationSelection(context).manualReferenceId)
+        val chosen = requireNotNull(withAvailablePrayerSource(row, sources)).copy(manualReferenceId = row.id)
+        PrefsManager.setLocality(context, chosen)
+        assertEquals(row.id, PrefsManager.getLocationSelection(context).manualReferenceId)
 
-        val source = sources.single { it.id == 403 }
+        val source = sources.single { it.id == chosen.delegationId }
         PrefsManager.setGpsLocation(context, DelegationLocationResult.Success(source, null))
         val saved = PrefsManager.getLocationSelection(context)
         assertTrue(saved.fromGps)
-        assertEquals(403, saved.delegationId)
+        assertEquals(chosen.delegationId, saved.delegationId)
         assertNull(saved.localityId)
         assertNull(saved.manualReferenceId)
     }
@@ -118,14 +119,14 @@ class LocalityRepositoryTest {
     @Test fun `Megrine picker has one row per repeated place and keeps Sidi Rezig 2 separate`() {
         val rows = LocalityRepository.loadAvailable(context, GouvernoratRepository.loadAllDelegations(context))
         val matches = searchLocalities(rows, "megrine")
-        listOf("مقرين", "جوهرة", "مقرين الرياض", "سيدي رزيق", "سيدي رزيق 2", "منزل مبروك").forEach { name ->
+        val expectedNames = setOf("جوهرة", "مقرين الرياض", "سيدي رزيق", "سيدي رزيق 2", "منزل مبروك")
+        expectedNames.forEach { name ->
             assertEquals("Repeated or missing $name", 1, matches.count { it.name == name })
         }
         listOf("جوهرة", "مقرين الرياض", "سيدي رزيق").forEach { name ->
             assertEquals("معتمدية مقرين", matches.single { it.name == name }.parentName)
         }
         assertEquals(matches.map { it.id }, searchLocalities(rows, "Mégrine").map { it.id })
-        val expectedNames = setOf("مقرين", "جوهرة", "مقرين الرياض", "سيدي رزيق", "سيدي رزيق 2", "منزل مبروك")
         val expectedIds = matches.filter { it.name in expectedNames }.map { it.id }.toSet()
         val arabicMatches = searchLocalities(rows, "مقرين")
         expectedNames.forEach { name ->
@@ -134,7 +135,7 @@ class LocalityRepositoryTest {
         assertEquals(expectedIds, arabicMatches.filter { it.name in expectedNames }.map { it.id }.toSet())
     }
 
-    @Test fun `both original Megrine polygon selections highlight their single picker row`() {
+    @Test fun `Megrine picker keeps canonical sectors and drops retired suburb polygons`() {
         val all = LocalityRepository.loadAll(context)
         val picker = LocalityRepository.loadAvailable(context, GouvernoratRepository.loadAllDelegations(context))
         listOf(
@@ -143,12 +144,10 @@ class LocalityRepositoryTest {
         ).forEach { (sectorId, suburbId) ->
             val row = picker.single { it.id == sectorId }
             assertTrue(row.representsSelection(sectorId))
-            assertTrue(row.representsSelection(suburbId))
+            assertFalse(row.representsSelection(suburbId))
             assertTrue(all.any { it.id == sectorId && it.hasBoundary })
-            val suburb = all.single { it.id == suburbId && it.hasBoundary }
-            PrefsManager.setLocality(context, suburb)
-            assertEquals(suburbId, LocalityRepository.selected(context)?.id)
-            assertTrue(row.representsSelection(LocalityRepository.selected(context)!!.id))
+            assertTrue(LocalityRepository.isRetired(context, suburbId))
+            assertFalse(all.any { it.id == suburbId })
         }
     }
 
@@ -177,11 +176,11 @@ class LocalityRepositoryTest {
             assertEquals("sector", row.kind)
             assertTrue(row.hasBoundary)
             assertEquals(1, picker.count { it.governorateId == 345 && it.name == name })
-            assertTrue(row.representsSelection(delegationId))
-            val savedDelegation = LocalityRepository.manualSelection(context, delegationId)!!
-            assertEquals(delegationId, savedDelegation.id)
+            assertTrue(LocalityRepository.isRetired(context, delegationId))
+            assertFalse(row.representsSelection(delegationId))
+            assertNull(LocalityRepository.manualSelection(context, delegationId))
             assertEquals(
-                withAvailablePrayerSource(savedDelegation, sources)?.delegationId,
+                delegationId.substringAfter(':').toInt(),
                 withAvailablePrayerSource(row, sources)?.delegationId,
             )
         }
@@ -190,13 +189,12 @@ class LocalityRepositoryTest {
         assertEquals(sectorIds.size, picker.count { it.id in sectorIds })
     }
 
-    @Test fun `different sector and delegation names remain separate choices`() {
+    @Test fun `Oued Ellil uses the official sector name without a retired delegation choice`() {
         val picker = LocalityRepository.loadAvailable(context, GouvernoratRepository.loadAllDelegations(context))
         val sector = picker.single { it.id == "osm:relation:7095862" }
-        val delegation = picker.single { it.id == "delegation:553" }
         assertEquals("وادي الليل", sector.name)
-        assertEquals("واد الليل", delegation.name)
-        assertFalse(delegation.representsSelection(sector.id))
+        assertTrue(LocalityRepository.isRetired(context, "delegation:553"))
+        assertFalse(picker.any { it.representsSelection("delegation:553") })
     }
 
     @Test fun `namesake village and suburb groups keep official sector IDs`() {
@@ -208,7 +206,8 @@ class LocalityRepositoryTest {
             val row = picker.single { it.id == sectorId }
             assertEquals(name, row.name)
             assertEquals("sector", row.kind)
-            assertTrue(row.representsSelection(oldPointId))
+            assertTrue(LocalityRepository.isRetired(context, oldPointId))
+            assertFalse(row.representsSelection(oldPointId))
             assertFalse(picker.any { it.id == oldPointId })
         }
     }
@@ -315,11 +314,7 @@ class LocalityRepositoryTest {
 
         val invalidSources = sources.map { it.copy(lat = 0.0, lng = 0.0) }
         val unavailable = LocalityRepository.loadAvailable(context, invalidSources)
-        assertTrue(unavailable.all { it.lat == null && it.lng == null })
-        // Timetable references merged into coordinate-bearing places are
-        // unavailable when every coordinate source is unusable. The remaining
-        // direct source retains its identity and survives input reordering.
-        assertEquals(listOf("delegation:387"), unavailable.map { it.id })
+        assertTrue("The sector-only picker needs a usable timetable coordinate", unavailable.isEmpty())
         assertSame(unavailable, LocalityRepository.loadAvailable(context, invalidSources.reversed()))
         assertEquals(catalog, LocalityRepository.loadAvailable(context, sources))
         assertTrue(LocalityRepository.loadAvailable(context, emptyList()).isEmpty())

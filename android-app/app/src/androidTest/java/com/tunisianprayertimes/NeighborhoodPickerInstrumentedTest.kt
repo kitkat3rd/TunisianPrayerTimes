@@ -93,18 +93,18 @@ class NeighborhoodPickerInstrumentedTest {
         compose.onNodeWithText("CC BY", substring = true).assertDoesNotExist()
         saveScreenshot("neighborhood-grouped-picker.png")
 
-        compose.onNodeWithTag("locality_search").performTextInput("حي السلام")
+        compose.onNodeWithTag("locality_search").performTextInput("بوعرادة")
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("locality_row_municipal:bouarada:cite_14").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("locality_row_osm:relation:7125031").fetchSemanticsNodes().isNotEmpty()
         }
-        val bouaradaGovernor = LocalityRepository.loadAll(context).first { it.id == "municipal:bouarada:cite_14" }.governorateId
+        val bouaradaGovernor = LocalityRepository.loadAll(context).first { it.id == "osm:relation:7125031" }.governorateId
         compose.onNodeWithTag("locality_governorate_$bouaradaGovernor").assertIsDisplayed()
         hasRecentFix = true
-        compose.onNodeWithTag("locality_row_municipal:bouarada:cite_14").performClick()
-        compose.onNode(hasText("حيّ السلام") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
+        compose.onNodeWithTag("locality_row_osm:relation:7125031").performClick()
+        compose.onNode(hasText("بوعرادة") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
 
         val reopenStart = SystemClock.elapsedRealtime()
-        compose.onNode(hasText("حيّ السلام") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).performClick()
+        compose.onNode(hasText("بوعرادة") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).performClick()
         compose.onNodeWithTag("locality_list").assertIsDisplayed()
         val reopenMs = SystemClock.elapsedRealtime() - reopenStart
         val timing = "{\"firstOpenMs\":$firstOpenMs,\"reopenMs\":$reopenMs}"
@@ -113,7 +113,7 @@ class NeighborhoodPickerInstrumentedTest {
     }
 
     @Test fun gpsButtonShowsNeighborhoodAndKeepsTimetableInBackground() {
-        pressGpsAndExpect("المنزه 9 أ")
+        pressGpsAndExpect("المنار")
         assertEquals(GouvernoratRepository.findNearestDelegation(context, coordinate.first, coordinate.second)?.id,
             PrefsManager.getDelegationId(context))
         val timetable = GouvernoratRepository.findDelegationById(context, PrefsManager.getDelegationId(context))!!
@@ -124,10 +124,11 @@ class NeighborhoodPickerInstrumentedTest {
     @Test fun megrineSearchMergesDuplicateAreasAndKeepsGpsSelectionHighlighted() {
         coordinate = 36.767638 to 10.223168
         pressGpsAndExpect("مقرين الرياض")
-        assertEquals("osm:way:124689902", PrefsManager.getLocationSelection(context).localityId)
+        assertEquals("osm:relation:7174626", PrefsManager.getLocationSelection(context).localityId)
         compose.onNode(hasText("مقرين الرياض") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).performClick()
         compose.onNodeWithTag("locality_search").performTextInput("megrine")
         androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("locality_list").fetchSemanticsNodes().isNotEmpty() }
         val riadh = "locality_row_osm:relation:7174626"
         compose.onNodeWithTag("locality_list").performScrollToNode(hasTestTag(riadh))
         compose.onNodeWithTag(riadh).assertIsDisplayed().assertIsSelected()
@@ -150,17 +151,17 @@ class NeighborhoodPickerInstrumentedTest {
     @Test fun labelRefreshesForBackgroundMoveWithUnchangedTimetable() {
         coordinate = 36.810562 to 10.146875
         pressGpsAndExpect("بوشوشة")
-        coordinate = 36.805274 to 10.126553
+        coordinate = 36.81232 to 10.126314
         hasRecentFix = true
         assertFalse(runBlocking { DelegationLocator.updateDelegationFromLastLocation(context) })
-        compose.waitUntil(5_000) { PrefsManager.getLocationSelection(context).name == "خزندار" }
-        compose.onNode(hasText("خزندار") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
+        compose.waitUntil(5_000) { PrefsManager.getLocationSelection(context).name == "قصر السعيد" }
+        compose.onNode(hasText("قصر السعيد") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
         assertEquals(394, PrefsManager.getDelegationId(context))
         saveScreenshot("neighborhood-background-update.png")
     }
 
     @Test fun backgroundMoveRefreshesDisplayedPrayerTimesAndNeighborhood() {
-        pressGpsAndExpect("المنزه 9 أ")
+        pressGpsAndExpect("المنار")
         val initialSource = PrefsManager.getDelegationId(context)
         val destination = 36.3426978 to 9.6190025
         val destinationSource = GouvernoratRepository.findNearestDelegation(context, destination.first, destination.second)!!.id
@@ -189,38 +190,38 @@ class NeighborhoodPickerInstrumentedTest {
         compose.onNodeWithTag(rowTag).assertIsDisplayed().assert(destinationTime)
         assertEquals(destinationSource, PrefsManager.getDelegationId(context))
         compose.onNodeWithTag(TestTags.LOCATION_PICKER).performScrollTo()
-        compose.onNode(hasText("حيّ السلام") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
+        compose.onNode(hasText("بوعرادة") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
     }
 
-    @Test fun gpsUsesNewBouaradaBoundaryOffline() {
+    @Test fun gpsUsesReviewedBouaradaSectorOffline() {
         coordinate = 36.3426978 to 9.6190025
-        pressGpsAndExpect("حيّ السلام")
-        assertEquals("municipal:bouarada:cite_14", PrefsManager.getLocationSelection(context).localityId)
+        pressGpsAndExpect("بوعرادة")
+        assertEquals("osm:relation:7125031", PrefsManager.getLocationSelection(context).localityId)
         assertEquals(GouvernoratRepository.findNearestDelegation(context, coordinate.first, coordinate.second)?.id,
             PrefsManager.getDelegationId(context))
         saveScreenshot("neighborhood-bouarada-gps.png")
     }
 
     @Test fun conflictingImadasNeverShowAnArbitraryNameOrKeepPreviousNeighborhood() {
-        pressGpsAndExpect("المنزه 9 أ")
-        coordinate = 36.777334 to 10.220016121993286
+        pressGpsAndExpect("المنار")
+        coordinate = 36.7729145 to 10.22312332076763
         compose.onNodeWithContentDescription(context.getString(R.string.gps_auto_detect)).performClick()
         compose.waitUntil(15_000) {
             val saved = PrefsManager.getLocationSelection(context)
             saved.fromGps && saved.name == null && saved.localityId == null
         }
         assertNull(PrefsManager.getLocationSelection(context).name)
-        compose.onNode(hasText(context.getString(R.string.location_current_position)) and
+        val source = requireNotNull(GouvernoratRepository.findNearestDelegation(context, coordinate.first, coordinate.second))
+        compose.onNode(hasText(source.nomAr) and
             hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.location_neighborhood_unavailable)).assertIsDisplayed()
-        assertEquals(GouvernoratRepository.findNearestDelegation(context, coordinate.first, coordinate.second)?.id,
-            PrefsManager.getDelegationId(context))
+        assertEquals(source.id, PrefsManager.getDelegationId(context))
         saveScreenshot("neighborhood-conflict-fallback.png")
     }
 
     @Test fun manuallySelectingAPolygonNamePreservesItsName() {
-        pressGpsAndExpect("المنزه 9 أ")
-        compose.onNode(hasText("المنزه 9 أ") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).performClick()
+        pressGpsAndExpect("المنار")
+        compose.onNode(hasText("المنار") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).performClick()
         compose.onNodeWithTag("locality_search").performTextInput("خزندار")
         val result = hasText("خزندار") and !hasSetTextAction()
         compose.waitUntil(15_000) { compose.onAllNodes(result).fetchSemanticsNodes().isNotEmpty() }
@@ -233,7 +234,7 @@ class NeighborhoodPickerInstrumentedTest {
         compose.onNode(result).performClick()
         compose.waitUntil(5_000) { PrefsManager.getLocationSelection(context).name == "خزندار" }
         assertFalse(PrefsManager.getLocationSelection(context).fromGps)
-        assertEquals(394, PrefsManager.getDelegationId(context))
+        assertEquals(396, PrefsManager.getDelegationId(context))
         compose.onNode(hasText("خزندار") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
     }
 }

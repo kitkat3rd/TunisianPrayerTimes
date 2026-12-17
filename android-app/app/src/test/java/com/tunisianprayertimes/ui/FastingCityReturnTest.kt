@@ -117,6 +117,7 @@ class FastingCityReturnTest {
     }
 
     @Test fun confirmingTheCityReturnsToTheReminderWithoutEnablingIt() {
+        assertTrue(FastingReminder.setEnabled(context, false))
         val restoration = StateRestorationTester(compose)
         restoration.setContent { FastingCard() }
         compose.onNodeWithContentDescription("تذكير صيام التطوع").performClick()

@@ -107,27 +107,29 @@ class QuranAutoInstrumentedTest {
         val controller = MediaController(context, browser.sessionToken)
         val initial = requireNotNull(controller.playbackState)
         assertTrue(initial.actions and PlaybackState.ACTION_PLAY_FROM_SEARCH != 0L)
-        val before = QuranAudioController.state.value
         val available = QuranAssets.resolve(context, "quran/audio/hosary/067.mp3") != null
         accepted(controller) { controller.transportControls.playFromSearch("سورة الملك بصوت الحصري", null) }
-        val deadline = SystemClock.elapsedRealtime() + 15_000L
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val state = QuranAudioController.state.value
-            if (!state.loading && (state.error != null || state.surah == 67 && (state.playing || state.interruption != null))) break
-            Thread.sleep(30L)
-        }
         try {
-            val state = QuranAudioController.state.value
-            assertFalse(state.loading)
             if (available) {
+                await {
+                    val state = QuranAudioController.state.value
+                    !state.loading && state.surah == 67 && (state.playing || state.interruption != null)
+                }
+                val state = QuranAudioController.state.value
                 assertEquals(67, state.surah)
                 assertEquals("hosary-qaloun", state.reciterId)
                 assertNull(state.error)
-                assertTrue(state.playing || state.interruption != null)
             } else {
-                assertEquals(before.surah, state.surah)
-                assertEquals(PlaybackState.STATE_ERROR, controller.playbackState!!.state)
-                assertTrue(controller.playbackState!!.errorMessage.toString().contains("آمنًا"))
+                val expectedError = context.getString(
+                    R.string.quran_auto_unavailable_surah, "الملك", QuranAudioController.reciter("hosary-qaloun").shortName,
+                )
+                await {
+                    val state = controller.playbackState
+                    state?.state == PlaybackState.STATE_ERROR && state.errorMessage.toString() == expectedError
+                }
+                val state = QuranAudioController.state.value
+                assertFalse(state.playing)
+                assertFalse(state.loading)
             }
         } finally { controller.transportControls.pause() }
     }

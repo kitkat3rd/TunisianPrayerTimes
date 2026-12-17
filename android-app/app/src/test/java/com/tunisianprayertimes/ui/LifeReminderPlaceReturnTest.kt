@@ -43,6 +43,7 @@ class LifeReminderPlaceReturnTest {
 
     @Test fun anotherAdviceIsAvailableWithRemindersOffAndSurvivesRecreation() {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        assertTrue(DeathReminder.setEnabled(app, false))
         val day = DeathReminder.today(app).toEpochDay()
         val order = AdviceCatalogue.get(app).rotation.map { it.id }
         val newCardPosition = order.indexOf("ahmad_3712")
@@ -76,6 +77,7 @@ class LifeReminderPlaceReturnTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         PrefsManager.initializeFirstRun(app)
         PrefsManager.completeFirstRun(app, FirstRunPlaceChoice.Browse(PrayerPlace.Inm(615), null))
+        assertTrue(DeathReminder.setEnabled(app, false))
         val reading = AdviceBrowsingSession(app, DeathReminder.today(app).toEpochDay()).current
         compose.setContent { AdviseMeCard() }
         compose.onNodeWithText(reading.title).assertExists()

@@ -16,8 +16,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tunisianprayertimes.quran.QuranVerseReference
 import com.tunisianprayertimes.quran.audio.*
+import com.tunisianprayertimes.quran.assets.QuranAssets
+import com.tunisianprayertimes.quran.assets.QuranPack
+import com.tunisianprayertimes.quran.assets.QuranPackSource
 import com.tunisianprayertimes.quran.hifz.*
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -39,9 +46,11 @@ class QuranAutoReviewInstrumentedTest {
     private val originals = mutableMapOf<String, Map<String, *>>()
     private val files = mutableMapOf<File, ByteArray?>()
     private lateinit var fixture: List<HifzPoint>
+    private var restoreReviewAudio: (() -> Unit)? = null
 
     @Before fun preserveUserDataAndInstallTemporaryPoints() {
         main { core.initialize(); require(!core.savingAnswer); core.persist() }
+        restoreReviewAudio = installReviewAudio()
         listOf("hifz_shared_session", "hifz_learning", "quran_hifz", "quran_auto", "prayer_silence_prefs", QuranPlaybackService.PREFERENCES).forEach {
             originals[it] = context.getSharedPreferences(it, Context.MODE_PRIVATE).all.toMap()
         }
@@ -58,6 +67,71 @@ class QuranAutoReviewInstrumentedTest {
         notebook.parentFile!!.mkdirs()
         notebook.writeText(encodeHifzPoints(fixture))
         HifzRepository.reload(context)
+    }
+
+    @After fun removeReviewAudio() {
+        restoreReviewAudio?.invoke()
+    }
+
+    /**
+     * The CI APK omits the recitation packs. Supply silent PCM at the real track's duration so
+     * MediaPlayer still opens, seeks, and plays the requested ayah during the review.
+     */
+    private fun installReviewAudio(): (() -> Unit)? {
+        val reciter = QuranAudioController.reciter(QuranAudioController.state.value.reciterId)
+        val recording = QuranRecitationTimings.load(context, reciter)[66]
+        if (QuranAssets.resolve(context, recording.assetPath) != null) return null
+        val pack = requireNotNull(QuranAssets.layout(context)?.packOf(recording.assetPath))
+        val originalSource = requireNotNull(QuranAssets.source(context))
+        val sourceField = QuranAssets::class.java.getDeclaredField("source").apply { isAccessible = true }
+        val directory = Files.createTempDirectory(context.cacheDir.toPath(), "auto-review-audio-").toFile()
+        try {
+            val audio = File(directory, recording.assetPath)
+            check(audio.parentFile!!.mkdirs())
+            writeSilentPcm(audio, recording.durationMs)
+            sourceField.set(QuranAssets, object : QuranPackSource by originalSource {
+                override fun directory(pack: QuranPack): File? =
+                    if (pack.name == recordingPackName) directory else originalSource.directory(pack)
+
+                override fun remove(packs: List<QuranPack>) {
+                    originalSource.remove(packs.filterNot { it.name == recordingPackName })
+                }
+
+                private val recordingPackName = pack.name
+            })
+        } catch (failure: Exception) {
+            directory.deleteRecursively()
+            throw failure
+        }
+        return {
+            sourceField.set(QuranAssets, originalSource)
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun writeSilentPcm(file: File, durationMs: Long) {
+        val sampleRate = 8_000
+        val bytesPerSample = 2
+        val bytesPerSecond = sampleRate * bytesPerSample
+        val dataSize = (durationMs * sampleRate / 1_000).toInt() * bytesPerSample
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + dataSize)
+            put("WAVEfmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1) // PCM
+            putShort(1) // Mono
+            putInt(sampleRate)
+            putInt(bytesPerSecond)
+            putShort(bytesPerSample.toShort())
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(dataSize)
+        }
+        RandomAccessFile(file, "rw").use { output ->
+            output.write(header.array())
+            output.setLength(44L + dataSize)
+        }
     }
 
     @After fun restoreUserData() {

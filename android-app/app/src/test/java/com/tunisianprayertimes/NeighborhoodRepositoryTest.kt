@@ -20,10 +20,10 @@ class NeighborhoodRepositoryTest {
 
     @Test fun `GPS resolves specific neighborhood instead of its broader administrative area`() {
         val index = NeighborhoodRepository.load(context)
-        assertEquals("المنزه 9 أ", index.find(36.8428, 10.1465)?.name)
-        assertEquals("النصر 2", index.find(36.8640, 10.1647)?.name)
+        assertEquals("المنار", index.find(36.8428, 10.1465)?.name)
+        assertEquals("osm:relation:7115049", index.find(36.8640, 10.1647)?.id)
         assertEquals("بوشوشة", index.find(36.8090, 10.1400)?.name)
-        assertEquals("municipal:bouarada:cite_14", index.find(36.3426978, 9.6190025)?.id)
+        assertEquals("osm:relation:7125031", index.find(36.3426978, 9.6190025)?.id)
     }
 
     @Test fun `search metadata loads without polygon records or the spatial index`() {
@@ -57,7 +57,7 @@ class NeighborhoodRepositoryTest {
                 json.getDouble("coordinateScale"), lat, lng, includeBoundary)
         }
         val areas = index.localities.filter { it.hasBoundary }
-        assertTrue(areas.size >= 2700)
+        assertTrue("Expected at least 2,000 reviewed sector boundaries, found ${areas.size}", areas.size >= 2_000)
         assertEquals(24, areas.map { it.governorateId }.toSet().size)
         areas.forEach { area ->
             val lat = area.lat!!
@@ -192,11 +192,13 @@ class NeighborhoodRepositoryTest {
         assertEquals("small", index.find(35.21, 9.21)?.id)
     }
 
-    @Test fun `known overlapping Jouhara and Megrine Chaker sectors cannot supply a guessed GPS name`() {
+    @Test fun `known overlapping Jouhara and Megrine Riadh sectors cannot supply a guessed GPS name`() {
         val index = NeighborhoodRepository.load(context)
-        // Independently computed interior of the overlap of OSM relations 7174591 / 7174628.
-        assertTrue(index.isInsideCountry(36.777334, 10.220016121993286))
-        assertNull(index.find(36.777334, 10.220016121993286))
+        // This point is strictly inside both current packed boundaries for relations 7174591 and 7174626.
+        val lat = 36.7729145
+        val lng = 10.22312332076763
+        assertTrue(index.isInsideCountry(lat, lng))
+        assertNull(index.find(lat, lng))
     }
 
     @Test fun `conflict metadata rejects unknown point-only and duplicate feature references`() {
