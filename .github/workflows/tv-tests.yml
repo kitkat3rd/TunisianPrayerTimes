@@ -40,6 +40,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  shared-tests:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/shared-jvm-tests.yml
+    with:
+      jvm-only: true
+
   unit-tests:
     name: Build and unit tests
     runs-on: ubuntu-latest
@@ -106,15 +112,9 @@ jobs:
           for script in $(grep -o 'src="[^"]*\.js"' index.html | cut -d'"' -f2); do test -f "$script"; done
           for script in *.js views/*.js; do node --check "$script"; done
 
-      - name: Shared module tests
-        working-directory: multiplatform
-        run: chmod +x gradlew && ./gradlew :shared:javaTest
-
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: tv-unit-test-results
-          path: |
-            tv-app/app/build/reports/tests/
-            multiplatform/shared/build/reports/tests/
+          path: tv-app/app/build/reports/tests/

@@ -38,38 +38,10 @@ concurrency:
 
 jobs:
   shared-tests:
-    name: Shared Tests (prayer engine, tzdata 2026c or newer)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: multiplatform
-    env:
-      # TzdataGuardTest fails, instead of skipping, when the JDK's time-zone rules are older (plan 9.1).
-      REQUIRE_TZDATA: "2026c"
-
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
-        with:
-          java-version: "17"
-          distribution: "temurin"
-          check-latest: true
-          cache: gradle
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Run shared tests
-        run: ./gradlew :shared:javaTest
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: shared-test-results
-          path: multiplatform/shared/build/reports/tests/
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/shared-jvm-tests.yml
+    with:
+      jvm-only: true
 
   unit-tests:
     name: Unit Tests (Robolectric)
