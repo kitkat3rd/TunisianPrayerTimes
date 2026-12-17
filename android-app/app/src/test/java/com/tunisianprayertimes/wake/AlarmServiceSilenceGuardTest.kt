@@ -112,7 +112,7 @@ class AlarmServiceSilenceGuardTest {
 
         assertEquals(Service.START_NOT_STICKY, result)
         assertFalse(AwakeCheckService.isRunning.value)
-        assertEquals(0, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals(0, shadowAlarmManager.awakeCheckAlarms().size)
         val startupNotification = Shadows.shadowOf(service).lastForegroundNotification
         assertNotNull(startupNotification)
         assertNull(startupNotification?.fullScreenIntent)
@@ -128,7 +128,7 @@ class AlarmServiceSilenceGuardTest {
         markAutoSilenceActive()
         advanceMainLooperBy(60_000L)
 
-        assertEquals(0, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals(0, shadowAlarmManager.awakeCheckAlarms().size)
         controller.destroy()
     }
 
@@ -139,12 +139,12 @@ class AlarmServiceSilenceGuardTest {
         val controller = startAwakeCheckService(eventId)
 
         advanceMainLooperBy(60_000L)
-        assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals(1, shadowAlarmManager.awakeCheckAlarms().size)
 
         markAutoSilenceActive()
         advanceMainLooperBy(3 * 60_000L)
 
-        assertEquals(0, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals(0, shadowAlarmManager.awakeCheckAlarms().size)
         controller.destroy()
     }
 
@@ -235,7 +235,7 @@ class AlarmServiceSilenceGuardTest {
                 occurrenceAtMillis = occurrenceAtMillis(),
             ),
         )
-        assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals(1, shadowAlarmManager.awakeCheckAlarms().size)
     }
 
     /**

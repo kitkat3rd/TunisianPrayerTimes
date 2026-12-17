@@ -6,7 +6,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Looper
 import org.robolectric.Shadows
+import org.robolectric.shadows.ShadowAlarmManager
 import java.util.concurrent.TimeUnit
+
+internal fun ShadowAlarmManager.awakeCheckAlarms() = scheduledAlarms.filter {
+    it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == AwakeCheckReceiver::class.java.name
+}
 
 internal fun Context.deliverWakeBroadcast(receiver: BroadcastReceiver, intent: Intent) {
     val action = requireNotNull(intent.action)

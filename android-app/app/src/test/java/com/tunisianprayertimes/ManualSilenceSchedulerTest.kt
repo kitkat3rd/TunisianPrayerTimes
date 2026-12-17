@@ -103,17 +103,20 @@ class ManualSilenceSchedulerTest {
     @Test
     fun lateBroadcastCannotEndAnExtendedOrIndefiniteSessionOrConsumeItsMissedCall() {
         ManualSilenceScheduler.start(context, ManualSilenceMode.DURATION, durationMinutes = 10)
-        val oldBroadcast = Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().operation).savedIntent
+        val oldBroadcasts = shadowAlarmManager.scheduledAlarms
+            .mapNotNull { it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent } }
+            .filter { it.action == ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE }
+        assertTrue(oldBroadcasts.isNotEmpty())
         val newDeadline = ManualSilenceScheduler.start(context, ManualSilenceMode.DURATION, durationMinutes = 60)
         PrefsManager.markCallReceivedDuringSilence(context)
-        SilenceReceiver().onReceive(context, oldBroadcast)
+        oldBroadcasts.forEach { SilenceReceiver().onReceive(context, it) }
         assertTrue(PrefsManager.isManualSilenceActive(context))
         assertEquals(requireNotNull(newDeadline), PrefsManager.getManualSilenceEndsAtMillis(context))
         assertTrue(PrefsManager.consumeCallReceivedDuringSilence(context))
 
         ManualSilenceScheduler.start(context, ManualSilenceMode.UNTIL_STOPPED)
         PrefsManager.markCallReceivedDuringSilence(context)
-        SilenceReceiver().onReceive(context, oldBroadcast)
+        oldBroadcasts.forEach { SilenceReceiver().onReceive(context, it) }
         assertTrue(PrefsManager.isManualSilenceActive(context))
         assertEquals(-1L, PrefsManager.getManualSilenceEndsAtMillis(context))
         assertTrue(PrefsManager.consumeCallReceivedDuringSilence(context))

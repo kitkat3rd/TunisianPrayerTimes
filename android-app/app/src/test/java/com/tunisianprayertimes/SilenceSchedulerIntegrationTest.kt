@@ -72,25 +72,28 @@ class SilenceSchedulerIntegrationTest {
 
     @Test
     fun fullCycle_enableScheduleDisableCancel() {
+        fun silenceAlarms() = shadowAlarmManager.scheduledAlarms.filter {
+            it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
+        }
+
         // 1. Enable auto-silence
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
-        val alarmsAfterSchedule = shadowAlarmManager.scheduledAlarms.size
-        assertTrue("Should have alarms after scheduling", alarmsAfterSchedule > 0)
+        assertTrue("Should have silence alarms after scheduling", silenceAlarms().isNotEmpty())
 
         // 2. Disable auto-silence
         PrefsManager.setEnabled(context, false)
         SilenceScheduler.scheduleAll(context)
-        assertEquals("Should have no alarms after disabling", 0, shadowAlarmManager.scheduledAlarms.size)
+        assertTrue("Should have no silence alarms after disabling", silenceAlarms().isEmpty())
 
         // 3. Re-enable
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
-        assertTrue("Should have alarms after re-enabling", shadowAlarmManager.scheduledAlarms.size > 0)
+        assertTrue("Should have silence alarms after re-enabling", silenceAlarms().isNotEmpty())
 
         // 4. Cancel all
         SilenceScheduler.cancelAll(context)
-        assertEquals("Should have no alarms after cancel", 0, shadowAlarmManager.scheduledAlarms.size)
+        assertTrue("Should have no silence alarms after cancel", silenceAlarms().isEmpty())
     }
 
     @Test

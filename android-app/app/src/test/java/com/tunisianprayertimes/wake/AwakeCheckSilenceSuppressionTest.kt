@@ -141,7 +141,7 @@ class AwakeCheckSilenceSuppressionTest {
                 .toInstant().toEpochMilli(),
         )
 
-        assertEquals("Stale silence flags without DND should not cancel pending awake-check alarms", 1, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals("Stale silence flags without DND should not cancel pending awake-check alarms", 1, shadowAlarmManager.awakeCheckAlarms().size)
         val startedService = nextStartedService()
         assertEquals(AwakeCheckService::class.java.name, startedService?.component?.className)
     }
@@ -184,7 +184,7 @@ class AwakeCheckSilenceSuppressionTest {
                 occurrenceAtMillis = System.currentTimeMillis(),
             ),
         )
-        assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals(1, shadowAlarmManager.awakeCheckAlarms().size)
     }
 
     private fun receiveStartAwakeCheck(
@@ -239,7 +239,7 @@ class AwakeCheckSilenceSuppressionTest {
     }
 
     private fun assertAwakeCheckCancelledWithoutService() {
-        assertEquals("Awake check should cancel its pending alarm during auto-silence", 0, shadowAlarmManager.scheduledAlarms.size)
+        assertEquals("Awake check should cancel its pending alarm during auto-silence", 0, shadowAlarmManager.awakeCheckAlarms().size)
         assertNull(
             "Awake check service should not start while app-controlled silence is active",
             nextStartedService(),

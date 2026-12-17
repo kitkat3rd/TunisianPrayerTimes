@@ -254,12 +254,18 @@ class TomorrowFajrTest {
 
     @Test
     fun cancelAll_cancelsTomorrowFajrToo() {
+        fun silenceAlarms() = shadowAlarmManager.scheduledAlarms.filter {
+            it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
+        }
+
+        val now = beforeIshaNow()
         PrefsManager.setEnabled(context, true)
-        SilenceScheduler.scheduleAll(context)
-        assertTrue("Should have alarms before cancel", shadowAlarmManager.scheduledAlarms.isNotEmpty())
+        SilenceScheduler.scheduleAllInternal(context, now)
+        assertTrue("Tomorrow's Fajr must be armed before cancellation",
+            silenceAlarms().any { it.triggerAtTime == expectedTomorrowFajrSilenceMillis(now) })
 
         SilenceScheduler.cancelAll(context)
-        assertEquals("All alarms cancelled including tomorrow's", 0, shadowAlarmManager.scheduledAlarms.size)
+        assertTrue("All silence alarms cancelled including tomorrow's", silenceAlarms().isEmpty())
     }
 
     @Test

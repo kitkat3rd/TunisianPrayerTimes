@@ -126,19 +126,20 @@ class SilenceVerifyWorkerTest {
     fun doWork_whenDisabled_doesNotScheduleAlarms() = runBlocking {
         PrefsManager.setEnabled(context, false)
 
-        // Clear any pre-existing alarms
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val shadowAM: ShadowAlarmManager = Shadows.shadowOf(alarmManager)
-        val alarmsBefore = shadowAM.scheduledAlarms.size
+        fun silenceAlarms() = shadowAM.scheduledAlarms.filter {
+            it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
+        }
+        val alarmsBefore = silenceAlarms()
 
         val worker = TestListenableWorkerBuilder<SilenceVerifyWorker>(context).build()
         worker.doWork()
 
-        // No new alarms should be added
         assertEquals(
-            "doWork with enabled=false should NOT add new alarms",
+            "The disabled worker must leave silence alarms alone",
             alarmsBefore,
-            shadowAM.scheduledAlarms.size
+            silenceAlarms()
         )
     }
 

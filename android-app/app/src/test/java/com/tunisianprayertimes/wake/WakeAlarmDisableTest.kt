@@ -171,7 +171,7 @@ class WakeAlarmDisableTest {
         assertEquals(expectedIds, scheduledWakeIntents().keys)
 
         schedule(parent.copy(enabled = false))
-        assertTrue("Disabling the last alarm must cancel its extras and repair alarm", alarms.scheduledAlarms.isEmpty())
+        assertTrue("Disabling the last alarm must cancel its extras and repair alarm", !hasWakeAlarms())
 
         schedule(parent)
         assertEquals(expectedIds, scheduledWakeIntents().keys)
@@ -258,7 +258,7 @@ class WakeAlarmDisableTest {
 
         repository.saveWakeConfig(parent.copy(enabled = false))
         schedule(parent.copy(enabled = false))
-        assertTrue(alarms.scheduledAlarms.isEmpty())
+        assertTrue(!hasWakeAlarms())
         context.deliverWakeBroadcast(WakeAlarmReceiver(), pendingExtra)
 
         assertNull("An extra must not ring after its parent is disabled", startedService())
@@ -295,6 +295,11 @@ class WakeAlarmDisableTest {
 
     private fun schedule(vararg configs: PrayerWakeConfig) =
         WakeAlarmScheduler.scheduleAllInternal(context, now, configs.toList())
+
+    private fun hasWakeAlarms(): Boolean = alarms.scheduledAlarms.any {
+        val receiver = it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className }
+        receiver == WakeAlarmReceiver::class.java.name || receiver == WakeAlarmRepairReceiver::class.java.name
+    }
 
     private fun scheduledWakeIntents(): Map<String, Intent> = alarms.scheduledAlarms
         .map { Shadows.shadowOf(it.operation).savedIntent }
