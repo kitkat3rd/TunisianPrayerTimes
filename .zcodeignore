@@ -5,7 +5,6 @@ node_modules/
 # Anchored on purpose: a bare "data" rule also hid Kotlin "data" packages.
 /scraper/data/
 /qaloon-model/data/
-/multiplatform/desktopApp/data
 __pycache__/
 build-logic/.gradle/
 build-logic/build/
@@ -47,13 +46,12 @@ android-app/quran-packs/*/src/
 android-app/quran-packs/*/build/
 android-app/quran-assets/build/
 
-# Multiplatform Desktop
+# Multiplatform
 multiplatform/.gradle/
 multiplatform/.idea/
 multiplatform/.kotlin/
 multiplatform/build/
 multiplatform/shared/build/
-multiplatform/desktopApp/build/
 multiplatform/local.properties
 multiplatform/keystore.properties
 

@@ -14,7 +14,7 @@ plugins {
     kotlin("plugin.compose")
 }
 
-// Both Android apps and the desktop compile the same public key into their shared calendar code.
+// Both Android apps compile the same public key into their shared calendar code.
 object IslamicDatePublicKey {
     fun decode(pem: String): ByteArray {
         val lines = pem.trim().lines()

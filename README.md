@@ -1,10 +1,9 @@
 # 🕌 Tunisian Prayer Times
 
-Fetches daily prayer times for **every delegation in Tunisia** from the [Institut National de la Météorologie](https://www.meteo.tn), stores them as CSV files compatible with [mawaqit.net](https://mawaqit.net), and serves them through a static web app, an Android app, and a cross-platform desktop app. Also includes a Qaloon Quran recitation recognition pipeline.
+Fetches daily prayer times for **every delegation in Tunisia** from the [Institut National de la Météorologie](https://www.meteo.tn), stores them as CSV files compatible with [mawaqit.net](https://mawaqit.net), and serves them through a static web app and an Android app. Also includes a Qaloon Quran recitation recognition pipeline.
 
 🔗 **Live site:** hosted on GitHub Pages (`docs/`)
 📱 **Android app:** [Download APK from Releases](https://github.com/bsafwen/TunisianPrayerTimes/releases)
-🖥️ **Desktop app:** [Download JAR/DMG/MSI from Releases](https://github.com/bsafwen/TunisianPrayerTimes/releases)
 
 ---
 
@@ -17,11 +16,10 @@ Fetches daily prayer times for **every delegation in Tunisia** from the [Institu
 | **Prayer calendar** | Interactive monthly calendar view in the browser |
 | **Mawaqit push** | Push prayer times directly to mawaqit.net from the browser via a Cloudflare Worker proxy |
 | **Android app** | Auto-silence phone during prayer times with per-delegation schedules, GPS auto-detect, boot reschedule; prayer times computed on-device with [INM's formula](scripts/prayer_formula/README.md) |
-| **Desktop app** | Cross-platform (Windows/macOS/Linux) Compose Multiplatform app with the same prayer time & silence features |
 | **Qaloon model** | Fine-tuned Whisper ASR model for Qaloon (Nafi' riwaya) Quran recitation |
 | **Qaloon app** | Android app for on-device Qaloon recitation recognition with word-level error detection |
 | **Voice contributions** | Cloudflare Worker API for recording and storing Qaloon ayah readings (R2 bucket) |
-| **CI/CD** | GitHub Actions for automated data ingestion, builds, tests, and multi-platform releases |
+| **CI/CD** | GitHub Actions for automated data ingestion, builds, tests, and Android releases |
 | **Incremental updates** | Only fetches missing days; supports partial-year and repair modes |
 
 ---
@@ -43,16 +41,15 @@ Fetches daily prayer times for **every delegation in Tunisia** from the [Institu
 │   └── qaloon-model-plan.md
 ├── android-app/          # Android prayer times app (Kotlin / Compose)
 │   └── app/src/main/     # Auto-silence, GPS locate, boot reschedule
-├── multiplatform/        # Desktop app (Compose Multiplatform — Windows/macOS/Linux)
-│   ├── shared/           # Shared Kotlin module (models, parsers, theme, strings)
-│   └── desktopApp/       # Desktop Compose UI
+├── multiplatform/        # Shared Kotlin code for phone and TV
+│   └── shared/           # Models, parsers, theme, strings, and tests
 ├── qaloon-model/         # Whisper fine-tuning pipeline (Python)
 │   ├── scripts/          # 30+ scripts: download, segment, train, evaluate
 │   └── data/             # Audio segments, metadata, text references
 ├── qaloon-app/           # Qaloon recitation Android app (Kotlin + C++ Whisper)
 ├── worker/               # Cloudflare Worker — mawaqit proxy + contributions API
 ├── quran-cdn/            # Cloudflare Worker — serves the Quran media packs from R2
-├── .github/workflows/    # CI/CD (ingest, release, android-tests, desktop-tests)
+├── .github/workflows/    # CI/CD (ingest, release, android-tests, shared-jvm-tests)
 ├── release.sh            # Local release: bump version, build, tag, publish
 └── fix.sh                # RTL/LTR layout fixer for Android XML layouts
 ```
@@ -143,26 +140,6 @@ To add a reciter, follow [docs/adding-a-quran-reciter.md](docs/adding-a-quran-re
 
 ---
 
-### Desktop App
-
-Requires JDK 17+. See [multiplatform/README.md](multiplatform/README.md) for full details.
-
-```bash
-cd multiplatform
-./setup-data.sh              # Symlink prayer CSVs from docs/
-./gradlew :desktopApp:run    # Run the desktop app
-```
-
-Build native installers:
-
-```bash
-./gradlew :desktopApp:packageDmg    # macOS
-./gradlew :desktopApp:packageMsi    # Windows
-./gradlew :desktopApp:packageDeb    # Linux
-```
-
----
-
 ### Qaloon Model
 
 Fine-tunes OpenAI Whisper on Qaloon recitation audio (~110+ hours target). See [qaloon-model/README.md](qaloon-model/README.md) for the full pipeline.
@@ -211,16 +188,16 @@ See [worker/README.md](worker/README.md) for deployment instructions.
 
 ## CI/CD
 
-Four GitHub Actions workflows automate the project:
+GitHub Actions workflows include the following.
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
 | `ingest.yml` | Jan 1 yearly + manual | Fetch prayer data for the new year, commit CSVs |
-| `release.yml` | Push to `main` with a `v…` commit message | Build the Android APK + desktop installers (macOS/Windows/Linux), publish GitHub Release |
+| `release.yml` | Push to `main` with a `v…` commit message | Build the Android APK and publish it to GitHub Releases |
 | `android-tests.yml` | Push / PR | Unit tests (Robolectric) + instrumented tests on emulator (API 26/30/33/34) |
-| `desktop-tests.yml` | Push / PR | Desktop build verification |
+| `shared-jvm-tests.yml` | Push / PR | Shared Kotlin tests and prayer formula reference checks |
 
-Releases are created with `./release.sh "description"`, which bumps the version, builds the Play bundle locally, tags, and pushes; CI then publishes the APK and desktop installers.
+Releases are created with `./release.sh "description"`. The script bumps the version, builds the Play bundle locally, tags, and pushes. CI then publishes the APK.
 
 ---
 

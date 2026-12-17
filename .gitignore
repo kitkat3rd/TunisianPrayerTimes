@@ -5,7 +5,6 @@ node_modules/
 # Anchored on purpose: a bare "data" rule also hid Kotlin "data" packages.
 /scraper/data/
 /qaloon-model/data/
-/multiplatform/desktopApp/data/
 mawaqit-csv
 /data/*
 !/data/prayer-formula/

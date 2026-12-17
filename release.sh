@@ -119,7 +119,7 @@ echo "✓ Bumped version in build.gradle.kts"
 if [[ "$SKIP_LOCAL_BUILD" == "true" ]]; then
     echo ""
     echo "Skipping the local AAB build: this release has no bundle for Google Play."
-    echo "GitHub Actions still builds and publishes the APK and desktop apps."
+    echo "GitHub Actions still builds and publishes the APK."
 elif [[ "$ANDROID_CHANGED" == "false" ]]; then
     echo ""
     echo "⏭ No phone bundle inputs changed since $LAST_TAG — skipping AAB build."

@@ -1,4 +1,4 @@
-name: Desktop Tests
+name: Shared JVM Tests
 
 on:
   push:
@@ -12,7 +12,7 @@ on:
       - "docs/csv/**"
       - "scripts/prayer_formula/**"
       - "tv-app/app/src/main/assets/dashboard/formula.js"
-      - ".github/workflows/desktop-tests.yml"
+      - ".github/workflows/shared-jvm-tests.yml"
   pull_request:
     branches: [main]
     paths:
@@ -24,18 +24,18 @@ on:
       - "docs/csv/**"
       - "scripts/prayer_formula/**"
       - "tv-app/app/src/main/assets/dashboard/formula.js"
-      - ".github/workflows/desktop-tests.yml"
+      - ".github/workflows/shared-jvm-tests.yml"
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 concurrency:
-  group: desktop-tests-${{ github.ref }}
+  group: shared-jvm-tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   tests:
-    name: Shared & Desktop Tests
+    name: Shared JVM Tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -78,5 +78,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: desktop-test-results
+          name: shared-jvm-test-results
           path: multiplatform/shared/build/reports/tests/

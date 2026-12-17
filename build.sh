@@ -5,11 +5,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 usage() {
-    echo "Usage: $0 [android|desktop|all]"
+    echo "Usage: $0 [android|all]"
     echo ""
     echo "  android   Build Android APK + AAB"
-    echo "  desktop   Build Desktop native installer + uber JAR"
-    echo "  all       Build both (default)"
+    echo "  all       Build Android APK + AAB (default)"
     exit 1
 }
 
@@ -38,44 +37,8 @@ build_android() {
     fi
 }
 
-build_desktop() {
-    echo "══════════════════════════════════════════"
-    echo "  Building Desktop native installer + uber JAR"
-    echo "══════════════════════════════════════════"
-    cd "$SCRIPT_DIR/multiplatform"
-
-    # Pick the right native packaging task for the current OS
-    case "$(uname -s)" in
-        Darwin*)  PACKAGE_TASK="packageReleaseDmg" ;;
-        Linux*)   PACKAGE_TASK="packageReleaseDeb" ;;
-        MINGW*|MSYS*|CYGWIN*) PACKAGE_TASK="packageReleaseMsi" ;;
-        *)        echo "Unknown OS, skipping native installer"; PACKAGE_TASK="" ;;
-    esac
-
-    if [[ -n "$PACKAGE_TASK" ]]; then
-        ./gradlew ":desktopApp:$PACKAGE_TASK" --no-daemon
-    fi
-
-    ./gradlew :desktopApp:packageReleaseUberJarForCurrentOS --no-daemon
-
-    echo ""
-    echo "✓ Desktop build complete. Artifacts:"
-    find desktopApp/build/compose/binaries -type f \( -name "*.dmg" -o -name "*.msi" -o -name "*.deb" -o -name "*.rpm" \) 2>/dev/null | while read -r f; do
-        echo "  $(du -h "$f" | cut -f1)  $f"
-    done
-    find desktopApp/build/compose/jars -type f -name "*.jar" 2>/dev/null | while read -r f; do
-        echo "  $(du -h "$f" | cut -f1)  $f"
-    done
-}
-
 case "$TARGET" in
-    android)  build_android ;;
-    desktop)  build_desktop ;;
-    all)
-        build_android
-        echo ""
-        build_desktop
-        ;;
+    android|all) build_android ;;
     *)  usage ;;
 esac
 
