@@ -100,6 +100,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/robolectric-sdks
           key: robolectric-sdks-${{ hashFiles('.github/workflows/android-tests.yml') }}
+          restore-keys: robolectric-sdks-
 
       - name: Prepare Robolectric Android runtimes
         shell: bash
@@ -156,9 +157,21 @@ jobs:
           key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
 
       - name: Run unit tests
+        timeout-minutes: 20
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric-sdks
-        run: ./gradlew testDebugUnitTest
+        run: |
+          init_script="$RUNNER_TEMP/robolectric-progress.gradle"
+          cat > "$init_script" <<'GRADLE'
+          allprojects {
+              tasks.withType(Test).configureEach {
+                  testLogging.events 'started', 'skipped', 'failed'
+              }
+          }
+          GRADLE
+
+          # Ask Java for thread dumps before terminating a stalled suite.
+          timeout --signal=QUIT --kill-after=30s 18m ./gradlew --no-daemon --init-script "$init_script" testDebugUnitTest
 
       - name: Upload test results
         if: always()
