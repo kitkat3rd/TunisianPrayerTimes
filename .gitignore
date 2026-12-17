@@ -81,6 +81,7 @@ __pycache__/
 
 # ── Personal notes ──────────────────────────────────────────────────────
 android-app/BUG_REVIEW.md
+/codex_image_usage_*.md
 
 # Design drafts and device captures
 /android-app/logo-proposals/
