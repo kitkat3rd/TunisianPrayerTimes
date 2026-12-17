@@ -94,31 +94,66 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Restore cached Robolectric runtimes
+        id: robolectric-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/robolectric-sdks
+          key: robolectric-sdks-${{ hashFiles('.github/workflows/android-tests.yml') }}
+
       - name: Prepare Robolectric Android runtimes
         shell: bash
         run: |
           sdk_dir="$RUNNER_TEMP/robolectric-sdks"
           mkdir -p "$sdk_dir"
-          repository=https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented
-
-          # Robolectric 4.14.1 runtimes for the APIs exercised by this suite.
-          versions=(
-            8.0.0_r4-robolectric-r1-i7
-            9-robolectric-4913185-2-i7
-            11-robolectric-6757853-i7
-            12-robolectric-7732740-i7
-            13-robolectric-9030017-i7
-            14-robolectric-10818077-i7
-            15-robolectric-12650502-i7
+          repositories=(
+            https://repo.maven.apache.org/maven2
+            https://maven-central.storage-download.googleapis.com/maven2
           )
-          for version in "${versions[@]}"; do
+          curl_options=(--fail --silent --show-error --connect-timeout 10 --max-time 120)
+
+          verify_jar() {
+            printf '%s  %s\n' "$1" "$2" | sha512sum --check --status
+          }
+
+          # Robolectric 4.14.1 runtimes and their Maven Central SHA-512 digests.
+          while read -r version checksum; do
             jar="android-all-instrumented-$version.jar"
-            url="$repository/$version/$jar"
-            echo "Preparing $jar"
-            checksum=$(curl --fail --silent --show-error --retry 3 --retry-all-errors --connect-timeout 15 --max-time 120 "$url.sha512")
-            curl --fail --silent --show-error --retry 3 --retry-all-errors --connect-timeout 15 --max-time 120 "$url" -o "$sdk_dir/$jar"
-            printf '%s  %s\n' "$checksum" "$sdk_dir/$jar" | sha512sum --check
-          done
+            destination="$sdk_dir/$jar"
+            if [[ -f "$destination" ]] && verify_jar "$checksum" "$destination"; then
+              echo "Verified cached $jar"
+              continue
+            fi
+            artifact="org/robolectric/android-all-instrumented/$version/$jar"
+            for repository in "${repositories[@]}"; do
+              echo "Preparing $jar from $repository"
+              if curl "${curl_options[@]}" -o "$destination.part" "$repository/$artifact" &&
+                verify_jar "$checksum" "$destination.part"; then
+                mv "$destination.part" "$destination"
+                break
+              fi
+            done
+            if [[ ! -f "$destination" ]] || ! verify_jar "$checksum" "$destination"; then
+              echo "::error::Could not download and verify $jar from either Maven Central endpoint"
+              exit 1
+            fi
+            echo "Verified $jar"
+          done <<'SDK_JARS'
+          8.0.0_r4-robolectric-r1-i7 c55e2053f3ae35d617ce02b0ecd311c1f72fcd671eaff873fb203e106b2dc444b870677b71be546a062045fc0a473926bb1668bd43f9051176826aab3f732aab
+          9-robolectric-4913185-2-i7 24687b9ea919eb20f5e27e47274f2aa711e98eb332d4769d34044a3b4952a71393831d0a3f61ba726dc8fe220673a76138c11a0716f304999e5b029146fe88eb
+          11-robolectric-6757853-i7 686c3d5faf7772795fc28f356baf9a92dcd89dedc2f7a16720ce4eb8d7b5ee5932500c623c3028355cc13a14c855210bcba796180681a01b0a7f2a276eb5303d
+          12-robolectric-7732740-i7 1fe2738ae44f06ec77ddfd61a04ab80d6d070a7692724d983855157065b13d31a2dc98363846d7f6178e287b0a445a71adf4f6661e8443b21b4682b433ca5399
+          13-robolectric-9030017-i7 0ffcb15c867dcfd87e57b6eef601067de84d23db0e818f8ea8a6035745482a144e91eb65a7f532dd9614ce27eba67204b117b7185058c2aac074dcb26e62acc9
+          14-robolectric-10818077-i7 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
+          15-robolectric-12650502-i7 87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7
+          SDK_JARS
+
+      - name: Cache verified Robolectric runtimes
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/robolectric-sdks
+          key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
 
       - name: Run unit tests
         env:
