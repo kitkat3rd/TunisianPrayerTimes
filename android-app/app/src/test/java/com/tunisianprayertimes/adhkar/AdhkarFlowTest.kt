@@ -1037,8 +1037,8 @@ class AdhkarFlowTest {
         DhikrReminderScheduler.refresh(context, nowMillis = window.startMillis)
         deliver(event, window.startMillis)
         deliver(event, window.startMillis)
-        val notifications = context.getSystemService(NotificationManager::class.java).activeNotifications
-        assertEquals(1, notifications.size)
+        assertDeliveryCount(1)
+        val notifications = notifications()
         assertEquals(0, repo.state.value.occurrences.getValue(window.progressKey).count)
         assertEquals(listOf(DhikrReminderScheduler.COUNT_ACTION_TITLE, context.getString(com.tunisianprayertimes.R.string.adhkar_notification_done)), notifications.single().notification.actions.map { it.title.toString() })
         val open = Shadows.shadowOf(notifications.single().notification.contentIntent).savedIntent
@@ -1089,7 +1089,7 @@ class AdhkarFlowTest {
             DhikrReminderScheduler.nextNudge(context, repo.state.value.reminders.first { it.id == second.id }, window.startMillis + 1))
 
         deliver(deferred, window.startMillis + 2 * 60_000L)
-        assertEquals(2, context.getSystemService(NotificationManager::class.java).activeNotifications.size)
+        assertDeliveryCount(2)
     }
     @Test fun newRuleSavedMidWindowDoesNotReplayAnEarlierNudge() {
         val draft = rule().copy(cadence = DhikrCadence.ONCE)
@@ -1236,7 +1236,7 @@ class AdhkarFlowTest {
         assertEquals(0, manager.activeNotifications.size)
         deliver(pending, clickedAt + 30 * 60_000L)
         deliver(pending, clickedAt + 30 * 60_000L)
-        assertEquals(1, manager.activeNotifications.size)
+        assertDeliveryCount(1)
     }
     @Test fun daylightSavingWindowUsesLocalInstants() {
         TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"))
@@ -1318,7 +1318,7 @@ class AdhkarFlowTest {
         assertEquals(window.startMillis + 1, JSONObject(released).getLong("at"))
         assertEquals(eventId, JSONObject(released).getString("eventId"))
         deliver(released, window.startMillis + 1)
-        assertEquals(1, context.getSystemService(NotificationManager::class.java).activeNotifications.size)
+        assertDeliveryCount(1)
     }
     @Test @Config(sdk = [33], shadows = [DhikrNotificationRevokedDuringPost::class])
     fun revocationDuringPostingRetainsTheTaggedReminderUntilAccessReturns() {
@@ -1343,6 +1343,7 @@ class AdhkarFlowTest {
         notifications.setNotificationsEnabled(true)
         DhikrReminderScheduler.refresh(context, nowMillis = window.startMillis + 1)
         deliver(event(), window.startMillis + 1)
+        assertDeliveryCount(1)
         val posted = manager.activeNotifications.single()
         assertEquals(held.getString("occurrence"), posted.tag)
         assertEquals("shown", JSONObject(requireNotNull(prefs.getString("done:" + eventId, null))).getString("outcome"))
@@ -1375,7 +1376,7 @@ class AdhkarFlowTest {
         val actual = window.startMillis + 4 * 60 * 60_000 + 1
         deliver(delayed, actual)
         deliver(delayed, actual + 1)
-        assertEquals(1, context.getSystemService(NotificationManager::class.java).activeNotifications.size)
+        assertDeliveryCount(1)
         assertTrue(JSONObject(event()).getLong("at") > actual)
         assertEquals(0, repo.state.value.occurrences.getValue(window.progressKey).count)
     }
@@ -1524,6 +1525,19 @@ class AdhkarFlowTest {
     private fun eventOf(id: String): String? = context.getSharedPreferences("adhkar_schedule_v2", 0).getString("event:$id", null)
     private fun stored(id: String) = repo.state.value.reminders.first { it.id == id }
     private fun notifications() = context.getSystemService(NotificationManager::class.java).activeNotifications
+
+    private fun assertDeliveryCount(expected: Int) {
+        val actual = notifications().size
+        if (actual == expected) return
+        val events = context.getSharedPreferences("adhkar_schedule_v2", 0).all
+            .filterKeys { it.startsWith("event:") || it.startsWith("done:") }
+            .mapValues { (_, value) ->
+                val event = JSONObject(value as String)
+                listOf("eventId", "at", "intended", "actual", "deferredFor", "outcome")
+                    .filter(event::has).joinToString { key -> "$key=${event.get(key)}" }
+            }
+        assertEquals("Reminder delivery records: $events", expected, actual)
+    }
     /** What the snooze button on a notification from an older build sends. */
     private fun legacySnoozeIntent(occurrenceId: String) = Intent(context, DhikrReminderReceiver::class.java)
         .setAction(DhikrReminderScheduler.ACTION_SNOOZE).putExtra("occurrence", occurrenceId)
@@ -1697,7 +1711,7 @@ class AdhkarFlowTest {
         assertEquals(postponed, eventOf(second.id))
         assertEquals(start + 2 * 60_000L, DhikrReminderScheduler.nextNudge(context, stored(second.id), start + 30_000L))
         deliver(postponed, start + 2 * 60_000L)
-        assertEquals(2, notifications().size)
+        assertDeliveryCount(2)
     }
     @Test fun snoozeNearTheEndIsShortenedAndALastMinuteTapPutsTheNotificationAway() {
         val rule = daily(480, 540, DhikrCadence.ONCE)
