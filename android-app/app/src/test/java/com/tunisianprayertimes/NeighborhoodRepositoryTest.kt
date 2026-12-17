@@ -44,6 +44,24 @@ class NeighborhoodRepositoryTest {
         assertSame(localities, NeighborhoodRepository.loadLocalities(context))
     }
 
+    @Test fun `saved locality points are inside their own polygon and the country`() {
+        val index = NeighborhoodRepository.load(context)
+        val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
+        val bytes = context.assets.open("neighborhoods.bin").use { it.readBytes() }
+        val features = json.getJSONArray("features")
+        val byId = (0 until features.length()).map { features.getJSONObject(it) }.associateBy { it.getString("id") }
+        val scale = json.getDouble("coordinateScale")
+        val outside = index.localities.filter { locality ->
+            if (!locality.hasBoundary) return@filter false
+            val lat = locality.lat ?: return@filter true
+            val lng = locality.lng ?: return@filter true
+            val row = byId.getValue(locality.id)
+            !index.isInsideCountry(lat, lng) ||
+                !containsPackedGeometry(bytes, row.getInt("offset"), row.getInt("length"), scale, lat, lng)
+        }
+        assertTrue("Invalid saved points (${outside.size}): ${outside.joinToString { it.id }}", outside.isEmpty())
+    }
+
     @Test fun `compiled polygon interiors resolve offline or explicitly abstain in a known conflict`() {
         val index = NeighborhoodRepository.load(context)
         val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
@@ -60,10 +78,8 @@ class NeighborhoodRepositoryTest {
         assertTrue("Expected at least 2,000 reviewed sector boundaries, found ${areas.size}", areas.size >= 2_000)
         assertEquals(24, areas.map { it.governorateId }.toSet().size)
         areas.forEach { area ->
-            val lat = area.lat!!
-            val lng = area.lng!!
-            assertTrue("Invalid interior point ${area.id}", contains(area.id, lat, lng))
-            assertTrue("Interior point outside the country ${area.id}", index.isInsideCountry(lat, lng))
+            val (lat, lng) = interiorSample(bytes, byId.getValue(area.id), json.getDouble("coordinateScale"), index::isInsideCountry)
+            assertTrue("Invalid polygon sample ${area.id}", contains(area.id, lat, lng, includeBoundary = false))
             val selected = index.find(lat, lng)
             if (selected != null) {
                 assertTrue("Selected non-containing polygon ${selected.id}", contains(selected.id, lat, lng))
@@ -86,6 +102,40 @@ class NeighborhoodRepositoryTest {
                 assertTrue("An unambiguous containing polygon was lost at ${area.id}", disputedIds.containsAll(containingIds))
             }
         }
+    }
+
+    private fun interiorSample(
+        bytes: ByteArray, row: JSONObject, scale: Double, insideCountry: (Double, Double) -> Boolean,
+    ): Pair<Double, Double> {
+        val buffer = ByteBuffer.wrap(bytes, row.getInt("offset"), row.getInt("length"))
+        repeat(buffer.int) {
+            val rings = List(buffer.int) { List(buffer.int) { buffer.int to buffer.int } }
+            val heights = rings.flatten().map { it.second }.distinct().sorted()
+            // Start near the polygon's middle and use scanlines that miss its vertices.
+            val scanlines = heights.zipWithNext { lower, upper -> (lower + upper) / 2.0 }
+            for (height in scanlines.sortedBy { kotlin.math.abs(it - heights[heights.size / 2]) }) {
+                val crossings = rings.flatMap { ring ->
+                    ring.indices.mapNotNull { i ->
+                        val (x1, y1) = ring[i]
+                        val (x2, y2) = ring[(i + 1) % ring.size]
+                        if ((y1 > height) == (y2 > height)) null
+                        else x1 + (height - y1) * (x2 - x1) / (y2 - y1)
+                    }
+                }.sorted()
+                // Crossing pairs bound the interior spans, with holes excluded.
+                val spans = crossings.chunked(2).filter { it.size == 2 && it[1] > it[0] }
+                    .sortedByDescending { it[1] - it[0] }
+                val lat = height / scale
+                for ((left, right) in spans) {
+                    // A border sector may extend beyond the shipped GPS country mask.
+                    for (fraction in listOf(0.5, 0.25, 0.75)) {
+                        val lng = (left + fraction * (right - left)) / scale
+                        if (insideCountry(lat, lng)) return lat to lng
+                    }
+                }
+            }
+        }
+        error("No interior sample inside the country for ${row.getString("id")}")
     }
 
     @Test fun `compiled conflict intersection samples never choose either disputed name`() {
