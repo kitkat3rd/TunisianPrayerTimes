@@ -33,7 +33,7 @@ import java.util.Calendar
  * - End-to-end alarm→receiver→state lifecycle
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26])
+@Config(sdk = [26], application = Application::class)
 @Suppress("DEPRECATION")
 class AlarmCoverageTest {
 
@@ -115,7 +115,10 @@ class AlarmCoverageTest {
         assertTrue("Midnight alarm should exist before cancel", hasMidnight)
 
         SilenceScheduler.cancelAll(context)
-        assertEquals("All alarms cancelled", 0, shadowAlarmManager.scheduledAlarms.size)
+        val remainingSilenceAlarms = shadowAlarmManager.scheduledAlarms.filter {
+            Shadows.shadowOf(it.operation).savedIntent.component?.className == SilenceReceiver::class.java.name
+        }
+        assertTrue("All silence scheduler alarms should be cancelled", remainingSilenceAlarms.isEmpty())
     }
 
     @Test

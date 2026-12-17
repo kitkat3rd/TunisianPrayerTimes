@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.SilenceStatus
@@ -39,6 +42,11 @@ class AdhkarFlowTest {
         zone = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("Africa/Tunis"))
         context = ApplicationProvider.getApplicationContext()
+        // These tests drive the scheduler with fixed dates. Keep the system-clock repair worker idle.
+        val workConfig = Configuration.Builder().setExecutor { }.setTaskExecutor(SynchronousExecutor()).build()
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context, workConfig, WorkManagerTestInitHelper.ExecutorsMode.PRESERVE_EXECUTORS,
+        )
         listOf("adhkar_reminders", "adhkar_schedule", "adhkar_schedule_v2", "prayer_silence_prefs", "wake_alarm_scheduler")
             .forEach { context.getSharedPreferences(it, 0).edit().clear().commit() }
         DhikrRepository.clearMemoryCache()
