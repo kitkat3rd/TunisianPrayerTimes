@@ -4921,7 +4921,7 @@ private fun QuranPageImageBody(
     val currentBottomInsetPx by rememberUpdatedState(fns.bottomInsetPx)
     // The book's outer margin beside the page with its frame fitted whole (QuranVectorMargins): the page is fitted with
     // it, on its outer side as in the print. Through a State: the layout and the gestures read it.
-    val margins = rememberQuranMargins()
+    val margins = rememberQuranMargins(pagesReady)
     val marginShare by rememberUpdatedState(quranPageMarginShare(margins, bitmap, textScale))
     LaunchedEffect(scale, active) { if (active) fns.onZoomChanged(scale > 1.01f) }
     /** Fitted whole, the page and its margin fill the view, the reader's whole height, but for [QuranPageGap] (quranPageFit). */

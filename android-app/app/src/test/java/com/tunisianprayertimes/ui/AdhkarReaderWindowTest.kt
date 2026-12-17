@@ -6,11 +6,16 @@ import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,12 +26,14 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.tunisianprayertimes.adhkar.DhikrCategory
 import com.tunisianprayertimes.adhkar.DhikrRepository
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
 import com.tunisianprayertimes.adhkar.DhikrTime
 import com.tunisianprayertimes.adhkar.DhikrTimeKind
 import com.tunisianprayertimes.adhkar.eveningCollectionPreset
 import com.tunisianprayertimes.adhkar.nightCollectionPreset
+import com.tunisianprayertimes.adhkar.target
 import java.time.Duration
 import java.time.LocalDate
 import org.junit.Assert.assertFalse
@@ -131,6 +138,35 @@ class AdhkarReaderWindowTest {
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertFalse(layouts.single().hasVisualOverflow)
         }
+    }
+
+    @Test fun closingACompletedAfterPrayerReadingFromTheLibraryReturnsToToday() = showAdhkar(2f) { repo, _ ->
+        compose.onNodeWithTag("adhkar_library").performClick()
+        val collectionCount = hasText("عدد الأذكار:", substring = true)
+        val afterPrayer = hasText(collectionTitle(DhikrCategory.SALAH)) and collectionCount
+        val collections = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and
+            hasAnyDescendant(collectionCount)
+        compose.onNode(collections).performScrollToNode(afterPrayer)
+        compose.onNode(afterPrayer).performClick()
+        waitForReader()
+
+        val readingId = requireNotNull(repo.state.value.lastSessionId)
+        val state = repo.state.value
+        val reading = state.sessions.getValue(readingId)
+        repo.move(readingId, 1)
+        repeat(reading.itemIds.size - 1) { repo.skipItem(readingId) }
+        repo.jumpToItem(readingId, reading.itemId, reading.index)
+        repeat(state.target(reading) - 1) { assertTrue(repo.count(readingId, 1)) }
+        counter.performClick()
+
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("adhkar_closing_done").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeBy(700)
+        compose.onNodeWithTag("adhkar_closing_done").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("adhkar_closing_card").assertDoesNotExist()
+        compose.onNodeWithTag("adhkar_reader").assertDoesNotExist()
+        compose.onNodeWithTag("adhkar_today").assertIsSelected()
     }
 
     private fun openEveningReader() {

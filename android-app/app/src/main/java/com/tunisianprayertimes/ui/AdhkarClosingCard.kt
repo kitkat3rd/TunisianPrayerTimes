@@ -150,7 +150,6 @@ private fun closingWords(kind: DhikrClosingKind, readingTitle: String): ClosingW
 internal fun DhikrClosingCard(
     kind: DhikrClosingKind, readingTitle: String, onDismiss: () -> Unit,
     date: LocalDate = LocalDate.now(),
-    onClose: () -> Unit = onDismiss,
 ) {
     val p = LocalAdhkarPalette.current
     val words = remember(kind, readingTitle) { closingWords(kind, readingTitle) }
@@ -232,7 +231,7 @@ internal fun DhikrClosingCard(
                             }
                         }
                         Spacer(Modifier.height(24.dp))
-                        Button(onClick = { if (armed) onClose() }, shape = RoundedCornerShape(16.dp),
+                        Button(onClick = { if (armed) onDismiss() }, shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("adhkar_closing_done")) {
                             Text("إغلاق", fontWeight = FontWeight.Bold)
                         }

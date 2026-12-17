@@ -536,7 +536,7 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
                     DhikrReader(activity, state, session, now, onDismiss = {
                         readerId = null; readerReminderSource = null
                     },
-                        onCloseMorningOrEvening = {
+                        onCloseCompletedReading = {
                             readerId = null
                             readerReminderSource = null
                             showReminders = false

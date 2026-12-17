@@ -235,12 +235,16 @@ internal fun loadQuranMargins(context: Context): QuranMargins? {
     return margins
 }
 
-/** The book's margin: the one read already at once, then the file's, read off the main thread. */
+/**
+ * The book's margin: the one read already at once, then the file's, read off the main thread. Read again when the book's
+ * pack arrives or goes ([pagesReady]): a page shown while its pack downloads found no file, and kept no margin until the
+ * app started again (17 Dec 2026).
+ */
 @Composable
-internal fun rememberQuranMargins(): QuranMargins? {
+internal fun rememberQuranMargins(pagesReady: Boolean): QuranMargins? {
     val context = LocalContext.current
     var margins by remember { mutableStateOf(quranMarginsRead?.second) }
-    LaunchedEffect(Unit) { margins = withContext(Dispatchers.IO) { loadQuranMargins(context) } }
+    LaunchedEffect(pagesReady) { margins = withContext(Dispatchers.IO) { loadQuranMargins(context) } }
     return margins
 }
 
