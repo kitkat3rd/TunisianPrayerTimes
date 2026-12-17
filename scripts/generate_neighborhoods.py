@@ -38,6 +38,8 @@ REVIEWED_CATALOG_UPDATES = ROOT / 'scripts/neighborhoods/reviewed-catalog-update
 REVIEWED_MANUAL_POINTS = ROOT / 'scripts/neighborhoods/reviewed-manual-points.json'
 GRID = 0.1
 SCALE = 1_000_000
+# Match COORDINATE_EPSILON in NeighborhoodRepository.kt for strict interior lookups.
+GPS_BOUNDARY_TOLERANCE = 1e-10
 
 
 def clean(text):
@@ -1973,6 +1975,21 @@ def verify_reviewed_locality_classifications(manifest_path, features, point_only
             raise ValueError(f'Reviewed locality classification projection changed: {identifier}')
 
 
+def conflict_sample(overlap, a, b):
+    def polygon_parts(geometry):
+        if isinstance(geometry, Polygon):
+            return [geometry]
+        return [part for member in getattr(geometry, 'geoms', []) for part in polygon_parts(member)]
+
+    # Ignore contact lines and prefer the largest polygon with a sample the app can use.
+    for part in sorted(polygon_parts(overlap), key=lambda polygon: (-polygon.area, polygon.bounds)):
+        point = part.representative_point()
+        if all(polygon.contains(point) and polygon.boundary.distance(point) > GPS_BOUNDARY_TOLERANCE
+               for polygon in (a, b)):
+            return point
+    return None
+
+
 def detect_conflicts(features, geometries):
     """Keep original borders; mark peers whose crossing claims are ambiguous.
 
@@ -2000,17 +2017,16 @@ def detect_conflicts(features, geometries):
             if not sectors and (a.covers(b) or b.covers(a)): continue
             overlap = a.intersection(b)
             if overlap.is_empty or overlap.area <= 0: continue
-            def polygon_parts(geometry):
-                if isinstance(geometry, Polygon):
-                    return [geometry]
-                return [part for member in getattr(geometry, 'geoms', []) for part in polygon_parts(member)]
-
-            # Ignore disconnected contact lines in GeometryCollections. Prefer
-            # the largest real polygon component and retain full precision.
-            point = next((point for part in sorted(polygon_parts(overlap), key=lambda p: (-p.area, p.bounds))
-                          for point in [part.representative_point()] if a.contains(point) and b.contains(point)), None)
+            point = conflict_sample(overlap, a, b)
             if point is None:
-                raise ValueError(f"No strictly interior conflict sample for {first['id']} / {second['id']}")
+                # Floating-point intersections can report area along a shared edge.
+                # The insets are for sampling only. Keep both original boundaries unchanged.
+                interior = a.buffer(-GPS_BOUNDARY_TOLERANCE).intersection(b.buffer(-GPS_BOUNDARY_TOLERANCE))
+                if interior.is_empty or interior.area <= 0:
+                    continue
+                point = conflict_sample(interior, a, b)
+                if point is None:
+                    raise ValueError(f"No strictly interior conflict sample for {first['id']} / {second['id']}")
             conflicts.append({'ids': sorted([first['id'], second['id']]),
                               'reason': 'overlapping_sectors' if sectors else 'crossing_local_areas',
                               'intersectionKm2': overlap.area * 111.32**2 * math.cos(math.radians(point.y)),

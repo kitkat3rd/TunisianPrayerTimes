@@ -94,6 +94,12 @@ class ConflictTest(unittest.TestCase):
     def test_boundary_touch_does_not_conflict(self):
         self.assertEqual([], self.conflicts('sector', 'sector', box(9, 36, 10, 37), box(10, 36, 11, 37)))
 
+    def test_overlap_within_gps_boundary_tolerance_does_not_conflict(self):
+        a = box(9, 36, 10, 37)
+        b = box(10 - 1e-12, 36, 11, 37)
+        self.assertGreater(a.intersection(b).area, 0)
+        self.assertEqual([], self.conflicts('sector', 'sector', a, b))
+
     def test_true_neighborhood_nesting_is_allowed(self):
         self.assertEqual([], self.conflicts('residential', 'neighbourhood', box(9, 36, 12, 39), box(10, 37, 11, 38)))
 
@@ -119,6 +125,8 @@ class ConflictTest(unittest.TestCase):
         point = Point(sample['lng'], sample['lat'])
         self.assertTrue(a.contains(point))
         self.assertTrue(b.contains(point))
+        self.assertGreater(a.boundary.distance(point), compiler.GPS_BOUNDARY_TOLERANCE)
+        self.assertGreater(b.boundary.distance(point), compiler.GPS_BOUNDARY_TOLERANCE)
         self.assertEqual(original_a, a.wkb)
         self.assertEqual(original_b, b.wkb)
 

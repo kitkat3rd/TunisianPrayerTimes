@@ -76358,18 +76358,6 @@
     {
       "ids": [
         "osm:relation:7164934",
-        "osm:relation:7164948"
-      ],
-      "reason": "overlapping_sectors",
-      "intersectionKm2": 1.8040891317864823e-14,
-      "sample": {
-        "lat": 34.9587075,
-        "lng": 8.55733249999999
-      }
-    },
-    {
-      "ids": [
-        "osm:relation:7164934",
         "osm:relation:7165018"
       ],
       "reason": "overlapping_sectors",
