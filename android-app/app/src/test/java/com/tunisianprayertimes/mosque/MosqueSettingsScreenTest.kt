@@ -265,9 +265,11 @@ class MosqueSettingsScreenTest {
         )
         shadowOf(context.getSystemService(LocationManager::class.java)).setLocationEnabled(true)
         openOnboarding(AutomaticSilenceMode.TIME_AND_MOSQUE)
-        MosqueSilenceSettings.acceptBackgroundDisclosure(context)
-        assertTrue(SilenceCoordinator.enrollOrRepair(context))
-        controller.recreate()
+        compose.runOnIdle {
+            MosqueSilenceSettings.acceptBackgroundDisclosure(context)
+            assertTrue(SilenceCoordinator.enrollOrRepair(context))
+            controller.recreate()
+        }
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(context.getString(R.string.mosque_battery_settings)).fetchSemanticsNodes().isNotEmpty()
         }

@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.SilenceScheduler
@@ -14,6 +13,7 @@ import com.tunisianprayertimes.RingtonePreset
 import com.tunisianprayertimes.SilenceModeController
 import com.tunisianprayertimes.WakeMainAlarmMode
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -27,7 +27,7 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [33], application = Application::class)
 class WakeAlarmSilenceSuppressionTest {
     private lateinit var context: Context
     private lateinit var notificationManager: NotificationManager
@@ -35,24 +35,12 @@ class WakeAlarmSilenceSuppressionTest {
     // The scheduler's clock at 00:30 in Tunis, hours from any default window (6.9): these runs must not depend on
     // the time of day, since an open or imminent prayer window turns an alarm into a prayer conflict.
     @Before
-    fun pinSilenceClock() {
+    fun setup() {
         val tunis = java.time.ZoneId.of("Africa/Tunis")
         SilenceScheduler.clock = { java.time.ZonedDateTime.of(java.time.LocalDate.now(tunis), java.time.LocalTime.of(0, 30), tunis).toInstant() }
-    }
 
-    @After
-    fun releaseSilenceClock() {
-        SilenceScheduler.clock = { java.time.Instant.now() }
-    }
-
-    @Before
-    fun setup() {
         context = ApplicationProvider.getApplicationContext()
-        // The app's own start-up waits for the main looper's first idle, and its first silence pass ends an
-        // auto-silence it finds outside any open prayer window, as a missed end (6.9). Let it run now, before a test
-        // sets up the silence it checks, rather than in the middle of the test.
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        runBlocking { PrayerWakeRepository(context).clearAllWakeConfigs() }
+        runBlocking { withTimeout(10_000) { PrayerWakeRepository(context).clearAllWakeConfigs() } }
         context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
             .edit()
             .clear()
@@ -69,6 +57,11 @@ class WakeAlarmSilenceSuppressionTest {
         notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         Shadows.shadowOf(notificationManager).setNotificationPolicyAccessGranted(true)
         notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+    }
+
+    @After
+    fun releaseSilenceClock() {
+        SilenceScheduler.clock = { java.time.Instant.now() }
     }
 
     @Test

@@ -146,6 +146,7 @@ jobs:
           allprojects {
               tasks.withType(Test).configureEach {
                   testLogging.events 'started', 'skipped', 'failed'
+                  testLogging.exceptionFormat 'full'
               }
           }
           GRADLE
