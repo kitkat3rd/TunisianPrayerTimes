@@ -50,9 +50,9 @@ class SilenceReceiver : BroadcastReceiver() {
                 if (scope.observation == null) return
                 MosqueSilenceMonitor.reconcile(context, canStart = true)
             }
-            "com.tunisianprayertimes.ACTION_SILENCE" -> {
+            SilenceScheduler.ACTION_SILENCE -> {
                 if (!PrefsManager.isEnabled(context)) return
-                val prayerName = intent.getStringExtra("extra_prayer") ?: "UNKNOWN"
+                val prayerName = intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER) ?: "UNKNOWN"
                 val prayer = occurrencePrayer
                 if (prayer != null && !PrefsManager.isPrayerSilenceEnabled(context, prayer)) {
                     Log.d(TAG, "Silence disabled for $prayerName, skipping")
@@ -112,8 +112,8 @@ class SilenceReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            "com.tunisianprayertimes.ACTION_UNSILENCE" -> {
-                val prayerName = intent.getStringExtra("extra_prayer") ?: "UNKNOWN"
+            SilenceScheduler.ACTION_UNSILENCE -> {
+                val prayerName = intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER) ?: "UNKNOWN"
                 if (MosqueSilenceSettings.combined(context)) {
                     Log.d(TAG, "Checking the current mosque visit at the scheduled end of $prayerName")
                     MosqueSilenceMonitor.reconcile(context)
@@ -161,8 +161,8 @@ class SilenceReceiver : BroadcastReceiver() {
             ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE -> {
                 ManualSilenceScheduler.syncExpiredTimer(context)
             }
-            "com.tunisianprayertimes.ACTION_DELEGATION_CHECK" -> {
-                val prayerName = intent.getStringExtra("extra_prayer") ?: "UNKNOWN"
+            SilenceScheduler.ACTION_DELEGATION_CHECK -> {
+                val prayerName = intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER) ?: "UNKNOWN"
                 Log.d(TAG, "Checking delegation before $prayerName")
                 if (DelegationLocator.canUpdateTravelInBackground(context)) {
                     val pendingResult = goAsync()
@@ -177,7 +177,7 @@ class SilenceReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            "com.tunisianprayertimes.ACTION_RESCHEDULE" -> {
+            SilenceScheduler.ACTION_RESCHEDULE -> {
                 Log.d(TAG, "Rescheduling alarms")
                 if (DelegationLocator.canUpdateTravelInBackground(context)) {
                     val pendingResult = goAsync()

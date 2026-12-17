@@ -34,12 +34,13 @@ import java.util.concurrent.TimeUnit
  */
 object SilenceScheduler {
     private const val TAG = "SilenceScheduler"
-    private const val ACTION_SILENCE = "com.tunisianprayertimes.ACTION_SILENCE"
-    private const val ACTION_UNSILENCE = "com.tunisianprayertimes.ACTION_UNSILENCE"
+    // SilenceReceiver matches these same constants: a copy typed there could drift and stop the silences unseen.
+    internal const val ACTION_SILENCE = "com.tunisianprayertimes.ACTION_SILENCE"
+    internal const val ACTION_UNSILENCE = "com.tunisianprayertimes.ACTION_UNSILENCE"
     internal const val ACTION_MOSQUE_OBSERVE = "com.tunisianprayertimes.ACTION_MOSQUE_OBSERVE"
     internal const val ACTION_MOSQUE_OBSERVE_RETRY = "com.tunisianprayertimes.ACTION_MOSQUE_OBSERVE_RETRY"
-    private const val ACTION_DELEGATION_CHECK = "com.tunisianprayertimes.ACTION_DELEGATION_CHECK"
-    private const val ACTION_RESCHEDULE = "com.tunisianprayertimes.ACTION_RESCHEDULE"
+    internal const val ACTION_DELEGATION_CHECK = "com.tunisianprayertimes.ACTION_DELEGATION_CHECK"
+    internal const val ACTION_RESCHEDULE = "com.tunisianprayertimes.ACTION_RESCHEDULE"
     internal const val EXTRA_PRAYER = "extra_prayer"
     internal const val EXTRA_PRAYER_DAY = "extra_prayer_day"
     internal const val EXTRA_TRIGGER_AT = "extra_silence_trigger_at"
