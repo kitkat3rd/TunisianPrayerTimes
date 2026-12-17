@@ -8,6 +8,9 @@ node_modules/
 /multiplatform/desktopApp/data/
 mawaqit-csv
 /data/*
+!/data/prayer-formula/
+/data/prayer-formula/*
+!/data/prayer-formula/delegation_params.json
 !/data/official-islamic-dates/
 /data/official-islamic-dates/*
 !/data/official-islamic-dates/[0-9][0-9][0-9][0-9].json
@@ -185,8 +188,31 @@ __pycache__/
 # docs/prayer-times-beyond-tunisia-plan.md, decision A7).
 /test-data-local/
 
-# New files under the root scripts/ and docs/ stay local; files already committed there stay tracked.
+# Local scripts are ignored by default. Allow inputs to builds, releases, and shared tests.
 /scripts/*
+!/scripts/GenerateUmmAlQura.java
+!/scripts/lunar_*.py
+!/scripts/manual_lunar_date.py
+!/scripts/monitor_lunar_dates.py
+!/scripts/prepare_islamic_date_pr.py
+!/scripts/sign_lunar_dates.py
+!/scripts/test_lunar*.py
+!/scripts/data/
+/scripts/data/*
+!/scripts/data/umm-al-qura.tsv
+!/scripts/prayer_formula/
+/scripts/prayer_formula/*
+!/scripts/prayer_formula/README.md
+!/scripts/prayer_formula/astronomy_fixtures.py
+!/scripts/prayer_formula/check_dashboard_formula.js
+!/scripts/prayer_formula/inm_prayer_times.py
+!/scripts/prayer_formula/prayer_engine_reference.py
+!/scripts/prayer_formula/test_prayer_engine_reference.py
+!/scripts/prayer_formula/vsop87_terms.py
+!/scripts/prayer_formula/vsop87d_earth_terms.tsv
+!/scripts/find-python.sh
+!/scripts/quran_assets.py
+!/scripts/test_quran_assets.py
 !/scripts/mosques/
 /scripts/mosques/*
 !/scripts/mosques/build_detection_index.py
@@ -197,6 +223,7 @@ __pycache__/
 /scripts/device_checks/*
 !/scripts/device_checks/mosque_routes.py
 !/scripts/device_checks/quran_repeat_playback.py
+!/scripts/device_checks/run_device_scenarios.py
 !/scripts/device_checks/mosque-qa.init.gradle
 !/scripts/device_checks/mosque-location-fixture/
 !/scripts/quran_tafsir/
@@ -214,7 +241,11 @@ __pycache__/
 /scripts/mushaf_text/*
 !/scripts/mushaf_text/mushaf_text.py
 !/scripts/mushaf_text/build_passages.py
+!/scripts/mushaf_text/build_explanation_quotes.py
 !/scripts/mushaf_text/advice_passages.tsv
+!/scripts/mushaf_text/explanation_quotes.json
+
+# Local documents are ignored by default.
 /docs/*
 !/docs/quran-tafsir-sources.md
 
