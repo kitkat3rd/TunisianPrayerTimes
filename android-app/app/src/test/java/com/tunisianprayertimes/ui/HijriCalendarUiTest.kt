@@ -156,8 +156,8 @@ class HijriCalendarUiTest {
                 )
             }
         }
-        val hijri = assertCompleteText("1 شوال", singleLine = true)
-        val gregorian = assertCompleteText("الجمعة، 20 مارس", singleLine = true)
+        val hijri = assertCompleteText("الجمعة، 1 شوال")
+        val gregorian = assertCompleteText("20 مارس", singleLine = true)
         assertTrue(hijri.bottom <= gregorian.top)
         val description = text(R.string.calendar_day_description, "1 شوال 1447 هـ", gregorianDateLabel(fitr))
         compose.onNodeWithContentDescription(description, substring = true).assertIsDisplayed().performClick()
@@ -178,8 +178,8 @@ class HijriCalendarUiTest {
                 )
             }
         }
-        assertCompleteText(hijriDateLabel(TunisianHijriCalendar(OfficialIslamicDates.updates.value).date(ramadanStart)))
-        assertCompleteText(gregorianDateLabel(ramadanStart))
+        assertCompleteText("الخميس، 1 رمضان 1447 هـ")
+        assertCompleteText(gregorianDateWithoutWeekday(ramadanStart, includeYear = true))
         val label = compose.onNodeWithTag(TestTags.DATE_LABEL).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val previous = compose.onNodeWithTag(TestTags.DATE_PREVIOUS_BUTTON).assertIsDisplayed()
         val next = compose.onNodeWithTag(TestTags.DATE_NEXT_BUTTON).assertIsDisplayed()

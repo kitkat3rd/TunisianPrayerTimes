@@ -224,22 +224,22 @@ class AdviceCatalogueTest {
         val historical = setOf("tirmidhi_2307")
         val newEditorialCards = setOf(
             "muslim_2621", "bukhari_4686", "ahmad_3712", "abudawud_561", "muslim_657", "muslim_2670",
-            "bukhari_39", "bukhari_7144", "muslim_1840a", "as_sajdah_16_17",
+            "bukhari_39", "bukhari_7144", "muslim_1840a", "as_sajdah_16_17", "az_zumar_64",
         )
-        assertEquals(506, catalogue.entries.size)
+        assertEquals(507, catalogue.entries.size)
         assertEquals(current + historical + fullDeletes + newEditorialCards, catalogue.entries.keys)
         assertEquals(
             mapOf(
                 Disposition.Featured to 29,
-                Disposition.Active to 282,
+                Disposition.Active to 283,
                 Disposition.Merged to 84,
                 Disposition.Excluded to 2,
                 Disposition.Removed to 109,
             ),
             catalogue.entries.values.groupingBy { it.disposition }.eachCount(),
         )
-        assertEquals(311, catalogue.rotation.map { it.id }.toSet().size)
-        assertEquals(311, catalogue.rotation.map { it.title }.toSet().size)
+        assertEquals(312, catalogue.rotation.map { it.id }.toSet().size)
+        assertEquals(312, catalogue.rotation.map { it.title }.toSet().size)
         listOf("C045", "C054", "C097", "C123", "C127", "C149", "C154", "C273", "C288", "C382", "C397", "C413", "C414").forEach { id ->
             assertEquals(Disposition.Removed, catalogue.entries.getValue(id).disposition)
         }

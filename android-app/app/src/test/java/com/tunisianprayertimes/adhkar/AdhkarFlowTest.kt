@@ -1546,7 +1546,7 @@ class AdhkarFlowTest {
         val today = LocalDate.of(2026, 10, 1)
         assertNull(DhikrReminderScheduler.validate(context, rule, today))
         val error = DhikrReminderScheduler.validate(context, rule.copy(endNextDay = true), today)
-        assertTrue(error, error != null && "أزل" in error && "تنتهي في اليوم التالي" in error)
+        assertTrue(error, error != null && "ألغِ تحديد «تنتهي في اليوم التالي»" in error)
     }
     @Test fun periodErrorsNameThePeriodAtFault() {
         // The night period ends at 07:30, after the early period starts again the next morning.

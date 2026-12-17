@@ -258,7 +258,7 @@ class PrayerFlowTest {
         assertEquals(at(this.friday, "13:30:00"), jumua.salahEndAt)
         val tuesdayNoon = PrayerFlow.eventsFor(tuesday, times(), schedule)[1]
         assertEquals(Prayer.DHUHR, tuesdayNoon.prayer)
-        assertEquals(at(tuesday, "12:27:00"), tuesdayNoon.iqamahAt)
+        assertEquals(at(tuesday, "13:00:00"), tuesdayNoon.iqamahAt)
     }
 
     @Test
@@ -386,7 +386,7 @@ class PrayerFlowTest {
         val events = PrayerFlow.eventsFor(friday, times(), schedule)
         assertEquals(listOf(Prayer.FAJR, Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA), events.map { it.prayer })
         assertEquals(FlowPhase.IQAMAH_COUNTDOWN to Prayer.DHUHR, phaseAt(events, friday, "12:25:00"))
-        assertEquals(at(friday, "12:27:00"), events[1].iqamahAt)
+        assertEquals(at(friday, "13:00:00"), events[1].iqamahAt)
     }
 
     @Test

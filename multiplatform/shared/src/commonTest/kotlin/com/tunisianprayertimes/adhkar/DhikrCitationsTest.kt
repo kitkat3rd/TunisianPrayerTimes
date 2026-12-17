@@ -30,19 +30,35 @@ class DhikrCitationsTest {
     }
 
     @Test
+    fun keepsTheHadithNumberAndOmitsTheEditionLocator() {
+        assertEquals("مسند أحمد 15360", dhikrCitations("مسند أحمد 15360 (ط. الرسالة، 24/77)؛ من حديث عبد الرحمن بن أبزى"))
+    }
+
+    @Test
+    fun keepsThePrimaryHadithCitationAndOmitsTheGradingReference() {
+        assertEquals(
+            "مستدرك الحاكم 2064؛ السنن الكبرى للنسائي 9848",
+            dhikrCitations("مستدرك الحاكم 2064؛ السنن الكبرى للنسائي 9848؛ صححهما الألباني في صحيح الترغيب 662 وصحيح الجامع 6464"),
+        )
+    }
+
+    @Test
     fun unknownSourceKeepsItsFirstClause() {
         assertEquals("كتاب آخر", dhikrCitations("كتاب آخر؛ ملاحظة"))
     }
 
-    /** A work missing from the lists would drop its numbers; every number in the catalog must survive. */
+    /** A work missing from the lists would drop its hadith or verse numbers. */
     @Test
-    fun everyCatalogCitationKeepsItsNumbers() {
+    fun everyCatalogCitationKeepsItsHadithAndVerseNumbers() {
         val references = DhikrCatalog.entries.flatMap { entry -> listOf(entry.reference) + entry.variants.map { it.reference } }
         val digits = Regex("\\d+")
+        val editionLocator = Regex("""\(ط\.[^)]*\)""")
+        val gradingReference = Regex("""؛\s*صححهما الألباني في[^؛]*""")
         references.forEach { reference ->
             val citations = dhikrCitations(reference)
+            val numberedReference = reference.replace(editionLocator, "").replace(gradingReference, "")
             assertTrue(citations.isNotBlank(), reference)
-            assertEquals(digits.findAll(reference).map { it.value }.toSet(), digits.findAll(citations).map { it.value }.toSet(), reference)
+            assertEquals(digits.findAll(numberedReference).map { it.value }.toSet(), digits.findAll(citations).map { it.value }.toSet(), reference)
         }
     }
 }
