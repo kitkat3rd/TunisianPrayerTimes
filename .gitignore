@@ -86,6 +86,9 @@ __pycache__/
 /codex_image_usage_*.md
 /dhikr.txt
 
+# Launchers for the local locality automation (scripts/locality_automation, also local)
+/*.cmd
+
 # Local task plans, handoffs, and review pages
 /ARABIC_REVIEW_????-??-??.html
 /HANDOFF_MUSHAF_2017_VALIDATION.md
