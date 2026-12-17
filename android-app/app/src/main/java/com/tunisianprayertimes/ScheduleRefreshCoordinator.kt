@@ -30,20 +30,6 @@ object ScheduleRefreshCoordinator {
     const val RESULT_DISABLED = "disabled"
     const val RESULT_PERMISSION_MISSING = "permission_missing"
     const val RESULT_MANUAL_ACTIVE = "manual_active"
-    const val RESULT_WAKE_DISABLED = "wake_disabled"
-
-    data class RefreshResult(
-        val silenceResult: String,
-        val wakeResult: String,
-    ) {
-        val analyticsResult: String
-            get() = when {
-                silenceResult == RESULT_PERMISSION_MISSING -> RESULT_PERMISSION_MISSING
-                silenceResult == RESULT_DISABLED && wakeResult == RESULT_WAKE_DISABLED -> RESULT_DISABLED
-                wakeResult == RESULT_WAKE_DISABLED -> silenceResult
-                else -> silenceResult
-            }
-    }
 
     fun syncSilence(
         context: Context,
@@ -98,7 +84,7 @@ object ScheduleRefreshCoordinator {
         }
     }
 
-    suspend fun syncWake(context: Context): String {
+    suspend fun syncWake(context: Context) {
         val appContext = context.applicationContext
         val hasFutureAlarms = WakeAlarmScheduler.hasEnabledWakeAlarms(appContext)
         // A timer can be due while Android is handing off its ring. Inspect its persisted
@@ -109,26 +95,20 @@ object ScheduleRefreshCoordinator {
             WakeAlarmScheduler.cancelAll(appContext)
         }
         WakeAlarmVerifyWorker.cancel(appContext)
-        return if (hasFutureAlarms) RESULT_SUCCESS else RESULT_WAKE_DISABLED
     }
 
     suspend fun syncAll(
         context: Context,
         skipSilenceWhileManualSilence: Boolean = false,
-    ): RefreshResult = withContext(NonCancellable + scheduling) {
+    ) = withContext(NonCancellable + scheduling) {
         try {
             DhikrReminderScheduler.refresh(context.applicationContext, rearm = true)
         } catch (error: Exception) {
             Log.w("ScheduleRefresh", "Could not restore Adhkar reminders", error)
             runCatching { DhikrReminderReceiver.enqueueFailureRepair(context.applicationContext) }
         }
-        RefreshResult(
-            silenceResult = syncSilence(
-                context = context,
-                skipWhileManualSilence = skipSilenceWhileManualSilence,
-            ),
-            wakeResult = syncWake(context),
-        )
+        syncSilence(context = context, skipWhileManualSilence = skipSilenceWhileManualSilence)
+        syncWake(context)
     }
 
     internal fun hasSilencePermissions(context: Context): Boolean {

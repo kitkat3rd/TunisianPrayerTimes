@@ -62,7 +62,7 @@ class BootReceiver : BroadcastReceiver() {
         }
     }
 
-    internal suspend fun refreshSchedules(context: Context): String {
+    internal suspend fun refreshSchedules(context: Context) {
         // First, so that syncAll schedules from the state left after an expired manual silence ends.
         runCatching { ManualSilenceScheduler.restoreTimer(context) }
             .onFailure { Log.w("BootReceiver", "Failed to restore the manual silence timer", it) }
@@ -76,7 +76,7 @@ class BootReceiver : BroadcastReceiver() {
         runCatching { com.tunisianprayertimes.adhan.AdhanScheduler.refresh(context) }
             .onFailure { Log.w("BootReceiver", "Failed to refresh the adhans", it) }
         OfficialDateRefreshWorker.request(context)
-        return ScheduleRefreshCoordinator.syncAll(context).analyticsResult
+        ScheduleRefreshCoordinator.syncAll(context)
     }
 
     private fun sourceForAction(action: String): String = when (action) {
