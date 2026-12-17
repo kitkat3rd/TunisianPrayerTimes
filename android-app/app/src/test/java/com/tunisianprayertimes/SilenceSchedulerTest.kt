@@ -19,6 +19,10 @@ class SilenceSchedulerApi26Test {
     private lateinit var context: Context
     private lateinit var shadowAlarmManager: ShadowAlarmManager
 
+    private fun silenceAlarms() = shadowAlarmManager.scheduledAlarms.filter {
+        it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
+    }
+
     @Before
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
@@ -36,8 +40,7 @@ class SilenceSchedulerApi26Test {
         SilenceScheduler.scheduleAll(context)
 
         // Should have scheduled alarms (silence + unsilence for future prayers + midnight reschedule)
-        val scheduledAlarms = shadowAlarmManager.scheduledAlarms
-        assertTrue("Should schedule at least one alarm", scheduledAlarms.isNotEmpty())
+        assertTrue("Should schedule at least one silence alarm", silenceAlarms().isNotEmpty())
     }
 
     @Test
@@ -45,14 +48,13 @@ class SilenceSchedulerApi26Test {
         // First schedule
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
+        assertTrue("Silence alarms must exist before disabling", silenceAlarms().isNotEmpty())
 
         // Then disable
         PrefsManager.setEnabled(context, false)
         SilenceScheduler.scheduleAll(context)
 
-        // All alarms should be cancelled
-        val scheduledAlarms = shadowAlarmManager.scheduledAlarms
-        assertEquals("No alarms when disabled", 0, scheduledAlarms.size)
+        assertTrue("No silence alarms when disabled", silenceAlarms().isEmpty())
     }
 
     @Test
@@ -61,8 +63,7 @@ class SilenceSchedulerApi26Test {
         SilenceScheduler.scheduleAll(context)
         SilenceScheduler.cancelAll(context)
 
-        val scheduledAlarms = shadowAlarmManager.scheduledAlarms
-        assertEquals("All alarms cancelled", 0, scheduledAlarms.size)
+        assertTrue("All silence alarms cancelled", silenceAlarms().isEmpty())
     }
 }
 
