@@ -63,7 +63,7 @@ class NeighborhoodRepositoryTest {
 
     @Test fun `saved locality points are inside their own polygon and the country`() {
         val index = NeighborhoodRepository.load(context)
-        val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
+        val json = JSONObject(context.assets.open(NeighborhoodRepository.CATALOG_ASSET).bufferedReader().use { it.readText() })
         val bytes = context.assets.open("neighborhoods.bin").use { it.readBytes() }
         val features = json.getJSONArray("features")
         val byId = (0 until features.length()).map { features.getJSONObject(it) }.associateBy { it.getString("id") }
@@ -81,7 +81,7 @@ class NeighborhoodRepositoryTest {
 
     @Test fun `compiled polygon interiors resolve offline or explicitly abstain in a known conflict`() {
         val index = NeighborhoodRepository.load(context)
-        val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
+        val json = JSONObject(context.assets.open(NeighborhoodRepository.CATALOG_ASSET).bufferedReader().use { it.readText() })
         val bytes = context.assets.open("neighborhoods.bin").use { it.readBytes() }
         val rows = json.getJSONArray("features")
         val byId = (0 until rows.length()).map { rows.getJSONObject(it) }.associateBy { it.getString("id") }
@@ -157,7 +157,7 @@ class NeighborhoodRepositoryTest {
 
     @Test fun `compiled conflict intersection samples never choose either disputed name`() {
         val index = NeighborhoodRepository.load(context)
-        val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
+        val json = JSONObject(context.assets.open(NeighborhoodRepository.CATALOG_ASSET).bufferedReader().use { it.readText() })
         val bytes = context.assets.open("neighborhoods.bin").use { it.readBytes() }
         val rows = json.getJSONArray("features")
         val byId = (0 until rows.length()).map { rows.getJSONObject(it) }.associateBy { it.getString("id") }

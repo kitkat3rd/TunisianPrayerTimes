@@ -425,17 +425,24 @@ private fun pointToSegmentDistance(
 }
 
 object NeighborhoodRepository {
+    /** The lean copy of neighborhoods.json that the build writes (prepareNeighborhoodCatalog). */
+    internal const val CATALOG_ASSET = "neighborhoods-app.json"
+
     @Volatile private var cached: NeighborhoodIndex? = null
-    private data class Metadata(val json: JSONObject, val localities: List<Locality>)
+    /** [json] is kept only until the index is built from it: the index holds what it needs. */
+    private data class Metadata(val json: JSONObject?, val localities: List<Locality>)
     @Volatile private var metadata: Metadata? = null
     private val metadataLock = Any()
     private val geometryLock = Any()
+
+    private fun readCatalog(context: Context): JSONObject =
+        JSONObject(context.assets.open(CATALOG_ASSET).bufferedReader().use { it.readText() })
 
     private fun loadMetadata(context: Context): Metadata {
         metadata?.let { return it }
         return synchronized(metadataLock) {
             metadata ?: run {
-                val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
+                val json = readCatalog(context)
                 val localities = parseNeighborhoodLocalities(json)
                 require(json.getString("catalogScope") == "validated-official-sectors")
                 require(localities.size == json.getInt("validatedLocationCount"))
@@ -453,7 +460,10 @@ object NeighborhoodRepository {
             cached ?: run {
                 val names = loadMetadata(context)
                 val bytes = context.assets.open("neighborhoods.bin").use { it.readBytes() }
-                NeighborhoodIndex(names.json, bytes, names.localities).also { cached = it }
+                NeighborhoodIndex(names.json ?: readCatalog(context), bytes, names.localities).also {
+                    cached = it
+                    metadata = names.copy(json = null)
+                }
             }
         }
     }

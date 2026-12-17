@@ -161,10 +161,11 @@ android {
         noCompress += "mp3"
         // The package leaves out the mosque review records. The app reads the small file that
         // prepareMosqueIndex writes from the Tunisian record. The Algerian catalogue is not in the first
-        // release. Both files stay in the assets folder, where the review tools read them. A pattern set
-        // here replaces the default list, so the default entries come first.
+        // release. Both files stay in the assets folder, where the review tools read them. The same goes for
+        // neighborhoods.json: the app reads the lean copy that prepareNeighborhoodCatalog writes from it. A
+        // pattern set here replaces the default list, so the default entries come first.
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~" +
-            ":!algeria-mosques.geojsonl:!tunisia-mosques.geojson"
+            ":!algeria-mosques.geojsonl:!tunisia-mosques.geojson:!neighborhoods.json"
     }
 
     testOptions {
@@ -185,6 +186,31 @@ android {
 abstract class GenerateOfflineAssets : Exec() {
     @get:OutputDirectory
     abstract val assetsDirectory: DirectoryProperty
+}
+
+/**
+ * The app's copy of the neighborhoods record: the same data without the review tools' provenance ("sources", about
+ * 2.6 MB the app never reads) and without whitespace. The record itself stays as the locality tools write it.
+ */
+abstract class LeanNeighborhoodCatalog : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val record: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assetsDirectory: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        @Suppress("UNCHECKED_CAST")
+        val catalog = groovy.json.JsonSlurper().parse(record.get().asFile, "UTF-8") as MutableMap<String, Any?>
+        requireNotNull(catalog.remove("sources")) { "neighborhoods.json has no \"sources\" to leave out" }
+        val text = groovy.json.JsonGenerator.Options().disableUnicodeEscaping().build().toJson(catalog)
+        val directory = assetsDirectory.get().asFile
+        directory.deleteRecursively()
+        directory.mkdirs()
+        directory.resolve("neighborhoods-app.json").writeText(text + "\n", Charsets.UTF_8)
+    }
 }
 
 // Every base contains the same public catalog. Play supplies on-demand asset packs; the APK uses the CDN.
@@ -216,9 +242,15 @@ val prepareMosqueIndex = tasks.register<GenerateOfflineAssets>("prepareMosqueInd
         assetsDirectory.file("mosques/catalogue.bin").get().asFile)
 }
 
+val prepareNeighborhoodCatalog = tasks.register<LeanNeighborhoodCatalog>("prepareNeighborhoodCatalog") {
+    record.set(layout.projectDirectory.file("src/main/assets/neighborhoods.json"))
+    assetsDirectory.set(layout.buildDirectory.dir("generated/neighborhoodCatalog/assets"))
+}
+
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(prepareTafsirCatalog, GenerateOfflineAssets::assetsDirectory)
     variant.sources.assets?.addGeneratedSourceDirectory(prepareMosqueIndex, GenerateOfflineAssets::assetsDirectory)
+    variant.sources.assets?.addGeneratedSourceDirectory(prepareNeighborhoodCatalog, LeanNeighborhoodCatalog::assetsDirectory)
     val label = variant.name.replaceFirstChar { it.uppercaseChar() }
     val apk = variant.artifacts.get(SingleArtifact.APK)
     val bundle = variant.artifacts.get(SingleArtifact.BUNDLE)
