@@ -67,8 +67,11 @@ class AdhkarReaderInstrumentedTest {
             val repo = DhikrRepository(context)
             val now = System.currentTimeMillis()
             val rule = DhikrReminder(id = "adhkar-ui-verification", dhikrId = DhikrCatalog.SALAWAT_ID, targetCount = 100)
-            val occurrence = repo.ensureOccurrence(rule, DhikrWindow(now - 60_000, now + 3_600_000,
-                rule.id + "|1|" + LocalDate.now(), LocalDate.now()))
+            repo.save(rule, now)
+            val savedRule = repo.state.value.reminders.single { it.id == rule.id }
+            val date = LocalDate.now()
+            val occurrence = repo.ensureOccurrence(savedRule, DhikrWindow(now - 60_000, now + 3_600_000,
+                "${savedRule.id}|${savedRule.revision}|$date", date))
             val intent = Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra(MainTabNavigation.EXTRA_DESTINATION, MainTabNavigation.DESTINATION_ADHKAR)
