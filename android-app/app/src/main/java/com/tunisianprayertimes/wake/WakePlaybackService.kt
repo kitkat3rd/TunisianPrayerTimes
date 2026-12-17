@@ -8,10 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.tunisianprayertimes.MainActivity
 import com.tunisianprayertimes.ManualSilenceScheduler
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceStatus
+import com.tunisianprayertimes.setNotificationAppearance
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,19 +49,38 @@ class WakePlaybackService : Service() {
             }
         }
 
-        val triggerPayload = intent?.toWakeTriggerPayload() ?: return START_NOT_STICKY
+        val triggerPayload = intent?.toWakeTriggerPayload()
+        if (triggerPayload == null) {
+            if (intent != null) stopRejectedStart(startId)
+            return START_NOT_STICKY
+        }
+        return try {
+            playTrigger(triggerPayload, startId)
+        } catch (error: Exception) {
+            triggerPayload.recordWakeOutcome(this, AlarmOutcomes.Outcome.FAILED)
+            throw error
+        } finally {
+            // The queue now owns the ring, or this start was rejected.
+            WakeAlarmDeliveryTracker.finish(triggerPayload)
+        }
+    }
+
+    private fun playTrigger(triggerPayload: WakeTriggerPayload, startId: Int): Int {
+        if (WakeOccurrenceSkipRegistry.contains(triggerPayload)) {
+            triggerPayload.recordWakeOutcome(this, AlarmOutcomes.Outcome.SUPPRESSED)
+            android.util.Log.d("WakeFlow", "Service ignored skipped occurrence eventId=${triggerPayload.eventId}")
+            stopRejectedStart(startId)
+            return START_NOT_STICKY
+        }
         val payload = WakeAutoSilenceConflictController.withRuntimeConflictIfNeeded(
             context = this,
             payload = triggerPayload,
         )
         val liftedAutoSilence = WakeAutoSilenceConflictController.liftAutoSilenceIfNeeded(this, payload)
         if (SilenceStatus.isAppControlledSilenceActive(this) && !liftedAutoSilence) {
+            payload.recordWakeOutcome(this, AlarmOutcomes.Outcome.SUPPRESSED)
             android.util.Log.d("WakeFlow", "Service suppressed during app-controlled silence eventId=${payload.eventId}")
-            if (WakeAlarmQueueHolder.queue.current == null) {
-                stopPlayback()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
-            }
+            stopRejectedStart(startId)
             return START_NOT_STICKY
         }
 
@@ -86,6 +106,16 @@ class WakePlaybackService : Service() {
         }
 
         return START_NOT_STICKY
+    }
+
+    private fun stopRejectedStart(startId: Int) {
+        if (currentNotificationId != null && WakeAlarmQueueHolder.queue.current != null) return
+        if (currentNotificationId == null) {
+            createChannel()
+            acknowledgeRejectedAlarmStart(REJECTED_START_NOTIFICATION_ID, CHANNEL_ID)
+        }
+        stopPlayback()
+        stopSelf(startId)
     }
 
     private fun presentCurrent() {
@@ -119,7 +149,7 @@ class WakePlaybackService : Service() {
     /**
      * Re-evaluate state after the activity advances or dismisses an alarm.
      * - If the queue still has a current alarm: refresh notif + playback for it
-     *   and re-launch the activity (so a queued challenge is immediately shown).
+     *   and re-launch the activity (so a queued alarm is immediately shown).
      * - If the queue is empty: stop the service entirely.
      */
     private fun refreshForCurrent() {
@@ -167,18 +197,25 @@ class WakePlaybackService : Service() {
                     whackAMoleKillTarget = current.whackAMoleKillTarget,
                     wakeUpCheckSteps = current.wakeUpCheckSteps,
                     progressiveVolume = current.progressiveVolume,
+                    initialVibrationSeconds = current.initialVibrationSeconds,
+                    volumeStepIntervalSeconds = current.volumeStepIntervalSeconds,
                     snoreTrackingEnabled = current.snoreTrackingEnabled,
                     autoSilenceOverrideAllowed = current.autoSilenceOverrideAllowed,
                     useAutoSilenceConflictPlayback = current.useAutoSilenceConflictPlayback,
                     autoSilenceConflictPrayer = current.autoSilenceConflictPrayer,
                     awakeCheckEnabled = current.awakeCheckEnabled,
                     awakeCheckDelayMinutes = current.awakeCheckDelayMinutes,
+                    awakeCheckGroupSize = current.awakeCheckGroupSize,
+                    awakeCheckRingtone = current.awakeCheckRingtone,
+                    awakeCheckCustomRingtoneUri = current.awakeCheckCustomRingtoneUri,
                     wakeUpCheckChallenge = current.wakeUpCheckChallenge,
                     wakeUpCheckSeed = current.wakeUpCheckSeed,
                     isSubAlarm = current.isSubAlarm,
                     subAlarmId = current.subAlarmId,
                     offsetMinutes = current.offsetMinutes,
                     offsetDirection = current.offsetDirection,
+                    triggerAtMillis = current.triggerAtMillis,
+                    occurrenceAtMillis = current.occurrenceAtMillis,
                 ),
             )
         startActivity(activityIntent)
@@ -194,9 +231,10 @@ class WakePlaybackService : Service() {
 
     private fun buildNotification(payload: WakeTriggerPayload): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setNotificationAppearance(this, android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(payload.title(this))
-            .setContentText(payload.contentText(this))
+            .setContentText(payload.notificationTime())
+            .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -209,7 +247,7 @@ class WakePlaybackService : Service() {
                 if (!payload.wakeUpCheckEnabled) {
                     addAction(
                         android.R.drawable.ic_menu_close_clear_cancel,
-                        getString(R.string.wake_alarm_stop),
+                        getString(R.string.wake_alarm_stop_short),
                         stopPendingIntent(this@WakePlaybackService, payload),
                     )
                 }
@@ -222,8 +260,11 @@ class WakePlaybackService : Service() {
         val liftedAutoSilence = WakeAutoSilenceConflictController.liftAutoSilenceIfNeeded(this, payload)
         if (SilenceStatus.isAppControlledSilenceActive(this) && !liftedAutoSilence) {
             android.util.Log.d("WakeFlow", "Playback suppressed during app-controlled silence eventId=${payload.eventId}")
-            WakeAlarmQueueHolder.queue.clear()
+            WakeAlarmQueueHolder.queue.clear { ring ->
+                ring.recordWakeOutcome(this, AlarmOutcomes.Outcome.SUPPRESSED)
+            }
             stopPlayback()
+            WakeAlarmScheduler.resumeSilenceUntilNextAlarm(this)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
@@ -267,18 +308,25 @@ class WakePlaybackService : Service() {
                     whackAMoleKillTarget = payload.whackAMoleKillTarget,
                     wakeUpCheckSteps = payload.wakeUpCheckSteps,
                     progressiveVolume = payload.progressiveVolume,
+                    initialVibrationSeconds = payload.initialVibrationSeconds,
+                    volumeStepIntervalSeconds = payload.volumeStepIntervalSeconds,
                     snoreTrackingEnabled = payload.snoreTrackingEnabled,
                     autoSilenceOverrideAllowed = payload.autoSilenceOverrideAllowed,
                     useAutoSilenceConflictPlayback = payload.useAutoSilenceConflictPlayback,
                     autoSilenceConflictPrayer = payload.autoSilenceConflictPrayer,
                     awakeCheckEnabled = payload.awakeCheckEnabled,
                     awakeCheckDelayMinutes = payload.awakeCheckDelayMinutes,
+                    awakeCheckGroupSize = payload.awakeCheckGroupSize,
+                    awakeCheckRingtone = payload.awakeCheckRingtone,
+                    awakeCheckCustomRingtoneUri = payload.awakeCheckCustomRingtoneUri,
                     wakeUpCheckChallenge = payload.wakeUpCheckChallenge,
                     wakeUpCheckSeed = payload.wakeUpCheckSeed,
                     isSubAlarm = payload.isSubAlarm,
                     subAlarmId = payload.subAlarmId,
                     offsetMinutes = payload.offsetMinutes,
                     offsetDirection = payload.offsetDirection,
+                    triggerAtMillis = payload.triggerAtMillis,
+                    occurrenceAtMillis = payload.occurrenceAtMillis,
                 ),
             )
 
@@ -309,25 +357,26 @@ class WakePlaybackService : Service() {
                 whackAMoleKillTarget = payload.whackAMoleKillTarget,
                 wakeUpCheckSteps = payload.wakeUpCheckSteps,
                 progressiveVolume = payload.progressiveVolume,
+                initialVibrationSeconds = payload.initialVibrationSeconds,
+                volumeStepIntervalSeconds = payload.volumeStepIntervalSeconds,
                 snoreTrackingEnabled = payload.snoreTrackingEnabled,
                 autoSilenceOverrideAllowed = payload.autoSilenceOverrideAllowed,
                 useAutoSilenceConflictPlayback = payload.useAutoSilenceConflictPlayback,
                 autoSilenceConflictPrayer = payload.autoSilenceConflictPrayer,
                 awakeCheckEnabled = payload.awakeCheckEnabled,
                 awakeCheckDelayMinutes = payload.awakeCheckDelayMinutes,
+                awakeCheckGroupSize = payload.awakeCheckGroupSize,
+                awakeCheckRingtone = payload.awakeCheckRingtone,
+                awakeCheckCustomRingtoneUri = payload.awakeCheckCustomRingtoneUri,
                 wakeUpCheckChallenge = payload.wakeUpCheckChallenge,
                 wakeUpCheckSeed = payload.wakeUpCheckSeed,
                 isSubAlarm = payload.isSubAlarm,
                 subAlarmId = payload.subAlarmId,
                 offsetMinutes = payload.offsetMinutes,
                 offsetDirection = payload.offsetDirection,
+                triggerAtMillis = payload.triggerAtMillis,
+                occurrenceAtMillis = payload.occurrenceAtMillis,
             )
-            .putExtra(EXTRA_AWAKE_CHECK_ENABLED, payload.awakeCheckEnabled)
-            .putExtra(EXTRA_AWAKE_CHECK_DELAY_MINUTES, payload.awakeCheckDelayMinutes)
-            .putExtra(EXTRA_RINGTONE, payload.ringtone.name)
-            .apply {
-                payload.customRingtoneUri?.let { putExtra(EXTRA_CUSTOM_RINGTONE_URI, it) }
-            }
 
         return PendingIntent.getBroadcast(
             context,
@@ -340,7 +389,8 @@ class WakePlaybackService : Service() {
     private fun notificationIdFor(eventId: String): Int = eventId.hashCode() and 0x7fffffff
 
     companion object {
-        private const val CHANNEL_ID = "tunisianprayertimes.wake.playback.silent"
+        internal const val CHANNEL_ID = "tunisianprayertimes.wake.playback.silent"
+        private const val REJECTED_START_NOTIFICATION_ID = 0x7A0F
 
         const val ACTION_REFRESH_FOR_CURRENT =
             "com.tunisianprayertimes.action.REFRESH_FOR_CURRENT"
@@ -365,26 +415,26 @@ class WakePlaybackService : Service() {
                     whackAMoleKillTarget = payload.whackAMoleKillTarget,
                     wakeUpCheckSteps = payload.wakeUpCheckSteps,
                     progressiveVolume = payload.progressiveVolume,
+                    initialVibrationSeconds = payload.initialVibrationSeconds,
+                    volumeStepIntervalSeconds = payload.volumeStepIntervalSeconds,
                     snoreTrackingEnabled = payload.snoreTrackingEnabled,
                     autoSilenceOverrideAllowed = payload.autoSilenceOverrideAllowed,
                     useAutoSilenceConflictPlayback = payload.useAutoSilenceConflictPlayback,
                     autoSilenceConflictPrayer = payload.autoSilenceConflictPrayer,
                     awakeCheckEnabled = payload.awakeCheckEnabled,
                     awakeCheckDelayMinutes = payload.awakeCheckDelayMinutes,
+                    awakeCheckGroupSize = payload.awakeCheckGroupSize,
+                    awakeCheckRingtone = payload.awakeCheckRingtone,
+                    awakeCheckCustomRingtoneUri = payload.awakeCheckCustomRingtoneUri,
                     wakeUpCheckChallenge = payload.wakeUpCheckChallenge,
                     wakeUpCheckSeed = payload.wakeUpCheckSeed,
                     isSubAlarm = payload.isSubAlarm,
                     subAlarmId = payload.subAlarmId,
                     offsetMinutes = payload.offsetMinutes,
                     offsetDirection = payload.offsetDirection,
+                    triggerAtMillis = payload.triggerAtMillis,
+                    occurrenceAtMillis = payload.occurrenceAtMillis,
                 ),
             )
-
-        fun alarmClockInfoIntent(context: Context): PendingIntent = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
     }
 }

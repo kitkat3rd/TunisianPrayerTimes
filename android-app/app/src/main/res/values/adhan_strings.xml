@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The adhan at prayer times (adhan/). -->
+<resources>
+    <string name="adhan_settings_title">الأذان</string>
+    <string name="adhan_all_prayers">كل الصلوات</string>
+    <string name="adhan_summary_off">متوقف</string>
+    <string name="adhan_summary_all">لكل الصلوات</string>
+    <string name="adhan_jumua_hint">بدل أذان الظهر يوم الجمعة</string>
+
+    <string name="adhan_voice_title">صوت أذان %1$s</string>
+    <string name="adhan_voice_listen">استماع</string>
+    <string name="adhan_voice_stop_listening">إيقاف الاستماع</string>
+    <string name="adhan_close">إغلاق</string>
+    <!-- Muezzin names for both groups of recordings (AdhanVoice). -->
+    <string name="adhan_voice_islam_sobhi">إسلام صبحي</string>
+    <string name="adhan_voice_omar_hisham_al_arabi">عمر هشام العربي</string>
+    <string name="adhan_voice_abdullah_al_zaili">عبد الله الزائلي</string>
+    <string name="adhan_voice_marwan_qassas">محمد مروان قصاص</string>
+    <string name="adhan_voice_nasser_al_qatami">ناصر القطامي</string>
+    <string name="adhan_voice_ali_mulla">علي أحمد ملا</string>
+    <string name="adhan_voice_abdulmajeed_surayhi">عبد المجيد السريحي</string>
+
+    <string name="adhan_allow">السماح</string>
+    <string name="adhan_waiting_for_place">جدولة الأذان تنتظر تحديد المدينة.</string>
+    <string name="adhan_exact_alarms_off">دون إذن التنبيهات الدقيقة، يُكتم الأذان إذا تأخّر أكثر من ثلاث دقائق.</string>
+    <string name="adhan_warning_needs_exact">التنبيه المسبق متوقف أيضًا.</string>
+    <string name="adhan_channel_off">إشعارات «%1$s» متوقفة.</string>
+    <string name="adhan_open_channel">إعدادات الإشعار</string>
+    <string name="adhan_notifications_off">الإشعارات متوقفة، بما فيها زرّ إيقاف الأذان.</string>
+    <string name="adhan_volume_zero">لن يُسمع الأذان لأن مستوى صوت الرنين مضبوط على 0.</string>
+    <string name="adhan_set_volume">ضبط الصوت</string>
+
+    <string name="adhan_notification_title">أذان %1$s</string>
+    <string name="adhan_notification_text">حان وقت صلاة %1$s</string>
+    <string name="adhan_notification_stop">إيقاف</string>
+    <string name="adhan_playback_volume">مستوى صوت الأذان</string>
+
+    <string name="adhan_quiet_title">حان وقت صلاة %1$s</string>
+    <string name="adhan_quiet_silent_phone">كان الهاتف في الوضع الصامت.</string>
+    <string name="adhan_quiet_prayer_silence">كُتم الأذان خلال فترة إسكات الصلاة.</string>
+    <string name="adhan_quiet_zero_volume">كان صوت الرنين على الصفر.</string>
+    <string name="adhan_quiet_in_call">كُتم الأذان أثناء المكالمة.</string>
+    <string name="adhan_quiet_alarm_ringing">كُتم الأذان أثناء رنين المنبّه.</string>
+    <string name="adhan_quiet_late">تأخّر الأذان فلم يُشغَّل.</string>
+    <string name="adhan_quiet_failed">تعذّر تشغيل الأذان.</string>
+
+    <string name="adhan_channel_playing">الأذان</string>
+    <string name="adhan_channel_playing_description">تنبيه الأذان بملء الشاشة، حتى حين يكون صامتًا.</string>
+    <string name="adhan_warn_before">تنبيه قبل الأذان</string>
+    <string name="adhan_full_screen_off">عرض الأذان على شاشة القفل اختياري.</string>
+    <string name="adhan_low_full_screen_channel">لعرض «%1$s» بملء الشاشة، ارفع أهمية الإشعار.</string>
+    <string name="adhan_soon_title">أذان %1$s بعد لحظات</string>
+    <string name="adhan_soon_text">يمكنك إلغاء الأذان بأحد زرَّي الصوت.</string>
+    <string name="adhan_soon_cancel">إلغاء هذا الأذان</string>
+    <string name="adhan_channel_soon">قبل الأذان</string>
+    <string name="adhan_channel_soon_description">اهتزاز وإشعار قبل الأذان بلحظات، فيه زرّ إلغائه.</string>
+    <string name="adhan_quiet_cancelled">ألغيتَ هذا الأذان.</string>
+
+    <string name="adhan_channel_quiet">دخول الوقت دون أذان</string>
+    <string name="adhan_channel_quiet_description">إشعار صامت بدخول وقت الصلاة حين لا يُشغَّل الأذان.</string>
+    <string name="adhan_line_takbirs">اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ</string>
+    <string name="adhan_line_testimony">أَشْهَدُ أَنْ لَا إِلَٰهَ إِلَّا اللَّهُ</string>
+    <string name="adhan_line_messenger">أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ</string>
+    <string name="adhan_line_prayer">حَيَّ عَلَى الصَّلَاةِ</string>
+    <string name="adhan_line_success">حَيَّ عَلَى الْفَلَاحِ</string>
+    <string name="adhan_line_fajr">الصَّلَاةُ خَيْرٌ مِنَ النَّوْمِ</string>
+    <string name="adhan_line_closing">لَا إِلَٰهَ إِلَّا اللَّهُ</string>
+    <string name="adhan_resume_following">العودة إلى موضع الأذان</string>
+</resources>

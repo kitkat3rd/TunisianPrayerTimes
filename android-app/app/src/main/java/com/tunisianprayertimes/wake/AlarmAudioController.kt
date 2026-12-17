@@ -14,6 +14,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import com.tunisianprayertimes.RingtonePreset
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
+import com.tunisianprayertimes.vibrateAsAlarm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,33 +35,64 @@ internal class AlarmAudioController(
     private var savedAlarmVolume: Int? = null
     private var speakerRoute: SpeakerPlaybackRoute? = null
 
-    fun startWakeAlarm(payload: WakeTriggerPayload) {
+    fun startWakeAlarm(
+        payload: WakeTriggerPayload,
+        onStartResult: (AlarmOutcomes.Outcome) -> Unit = { outcome ->
+            payload.recordWakeOutcome(appContext, outcome)
+        },
+    ) {
         stop()
 
-        if (payload.useAutoSilenceConflictPlayback) {
-            startAutoSilenceConflictWakeAlarm(payload)
-            return
-        }
-
         if (payload.vibrationOnly) {
-            startVibrationPattern()
+            onStartResult(wakeVibrationResult(payload))
             return
         }
 
+        val vibrationMillis = payload.initialVibrationSeconds.coerceIn(0, 300) * 1_000L
+        if (vibrationMillis > 0L) {
+            val vibrationResult = wakeVibrationResult(payload)
+            if (vibrationResult == AlarmOutcomes.Outcome.VIBRATION_STARTED) onStartResult(vibrationResult)
+            delayedRingtoneJob = scope.launch {
+                delay(vibrationMillis)
+                val ringtoneResult = try {
+                    vibrator?.cancel()
+                    vibrator = null
+                    startWakeRingtone(payload)
+                } catch (failure: RuntimeException) {
+                    if (vibrationResult != AlarmOutcomes.Outcome.VIBRATION_STARTED) onStartResult(AlarmOutcomes.Outcome.FAILED)
+                    throw failure
+                }
+                if (vibrationResult != AlarmOutcomes.Outcome.VIBRATION_STARTED) onStartResult(ringtoneResult)
+            }
+        } else {
+            onStartResult(startWakeRingtone(payload))
+        }
+    }
+
+    private fun startWakeRingtone(payload: WakeTriggerPayload): AlarmOutcomes.Outcome {
         forceMaxAlarmVolume()
+        val volumeStepMillis = (payload.volumeStepIntervalSeconds.coerceIn(1, 300) * 1_000L)
+            .takeIf { payload.progressiveVolume }
         val preferredUri = ringtoneUri(payload.ringtone, payload.customRingtoneUri)
-        if (preferredUri != null && playUri(preferredUri, payload.progressiveVolume.rampDurationMillis())) {
-            return
+        if (preferredUri != null && playUri(preferredUri, null, volumeStepMillis)) {
+            return AlarmOutcomes.Outcome.PLAYBACK_STARTED
         }
 
         val fallbackUri = fallbackRingtoneUri()
-        if (fallbackUri != null && fallbackUri != preferredUri && playUri(fallbackUri, payload.progressiveVolume.rampDurationMillis())) {
-            return
+        if (fallbackUri != null && fallbackUri != preferredUri && playUri(fallbackUri, null, volumeStepMillis)) {
+            return AlarmOutcomes.Outcome.PLAYBACK_STARTED
         }
 
         restoreAlarmVolume()
-        startVibrationPattern()
+        return wakeVibrationResult(payload)
     }
+
+    private fun wakeVibrationResult(payload: WakeTriggerPayload): AlarmOutcomes.Outcome =
+        if (startVibrationPattern(strong = payload.useAutoSilenceConflictPlayback)) {
+            AlarmOutcomes.Outcome.VIBRATION_STARTED
+        } else {
+            AlarmOutcomes.Outcome.FAILED
+        }
 
     fun startRingtone(
         ringtonePreset: RingtonePreset?,
@@ -152,40 +185,11 @@ internal class AlarmAudioController(
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
 
-    private fun startAutoSilenceConflictWakeAlarm(payload: WakeTriggerPayload) {
-        startStrongVibrationThenRingtone(
-            ringtonePreset = payload.ringtone,
-            customRingtoneUri = payload.customRingtoneUri,
-        )
-    }
-
-    private fun startStrongVibrationThenRingtone(
-        ringtonePreset: RingtonePreset?,
-        customRingtoneUri: String?,
-    ) {
-        startVibrationPattern(strong = true)
-        delayedRingtoneJob = scope.launch {
-            delay(STRONG_VIBRATION_MILLIS)
-            vibrator?.cancel()
-            vibrator = null
-
-            forceMaxAlarmVolume()
-            val preferredUri = ringtonePreset?.let { preset -> ringtoneUri(preset, customRingtoneUri) }
-            if (preferredUri != null && playUri(preferredUri, LONG_RAMP_MILLIS)) {
-                return@launch
-            }
-
-            val fallbackUri = fallbackRingtoneUri()
-            if (fallbackUri != null && fallbackUri != preferredUri && playUri(fallbackUri, LONG_RAMP_MILLIS)) {
-                return@launch
-            }
-
-            restoreAlarmVolume()
-            startVibrationPattern(strong = true)
-        }
-    }
-
-    private fun playUri(uri: Uri, volumeRampDurationMillis: Long?): Boolean {
+    private fun playUri(
+        uri: Uri,
+        volumeRampDurationMillis: Long?,
+        volumeStepIntervalMillis: Long? = null,
+    ): Boolean {
         val player = MediaPlayer()
         var route: SpeakerPlaybackRoute? = null
         return try {
@@ -197,15 +201,19 @@ internal class AlarmAudioController(
             player.isLooping = true
             player.prepare()
             playbackRoute.applyNow()
-            val initialVolume = if (volumeRampDurationMillis != null) {
-                WakeProgressiveVolumeRamp.ringtoneVolumeAt(0L, volumeRampDurationMillis)
+            val initialVolume = if (volumeRampDurationMillis != null || volumeStepIntervalMillis != null) {
+                WakeProgressiveVolumeRamp.START_RINGTONE_VOLUME
             } else {
                 1f
             }
             player.setVolume(initialVolume, initialVolume)
             player.start()
             playbackRoute.start()
-            if (volumeRampDurationMillis != null) {
+            if (volumeStepIntervalMillis != null) {
+                startSteppedVolumeIncrease(volumeStepIntervalMillis) { volume ->
+                    player.setVolume(volume, volume)
+                }
+            } else if (volumeRampDurationMillis != null) {
                 startProgressiveVolumeRamp(volumeRampDurationMillis) { volume ->
                     player.setVolume(volume, volume)
                 }
@@ -217,6 +225,19 @@ internal class AlarmAudioController(
             route?.release()
             runCatching { player.release() }
             false
+        }
+    }
+
+    private fun startSteppedVolumeIncrease(
+        intervalMillis: Long,
+        onVolumeChanged: (Float) -> Unit,
+    ) {
+        volumeRampJob?.cancel()
+        volumeRampJob = scope.launch {
+            for (step in 1..WakeProgressiveVolumeRamp.VOLUME_INCREASE_STEPS) {
+                delay(intervalMillis)
+                runCatching { onVolumeChanged(WakeProgressiveVolumeRamp.ringtoneVolumeAfterStep(step)) }
+            }
         }
     }
 
@@ -238,22 +259,26 @@ internal class AlarmAudioController(
         }
     }
 
-    private fun startVibrationPattern(strong: Boolean = false) {
-        val vibrator = systemVibrator() ?: return
-        if (strong && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator.vibrate(
-                VibrationEffect.createWaveform(
-                    longArrayOf(0L, 1_000L, 200L, 1_000L, 200L),
-                    intArrayOf(0, 255, 0, 255, 0),
-                    0,
-                ),
+    private fun startVibrationPattern(strong: Boolean = false): Boolean {
+        val vibrator = systemVibrator() ?: return false
+        if (!vibrator.hasVibrator()) return false
+        val effect = if (strong) {
+            VibrationEffect.createWaveform(
+                longArrayOf(0L, 1_000L, 200L, 1_000L, 200L),
+                intArrayOf(0, 255, 0, 255, 0),
+                0,
             )
         } else {
-            vibrator.vibrate(
-                VibrationEffect.createWaveform(longArrayOf(0L, 700L, 300L, 900L), 0),
-            )
+            VibrationEffect.createWaveform(longArrayOf(0L, 700L, 300L, 900L), 0)
+        }
+        // Tagged as an alarm so the system keeps vibrating while the ringer is silent.
+        try {
+            vibrator.vibrateAsAlarm(effect)
+        } catch (_: RuntimeException) {
+            return false
         }
         this.vibrator = vibrator
+        return true
     }
 
     private fun Boolean.rampDurationMillis(): Long? =

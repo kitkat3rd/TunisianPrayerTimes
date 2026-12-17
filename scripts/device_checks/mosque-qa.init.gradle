@@ -1,0 +1,22 @@
+// Isolate on-device mosque tests from the user's prayer settings, DND rules and report queue.
+gradle.settingsEvaluated { settings ->
+    if (settings.rootProject.name == 'TunisianPrayerTimes') {
+        settings.include(':mosque-location-fixture')
+        settings.project(':mosque-location-fixture').projectDir =
+            new File(settings.settingsDir, '../scripts/device_checks/mosque-location-fixture')
+    }
+}
+gradle.beforeProject { p ->
+    if (p.path == ':app' && p.rootProject.name == 'TunisianPrayerTimes') {
+        p.layout.buildDirectory.set(p.file('build/mosque-device-qa'))
+        p.plugins.withId('com.android.application') {
+            p.androidComponents.finalizeDsl { dsl ->
+                dsl.buildTypes.debug.applicationIdSuffix = '.mosqueqa'
+                dsl.buildTypes.debug.buildConfigField('boolean', 'MOSQUE_DEVICE_TEST', 'true')
+                dsl.buildTypes.debug.buildConfigField('String', 'MOSQUE_REPORT_ORIGIN', '"http://127.0.0.1:1"')
+            }
+            // The QA package has no Firebase project or analytics destination.
+            p.tasks.matching { it.name == 'processDebugGoogleServices' }.configureEach { enabled = false }
+        }
+    }
+}

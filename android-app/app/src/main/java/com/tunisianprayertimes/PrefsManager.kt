@@ -1,11 +1,27 @@
 package com.tunisianprayertimes
 
+import com.tunisianprayertimes.mosque.MosqueSilenceSettings
+import com.tunisianprayertimes.mosque.SilenceCoordinator
+import com.tunisianprayertimes.mosque.SilenceOwner
+import com.tunisianprayertimes.mosque.presence.AutomaticSilenceMode
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.app.NotificationManager
 import android.media.AudioManager
-import java.time.chrono.HijrahDate
-import java.time.temporal.ChronoField
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import com.tunisianprayertimes.method.CountryMethodDefaults
+import com.tunisianprayertimes.method.PrayerMethodChoice
+import com.tunisianprayertimes.place.CountryResolver
+import com.tunisianprayertimes.place.PrayerPlace
+import com.tunisianprayertimes.place.ZoneResolver
+import com.tunisianprayertimes.place.ZoneSource
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import kotlinx.serialization.json.Json
 
 enum class ManualSilenceMode { UNTIL_STOPPED, DURATION, UNTIL_PRAYER }
 
@@ -15,7 +31,17 @@ data class SavedLocationSelection(
     val name: String?,
     val kind: String?,
     val fromGps: Boolean,
+    val manualReferenceId: String? = null,
+    val place: PrayerPlace = PrayerPlace.Inm(delegationId),
+    val placeName: String? = null,
 )
+
+sealed interface FirstRunPlaceChoice {
+    data class Local(val locality: Locality) : FirstRunPlaceChoice
+    data class Gps(val result: DelegationLocationResult.Success) : FirstRunPlaceChoice
+    data class Abroad(val place: PrayerPlace.Coordinates, val label: String?, val fromGps: Boolean) : FirstRunPlaceChoice
+    data class Browse(val place: PrayerPlace, val label: String?) : FirstRunPlaceChoice
+}
 
 object PrefsManager {
     private const val PREFS_NAME = "prayer_silence_prefs"
@@ -24,11 +50,18 @@ object PrefsManager {
     private const val KEY_LOCALITY_NAME = "locality_name"
     private const val KEY_LOCALITY_KIND = "locality_kind"
     private const val KEY_LOCATION_FROM_GPS = "location_from_gps"
+    private const val KEY_MANUAL_REFERENCE_ID = "manual_reference_id"
     private const val KEY_ENABLED = "silence_enabled"
     private const val KEY_FIRST_LAUNCH = "first_launch_done"
+    private const val KEY_FIRST_RUN_DEFAULTS_INITIALIZED = "place_onboarding_defaults_initialized"
+    private const val KEY_FIRST_RUN_SILENCE_PENDING = "first_run_silence_pending"
+    private const val KEY_FRESH_ONBOARDING = "fresh_place_onboarding"
+    private const val KEY_FIRST_RUN_FASTING_ENABLED = "first_run_fasting_enabled"
+    private const val KEY_MOSQUE_UPGRADE_INTRO_PENDING = "mosque_upgrade_intro_pending"
     private const val KEY_AUTO_SILENCE_ACTIVE = "auto_silence_active"
     private const val KEY_AUTO_SILENCE_PREVIOUS_RINGER_MODE = "auto_silence_previous_ringer_mode"
     private const val KEY_AUTO_SILENCE_PREVIOUS_INTERRUPTION_FILTER = "auto_silence_previous_interruption_filter"
+    private const val KEY_ANDROID_AUTO_SKIPPED_SILENCE = "android_auto_skipped_silence"
     private const val KEY_MANUAL_SILENCE_ACTIVE = "manual_silence_active"
     private const val KEY_MANUAL_SILENCE_PREVIOUS_RINGER_MODE = "manual_silence_previous_ringer_mode"
     private const val KEY_MANUAL_SILENCE_PREVIOUS_INTERRUPTION_FILTER = "manual_silence_previous_interruption_filter"
@@ -37,17 +70,30 @@ object PrefsManager {
     private const val KEY_MANUAL_SILENCE_DURATION_MINUTES = "manual_silence_duration_minutes"
     private const val KEY_MANUAL_SILENCE_ENDS_AT_MILLIS = "manual_silence_ends_at_millis"
     private const val KEY_MANUAL_SILENCE_TARGET_PRAYER = "manual_silence_target_prayer"
+    private const val KEY_MANUAL_SILENCE_ACTIVE_PRAYER = "manual_silence_active_prayer"
     private const val KEY_CALL_RECEIVED_DURING_SILENCE = "call_received_during_silence"
-    private const val KEY_CALL_END_VIBRATION_ENABLED = "call_end_vibration_enabled"
-    private const val KEY_DISABLED_OUTSIDE_TUNISIA = "disabled_outside_tunisia"
-    private const val KEY_AUTO_LOCATION_UPDATE = "auto_location_update"
     private const val KEY_AUTO_SILENCE_DISMISSED_UNTIL_MILLIS = "auto_silence_dismissed_until_millis"
     private const val KEY_AUTO_SILENCE_DISMISSED_PRAYER = "auto_silence_dismissed_prayer"
+    private const val KEY_QIBLA_METHOD = "qibla_method"
+    private const val KEY_FAJR_ALARM_SUGGESTION_DISMISSED = "fajr_alarm_suggestion_dismissed"
     private const val DEFAULT_DELEGATION_ID = 615 // Tunis
     private const val DEFAULT_MANUAL_SILENCE_DURATION_MINUTES = 30
 
     private fun prefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    // This device-local file is excluded from backup, as are the system's grant decisions.
+    internal fun hasRequestedNotifications(context: Context): Boolean =
+        prefs(context).getBoolean("notification_permission_requested", false)
+
+    internal fun hasSeenNotificationRationale(context: Context): Boolean =
+        prefs(context).getBoolean("notification_permission_rationale_seen", false)
+
+    internal fun recordNotificationResponse(context: Context, granted: Boolean, hadRationale: Boolean) {
+        prefs(context).edit().putBoolean("notification_permission_requested", !granted)
+            .putBoolean("notification_permission_rationale_seen", !granted && (hadRationale || hasSeenNotificationRationale(context)))
+            .apply()
     }
 
     fun getDelegationId(context: Context): Int {
@@ -56,89 +102,547 @@ object PrefsManager {
 
     fun setDelegationId(context: Context, id: Int) {
         val settings = prefs(context)
-        val edit = settings.edit().putInt(KEY_DELEGATION_ID, id)
+        // Choosing a delegation confirms the place (6.8): no «تأكيد الموقع» banner after it.
+        val edit = settings.edit().putInt(KEY_DELEGATION_ID, id).removePlaceAbroad().remove(KEY_PLACE_PROVISIONAL)
         if (getDelegationId(context) != id) {
             edit.remove(KEY_LOCALITY_ID).remove(KEY_LOCALITY_NAME).remove(KEY_LOCALITY_KIND).remove(KEY_LOCATION_FROM_GPS)
+                .remove(KEY_MANUAL_REFERENCE_ID)
         }
         edit.apply()
     }
 
+    // --- The place (plan 6.8): a Tunisian delegation, or a point abroad ---
+
+    private const val KEY_PLACE_KIND = "place_kind"
+    private const val KEY_PLACE_LAT_E5 = "place_lat_e5"
+    private const val KEY_PLACE_LNG_E5 = "place_lng_e5"
+    private const val KEY_PLACE_ELEVATION_M = "place_elevation_m"
+    private const val KEY_PLACE_ZONE_ID = "place_zone_id"
+    private const val KEY_PLACE_ZONE_SOURCE = "place_zone_source"
+    private const val KEY_PLACE_COUNTRY = "place_country"
+    private const val KEY_PLACE_ADMIN1 = "place_admin1"
+    private const val KEY_PLACE_ADMIN2 = "place_admin2"
+    private const val KEY_PLACE_CATALOGUE_ID = "place_catalogue_id"
+    private const val KEY_PLACE_NAME_SNAPSHOT = "place_name_snapshot"
+    private const val KEY_PLACE_PROVISIONAL = "place_provisional"
+    private const val PLACE_KIND_COORDINATES = "coordinates"
+    private val PLACE_KEYS = listOf(
+        KEY_PLACE_KIND, KEY_PLACE_LAT_E5, KEY_PLACE_LNG_E5, KEY_PLACE_ELEVATION_M, KEY_PLACE_ZONE_ID, KEY_PLACE_ZONE_SOURCE,
+        KEY_PLACE_COUNTRY, KEY_PLACE_ADMIN1, KEY_PLACE_ADMIN2, KEY_PLACE_CATALOGUE_ID, KEY_PLACE_NAME_SNAPSHOT,
+    )
+    private const val KEY_ADHKAR_PLACE_FLAGS = "adhkar_place_flags"
+    private const val KEY_PICK_PLACE_ON_START = "pick_place_on_start"
+    private val choiceJson = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+
+    /** A delegation is stored: the place abroad goes, so readers fall back to the delegation. */
+    private fun SharedPreferences.Editor.removePlaceAbroad(): SharedPreferences.Editor {
+        PLACE_KEYS.forEach { remove(it) }
+        return this
+    }
+
+    /** The saved place: the delegation of [getDelegationId], or the point abroad that [setPlace] stored. */
+    fun getPlace(context: Context): PrayerPlace {
+        val p = prefs(context)
+        if (p.getString(KEY_PLACE_KIND, null) == PLACE_KIND_COORDINATES) {
+            storedCoordinates(p.all)?.let { return it }
+        }
+        return PrayerPlace.Inm(getDelegationId(context))
+    }
+
+    private fun storedCoordinates(values: Map<String, *>): PrayerPlace.Coordinates? {
+        if (values[KEY_PLACE_KIND] != PLACE_KIND_COORDINATES) return null
+        val lat = values[KEY_PLACE_LAT_E5] as? Int ?: return null
+        val lng = values[KEY_PLACE_LNG_E5] as? Int ?: return null
+        val zone = ZoneResolver.parse(values[KEY_PLACE_ZONE_ID] as? String, ZoneId.systemDefault())
+        return PrayerPlace.Coordinates(
+            latE5 = lat,
+            lngE5 = lng,
+            elevationM = values[KEY_PLACE_ELEVATION_M] as? Int,
+            zoneId = zone.id,
+            zoneSource = runCatching { ZoneSource.valueOf(values[KEY_PLACE_ZONE_SOURCE] as? String ?: "") }
+                .getOrDefault(ZoneSource.DEVICE),
+            countryCode = values[KEY_PLACE_COUNTRY] as? String,
+            catalogueId = values[KEY_PLACE_CATALOGUE_ID] as? Long,
+            admin1 = values[KEY_PLACE_ADMIN1] as? String,
+            admin2 = values[KEY_PLACE_ADMIN2] as? String,
+        )
+    }
+
+    /** The label of a place abroad, as it was when stored («قرب X» or the picked city). */
+    fun getPlaceNameSnapshot(context: Context): String? = prefs(context).getString(KEY_PLACE_NAME_SNAPSHOT, null)
+
+    /** True while the place is the first run's guess, until the user confirms it or a fix arrives (6.8). */
+    fun isPlaceProvisional(context: Context): Boolean = prefs(context).getBoolean(KEY_PLACE_PROVISIONAL, false)
+
+    fun setPlaceProvisional(context: Context, provisional: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PLACE_PROVISIONAL, provisional).apply()
+    }
+
+    /** «اختيار مدينة» in the onboarding (6.8): the main screen opens the picker once, on its first start. */
+    fun requestPlacePickerOnStart(context: Context) {
+        prefs(context).edit().putBoolean(KEY_PICK_PLACE_ON_START, true).apply()
+    }
+
+    fun consumePlacePickerOnStart(context: Context): Boolean {
+        val settings = prefs(context)
+        if (!settings.getBoolean(KEY_PICK_PLACE_ON_START, false)) return false
+        settings.edit().remove(KEY_PICK_PLACE_ON_START).apply()
+        return true
+    }
+
+    /**
+     * Stores a place abroad in one edit (6.8). The Tunisian locality keys go with it, so no stale Tunisian
+     * label or source repair can act on a place abroad; the delegation id stays for INM's readers.
+     */
+    fun setPlace(
+        context: Context,
+        place: PrayerPlace.Coordinates,
+        label: String?,
+        fromGps: Boolean,
+        provisional: Boolean = false,
+    ) {
+        prefs(context).edit().putCoordinates(place, label, fromGps, provisional).apply()
+    }
+
+    private fun SharedPreferences.Editor.putCoordinates(
+        place: PrayerPlace.Coordinates,
+        label: String?,
+        fromGps: Boolean,
+        provisional: Boolean,
+    ): SharedPreferences.Editor {
+        val edit = this
+            .putString(KEY_PLACE_KIND, PLACE_KIND_COORDINATES)
+            .putInt(KEY_PLACE_LAT_E5, place.latE5)
+            .putInt(KEY_PLACE_LNG_E5, place.lngE5)
+            .putString(KEY_PLACE_ZONE_ID, place.zoneId)
+            .putString(KEY_PLACE_ZONE_SOURCE, place.zoneSource.name)
+            .putBoolean(KEY_LOCATION_FROM_GPS, fromGps)
+            .putBoolean(KEY_PLACE_PROVISIONAL, provisional)
+            .remove(KEY_LOCALITY_ID).remove(KEY_LOCALITY_NAME).remove(KEY_LOCALITY_KIND).remove(KEY_MANUAL_REFERENCE_ID)
+        fun putOrRemove(key: String, value: String?) { if (value == null) edit.remove(key) else edit.putString(key, value) }
+        putOrRemove(KEY_PLACE_COUNTRY, place.countryCode)
+        putOrRemove(KEY_PLACE_ADMIN1, place.admin1)
+        putOrRemove(KEY_PLACE_ADMIN2, place.admin2)
+        putOrRemove(KEY_PLACE_NAME_SNAPSHOT, label)
+        place.elevationM?.let { edit.putInt(KEY_PLACE_ELEVATION_M, it) } ?: edit.remove(KEY_PLACE_ELEVATION_M)
+        place.catalogueId?.let { edit.putLong(KEY_PLACE_CATALOGUE_ID, it) } ?: edit.remove(KEY_PLACE_CATALOGUE_ID)
+        return edit
+    }
+
+    /** The method choice of a place's country (6.4), `method_choice_<CC>`; null until one is stored. */
+    fun getMethodChoice(context: Context, place: PrayerPlace.Coordinates): PrayerMethodChoice? {
+        val key = CountryMethodDefaults.choiceKey(place.countryCode, place.admin1)
+        val stored = prefs(context).getString(key, null) ?: return null
+        return runCatching { choiceJson.decodeFromString(PrayerMethodChoice.serializer(), stored) }.getOrNull()
+    }
+
+    fun setMethodChoice(
+        context: Context,
+        place: PrayerPlace.Coordinates,
+        choice: PrayerMethodChoice,
+    ) {
+        val key = CountryMethodDefaults.choiceKey(place.countryCode, place.admin1)
+        prefs(context).edit().putString(key, choiceJson.encodeToString(PrayerMethodChoice.serializer(), choice)).apply()
+    }
+
+    /**
+     * The edited Jumu'a time of a place's country (6.9, A18): a mosque time, so stored per country, Tunisia
+     * keeping today's keys. Null when not edited: the A18 default then applies.
+     */
+    fun getJumuaTime(context: Context, place: PrayerPlace): LocalTime? = when (place) {
+        is PrayerPlace.Inm -> {
+            val hour = getJomoaaTimeHour(context)
+            val minute = getJomoaaTimeMinute(context)
+            if (hour in 0..23 && minute in 0..59) LocalTime.of(hour, minute) else null
+        }
+        is PrayerPlace.Coordinates ->
+            prefs(context).getString(jumuaKey(place), null)?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    }
+
+    /** Sets a fixed Jumu'a time, or with null the A18 default; either way Jumu'a no longer follows Asr. */
+    fun setJumuaTime(context: Context, place: PrayerPlace, time: LocalTime?) {
+        when (place) {
+            is PrayerPlace.Inm -> setJomoaaTime(context, time?.hour ?: -1, time?.minute ?: -1)
+            is PrayerPlace.Coordinates -> {
+                val edit = prefs(context).edit()
+                if (time == null) edit.remove(jumuaKey(place)) else edit.putString(jumuaKey(place), time.toString())
+                edit.apply()
+            }
+        }
+        prefs(context).edit().remove(jumuaBeforeAsrKey(place)).apply()
+    }
+
+    /**
+     * Jumu'a held [minutes] before each Friday's Asr (about one Tunisian user in ten: their mosque prays an hour before
+     * Asr), per country like the fixed time; null when Jumu'a has a fixed time or the default.
+     */
+    fun getJumuaMinutesBeforeAsr(context: Context, place: PrayerPlace): Int? =
+        prefs(context).getInt(jumuaBeforeAsrKey(place), -1).takeIf { it >= 0 }
+
+    /** Makes Jumu'a follow Asr, [minutes] before it, in place of a fixed time. */
+    fun setJumuaMinutesBeforeAsr(context: Context, place: PrayerPlace, minutes: Int) {
+        setJumuaTime(context, place, null)
+        prefs(context).edit().putInt(jumuaBeforeAsrKey(place), minutes).apply()
+    }
+
+    private fun jumuaKey(place: PrayerPlace.Coordinates) =
+        "jomoaa_time_" + (place.countryCode?.let(CountryResolver::normalize) ?: "ZZ")
+
+    private fun jumuaBeforeAsrKey(place: PrayerPlace) = when (place) {
+        is PrayerPlace.Inm -> "jomoaa_before_asr_minutes"
+        is PrayerPlace.Coordinates -> "jomoaa_before_asr_" + (place.countryCode?.let(CountryResolver::normalize) ?: "ZZ")
+    }
+
     fun getLocalityId(context: Context): String? = prefs(context).getString(KEY_LOCALITY_ID, null)
+        ?.let { id ->
+            LocalityRepository.reviewedReplacement(context, id)?.replacementId
+                ?: id.takeUnless { LocalityRepository.isRetired(context, it) }
+        }
 
     fun setLocality(context: Context, locality: Locality) {
-        prefs(context).edit()
-            .putInt(KEY_DELEGATION_ID, locality.delegationId)
-            .putString(KEY_LOCALITY_ID, locality.id)
-            .putString(KEY_LOCALITY_NAME, locality.name)
-            .putString(KEY_LOCALITY_KIND, locality.kind)
-            .putBoolean(KEY_LOCATION_FROM_GPS, false)
-            .apply()
+        prefs(context).edit().putTunisianPlace(locality.delegationId, locality, fromGps = false).apply()
     }
+
+    private fun SharedPreferences.Editor.putTunisianPlace(
+        delegationId: Int,
+        locality: Locality?,
+        fromGps: Boolean,
+    ): SharedPreferences.Editor =
+        removePlaceAbroad()
+            .remove(KEY_PLACE_PROVISIONAL)
+            .putInt(KEY_DELEGATION_ID, delegationId)
+            .putString(KEY_LOCALITY_ID, locality?.id)
+            .putString(KEY_LOCALITY_NAME, locality?.name)
+            .putString(KEY_LOCALITY_KIND, locality?.kind)
+            .putBoolean(KEY_LOCATION_FROM_GPS, fromGps)
+            .putString(KEY_MANUAL_REFERENCE_ID, if (fromGps) null else locality?.manualReferenceId)
 
     fun clearLocality(context: Context) {
         prefs(context).edit().remove(KEY_LOCALITY_ID).remove(KEY_LOCALITY_NAME)
-            .remove(KEY_LOCALITY_KIND).remove(KEY_LOCATION_FROM_GPS).apply()
+            .remove(KEY_LOCALITY_KIND).remove(KEY_LOCATION_FROM_GPS).remove(KEY_MANUAL_REFERENCE_ID).apply()
     }
 
     /** The label and the timetable are independent results of the same GPS fix. */
     fun setGpsLocation(context: Context, result: DelegationLocationResult.Success) {
-        prefs(context).edit()
-            .putInt(KEY_DELEGATION_ID, result.delegation.id)
-            .putString(KEY_LOCALITY_ID, result.locality?.id)
-            .putString(KEY_LOCALITY_NAME, result.locality?.name)
-            .putString(KEY_LOCALITY_KIND, result.locality?.kind)
-            .putBoolean(KEY_LOCATION_FROM_GPS, true)
-            .apply()
+        prefs(context).edit().putTunisianPlace(result.delegation.id, result.locality, fromGps = true).apply()
     }
 
     fun getLocationSelection(context: Context): SavedLocationSelection {
         val values = prefs(context).all
-        return SavedLocationSelection(
-            delegationId = values[KEY_DELEGATION_ID] as? Int ?: DEFAULT_DELEGATION_ID,
+        val delegationId = values[KEY_DELEGATION_ID] as? Int ?: DEFAULT_DELEGATION_ID
+        val selection = SavedLocationSelection(
+            delegationId = delegationId,
             localityId = values[KEY_LOCALITY_ID] as? String,
             name = values[KEY_LOCALITY_NAME] as? String,
             kind = values[KEY_LOCALITY_KIND] as? String,
             fromGps = values[KEY_LOCATION_FROM_GPS] as? Boolean ?: false,
+            manualReferenceId = if (values[KEY_LOCATION_FROM_GPS] == true) null else values[KEY_MANUAL_REFERENCE_ID] as? String,
+            place = storedCoordinates(values) ?: PrayerPlace.Inm(delegationId),
+            placeName = values[KEY_PLACE_NAME_SNAPSHOT] as? String,
         )
+        val localityId = selection.localityId ?: return selection
+        // Apply only reviewed stable-ID label changes. GPS selections keep the
+        // timetable chosen from their actual fix; no representative point is used.
+        // Missing or damaged update metadata preserves the saved selection.
+        val replacement = LocalityRepository.reviewedReplacement(context, localityId)
+        val resolved = if (replacement != null) {
+            selection.copy(
+                localityId = replacement.replacementId,
+                name = replacement.name,
+                kind = replacement.kind,
+            )
+        } else if (LocalityRepository.isRetired(context, localityId)) {
+            selection.copy(localityId = null, name = null, kind = null)
+        } else {
+            (LocalityRepository.reviewedName(context, localityId)?.let { reviewed ->
+                selection.copy(name = reviewed.name, kind = reviewed.kind)
+            }) ?: selection
+        }
+        // Localize last, by the final stable ID. A retired row or an absent
+        // display-name row stays exactly as resolved above.
+        val resolvedLocalityId = resolved.localityId ?: return resolved
+        return LocalityDisplayNames.nameAr(context, resolvedLocalityId)
+            ?.let { resolved.copy(name = it) }
+            ?: resolved
     }
 
     fun observeLocationSelection(context: Context, onChanged: () -> Unit): () -> Unit {
-        val settings = prefs(context)
-        val keys = setOf(KEY_DELEGATION_ID, KEY_LOCALITY_ID, KEY_LOCALITY_NAME, KEY_LOCALITY_KIND, KEY_LOCATION_FROM_GPS)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key in keys) onChanged()
-        }
-        settings.registerOnSharedPreferenceChangeListener(listener)
-        return { settings.unregisterOnSharedPreferenceChangeListener(listener) }
+        val keys = setOf(KEY_DELEGATION_ID, KEY_LOCALITY_ID, KEY_LOCALITY_NAME, KEY_LOCALITY_KIND, KEY_LOCATION_FROM_GPS, KEY_MANUAL_REFERENCE_ID) +
+            PLACE_KEYS + KEY_PLACE_PROVISIONAL + KEY_FIRST_LAUNCH
+        return observePreferences(context, keys, onChanged)
     }
 
-    fun isEnabled(context: Context): Boolean {
-        return prefs(context).getBoolean(KEY_ENABLED, true)
+    internal fun observeFirstRunDecisions(context: Context, onChanged: () -> Unit): () -> Unit =
+        observePreferences(context, setOf(
+            KEY_FIRST_LAUNCH, KEY_FIRST_RUN_SILENCE_PENDING, KEY_PLACE_PROVISIONAL,
+        ), onChanged)
+
+    private fun observePreferences(context: Context, keys: Set<String>, onChanged: () -> Unit): () -> Unit {
+        val settings = prefs(context)
+        // One save changes several keys in one apply(), and the listener is called once per key,
+        // all in one pass on the main thread. Post one callback for the whole batch instead.
+        val mainHandler = Handler(Looper.getMainLooper())
+        val notifyChange = Runnable { onChanged() }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key in keys) {
+                mainHandler.removeCallbacks(notifyChange)
+                mainHandler.post(notifyChange)
+            }
+        }
+        settings.registerOnSharedPreferenceChangeListener(listener)
+        return {
+            settings.unregisterOnSharedPreferenceChangeListener(listener)
+            mainHandler.removeCallbacks(notifyChange)
+        }
     }
+
+    fun isAutomaticSilenceRequested(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
+
+    /** Operational master switch used by receivers, the planner and the mosque monitor. */
+    fun isEnabled(context: Context): Boolean = isAutomaticSilenceRequested(context) && canUsePlaceForAutomation(context)
 
     fun isFirstLaunch(context: Context): Boolean {
         return !prefs(context).getBoolean(KEY_FIRST_LAUNCH, false)
     }
 
-    fun markFirstLaunchDone(context: Context) {
-        prefs(context).edit().putBoolean(KEY_FIRST_LAUNCH, true).apply()
+    /** Run before process startup work. This device-local file is deliberately excluded from backups.
+     * Other feature stores may have been restored. Their choices are independent and are never reset here.
+     */
+    @Synchronized
+    internal fun initializeFirstRun(context: Context) {
+        val settings = prefs(context)
+        val edit = settings.edit()
+        if (!settings.contains(KEY_MOSQUE_UPGRADE_INTRO_PENDING)) {
+            // Decide before onboarding can turn first_launch_done on for this installation.
+            val eligible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                !isFirstLaunch(context) && !isFirstRunSilencePending(context) &&
+                MosqueSilenceSettings.mode(context) == AutomaticSilenceMode.TIME_ONLY &&
+                installInfo(context)?.let { it.firstInstallTime > 0 && it.lastUpdateTime > it.firstInstallTime } == true
+            edit.putBoolean(KEY_MOSQUE_UPGRADE_INTRO_PENDING, eligible)
+        }
+        if (settings.getBoolean(KEY_FIRST_RUN_DEFAULTS_INITIALIZED, false)) {
+            if (!settings.contains(KEY_FIRST_RUN_SILENCE_PENDING)) {
+                // The previous onboarding could have been interrupted before its place decision.
+                val unfinished = isFirstLaunch(context) && isFreshOnboarding(context) &&
+                    !isAutomaticSilenceRequested(context) && !hasSavedMosqueSettings(context)
+                edit.putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, unfinished)
+            }
+            edit.apply()
+            return
+        }
+        edit.putBoolean(KEY_FIRST_RUN_DEFAULTS_INITIALIZED, true)
+            .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
+        if (!settings.getBoolean(KEY_FIRST_LAUNCH, false)) {
+            // A restored install has a negative marker from the backup agent, even when this preference
+            // file was absent from its backup. A partial old tour or an in-place upgrade is also excluded.
+            // An unused install may receive an APK update before it is opened for the first time.
+            // Its onboarding still includes silence. First-run measurement is for new installs only.
+            val unconfigured = settings.all.isEmpty() && !hasRecoveredFeatureChoices(context)
+            val fresh = unconfigured &&
+                installInfo(context)?.let { it.firstInstallTime > 0 && it.firstInstallTime == it.lastUpdateTime } == true
+            edit.putBoolean(KEY_FRESH_ONBOARDING, fresh)
+                .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, unconfigured)
+            if (unconfigured) {
+                edit.putString(KEY_MANUAL_SILENCE_MODE, ManualSilenceMode.DURATION.name)
+                    .putBoolean(KEY_FIRST_RUN_FASTING_ENABLED, true)
+            }
+            // An unfinished tour could already have saved individual choices before it was closed.
+            if (!settings.contains(KEY_ENABLED)) edit.putBoolean(KEY_ENABLED, false)
+            val place = getPlace(context)
+            if (settings.contains(KEY_DELEGATION_ID) || place is PrayerPlace.Coordinates) {
+                // The old Skip wrote Tunis and its provisional marker separately. A bare default
+                // left between those writes can be shown again, but cannot authorize schedules.
+                if (place == PrayerPlace.Inm(DEFAULT_DELEGATION_ID) &&
+                    !settings.contains(KEY_LOCATION_FROM_GPS) && !settings.contains(KEY_LOCALITY_ID) &&
+                    !settings.contains(KEY_PLACE_PROVISIONAL)
+                ) edit.putBoolean(KEY_PLACE_PROVISIONAL, true)
+                edit.putBoolean(KEY_FIRST_LAUNCH, true)
+            }
+        }
+        edit.apply()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installInfo(context: Context) = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }.getOrNull()
+
+    @Synchronized
+    internal fun claimMosqueUpgradeIntroduction(context: Context): Boolean {
+        val settings = prefs(context)
+        if (!settings.getBoolean(KEY_MOSQUE_UPGRADE_INTRO_PENDING, false)) return false
+        val show = MosqueSilenceSettings.mode(context) == AutomaticSilenceMode.TIME_ONLY
+        // Claim it before showing it so another launcher task or process cannot show it again.
+        return settings.edit().putBoolean(KEY_MOSQUE_UPGRADE_INTRO_PENDING, false).commit() && show
+    }
+
+    /** A device-copy tool can restore individual feature settings without invoking Android's restore callback.
+     * Only look at app-owned user configuration. WorkManager also creates local data on a clean install.
+     */
+    private fun hasRecoveredFeatureChoices(context: Context): Boolean {
+        fun settings(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        return settings("adhan_settings").all.isNotEmpty() || hasSavedMosqueSettings(context) ||
+            settings("fasting_reminder").contains("enabled") ||
+            context.filesDir.resolve("datastore/prayer_wake_store.preferences_pb").length() > 0 ||
+            context.filesDir.resolve("hifz/hifz.json").length() > 0
+    }
+
+    private fun hasSavedMosqueSettings(context: Context) =
+        context.getSharedPreferences("mosque_silence_settings", Context.MODE_PRIVATE).all.isNotEmpty()
+
+    /** Called by Android after full restore, whether or not application startup preceded the callback. */
+    internal fun markOnboardingRestored(context: Context) = synchronized(SilenceCoordinator.serial) {
+        synchronized(this) {
+            prefs(context).edit().putBoolean(KEY_FRESH_ONBOARDING, false)
+                .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
+                .remove(KEY_FIRST_RUN_FASTING_ENABLED)
+                .putBoolean(KEY_MOSQUE_UPGRADE_INTRO_PENDING, false).apply()
+        }
+    }
+
+    fun isFreshOnboarding(context: Context): Boolean = prefs(context).getBoolean(KEY_FRESH_ONBOARDING, false)
+
+    internal fun firstRunFastingEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FIRST_RUN_FASTING_ENABLED, false)
+
+    /** Device-local eligibility bit only. A second launcher task cannot join first-run reporting. */
+    @Synchronized
+    internal fun claimFirstLauncherTask(context: Context): Boolean {
+        val settings = prefs(context)
+        val key = "first_launcher_task_claimed"
+        if (settings.getBoolean(key, false)) return false
+        return settings.edit().putBoolean(key, true).commit()
+    }
+
+    internal fun isFirstRunSilencePending(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
+
+    internal fun finishFirstRunSilenceOffer(context: Context) = synchronized(SilenceCoordinator.serial) {
+        prefs(context).edit().putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false).apply()
+    }
+
+    internal fun declineFirstRunSilence(context: Context, setupMode: AutomaticSilenceMode? = null) = synchronized(SilenceCoordinator.serial) {
+        if (!isFirstRunSilencePending(context)) return@synchronized
+        val wasRequested = isAutomaticSilenceRequested(context)
+        val savedMode = MosqueSilenceSettings.mode(context)
+        if (wasRequested && setupMode != null && savedMode != null && savedMode != setupMode) return@synchronized
+        prefs(context).edit().putBoolean(KEY_ENABLED, false).putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false).apply()
+        if (wasRequested && MosqueSilenceSettings.usesOwnedRules(context)) SilenceCoordinator.releaseAuto(context)
+        // The timetable's schedule refresh cancels any previous windows and restores legacy automatic silence.
+    }
+
+    /** Publish the request so the scheduler can use it. First-run setup stays open until the schedule is armed. */
+    internal fun activateConfiguredSilence(context: Context, chosen: AutomaticSilenceMode, firstRun: Boolean): Boolean =
+        synchronized(SilenceCoordinator.serial) {
+            if ((firstRun && !isFirstRunSilencePending(context)) || !hasConfirmedPlace(context)) return@synchronized false
+            val savedMode = MosqueSilenceSettings.mode(context)
+            if (firstRun && isAutomaticSilenceRequested(context) && savedMode != null) {
+                return@synchronized savedMode == chosen
+            }
+            if (!SilenceCoordinator.switchMode(context, chosen)) return@synchronized false
+            prefs(context).edit().putBoolean(KEY_ENABLED, true).apply()
+            true
+        }
+
+    internal fun hasPendingSilenceActivation(context: Context, mode: AutomaticSilenceMode): Boolean =
+        isFirstRunSilencePending(context) && isEnabled(context) && MosqueSilenceSettings.mode(context) == mode
+
+    internal fun finishFirstRunSilenceActivation(context: Context, mode: AutomaticSilenceMode): Boolean =
+        synchronized(SilenceCoordinator.serial) {
+            if (!hasPendingSilenceActivation(context, mode)) return@synchronized false
+            prefs(context).edit().putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false).apply()
+            true
+        }
+
+    fun usesPlaceOnboarding(context: Context): Boolean = prefs(context).contains(KEY_FRESH_ONBOARDING)
+
+    fun hasConfirmedPlace(context: Context): Boolean = !isFirstLaunch(context) && !isPlaceProvisional(context)
+
+    /** Only revised flows record a fresh/returning cohort. Completed legacy users keep their
+     * existing schedules, including those configured against an old suggestion.
+     */
+    fun canUsePlaceForAutomation(context: Context): Boolean =
+        !usesPlaceOnboarding(context) || hasConfirmedPlace(context)
+
+    /** Publish a single decision even if two activities finish preparing different places. */
+    @Synchronized
+    fun completeFirstRun(
+        context: Context,
+        choice: FirstRunPlaceChoice,
+        finishSilenceOffer: Boolean = false,
+    ): Boolean {
+        if (!isFirstLaunch(context)) return false
+        savePlaceDecision(context, choice, finishSilenceOffer)
+        return true
+    }
+
+    /** A feature can finish a fresh install or replace a suggestion. A late picker cannot overwrite a confirmed place. */
+    @Synchronized
+    internal fun choosePlaceForFeature(context: Context, choice: FirstRunPlaceChoice): Boolean {
+        if (hasConfirmedPlace(context) || choice is FirstRunPlaceChoice.Browse) return false
+        savePlaceDecision(context, choice)
+        return true
+    }
+
+    /** Confirm exactly the place named in the prompt, preserving its existing locality and calculation details. */
+    @Synchronized
+    internal fun confirmSuggestedPlace(context: Context, shown: PrayerPlace): Boolean {
+        if (!isPlaceProvisional(context) || getPlace(context) != shown) return false
+        prefs(context).edit().putBoolean(KEY_FIRST_LAUNCH, true)
+            .putBoolean(KEY_PLACE_PROVISIONAL, false).remove(KEY_PICK_PLACE_ON_START).apply()
+        return true
+    }
+
+    private fun savePlaceDecision(context: Context, choice: FirstRunPlaceChoice, finishSilenceOffer: Boolean = false) {
+        val edit = prefs(context).edit()
+            .putBoolean(KEY_FIRST_LAUNCH, true)
+            .remove(KEY_PICK_PLACE_ON_START)
+        if (finishSilenceOffer) edit.putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false)
+        when (choice) {
+            is FirstRunPlaceChoice.Local ->
+                edit.putTunisianPlace(choice.locality.delegationId, choice.locality, fromGps = false)
+            is FirstRunPlaceChoice.Gps ->
+                edit.putTunisianPlace(choice.result.delegation.id, choice.result.locality, fromGps = true)
+            is FirstRunPlaceChoice.Abroad -> edit.putCoordinates(choice.place, choice.label, choice.fromGps, provisional = false)
+            is FirstRunPlaceChoice.Browse -> when (val place = choice.place) {
+                is PrayerPlace.Inm -> edit.putTunisianPlace(place.delegationId, null, fromGps = false)
+                    .putBoolean(KEY_PLACE_PROVISIONAL, true)
+                is PrayerPlace.Coordinates -> edit.putCoordinates(place, choice.label, fromGps = false, provisional = true)
+            }
+        }
+        edit.apply()
+    }
+
+    fun markFirstLaunchDone(context: Context) = synchronized(SilenceCoordinator.serial) {
+        prefs(context).edit().putBoolean(KEY_FIRST_LAUNCH, true)
+            .putBoolean(KEY_FIRST_RUN_SILENCE_PENDING, false).apply()
     }
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        if (!enabled && MosqueSilenceSettings.usesOwnedRules(context)) SilenceCoordinator.releaseAuto(context)
     }
 
     fun isAutoSilenceActive(context: Context): Boolean {
+        if (MosqueSilenceSettings.usesOwnedRules(context)) return SilenceCoordinator.autoActive(context)
         return prefs(context).getBoolean(KEY_AUTO_SILENCE_ACTIVE, false)
     }
 
     fun markAutoSilenceActive(context: Context, previousRingerMode: Int, previousInterruptionFilter: Int) {
         prefs(context).edit()
             .putBoolean(KEY_AUTO_SILENCE_ACTIVE, true)
+            .remove(KEY_ANDROID_AUTO_SKIPPED_SILENCE)
             .putInt(KEY_AUTO_SILENCE_PREVIOUS_RINGER_MODE, previousRingerMode)
             .putInt(KEY_AUTO_SILENCE_PREVIOUS_INTERRUPTION_FILTER, previousInterruptionFilter)
             .apply()
     }
+
+    internal fun markAutoSilenceSkippedForAndroidAuto(context: Context) {
+        prefs(context).edit().putBoolean(KEY_ANDROID_AUTO_SKIPPED_SILENCE, true).apply()
+    }
+
+    internal fun wasAutoSilenceSkippedForAndroidAuto(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ANDROID_AUTO_SKIPPED_SILENCE, false)
 
     fun getAutoSilencePreviousRingerMode(context: Context): Int {
         return prefs(context).getInt(KEY_AUTO_SILENCE_PREVIOUS_RINGER_MODE, AudioManager.RINGER_MODE_NORMAL)
@@ -152,6 +656,7 @@ object PrefsManager {
     }
 
     fun clearAutoSilenceState(context: Context) {
+        if (MosqueSilenceSettings.usesOwnedRules(context)) { SilenceCoordinator.releaseAuto(context); return }
         prefs(context).edit()
             .putBoolean(KEY_AUTO_SILENCE_ACTIVE, false)
             .remove(KEY_AUTO_SILENCE_PREVIOUS_RINGER_MODE)
@@ -181,7 +686,34 @@ object PrefsManager {
             .apply()
     }
 
+    private const val KEY_AUTO_SILENCE_DISMISSALS = "auto_silence_dismissed_occurrences"
+
+    /**
+     * The occurrences of auto-silence the user dismissed (plan 6.9): each a prayer of a prayer day, so a
+     * dismissal in Fajr(k)'s window does not stop Fajr(k + 1)'s.
+     */
+    fun getAutoSilenceDismissals(context: Context): Set<Pair<Prayer, java.time.LocalDate>> =
+        prefs(context).getString(KEY_AUTO_SILENCE_DISMISSALS, null).orEmpty().split(',').mapNotNull { entry ->
+            val (prayer, day) = entry.split('@').takeIf { it.size == 2 } ?: return@mapNotNull null
+            val p = runCatching { Prayer.valueOf(prayer) }.getOrNull() ?: return@mapNotNull null
+            val d = day.toLongOrNull()?.let(java.time.LocalDate::ofEpochDay) ?: return@mapNotNull null
+            p to d
+        }.toSet()
+
+    /** Adds dismissed occurrences, dropping those of prayer days before [keepFrom]. */
+    fun addAutoSilenceDismissals(context: Context, occurrences: Collection<Pair<Prayer, java.time.LocalDate>>, keepFrom: java.time.LocalDate) {
+        val kept = (getAutoSilenceDismissals(context) + occurrences).filter { !it.second.isBefore(keepFrom) }
+        prefs(context).edit()
+            .putString(KEY_AUTO_SILENCE_DISMISSALS, kept.joinToString(",") { "${it.first.name}@${it.second.toEpochDay()}" })
+            .apply()
+    }
+
+    fun clearAutoSilenceDismissals(context: Context) {
+        prefs(context).edit().remove(KEY_AUTO_SILENCE_DISMISSALS).apply()
+    }
+
     fun isManualSilenceActive(context: Context): Boolean {
+        if (MosqueSilenceSettings.usesOwnedRules(context)) return SilenceCoordinator.requested(context, SilenceOwner.MANUAL)
         return prefs(context).getBoolean(KEY_MANUAL_SILENCE_ACTIVE, false)
     }
 
@@ -205,11 +737,17 @@ object PrefsManager {
     }
 
     fun clearManualSilenceState(context: Context) {
+        if (MosqueSilenceSettings.usesOwnedRules(context)) {
+            SilenceCoordinator.setManual(context, false)
+            clearManualSilenceEndsAt(context)
+            return
+        }
         prefs(context).edit()
             .putBoolean(KEY_MANUAL_SILENCE_ACTIVE, false)
             .remove(KEY_MANUAL_SILENCE_PREVIOUS_RINGER_MODE)
             .remove(KEY_MANUAL_SILENCE_PREVIOUS_INTERRUPTION_FILTER)
             .remove(KEY_MANUAL_SILENCE_ENDS_AT_MILLIS)
+            .remove(KEY_MANUAL_SILENCE_ACTIVE_PRAYER)
             .apply()
     }
 
@@ -236,11 +774,23 @@ object PrefsManager {
         }
     }
 
-    fun setManualSilenceMode(context: Context, mode: ManualSilenceMode) {
+    fun setManualSilenceMode(context: Context, mode: ManualSilenceMode, activePrayer: Prayer? = null) {
         prefs(context).edit()
             .putString(KEY_MANUAL_SILENCE_MODE, mode.name)
             .putBoolean(KEY_MANUAL_SILENCE_USES_DURATION, mode == ManualSilenceMode.DURATION)
+            .putString(KEY_MANUAL_SILENCE_ACTIVE_PRAYER, activePrayer?.name)
             .apply()
+    }
+
+    /** New timers retain the occurrence they started with, including after a change of place. */
+    internal fun activeManualSilencePrayer(context: Context): Prayer {
+        val stored = prefs(context).getString(KEY_MANUAL_SILENCE_ACTIVE_PRAYER, null)
+        Prayer.entries.firstOrNull { it.name == stored }?.let { return it }
+        val target = getManualSilenceTargetPrayer(context)
+        val deadline = getManualSilenceEndsAtMillis(context)
+        if (target != Prayer.DHUHR || deadline <= 0L) return target
+        val day = java.time.Instant.ofEpochMilli(deadline).atZone(PrayerTimesRepository.place(context).zone).dayOfWeek
+        return if (day == java.time.DayOfWeek.FRIDAY) Prayer.JOMOAA else Prayer.DHUHR
     }
 
     fun getManualSilenceTargetPrayer(context: Context): Prayer {
@@ -283,7 +833,7 @@ object PrefsManager {
     }
 
     fun clearManualSilenceEndsAt(context: Context) {
-        prefs(context).edit().remove(KEY_MANUAL_SILENCE_ENDS_AT_MILLIS).apply()
+        prefs(context).edit().remove(KEY_MANUAL_SILENCE_ENDS_AT_MILLIS).remove(KEY_MANUAL_SILENCE_ACTIVE_PRAYER).apply()
     }
 
     fun markCallReceivedDuringSilence(context: Context) {
@@ -302,32 +852,29 @@ object PrefsManager {
         return hadCall
     }
 
-    fun isCallEndVibrationEnabled(context: Context): Boolean {
-        return prefs(context).getBoolean(KEY_CALL_END_VIBRATION_ENABLED, true)
+    fun getQiblaMethod(context: Context): QiblaMethod {
+        return prefs(context).getString(KEY_QIBLA_METHOD, null)
+            ?.let { raw -> runCatching { QiblaMethod.valueOf(raw) }.getOrNull() }
+            ?: QiblaMethod.GreatCircle
     }
 
-    fun setCallEndVibrationEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_CALL_END_VIBRATION_ENABLED, enabled).apply()
+    fun setQiblaMethod(context: Context, method: QiblaMethod) {
+        prefs(context).edit().putString(KEY_QIBLA_METHOD, method.name).apply()
     }
 
-    fun isDisabledOutsideTunisia(context: Context): Boolean {
-        return prefs(context).getBoolean(KEY_DISABLED_OUTSIDE_TUNISIA, false)
+    /** The alarms tab's Fajr-alarm suggestion, once closed, never comes back. */
+    fun isFajrAlarmSuggestionDismissed(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_FAJR_ALARM_SUGGESTION_DISMISSED, false)
     }
 
-    fun setDisabledOutsideTunisia(context: Context, disabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_DISABLED_OUTSIDE_TUNISIA, disabled).apply()
+    fun setFajrAlarmSuggestionDismissed(context: Context) {
+        prefs(context).edit().putBoolean(KEY_FAJR_ALARM_SUGGESTION_DISMISSED, true).apply()
     }
 
-    fun isAutoLocationUpdateEnabled(context: Context): Boolean {
-        return prefs(context).getBoolean(KEY_AUTO_LOCATION_UPDATE, true)
-    }
-
-    fun setAutoLocationUpdateEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_AUTO_LOCATION_UPDATE, enabled).apply()
-    }
-
-    private const val RAMADAN_ISHA_MINUTES = 90
     private const val KEY_RAMADAN_OVERRIDE_APPLIED = "ramadan_isha_override_hijri_year"
+    private const val KEY_RAMADAN_SAVED_ISHA_AFTER = "ramadan_isha_saved_after_minutes"
+    private const val KEY_RAMADAN_SAVED_ISHA_END_OFFSET = "ramadan_isha_saved_end_offset"
+    private const val UNSET = Int.MIN_VALUE
 
     private fun defaultAfterMinutes(prayer: Prayer): Int = when (prayer) {
         Prayer.FAJR -> 60
@@ -344,27 +891,27 @@ object PrefsManager {
         return prefs(context).getInt("after_${prayer.name}", defaultAfterMinutes(prayer))
     }
 
-    /**
-     * One-time Ramadan override: if it's Ramadan and we haven't already applied the
-     * override this Hijri year, bump Isha duration to 90 min (only if current value < 90).
-     * After this, the user's changes are respected.
-     */
-    fun applyRamadanIshaOverrideIfNeeded(context: Context) {
-        applyRamadanIshaOverrideIfNeeded(context, HijrahDate.now())
-    }
-
-    internal fun applyRamadanIshaOverrideIfNeeded(context: Context, hijrahDate: HijrahDate) {
-        if (!RamadanDetector.isRamadan(hijrahDate)) return
-
-        val hijriYear = hijrahDate.get(ChronoField.YEAR)
-        val appliedYear = prefs(context).getInt(KEY_RAMADAN_OVERRIDE_APPLIED, -1)
-        if (appliedYear == hijriYear) return // already applied this Ramadan
-
-        val current = getAfterMinutes(context, Prayer.ISHA)
-        if (current < RAMADAN_ISHA_MINUTES) {
-            setAfterMinutes(context, Prayer.ISHA, RAMADAN_ISHA_MINUTES)
+    /** Recover the original end saved by versions that wrote 90 minutes into the ordinary Isha rule. */
+    @Synchronized
+    fun migrateRamadanIshaSettings(context: Context) {
+        val settings = prefs(context)
+        if (!settings.contains(KEY_RAMADAN_OVERRIDE_APPLIED) &&
+            !settings.contains(KEY_RAMADAN_SAVED_ISHA_AFTER) &&
+            !settings.contains(KEY_RAMADAN_SAVED_ISHA_END_OFFSET)) return
+        val edit = settings.edit()
+        // With no backup, a stored 90 is indistinguishable from an explicit user choice.
+        // A new duration or adhan offset also takes precedence over an old backup.
+        if (settings.contains(KEY_RAMADAN_SAVED_ISHA_AFTER) && settings.getInt("after_ISHA", UNSET) == 90 &&
+            !settings.contains("end_offset_ISHA")) {
+            val after = settings.getInt(KEY_RAMADAN_SAVED_ISHA_AFTER, UNSET)
+            if (after == UNSET) edit.remove("after_ISHA") else edit.putInt("after_ISHA", after)
+            val offset = settings.getInt(KEY_RAMADAN_SAVED_ISHA_END_OFFSET, UNSET)
+            if (offset != UNSET) edit.putInt("end_offset_ISHA", offset)
         }
-        prefs(context).edit().putInt(KEY_RAMADAN_OVERRIDE_APPLIED, hijriYear).apply()
+        edit.remove(KEY_RAMADAN_OVERRIDE_APPLIED)
+            .remove(KEY_RAMADAN_SAVED_ISHA_AFTER)
+            .remove(KEY_RAMADAN_SAVED_ISHA_END_OFFSET)
+            .apply()
     }
 
     fun setAfterMinutes(context: Context, prayer: Prayer, minutes: Int) {
@@ -440,6 +987,26 @@ object PrefsManager {
             .apply()
     }
 
+    // --- Independent adhan-relative end offset (null = legacy duration end) ---
+
+    private const val NO_END_OFFSET = Int.MIN_VALUE
+
+    fun getEndOffsetMinutes(context: Context, prayer: Prayer): Int? {
+        val stored = prefs(context).getInt("end_offset_${prayer.name}", NO_END_OFFSET)
+        return stored.takeIf { it != NO_END_OFFSET }
+    }
+
+    fun setEndOffsetMinutes(context: Context, prayer: Prayer, minutes: Int?) {
+        val edit = prefs(context).edit()
+        if (minutes == null) {
+            edit.remove("end_offset_${prayer.name}")
+        } else {
+            edit.putInt("end_offset_${prayer.name}", minutes)
+        }
+        edit.apply()
+    }
+
+    /** The stored settings for a prayer, before applying defaults for a particular place and day. */
     fun getConfig(context: Context, prayer: Prayer): PrayerSilenceConfig {
         return PrayerSilenceConfig(
             mode = getSilenceMode(context, prayer),
@@ -449,8 +1016,191 @@ object PrefsManager {
             delayMode = getDelayMode(context, prayer),
             delayMinutes = getDelayMinutes(context, prayer),
             delayFixedHour = getDelayFixedHour(context, prayer),
-            delayFixedMinute = getDelayFixedMinute(context, prayer)
+            delayFixedMinute = getDelayFixedMinute(context, prayer),
+            endOffsetMinutes = getEndOffsetMinutes(context, prayer),
         )
+    }
+
+    /**
+     * A prayer's window as the planner reads it (plan 6.9): an unedited Dhuhr or Jumu'a start or end is unset,
+     * since its default depends on the place and date. An unedited Isha end also stays unset so the planner can
+     * apply the Ramadan duration for that night. A fixed end carries the adhan offset it was saved at (D16).
+     */
+    fun getSilenceRule(context: Context, prayer: Prayer): com.tunisianprayertimes.silence.SilenceRule {
+        val settings = prefs(context)
+        val dhuhrOrJumua = prayer == Prayer.DHUHR || prayer == Prayer.JOMOAA
+        val startKeys = listOf("delay_mode", "delay", "delay_fixed_hour", "delay_fixed_minute").map { "${it}_${prayer.name}" }
+        val endKeys = listOf("mode", "after", "fixed_hour", "fixed_minute", "end_offset").map { "${it}_${prayer.name}" }
+        val saved = settings.getInt(endSavedOffsetKey(prayer), Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }
+        return com.tunisianprayertimes.silence.SilenceRule.of(
+            getConfig(context, prayer),
+            startUnset = dhuhrOrJumua && startKeys.none(settings::contains),
+            endUnset = (dhuhrOrJumua || prayer == Prayer.ISHA) && endKeys.none(settings::contains),
+            savedEndOffsetMinutes = saved,
+        )
+    }
+
+    private fun endSavedOffsetKey(prayer: Prayer) = "end_saved_offset_${prayer.name}"
+
+    /** D16: the offset from the adhan a fixed end had when the user saved it, the end of a day where even the cap does not fit. */
+    fun setEndSavedOffsetMinutes(context: Context, prayer: Prayer, minutes: Int?) {
+        val edit = prefs(context).edit()
+        if (minutes == null) edit.remove(endSavedOffsetKey(prayer)) else edit.putInt(endSavedOffsetKey(prayer), minutes)
+        edit.apply()
+    }
+
+    /**
+     * Saved adhkar reminders that no longer fit every day of the coming year at the place (6.9), by id, with the
+     * problem their card shows; written after a change of place or method, cleared for a reminder saved again.
+     */
+    fun getAdhkarPlaceFlags(context: Context): Map<String, String> {
+        val stored = prefs(context).getString(KEY_ADHKAR_PLACE_FLAGS, null) ?: return emptyMap()
+        return runCatching {
+            val json = org.json.JSONObject(stored)
+            json.keys().asSequence().associateWith { json.getString(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun setAdhkarPlaceFlags(context: Context, flags: Map<String, String>) {
+        val edit = prefs(context).edit()
+        if (flags.isEmpty()) edit.remove(KEY_ADHKAR_PLACE_FLAGS) else edit.putString(KEY_ADHKAR_PLACE_FLAGS, org.json.JSONObject(flags).toString())
+        edit.apply()
+    }
+
+    fun clearAdhkarPlaceFlag(context: Context, reminderId: String) {
+        val flags = getAdhkarPlaceFlags(context)
+        if (reminderId in flags) setAdhkarPlaceFlags(context, flags - reminderId)
+    }
+
+    /** What a save does with one endpoint's keys (plan 6.9). */
+    enum class EndpointSave {
+        /** Untouched: the endpoint did not move. */
+        KEEP,
+
+        WRITE,
+
+        /** Removed: a Dhuhr or Jumu'a endpoint moved back to its default follows the default again (D12, A18). */
+        CLEAR,
+    }
+
+    /**
+     * Publish the window together so readers never observe half of an edit. The editors write only the endpoint
+     * that moved (6.9); a fixed end stores beside it its adhan offset on the day shown ([savedEndOffsetMinutes], D16).
+     */
+    fun setConfig(
+        context: Context,
+        prayer: Prayer,
+        config: PrayerSilenceConfig,
+        start: EndpointSave = EndpointSave.WRITE,
+        end: EndpointSave = EndpointSave.WRITE,
+        savedEndOffsetMinutes: Int? = null,
+    ) {
+        val edit = prefs(context).edit()
+        val p = prayer.name
+        when (end) {
+            EndpointSave.KEEP -> Unit
+            EndpointSave.WRITE -> {
+                edit.putString("mode_$p", config.mode.name)
+                    .putInt("after_$p", config.afterMinutes)
+                    .putInt("fixed_hour_$p", config.fixedHour)
+                    .putInt("fixed_minute_$p", config.fixedMinute)
+                // Local val: cross-module properties are not smart-castable.
+                val endOffsetMinutes = config.endOffsetMinutes
+                if (endOffsetMinutes == null) edit.remove("end_offset_$p") else edit.putInt("end_offset_$p", endOffsetMinutes)
+                if (savedEndOffsetMinutes == null) edit.remove(endSavedOffsetKey(prayer)) else edit.putInt(endSavedOffsetKey(prayer), savedEndOffsetMinutes)
+            }
+            EndpointSave.CLEAR -> listOf("mode_$p", "after_$p", "fixed_hour_$p", "fixed_minute_$p", "end_offset_$p", endSavedOffsetKey(prayer))
+                .forEach(edit::remove)
+        }
+        when (start) {
+            EndpointSave.KEEP -> Unit
+            EndpointSave.WRITE -> edit.putString("delay_mode_$p", config.delayMode.name)
+                .putInt("delay_$p", config.delayMinutes)
+                .putInt("delay_fixed_hour_$p", config.delayFixedHour)
+                .putInt("delay_fixed_minute_$p", config.delayFixedMinute)
+            EndpointSave.CLEAR -> listOf("delay_mode_$p", "delay_$p", "delay_fixed_hour_$p", "delay_fixed_minute_$p").forEach(edit::remove)
+        }
+        edit.apply()
+    }
+
+    fun useDefaultIshaEnd(context: Context) {
+        setConfig(context, Prayer.ISHA, getConfig(context, Prayer.ISHA), start = EndpointSave.KEEP, end = EndpointSave.CLEAR)
+    }
+
+    internal fun defaultIshaNight(
+        context: Context, place: PrayerPlace, date: LocalDate, rule: com.tunisianprayertimes.silence.SilenceRule?,
+    ): RamadanNight {
+        if (place !is PrayerPlace.Inm || rule?.end != com.tunisianprayertimes.silence.SilenceEnd.Unset) return RamadanNight.ORDINARY
+        return ActivePrayerDates.ramadanNight(context, place, date, RamadanNight.of(date))
+    }
+
+    /** The rule the editor displays for the prayer day at the selected place. */
+    fun getEffectiveConfig(
+        context: Context,
+        prayer: Prayer,
+        place: PrayerPlace = getPlace(context),
+        prayerDay: LocalDate = LocalDate.now(place.zone),
+    ): PrayerSilenceConfig {
+        val rule = getSilenceRule(context, prayer)
+        val inm = place is PrayerPlace.Inm
+        val night = if (prayer == Prayer.ISHA) defaultIshaNight(context, place, prayerDay, rule) else RamadanNight.ORDINARY
+        val defaults = com.tunisianprayertimes.silence.SilenceEndpoints.withDefaults(rule, prayer, inm, night)
+        var config = getConfig(context, prayer)
+        if (rule.start == com.tunisianprayertimes.silence.SilenceStart.Unset) {
+            config = when (val start = defaults.start) {
+                is com.tunisianprayertimes.silence.SilenceStart.Clock ->
+                    config.copy(delayMode = DelayMode.FIXED_TIME, delayFixedHour = start.time.hour, delayFixedMinute = start.time.minute)
+                is com.tunisianprayertimes.silence.SilenceStart.FromAdhan -> config.copy(delayMode = DelayMode.MINUTES, delayMinutes = start.minutes)
+                com.tunisianprayertimes.silence.SilenceStart.Unset -> config
+            }
+        }
+        if (rule.end == com.tunisianprayertimes.silence.SilenceEnd.Unset) {
+            config = when (val end = defaults.end) {
+                is com.tunisianprayertimes.silence.SilenceEnd.Clock ->
+                    config.copy(mode = SilenceMode.FIXED_TIME, fixedHour = end.time.hour, fixedMinute = end.time.minute, endOffsetMinutes = null)
+                is com.tunisianprayertimes.silence.SilenceEnd.FromAdhan -> config.copy(mode = SilenceMode.DURATION, endOffsetMinutes = end.minutes)
+                is com.tunisianprayertimes.silence.SilenceEnd.FromStart ->
+                    config.copy(mode = SilenceMode.DURATION, endOffsetMinutes = null, afterMinutes = end.minutes)
+                com.tunisianprayertimes.silence.SilenceEnd.Unset -> config
+            }
+        }
+        return config
+    }
+
+    fun observeConfigChanges(context: Context, prayer: Prayer, onChanged: () -> Unit): () -> Unit {
+        val settings = prefs(context)
+        val keys = listOf(
+            "mode", "after", "fixed_hour", "fixed_minute", "delay_mode", "delay",
+            "delay_fixed_hour", "delay_fixed_minute", "end_offset",
+        ).mapTo(mutableSetOf()) { "${it}_${prayer.name}" }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key in keys) onChanged()
+        }
+        settings.registerOnSharedPreferenceChangeListener(listener)
+        return { settings.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    // --- Per-prayer silence enable (independent of the global auto-silence switch) ---
+
+    private fun prayerEnabledKey(prayer: Prayer) = "enabled_${prayer.name}"
+
+    fun isPrayerSilenceEnabled(context: Context, prayer: Prayer): Boolean {
+        return prefs(context).getBoolean(prayerEnabledKey(prayer), true)
+    }
+
+    fun setPrayerSilenceEnabled(context: Context, prayer: Prayer, enabled: Boolean) {
+        if (!enabled) ActivePrayerDates.clear(context, prayer)
+        prefs(context).edit().putBoolean(prayerEnabledKey(prayer), enabled).apply()
+    }
+
+    fun observePrayerEnabledChanges(context: Context, prayer: Prayer, onChanged: () -> Unit): () -> Unit {
+        val settings = prefs(context)
+        val key = prayerEnabledKey(prayer)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == null || changedKey == key) onChanged()
+        }
+        settings.registerOnSharedPreferenceChangeListener(listener)
+        return { settings.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     // --- Jomoaa custom time (defaults to -1 = use Dhuhr time) ---
@@ -471,6 +1221,22 @@ object PrefsManager {
     }
 
     // --- Aid Fitr custom time (defaults to -1 = use Shuruk) ---
+
+    internal fun eidSilenceChoice(context: Context, prayer: Prayer, year: Int): LocalDate? =
+        prefs(context).getString("eid_silence_day_${prayer.name}_$year", null)?.let { saved ->
+            runCatching { LocalDate.parse(saved) }.getOrNull()
+        }
+
+    /** The scheduling dispatcher commits consent before any alarm reflects it. */
+    internal fun setEidSilenceChoice(context: Context, prayer: Prayer, year: Int, date: LocalDate?): Boolean {
+        val settings = prefs(context)
+        val key = "eid_silence_day_${prayer.name}_$year"
+        val previous = settings.getString(key, null)
+        if (settings.edit().putString(key, date?.toString()).commit()) return true
+        // Android updates its in-memory map even if the disk write fails.
+        settings.edit().putString(key, previous).commit()
+        return false
+    }
 
     fun getAidFitrTimeHour(context: Context): Int {
         return prefs(context).getInt("aid_fitr_time_hour", -1)

@@ -1,6 +1,9 @@
 package com.tunisianprayertimes
 
-import android.annotation.SuppressLint
+import com.tunisianprayertimes.mosque.MosqueSilenceSettings
+import com.tunisianprayertimes.mosque.SilenceCoordinator
+import com.tunisianprayertimes.mosque.MosqueSilenceMonitor
+
 import android.content.Context
 import android.util.Log
 import androidx.work.Constraints
@@ -9,15 +12,11 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import android.location.Location
-import com.google.android.gms.location.LocationServices
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
- * Periodic WorkManager worker that re-verifies and re-schedules silence alarms.
- * Acts as a safety net in case AlarmManager alarms are killed by OEM battery optimization.
+ * One battery-constrained periodic job for prayer silence repair and a travel lookup,
+ * including trips between cities in the same time zone. Either feature can run on its own.
  */
 class SilenceVerifyWorker(
     appContext: Context,
@@ -26,9 +25,18 @@ class SilenceVerifyWorker(
 
     companion object {
         private const val TAG = "SilenceVerifyWorker"
-        private const val WORK_NAME = "silence_verify"
+        internal const val WORK_NAME = "silence_verify"
         private const val VERIFY_INTERVAL_HOURS = 6L
         private const val VERIFY_FLEX_HOURS = 2L
+
+        private fun canVerifySilence(context: Context): Boolean =
+            PrefsManager.isEnabled(context) && ScheduleRefreshCoordinator.hasSilencePermissions(context)
+
+        @Synchronized
+        fun reconcileSchedule(context: Context) {
+            if (canVerifySilence(context) || DelegationLocator.canUpdateTravelInBackground(context)) enqueue(context)
+            else cancel(context)
+        }
 
         fun enqueue(context: Context) {
             try {
@@ -45,7 +53,7 @@ class SilenceVerifyWorker(
                     .build()
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     WORK_NAME,
-                    ExistingPeriodicWorkPolicy.UPDATE,
+                    ExistingPeriodicWorkPolicy.KEEP,
                     request
                 )
             } catch (e: IllegalStateException) {
@@ -63,69 +71,19 @@ class SilenceVerifyWorker(
     }
 
     override suspend fun doWork(): Result {
-        Log.d(TAG, "Verifying silence alarms")
-        // Check for Ramadan date override from GitHub Pages
-        RamadanOverrideChecker.startPollingIfNeeded()
-        var refreshResult = "disabled"
-        if (PrefsManager.isEnabled(applicationContext)) {
-            if (isOutsideTunisia()) {
-                refreshResult = "outside_tunisia"
-                if (!PrefsManager.isDisabledOutsideTunisia(applicationContext)) {
-                    Log.d(TAG, "User is outside Tunisia, cancelling silence alarms")
-                    SilenceScheduler.cancelAll(applicationContext)
-                    PrefsManager.setDisabledOutsideTunisia(applicationContext, true)
-                }
-            } else if (PrefsManager.isDisabledOutsideTunisia(applicationContext)) {
-                refreshResult = "returned_to_tunisia"
-                Log.d(TAG, "User returned to Tunisia, re-enabling silence alarms")
-                PrefsManager.setDisabledOutsideTunisia(applicationContext, false)
-                if (PrefsManager.isAutoLocationUpdateEnabled(applicationContext)) {
-                    DelegationLocator.updateDelegationFromCurrentLocation(applicationContext)
-                }
-                SilenceScheduler.scheduleAll(applicationContext)
-            } else {
-                refreshResult = "success"
-                if (PrefsManager.isAutoLocationUpdateEnabled(applicationContext)) {
-                    if (DelegationLocator.updateDelegationFromCurrentLocation(applicationContext)) {
-                        Log.d(TAG, "Delegation updated, rescheduling alarms")
-                    }
-                }
-                SilenceScheduler.scheduleAll(applicationContext)
-            }
+        val app = applicationContext
+        if (!canVerifySilence(app) && !DelegationLocator.canUpdateTravelInBackground(app)) {
+            reconcileSchedule(app)
+            return Result.success()
         }
-        AnalyticsTracker.scheduleRefreshResult(
-            context = applicationContext,
-            source = "silence_worker",
-            result = refreshResult,
-            silencePrayerCount = AnalyticsTracker.silencePrayerCount(applicationContext),
-            wakeAlarmCount = AnalyticsTracker.enabledWakeAlarmCount(applicationContext),
-        )
+        // The locator checks Android location access before acquiring a fix and again before saving it.
+        DelegationLocator.updatePlaceFromCurrentLocation(app, background = true)
+        if (!canVerifySilence(app)) return Result.success()
+        if (MosqueSilenceSettings.usesOwnedRules(app)) {
+            SilenceCoordinator.recover(app)
+            MosqueSilenceMonitor.reconcile(app)
+        }
+        SilenceScheduler.scheduleAll(app)
         return Result.success()
-    }
-
-    @SuppressLint("MissingPermission")
-    private suspend fun isOutsideTunisia(): Boolean {
-        if (!DelegationLocator.hasLocationPermission(applicationContext)) {
-            return false
-        }
-
-        val location: Location? = try {
-            suspendCancellableCoroutine { continuation ->
-                LocationServices.getFusedLocationProviderClient(applicationContext)
-                    .lastLocation
-                    .addOnSuccessListener { loc: Location? ->
-                        if (continuation.isActive) continuation.resume(loc)
-                    }
-                    .addOnFailureListener {
-                        if (continuation.isActive) continuation.resume(null)
-                    }
-            }
-        } catch (_: Exception) {
-            null
-        }
-
-        if (location == null) return false
-
-        return !isInsideTunisiaBounds(location.latitude, location.longitude)
     }
 }

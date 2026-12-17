@@ -113,6 +113,8 @@ enum class MathDifficulty { EASY, INTERMEDIATE, HARD }
 enum class WakeUpCheckType { MATH, WHACK_A_MOLE, GYROSCOPE_MAZE }
 
 const val DEFAULT_AWAKE_CHECK_DELAY_MINUTES: Int = 3
+const val DEFAULT_WAKE_VIBRATION_SECONDS: Int = 30
+const val DEFAULT_WAKE_VOLUME_STEP_SECONDS: Int = 60
 
 @Serializable
 data class WakeUpCheckStep(
@@ -133,6 +135,8 @@ data class WakePlaybackOptions(
     val awakeCheckDelayMinutes: Int = DEFAULT_AWAKE_CHECK_DELAY_MINUTES,
     val ringtone: RingtonePreset = RingtonePreset.DEFAULT_ALARM,
     val customRingtoneUri: String? = null,
+    val initialVibrationSeconds: Int = DEFAULT_WAKE_VIBRATION_SECONDS,
+    val volumeStepIntervalSeconds: Int = DEFAULT_WAKE_VOLUME_STEP_SECONDS,
 ) {
     /** Returns the effective steps list, falling back to the legacy single type+difficulty. */
     val effectiveWakeUpCheckSteps: List<WakeUpCheckStep>
@@ -169,12 +173,41 @@ data class PrayerWakeConfig(
     val subAlarms: List<PrayerWakeSubAlarm> = emptyList(),
     val silenceUntilAlarm: Boolean = false,
     val ringDuringSilenceWindow: Boolean = false,
+    /** Main-trigger timestamp identifying the recurring occurrence to skip, including its sub-alarms. */
+    val skipNextOccurrenceAtMillis: Long? = null,
+    /**
+     * Main-trigger timestamp of the recurring occurrence the user stopped. Whatever of it was still to ring is
+     * cancelled, and the skip above stays free for the next occurrence.
+     */
+    val stoppedOccurrenceAtMillis: Long? = null,
 ) {
     init {
         require(prayer.supportsWakeAlarm()) {
             "Wake alarms are only supported for $WAKE_SUPPORTED_PRAYERS."
         }
     }
+}
+
+fun PrayerWakeConfig.isRepeatingWakeAlarm(): Boolean =
+    repeatMode == WakeRepeatMode.RECURRING && mainAlarm.mode != WakeMainAlarmMode.FROM_NOW
+
+fun PrayerWakeConfig.isSkippingWakeOccurrence(occurrenceAtMillis: Long): Boolean =
+    isRepeatingWakeAlarm() && skipNextOccurrenceAtMillis == occurrenceAtMillis
+
+fun PrayerWakeConfig.isStoppedWakeOccurrence(occurrenceAtMillis: Long): Boolean =
+    isRepeatingWakeAlarm() && stoppedOccurrenceAtMillis == occurrenceAtMillis
+
+/** An occurrence that must not ring because the user skipped it or stopped it. */
+fun PrayerWakeConfig.isSuppressedWakeOccurrence(occurrenceAtMillis: Long): Boolean =
+    isSkippingWakeOccurrence(occurrenceAtMillis) || isStoppedWakeOccurrence(occurrenceAtMillis)
+
+fun PrayerWakeConfig.hasPendingWakeOccurrenceSkip(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    if (!isRepeatingWakeAlarm()) return false
+    val occurrenceAtMillis = skipNextOccurrenceAtMillis ?: return false
+    val lastTriggerAtMillis = subAlarms.fold(occurrenceAtMillis) { latest, subAlarm ->
+        maxOf(latest, occurrenceAtMillis + subAlarm.signedOffsetMinutes * 60_000L)
+    }
+    return lastTriggerAtMillis > nowMillis
 }
 
 @Serializable

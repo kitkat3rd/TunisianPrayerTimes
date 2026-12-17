@@ -4,6 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.tunisianprayertimes.mosque.MosquePeriods
+import com.tunisianprayertimes.mosque.MosqueSilenceMonitor
+import com.tunisianprayertimes.mosque.MosqueSilenceSettings
+import com.tunisianprayertimes.mosque.SilenceCoordinator
+import com.tunisianprayertimes.wake.WakeAlarmScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -16,31 +21,86 @@ class SilenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         Log.d(TAG, "Received action: $action")
+        val occurrencePrayer = intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER)?.let { name ->
+            Prayer.entries.firstOrNull { it.name == name }
+        }
+        val occurrenceDay = SilenceScheduler.prayerDayOf(intent)
+        val scheduledAt = intent.getLongExtra(SilenceScheduler.EXTRA_TRIGGER_AT, -1).takeIf { it >= 0 }
 
         when (action) {
-            "com.tunisianprayertimes.ACTION_SILENCE" -> {
-                val prayerName = intent.getStringExtra("extra_prayer") ?: "UNKNOWN"
-                Log.d(TAG, "Silencing phone for $prayerName")
-                // Check if the user already dismissed silence for this prayer.
-                // A delegation change may have rescheduled this alarm to a slightly
-                // later time; honour the user's prior dismissal.
-                val dismissedPrayer = PrefsManager.getAutoSilenceDismissedPrayer(context)
-                if (dismissedPrayer == prayerName) {
-                    Log.d(TAG, "User already dismissed silence for $prayerName, skipping")
+            SilenceScheduler.ACTION_MOSQUE_OBSERVE, SilenceScheduler.ACTION_MOSQUE_OBSERVE_RETRY -> {
+                if (!PrefsManager.isEnabled(context) || !MosqueSilenceSettings.combined(context)) return
+                val prayer = occurrencePrayer ?: return
+                val day = occurrenceDay ?: return
+                val w = SilenceScheduler.windowOf(context, prayer, day) ?: return
+                val now = SilenceScheduler.now()
+                if (SilenceScheduler.isDismissed(context, prayer, day)) return
+                if (now >= w.start) return
+                val early = MosquePeriods.earlyStart(w)
+                val retry = action == SilenceScheduler.ACTION_MOSQUE_OBSERVE_RETRY
+                if (retry && scheduledAt != early) return
+                if (now.toEpochMilli() < early) {
+                    if (!retry && scheduledAt == early && early < w.start.toEpochMilli()) {
+                        SilenceScheduler.retryMosqueObservation(context, w)
+                        return
+                    }
                     return
                 }
+                val scope = MosquePeriods.from(listOf(w), now.toEpochMilli())
+                if (scope.observation == null) return
+                MosqueSilenceMonitor.reconcile(context, canStart = true)
+            }
+            "com.tunisianprayertimes.ACTION_SILENCE" -> {
+                if (!PrefsManager.isEnabled(context)) return
+                val prayerName = intent.getStringExtra("extra_prayer") ?: "UNKNOWN"
+                val prayer = occurrencePrayer
+                if (prayer != null && !PrefsManager.isPrayerSilenceEnabled(context, prayer)) {
+                    Log.d(TAG, "Silence disabled for $prayerName, skipping")
+                    return
+                }
+                // The alarm names its prayer day (6.9). A dismissal covers that occurrence only, and an alarm
+                // that no longer matches a window of the scan (the window moved, or a cancel came too late to
+                // retract an already dispatched broadcast) is obsolete: everything is armed again instead.
+                val prayerDay = occurrenceDay
+                if (prayerDay == null && prayer in EidSilenceWindows.prayers) {
+                    // A pre-upgrade alarm has no date. Only the current planner may start an Eid silence.
+                    SilenceScheduler.scheduleAll(context)
+                    return
+                }
+                val started = if (prayer != null && prayerDay != null) {
+                    if (SilenceScheduler.isDismissed(context, prayer, prayerDay)) {
+                        Log.d(TAG, "User dismissed $prayerName of $prayerDay, skipping")
+                        return
+                    }
+                    val window = SilenceScheduler.windowOf(context, prayer, prayerDay)
+                    if (window == null || SilenceScheduler.now() !in window) {
+                        Log.d(TAG, "Obsolete start of $prayerName of $prayerDay, rescheduling")
+                        SilenceScheduler.scheduleAll(context)
+                        return
+                    }
+                    window
+                } else {
+                    // An alarm armed before 6.9 carries no prayer day.
+                    if (PrefsManager.getAutoSilenceDismissedPrayer(context) == prayerName) return
+                    null
+                }
+                Log.d(TAG, "Handling the silence window for $prayerName")
                 PrefsManager.clearAutoSilenceDismissed(context)
-                SilenceModeController.enableAutoSilence(
-                    context,
-                    runCatching { Prayer.valueOf(prayerName) }.getOrNull(),
-                )
+                if (MosqueSilenceSettings.combined(context)) {
+                    // Exact, user-requested existing window callback: legal bounded FGS start route.
+                    MosqueSilenceMonitor.reconcile(context, canStart = true, burst = true)
+                } else {
+                    SilenceModeController.enableAutoSilence(context, prayer)
+                }
+                started?.let { ActivePrayerDates.remember(context, PrayerTimesRepository.place(context), it) }
                 // Update delegation from cached location in the background,
-                // so the next reschedule uses the correct prayer times.
-                if (PrefsManager.isAutoLocationUpdateEnabled(context)) {
+                // so the next reschedule uses the correct prayer times. Android gives
+                // no location here without the background-location permission (6.8).
+                if (DelegationLocator.canUpdateTravelInBackground(context)) {
                     val pendingResult = goAsync()
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
-                            if (DelegationLocator.updateDelegationFromLastLocation(context)) {
+                            if (DelegationLocator.updatePlaceFromLastLocation(context, background = true) == DelegationLocator.FixOutcome.CHANGED) {
                                 Log.d(TAG, "Delegation updated at prayer $prayerName, rescheduling")
                                 SilenceScheduler.scheduleAll(context)
                             }
@@ -54,7 +114,19 @@ class SilenceReceiver : BroadcastReceiver() {
             }
             "com.tunisianprayertimes.ACTION_UNSILENCE" -> {
                 val prayerName = intent.getStringExtra("extra_prayer") ?: "UNKNOWN"
+                if (MosqueSilenceSettings.combined(context)) {
+                    Log.d(TAG, "Checking the current mosque visit at the scheduled end of $prayerName")
+                    MosqueSilenceMonitor.reconcile(context)
+                    return
+                }
                 Log.d(TAG, "Restoring normal mode after $prayerName")
+                if (MosqueSilenceSettings.usesOwnedRules(context)) {
+                    if (!SilenceScheduler.isOtherSilenceWindowActive(context,
+                            runCatching { Prayer.valueOf(prayerName) }.getOrNull(), SilenceScheduler.prayerDayOf(intent))) {
+                        SilenceCoordinator.releaseAuto(context)
+                    }
+                    return
+                }
                 // Snapshot both flags once to avoid a race where manual silence
                 // toggles on between the two reads, causing forceNormalMode()
                 // to incorrectly clear the user's manual silence.
@@ -67,25 +139,32 @@ class SilenceReceiver : BroadcastReceiver() {
                     return
                 }
                 if (autoActive) {
+                    val prayer = runCatching { Prayer.valueOf(prayerName) }.getOrNull()
+                    if (SilenceScheduler.isOtherSilenceWindowActive(context, prayer, SilenceScheduler.prayerDayOf(intent))) {
+                        // Overlapping windows, another occurrence of the same prayer included: the
+                        // latest one's own end alarm ends the silence (6.9).
+                        Log.d(TAG, "Another silence window is still active, keeping silence")
+                        return
+                    }
                     SilenceModeController.disableAutoSilence(context)
-                } else {
+                } else if (SilenceStatus.isPhoneSilenced(context) &&
+                    !WakeAlarmScheduler.isSilenceUntilAlarmActive(context) &&
+                    !PrefsManager.wasAutoSilenceSkippedForAndroidAuto(context) && !AndroidAutoConnection.isProjected(context)) {
                     // Flag was already cleared (manual toggle, scheduleAll, etc.)
-                    // but the alarm still fired — force normal so DND is never
-                    // left on permanently.
+                    // but the phone is still silenced — force normal so DND is never
+                    // left on permanently. A ringer mode the user chose is left as it
+                    // is, and a silence-until-alarm is ended by its own alarm.
                     Log.d(TAG, "Auto-silence flag already cleared, forcing normal mode")
                     SilenceModeController.forceNormalMode(context)
                 }
-                SilenceModeController.notifyIfMissedCallDuringSilence(context)
             }
             ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE -> {
-                Log.d(TAG, "Manual silence timer expired")
-                ManualSilenceScheduler.onTimerExpired(context)
-                SilenceModeController.notifyIfMissedCallDuringSilence(context)
+                ManualSilenceScheduler.syncExpiredTimer(context)
             }
             "com.tunisianprayertimes.ACTION_DELEGATION_CHECK" -> {
                 val prayerName = intent.getStringExtra("extra_prayer") ?: "UNKNOWN"
                 Log.d(TAG, "Checking delegation before $prayerName")
-                if (PrefsManager.isAutoLocationUpdateEnabled(context) && DelegationLocator.hasLocationPermission(context)) {
+                if (DelegationLocator.canUpdateTravelInBackground(context)) {
                     val pendingResult = goAsync()
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
@@ -100,11 +179,11 @@ class SilenceReceiver : BroadcastReceiver() {
             }
             "com.tunisianprayertimes.ACTION_RESCHEDULE" -> {
                 Log.d(TAG, "Rescheduling alarms")
-                if (PrefsManager.isAutoLocationUpdateEnabled(context) && DelegationLocator.hasLocationPermission(context)) {
+                if (DelegationLocator.canUpdateTravelInBackground(context)) {
                     val pendingResult = goAsync()
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
-                            if (DelegationLocator.updateDelegationFromLastLocation(context)) {
+                            if (DelegationLocator.updatePlaceFromLastLocation(context, background = true) == DelegationLocator.FixOutcome.CHANGED) {
                                 Log.d(TAG, "Delegation updated before reschedule")
                             }
                             SilenceScheduler.scheduleAll(context)
@@ -123,10 +202,7 @@ class SilenceReceiver : BroadcastReceiver() {
     }
 
     internal suspend fun checkDelegationBeforePrayer(context: Context, prayerName: String): Boolean {
-        if (!PrefsManager.isAutoLocationUpdateEnabled(context) || !DelegationLocator.hasLocationPermission(context)) {
-            return false
-        }
-        if (!DelegationLocator.updateDelegationFromCurrentLocation(context)) {
+        if (DelegationLocator.updatePlaceFromCurrentLocation(context, background = true) != DelegationLocator.FixOutcome.CHANGED) {
             return false
         }
 

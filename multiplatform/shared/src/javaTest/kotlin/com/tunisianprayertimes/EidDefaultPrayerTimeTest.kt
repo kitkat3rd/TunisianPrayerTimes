@@ -25,7 +25,6 @@ class EidDefaultPrayerTimeTest {
 
     @AfterTest
     fun cleanup() {
-        RamadanOverrideChecker.cachedOverride = null
         testDir.deleteRecursively()
     }
 

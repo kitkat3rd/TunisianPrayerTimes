@@ -1,0 +1,222 @@
+package com.tunisianprayertimes.quran
+
+import android.app.Application
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.tunisianprayertimes.adhkar.MushafPassages
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class QuranLibraryTest {
+    private val surahs = listOf(
+        QuranSurah(1, "الفاتحة", 1, 7),
+        QuranSurah(2, "البقرة", 1, 285),
+        QuranSurah(3, "آل عمران", 49, 200),
+        QuranSurah(42, "الشورى", 482, 50),
+    )
+    private fun verse(surah: Int, ayah: Int) = QuranVerseReference(surah, ayah)
+
+    @Test
+    fun typoTolerantSearchFindsThePassageInTheBundledQalounEdition() {
+        val catalog = QuranRepository.load(ApplicationProvider.getApplicationContext())
+        for ((query, ayah, wordCount) in listOf(
+            Triple("الحمدلله رب العالمين", 1, 4),
+            Triple("إياك نع بد", 4, 2),
+            Triple("اهدنا الصارط المستقيم", 5, 3),
+        )) {
+            val first = catalog.search(query).first()
+            assertEquals(query, QuranSearchHit(1, listOf(verse(1, ayah))), first.hit)
+            assertEquals(query, QuranSearchKind.Similar, first.kind)
+            assertEquals(query, first.text.split(' ').take(wordCount), first.matchRanges(query).map { first.text.substring(it) })
+        }
+    }
+
+    @Test
+    fun divisions_matchTheSuppliedScan() {
+        val source = JSONObject(File("src/main/assets/quran/divisions.json").readText())
+        assertEquals("madani-later", source.getString("numbering"))
+        val divisions = parseQuranDivisions(source.getJSONArray("athman"))
+        assertEquals(480, divisions.athman.size)
+        // The second hizb opens at Al-Baqarah 75, on printed page 11 (scan 10).
+        val second = divisions.hizbStart(2)!!
+        assertEquals(verse(2, 75), second.start)
+        assertEquals(10, second.page)
+        assertEquals(8, divisions.athmanOf(1).size)
+        assertEquals(60, divisions.athman.last().hizb)
+        assertEquals(30, divisions.athman.last().juz)
+    }
+
+    @Test
+    fun thumnOf_findsTheEighthAVerseBelongsTo() {
+        val divisions = QuranDivisions(List(480) { i -> QuranThumn(i, verse(1 + i / 5, 1 + (i % 5) * 10), 1 + i) })
+        assertEquals(0, divisions.thumnOf(verse(1, 1)).index)
+        assertEquals(0, divisions.thumnOf(verse(1, 10)).index)
+        assertEquals(1, divisions.thumnOf(verse(1, 11)).index)
+        assertEquals(4, divisions.thumnOf(verse(1, 300)).index)
+        assertEquals(5, divisions.thumnOf(verse(2, 1)).index)
+        assertEquals(479, divisions.thumnOf(verse(200, 1)).index)
+        assertEquals(1, divisions.thumnOf(verse(2, 1)).hizb)
+        assertEquals(7, divisions.thumnOf(verse(2, 11)).thumn)
+        assertEquals(2, divisions.thumnOf(verse(2, 31)).hizb)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun divisionsOutOfOrder_areRejected() {
+        val rows = JSONArray(List(480) { JSONArray(listOf(1, 1, 1)) })
+        parseQuranDivisions(rows)
+    }
+
+    @Test
+    fun playing_pauses() {
+        assertEquals(QuranPlayAction.Pause, quranPlayAction(true, true, verse(2, 5), false, true, verse(2, 1)))
+    }
+
+    @Test
+    fun aPickedVerse_winsOverAPausedRecitation() {
+        assertEquals(QuranPlayAction.PlayFrom(verse(2, 5)), quranPlayAction(false, true, verse(2, 5), true, false, verse(2, 1)))
+    }
+
+    @Test
+    fun aPausedRecitation_resumesUntilTheReaderGoesElsewhere() {
+        assertEquals(QuranPlayAction.Resume, quranPlayAction(false, true, null, false, false, verse(3, 1)))
+        assertEquals(QuranPlayAction.Resume, quranPlayAction(false, true, null, true, true, verse(2, 1)))
+        assertEquals(QuranPlayAction.PlayFrom(verse(3, 1)), quranPlayAction(false, true, null, false, true, verse(3, 1)))
+        // The page's verses are not read yet: the recitation is all there is to play.
+        assertEquals(QuranPlayAction.Resume, quranPlayAction(false, true, null, false, true, null))
+    }
+
+    @Test
+    fun withoutARecitation_thePageStarts() {
+        assertEquals(QuranPlayAction.PlayFrom(verse(2, 1)), quranPlayAction(false, false, null, false, false, verse(2, 1)))
+        assertEquals(QuranPlayAction.None, quranPlayAction(false, false, null, false, false, null))
+    }
+
+    @Test
+    fun goTo_readsVersesPagesChaptersAndAhzab() {
+        assertEquals(listOf(QuranGoTo.Verse(verse(2, 21))), quranGoTo("2:21", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Verse(verse(2, 21))), quranGoTo(" 2 21 ", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Verse(verse(2, 21))), quranGoTo("البقرة 21", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Verse(verse(2, 21))), quranGoTo("سورة البقرة 21", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Verse(verse(3, 7))), quranGoTo("ال عمران 7", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Hizb(12)), quranGoTo("حزب 12", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Hizb(12)), quranGoTo("الحزب 12", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Page(51)), quranGoTo("ص 51", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Page(51)), quranGoTo("صفحة 51", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Page(42), QuranGoTo.Surah(42)), quranGoTo("42", surahs, 604))
+        assertEquals(listOf(QuranGoTo.Page(200)), quranGoTo("200", surahs, 604))
+    }
+
+    @Test
+    fun goTo_acceptsArabicIndicDigits() {
+        assertEquals(listOf(QuranGoTo.Verse(verse(2, 21))), quranGoTo("٢:٢١", surahs, 604))
+    }
+
+    @Test
+    fun goTo_offersNothingOutsideTheMushaf() {
+        assertEquals(emptyList<QuranGoTo>(), quranGoTo("2:286", surahs, 604))
+        assertEquals(emptyList<QuranGoTo>(), quranGoTo("2:0", surahs, 604))
+        assertEquals(emptyList<QuranGoTo>(), quranGoTo("حزب 61", surahs, 604))
+        assertEquals(emptyList<QuranGoTo>(), quranGoTo("ص 605", surahs, 604))
+        assertEquals(emptyList<QuranGoTo>(), quranGoTo("700", surahs, 604))
+        assertEquals(emptyList<QuranGoTo>(), quranGoTo("مريم 3", surahs, 604))
+        assertEquals(emptyList<QuranGoTo>(), quranGoTo("   ", surahs, 604))
+    }
+
+    @Test
+    fun shareText_containsOnlyTheMushafsWordsForAnyFont() {
+        // The source font encodes wasl with a joining vowel and a dot that other fonts display separately.
+        val one = QuranVerse(1, 5, "\u0627\u064F\u06EA\u0647\u0652\u062F\u0650\u0646\u064E\u0627 \u0627\u064E\u06EC\u0644\u0635\u0651\u0650\u0631\u064E\u0670\u0637\u064E \u0627\u064E\u06EC\u0644\u0652\u0645\u064F\u0633\u0652\u062A\u064E\u0642\u0650\u064A\u0645\u064E", listOf(1))
+        assertEquals(
+            "\u0671\u0647\u0652\u062F\u0650\u0646\u064E\u0627 \u0671\u0644\u0635\u0651\u0650\u0631\u064E\u0670\u0637\u064E \u0671\u0644\u0652\u0645\u064F\u0633\u0652\u062A\u064E\u0642\u0650\u064A\u0645\u064E",
+            quranShareText(one),
+        )
+        assertEquals("", quranShareText(QuranVerse(1, 0, "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u064E\u0651\u0647\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0652\u0645\u064E\u0670\u0646\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0650\u064A\u0645\u0650", listOf(1))))
+    }
+
+    private val waqf by lazy {
+        val source = JSONObject(File("src/main/assets/quran/waqf.json").readText())
+        parseQuranWaqf(source.getJSONObject("signs"), source.getJSONObject("verses"))
+    }
+
+    private val verseTexts by lazy {
+        val entries = JSONObject(File("src/main/assets/quran/index.json").readText()).getJSONArray("entries")
+        val texts = LinkedHashMap<QuranVerseReference, MutableList<String>>()
+        for (k in 0 until entries.length()) {
+            val entry = entries.getJSONObject(k)
+            texts.getOrPut(QuranVerseReference(entry.getInt("surah"), entry.getInt("ayah"))) { mutableListOf() } += entry.getString("text")
+        }
+        texts.mapValues { it.value.joinToString(" ") }
+    }
+
+    private fun sharedWords(verse: QuranVerseReference): List<String> =
+        quranShareText(QuranVerse(verse.surah, verse.ayah, verseTexts.getValue(verse), listOf(1)), waqf)
+            .split(' ')
+
+    @Test
+    fun shareText_ofEveryVerseIsTheMushafsWordsAndSignsInMarksOtherFontsDrawAsMeant() {
+        // Signs the mushaf does not print (la; the small seen but for the sakta of 69:28), the sajdah sign, the small
+        // zero, the empty low stop, the encoding's open tanween and its ya barree, a right-to-left mark: none is drawn by
+        // other fonts as the mushaf means it. The lazim mim is one of its waqf signs (29: the scans' 25 and the four the
+        // 2017 printing sets).
+        val foreign = Regex("[\u06D9\u06DD-\u06DF\u06E9\u06EA\u0656\u0657\u065E\u06D2\u200F]")
+        val signs = Regex("[\u06D6\u06D7\u06D8\u06DA\u06DB]")
+        val sakta = QuranVerseReference(69, 28)
+        var shared = 0
+        for ((verse, source) in verseTexts) {
+            if (verse.ayah == 0) continue
+            val body = quranShareText(QuranVerse(verse.surah, verse.ayah, source, listOf(1)), waqf)
+            assertFalse(verse.toString(), foreign.containsMatchIn(body))
+            assertEquals(verse.toString(), if (verse == sakta) 1 else 0, body.count { it == 'ۜ' })
+            // The wasl alif alone, as other fonts expect it: its joining vowel and dot are the mushaf font's.
+            assertFalse(verse.toString(), Regex("\u0671[\u064B-\u0652\u06EC\u065C]").containsMatchIn(body))
+            val words = body.split(' ')
+            assertEquals(verse.toString(), QuranMushafText.text(source).split(' ').size, words.size)
+            // Each sign at its word's end, after the word's own marks.
+            val expected = waqf[verse].orEmpty().associate { it.word to it.sign }
+            words.forEachIndexed { i, word ->
+                val sign = word.lastOrNull()?.takeIf { signs.matches(it.toString()) }
+                assertEquals("$verse word $i", expected[i], sign)
+                assertEquals("$verse word $i", if (sign == null) 0 else 1, signs.findAll(word).count())
+            }
+            shared++
+        }
+        assertEquals(6214, shared)
+        assertEquals(4331, waqf.values.sumOf { it.size })
+    }
+
+    @Test
+    fun shareText_signsAreThoseReadByHandForThePassagesShownOutsideTheQuranTab() {
+        val signs = Regex("[\u06D6\u06D7\u06D8\u06DA\u06DB]")
+        for (id in MushafPassages.ids - "basmala") {
+            val surah = MushafPassages.SOURCES.getValue(id).split(' ').last().split(':').first().toInt()
+            val shared = MushafPassages.SOURCES.getValue(id).split(' ')
+                .map { it.split(':') }.filter { it[0].toInt() == surah && it[1].toInt() > 0 }
+                .flatMap { (_, ayah, range) ->
+                    val (from, to) = range.split('-').map(String::toInt)
+                    sharedWords(QuranVerseReference(surah, ayah.toInt())).subList(from, to + 1)
+                }
+                .joinToString("") { word -> signs.findAll(word).joinToString("") { it.value } }
+            val hand = signs.findAll(MushafPassages.text(id)!!).joinToString("") { it.value }
+            assertEquals(id, hand, shared)
+        }
+    }
+
+    @Test
+    fun library_keepsTenRecentPages() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val library = QuranLibrary(context.getSharedPreferences("quran_library_test", Context.MODE_PRIVATE))
+        (1..12).forEach { library.read(it) }
+        library.read(5)
+        assertEquals(5, library.lastRead)
+        assertEquals(listOf(5, 12, 11, 10, 9, 8, 7, 6, 4, 3), library.recentPages)
+    }
+}

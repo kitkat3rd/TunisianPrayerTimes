@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import com.tunisianprayertimes.DEFAULT_AWAKE_CHECK_DELAY_MINUTES
+import com.tunisianprayertimes.DEFAULT_WAKE_VIBRATION_SECONDS
+import com.tunisianprayertimes.DEFAULT_WAKE_VOLUME_STEP_SECONDS
 import com.tunisianprayertimes.MathDifficulty
 import com.tunisianprayertimes.OffsetDirection
 import com.tunisianprayertimes.Prayer
@@ -25,13 +27,20 @@ const val EXTRA_CUSTOM_RINGTONE_URI = "extra_custom_ringtone_uri"
 const val EXTRA_VIBRATION_ONLY = "extra_vibration_only"
 const val EXTRA_WAKE_UP_CHECK = "extra_wake_up_check"
 const val EXTRA_PROGRESSIVE_VOLUME = "extra_progressive_volume"
+const val EXTRA_INITIAL_VIBRATION_SECONDS = "extra_initial_vibration_seconds"
+const val EXTRA_VOLUME_STEP_INTERVAL_SECONDS = "extra_volume_step_interval_seconds"
 const val EXTRA_SNORE_TRACKING_ENABLED = "extra_snore_tracking_enabled"
 const val EXTRA_AUTO_SILENCE_OVERRIDE_ALLOWED = "extra_auto_silence_override_allowed"
 const val EXTRA_AUTO_SILENCE_CONFLICT_PLAYBACK = "extra_auto_silence_conflict_playback"
 const val EXTRA_AUTO_SILENCE_CONFLICT_PRAYER = "extra_auto_silence_conflict_prayer"
 const val EXTRA_AWAKE_CHECK_ENABLED = "extra_awake_check_enabled"
 const val EXTRA_AWAKE_CHECK_DELAY_MINUTES = "extra_awake_check_delay_minutes"
+const val EXTRA_AWAKE_CHECK_GROUP_SIZE = "extra_awake_check_group_size"
+const val EXTRA_AWAKE_CHECK_RINGTONE = "extra_awake_check_ringtone"
+const val EXTRA_AWAKE_CHECK_CUSTOM_RINGTONE_URI = "extra_awake_check_custom_ringtone_uri"
 const val EXTRA_AWAKE_CHECK_TRIGGER_AT_MILLIS = "extra_awake_check_trigger_at_millis"
+const val EXTRA_WAKE_TRIGGER_AT_MILLIS = "extra_wake_trigger_at_millis"
+const val EXTRA_WAKE_OCCURRENCE_AT_MILLIS = "extra_wake_occurrence_at_millis"
 const val EXTRA_IS_SUBALARM = "extra_is_subalarm"
 const val EXTRA_SUBALARM_ID = "extra_subalarm_id"
 const val EXTRA_OFFSET_MINUTES = "extra_offset_minutes"
@@ -81,13 +90,20 @@ data class WakeTriggerPayload(
     val autoSilenceConflictPrayer: Prayer? = null,
     val awakeCheckEnabled: Boolean,
     val awakeCheckDelayMinutes: Int = DEFAULT_AWAKE_CHECK_DELAY_MINUTES,
+    val awakeCheckGroupSize: Int = 1,
+    val awakeCheckRingtone: RingtonePreset? = null,
+    val awakeCheckCustomRingtoneUri: String? = null,
     val wakeUpCheckSteps: List<WakeUpCheckStep> = emptyList(),
     val wakeUpCheckChallenge: WakeUpCheckChallenge? = null,
     val wakeUpCheckSeed: Long? = null,
     val isSubAlarm: Boolean,
+    val triggerAtMillis: Long = 0L,
     val subAlarmId: String? = null,
     val offsetMinutes: Int? = null,
     val offsetDirection: OffsetDirection? = null,
+    val occurrenceAtMillis: Long = 0L,
+    val initialVibrationSeconds: Int = DEFAULT_WAKE_VIBRATION_SECONDS,
+    val volumeStepIntervalSeconds: Int = DEFAULT_WAKE_VOLUME_STEP_SECONDS,
 )
 
 fun wakeMainEventId(alarmId: String): String = "wake:main:$alarmId"
@@ -127,12 +143,19 @@ fun Intent.populateWakeTriggerPayload(
     autoSilenceConflictPrayer: Prayer? = null,
     awakeCheckEnabled: Boolean = true,
     awakeCheckDelayMinutes: Int = DEFAULT_AWAKE_CHECK_DELAY_MINUTES,
+    awakeCheckGroupSize: Int = 1,
+    awakeCheckRingtone: RingtonePreset? = null,
+    awakeCheckCustomRingtoneUri: String? = null,
     wakeUpCheckChallenge: WakeUpCheckChallenge? = null,
     wakeUpCheckSeed: Long? = null,
     isSubAlarm: Boolean,
     subAlarmId: String? = null,
     offsetMinutes: Int? = null,
     offsetDirection: OffsetDirection? = null,
+    triggerAtMillis: Long = 0L,
+    occurrenceAtMillis: Long = 0L,
+    initialVibrationSeconds: Int = DEFAULT_WAKE_VIBRATION_SECONDS,
+    volumeStepIntervalSeconds: Int = DEFAULT_WAKE_VOLUME_STEP_SECONDS,
 ): Intent = apply {
     putExtra(EXTRA_EVENT_ID, eventId)
     putExtra(EXTRA_PRAYER, prayer.name)
@@ -151,12 +174,19 @@ fun Intent.populateWakeTriggerPayload(
         putExtra(EXTRA_WAKE_UP_CHECK_STEPS, wakeUpCheckSteps.joinToString(",") { "${it.type.name}:${it.difficulty.name}" })
     }
     putExtra(EXTRA_PROGRESSIVE_VOLUME, progressiveVolume)
+    putExtra(EXTRA_INITIAL_VIBRATION_SECONDS, initialVibrationSeconds.coerceIn(0, 300))
+    putExtra(EXTRA_VOLUME_STEP_INTERVAL_SECONDS, volumeStepIntervalSeconds.coerceIn(1, 300))
     putExtra(EXTRA_SNORE_TRACKING_ENABLED, snoreTrackingEnabled)
     putExtra(EXTRA_AUTO_SILENCE_OVERRIDE_ALLOWED, autoSilenceOverrideAllowed)
     putExtra(EXTRA_AUTO_SILENCE_CONFLICT_PLAYBACK, useAutoSilenceConflictPlayback)
     autoSilenceConflictPrayer?.let { putExtra(EXTRA_AUTO_SILENCE_CONFLICT_PRAYER, it.name) }
     putExtra(EXTRA_AWAKE_CHECK_ENABLED, awakeCheckEnabled)
     putExtra(EXTRA_AWAKE_CHECK_DELAY_MINUTES, awakeCheckDelayMinutes.normalizedAwakeCheckDelayMinutes())
+    putExtra(EXTRA_AWAKE_CHECK_GROUP_SIZE, awakeCheckGroupSize.coerceAtLeast(1))
+    awakeCheckRingtone?.let { putExtra(EXTRA_AWAKE_CHECK_RINGTONE, it.name) }
+    awakeCheckCustomRingtoneUri?.let { putExtra(EXTRA_AWAKE_CHECK_CUSTOM_RINGTONE_URI, it) }
+    putExtra(EXTRA_WAKE_TRIGGER_AT_MILLIS, triggerAtMillis)
+    putExtra(EXTRA_WAKE_OCCURRENCE_AT_MILLIS, occurrenceAtMillis)
     putExtra(EXTRA_IS_SUBALARM, isSubAlarm)
     subAlarmId?.let { putExtra(EXTRA_SUBALARM_ID, it) }
     offsetMinutes?.let { putExtra(EXTRA_OFFSET_MINUTES, it) }
@@ -249,6 +279,14 @@ fun Intent.toWakeTriggerPayload(): WakeTriggerPayload? {
         wakeUpCheckDifficulty = wakeUpCheckDifficulty,
         whackAMoleKillTarget = whackAMoleKillTarget,
         progressiveVolume = getBooleanExtra(EXTRA_PROGRESSIVE_VOLUME, true),
+        initialVibrationSeconds = getIntExtra(
+            EXTRA_INITIAL_VIBRATION_SECONDS,
+            DEFAULT_WAKE_VIBRATION_SECONDS,
+        ).coerceIn(0, 300),
+        volumeStepIntervalSeconds = getIntExtra(
+            EXTRA_VOLUME_STEP_INTERVAL_SECONDS,
+            DEFAULT_WAKE_VOLUME_STEP_SECONDS,
+        ).coerceIn(1, 300),
         snoreTrackingEnabled = getBooleanExtra(EXTRA_SNORE_TRACKING_ENABLED, false),
         autoSilenceOverrideAllowed = getBooleanExtra(
             EXTRA_AUTO_SILENCE_OVERRIDE_ALLOWED,
@@ -261,10 +299,16 @@ fun Intent.toWakeTriggerPayload(): WakeTriggerPayload? {
             EXTRA_AWAKE_CHECK_DELAY_MINUTES,
             DEFAULT_AWAKE_CHECK_DELAY_MINUTES,
         ).normalizedAwakeCheckDelayMinutes(),
+        awakeCheckGroupSize = getIntExtra(EXTRA_AWAKE_CHECK_GROUP_SIZE, 1).coerceAtLeast(1),
+        awakeCheckRingtone = getStringExtra(EXTRA_AWAKE_CHECK_RINGTONE)
+            ?.let { raw -> runCatching { RingtonePreset.valueOf(raw) }.getOrNull() },
+        awakeCheckCustomRingtoneUri = getStringExtra(EXTRA_AWAKE_CHECK_CUSTOM_RINGTONE_URI),
         wakeUpCheckSteps = wakeUpCheckSteps,
         wakeUpCheckChallenge = wakeUpCheckChallenge,
         wakeUpCheckSeed = wakeUpCheckSeed,
         isSubAlarm = getBooleanExtra(EXTRA_IS_SUBALARM, false),
+        triggerAtMillis = getLongExtra(EXTRA_WAKE_TRIGGER_AT_MILLIS, 0L),
+        occurrenceAtMillis = getLongExtra(EXTRA_WAKE_OCCURRENCE_AT_MILLIS, 0L),
         subAlarmId = getStringExtra(EXTRA_SUBALARM_ID),
         offsetMinutes = if (hasExtra(EXTRA_OFFSET_MINUTES)) getIntExtra(EXTRA_OFFSET_MINUTES, 0) else null,
         offsetDirection = rawDirection?.let { direction ->
@@ -298,19 +342,37 @@ fun WakeTriggerPayload.toBundle(): Bundle =
         whackAMoleKillTarget = whackAMoleKillTarget,
         wakeUpCheckSteps = wakeUpCheckSteps,
         progressiveVolume = progressiveVolume,
+        initialVibrationSeconds = initialVibrationSeconds,
+        volumeStepIntervalSeconds = volumeStepIntervalSeconds,
         snoreTrackingEnabled = snoreTrackingEnabled,
         autoSilenceOverrideAllowed = autoSilenceOverrideAllowed,
         useAutoSilenceConflictPlayback = useAutoSilenceConflictPlayback,
         autoSilenceConflictPrayer = autoSilenceConflictPrayer,
         awakeCheckEnabled = awakeCheckEnabled,
         awakeCheckDelayMinutes = awakeCheckDelayMinutes,
+        awakeCheckGroupSize = awakeCheckGroupSize,
+        awakeCheckRingtone = awakeCheckRingtone,
+        awakeCheckCustomRingtoneUri = awakeCheckCustomRingtoneUri,
         wakeUpCheckChallenge = wakeUpCheckChallenge,
         wakeUpCheckSeed = wakeUpCheckSeed,
         isSubAlarm = isSubAlarm,
+        triggerAtMillis = triggerAtMillis,
+        occurrenceAtMillis = occurrenceAtMillis,
         subAlarmId = subAlarmId,
         offsetMinutes = offsetMinutes,
         offsetDirection = offsetDirection,
     ).extras ?: Bundle()
+
+/** Recover the source occurrence for older intents that predate the explicit field. */
+fun WakeTriggerPayload.resolvedOccurrenceAtMillis(): Long {
+    if (occurrenceAtMillis > 0L) return occurrenceAtMillis
+    val signedOffsetMinutes = when (offsetDirection) {
+        OffsetDirection.BEFORE -> -(offsetMinutes ?: 0)
+        OffsetDirection.AFTER -> offsetMinutes ?: 0
+        null -> 0
+    }
+    return triggerAtMillis - signedOffsetMinutes * 60_000L
+}
 
 fun Bundle.toWakeTriggerPayload(): WakeTriggerPayload? =
     Intent().apply { putExtras(this@toWakeTriggerPayload) }.toWakeTriggerPayload()

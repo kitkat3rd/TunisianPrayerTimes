@@ -1,5 +1,8 @@
 package com.tunisianprayertimes
 
+import com.tunisianprayertimes.engine.PrayerDay
+import com.tunisianprayertimes.engine.TimeEvent
+import java.time.Instant
 import java.util.Calendar
 
 /**
@@ -11,12 +14,16 @@ import java.util.Calendar
  */
 object WakeAlarmComputer {
 
+    /**
+     * One calendar day (plan 6.9): [date] in the phone's zone for fixed-time and from-now alarms, and the
+     * prayer day of the same date as instants, null when it has no times, which prayer-relative alarms skip.
+     * [jumua] is the Friday's resolved Jumu'a time (an edited time, else A18's default); Dhuhr when null.
+     */
     data class PrayerDayContext(
         val date: Calendar,
-        val prayerTimes: DayPrayerTimes,
+        val prayerDay: PrayerDay? = null,
         val isFriday: Boolean = false,
-        val jomoaaHour: Int = -1,
-        val jomoaaMinute: Int = -1,
+        val jumua: Instant? = null,
     )
 
     data class ScheduledWakeTrigger(
@@ -29,6 +36,7 @@ object WakeAlarmComputer {
         val subAlarmId: String? = null,
         val signedOffsetMinutes: Int = 0,
         val playback: WakePlaybackOptions,
+        val occurrenceAtMillis: Long = triggerAtMillis,
     )
 
     data class ComputeResult(
@@ -57,7 +65,9 @@ object WakeAlarmComputer {
 
             val mainAlarm = nextFutureTrigger(
                 now = now,
-                candidates = triggers.filterNot { trigger -> trigger.isSubAlarm },
+                candidates = triggers.filterNot { trigger ->
+                    trigger.isSubAlarm
+                },
             )
 
             val subAlarms = triggers
@@ -72,20 +82,21 @@ object WakeAlarmComputer {
         val sortedPrayerDays = prayerDays
             .filter { day -> day.date.wakeScheduleDay() in scheduledDays }
             .sortedBy { day -> day.date.timeInMillis }
+        val candidates = sortedPrayerDays.flatMap { day ->
+            listOfNotNull(mainTriggerForDay(day, config)) + config.subAlarms.mapNotNull { subAlarm ->
+                subTriggerForDay(day, config, subAlarm)
+            }
+        }.filterNot { trigger -> config.isSuppressedWakeOccurrence(trigger.occurrenceAtMillis) }
         val mainAlarm = nextFutureTrigger(
             now = now,
-            candidates = sortedPrayerDays.mapNotNull { day ->
-                mainTriggerForDay(day, config)
-            },
+            candidates = candidates.filterNot { trigger -> trigger.isSubAlarm },
         )
 
         val subAlarms = config.subAlarms
             .mapNotNull { subAlarm ->
                 nextFutureTrigger(
                     now = now,
-                    candidates = sortedPrayerDays.mapNotNull { day ->
-                        subTriggerForDay(day, config, subAlarm)
-                    },
+                    candidates = candidates.filter { trigger -> trigger.subAlarmId == subAlarm.id },
                 )
             }
             .sortedBy { trigger -> trigger.triggerAtMillis }
@@ -100,7 +111,7 @@ object WakeAlarmComputer {
         if (!config.enabled) return emptyList()
 
         if (config.mainAlarm.mode == WakeMainAlarmMode.FROM_NOW || config.repeatMode == WakeRepeatMode.ONCE) {
-            val mainOccurrence = oneOffMainOccurrence(config)
+            val mainOccurrence = oneOffMainOccurrence(config, prayerDays)
                 ?: firstScheduledMainOccurrence(config, prayerDays)
                 ?: return emptyList()
             if (config.mainAlarm.oneOffTriggerAtMillis > 0L && !prayerDaysContain(mainOccurrence.triggerAtMillis, prayerDays)) {
@@ -118,6 +129,7 @@ object WakeAlarmComputer {
                     subTriggerForDay(day, config, subAlarm)
                 }
             }
+            .filterNot { trigger -> config.isSuppressedWakeOccurrence(trigger.occurrenceAtMillis) }
             .sortedBy { trigger -> trigger.triggerAtMillis }
     }
 
@@ -129,6 +141,7 @@ object WakeAlarmComputer {
         return ScheduledWakeTrigger(
             alarmId = config.id,
             triggerAtMillis = occurrence.triggerAtMillis,
+            occurrenceAtMillis = occurrence.triggerAtMillis,
             prayer = config.prayer,
             effectivePrayer = occurrence.effectivePrayer,
             mainAlarmMode = config.mainAlarm.mode,
@@ -146,6 +159,7 @@ object WakeAlarmComputer {
         return ScheduledWakeTrigger(
             alarmId = config.id,
             triggerAtMillis = mainOccurrence.triggerAtMillis + subAlarm.signedOffsetMinutes.toMillis(),
+            occurrenceAtMillis = mainOccurrence.triggerAtMillis,
             prayer = config.prayer,
             effectivePrayer = mainOccurrence.effectivePrayer,
             mainAlarmMode = config.mainAlarm.mode,
@@ -173,9 +187,7 @@ object WakeAlarmComputer {
                 val effectivePrayer = effectivePrayerFor(config.prayer, prayerDay.isFriday)
                 val prayerTime = prayerDay.resolvePrayerTime(effectivePrayer) ?: return null
                 MainOccurrence(
-                    triggerAtMillis = calendarForTime(prayerDay.date, prayerTime.hour, prayerTime.minute)
-                        .apply { add(Calendar.MINUTE, config.mainAlarm.prayerOffset.minutes) }
-                        .timeInMillis,
+                    triggerAtMillis = prayerTime.toEpochMilli() + config.mainAlarm.prayerOffset.minutes.toMillis(),
                     effectivePrayer = effectivePrayer,
                 )
             }
@@ -184,8 +196,12 @@ object WakeAlarmComputer {
         }
     }
 
-    private fun oneOffMainOccurrence(config: PrayerWakeConfig): MainOccurrence? {
+    private fun oneOffMainOccurrence(config: PrayerWakeConfig, prayerDays: List<PrayerDayContext>): MainOccurrence? {
         val triggerAtMillis = config.mainAlarm.oneOffTriggerAtMillis.takeIf { it > 0L } ?: return null
+        // A saved Friday alarm occupies the Dhuhr slot, but its alert should still name Jumu'a.
+        if (config.mainAlarm.mode == WakeMainAlarmMode.PRAYER_RELATIVE && config.prayer == Prayer.DHUHR) {
+            firstScheduledMainOccurrence(config, prayerDays) { it.triggerAtMillis == triggerAtMillis }?.let { return it }
+        }
         return MainOccurrence(
             triggerAtMillis = triggerAtMillis,
             effectivePrayer = config.prayer,
@@ -196,7 +212,7 @@ object WakeAlarmComputer {
         now: Calendar,
         config: PrayerWakeConfig,
         prayerDays: List<PrayerDayContext>,
-    ): MainOccurrence? = oneOffMainOccurrence(config)
+    ): MainOccurrence? = oneOffMainOccurrence(config, prayerDays)
         ?: firstScheduledMainOccurrence(config, prayerDays) { occurrence -> occurrence.triggerAtMillis > now.timeInMillis }
 
     private fun firstScheduledMainOccurrence(
@@ -216,6 +232,7 @@ object WakeAlarmComputer {
             ScheduledWakeTrigger(
                 alarmId = config.id,
                 triggerAtMillis = mainOccurrence.triggerAtMillis,
+                occurrenceAtMillis = mainOccurrence.triggerAtMillis,
                 prayer = config.prayer,
                 effectivePrayer = mainOccurrence.effectivePrayer,
                 mainAlarmMode = config.mainAlarm.mode,
@@ -226,6 +243,7 @@ object WakeAlarmComputer {
             ScheduledWakeTrigger(
                 alarmId = config.id,
                 triggerAtMillis = mainOccurrence.triggerAtMillis + subAlarm.signedOffsetMinutes.toMillis(),
+                occurrenceAtMillis = mainOccurrence.triggerAtMillis,
                 prayer = config.prayer,
                 effectivePrayer = mainOccurrence.effectivePrayer,
                 mainAlarmMode = config.mainAlarm.mode,
@@ -253,14 +271,19 @@ object WakeAlarmComputer {
             .filter { trigger -> trigger.triggerAtMillis > now.timeInMillis }
             .minByOrNull { trigger -> trigger.triggerAtMillis }
 
-    private fun PrayerDayContext.resolvePrayerTime(prayer: Prayer): PrayerTime? =
-        prayerTimes
-            .scheduledPrayers(
-                isFriday = isFriday,
-                jomoaaHour = jomoaaHour,
-                jomoaaMinute = jomoaaMinute,
-            )
-            .firstOrNull { prayerTime -> prayerTime.prayer == prayer }
+    /** The instant of [prayer] on this prayer day: Jumu'a on a Friday in Dhuhr's place, null without a time. */
+    private fun PrayerDayContext.resolvePrayerTime(prayer: Prayer): Instant? {
+        val day = prayerDay ?: return null
+        return when (prayer) {
+            Prayer.FAJR -> day[TimeEvent.FAJR].at
+            Prayer.DHUHR -> if (isFriday) null else day[TimeEvent.DHUHR].at
+            Prayer.JOMOAA -> if (isFriday) jumua ?: day[TimeEvent.DHUHR].at else null
+            Prayer.ASR -> day[TimeEvent.ASR].at
+            Prayer.MAGHRIB -> day[TimeEvent.MAGHRIB].at
+            Prayer.ISHA -> day[TimeEvent.ISHA].at
+            Prayer.AID_FITR, Prayer.AID_ADHA -> null
+        }
+    }
 
     private fun effectivePrayerFor(prayer: Prayer, isFriday: Boolean): Prayer =
         if (prayer == Prayer.DHUHR && isFriday) Prayer.JOMOAA else prayer

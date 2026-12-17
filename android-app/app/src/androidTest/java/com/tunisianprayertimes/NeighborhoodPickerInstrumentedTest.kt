@@ -6,13 +6,16 @@ import android.location.Location
 import android.graphics.Bitmap
 import android.os.SystemClock
 import java.io.File
-import java.util.Calendar
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.ui.TestTags
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -32,12 +35,13 @@ import org.junit.runners.model.Statement
 class NeighborhoodPickerInstrumentedTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private var coordinate = 36.8428 to 10.1465
+    @Volatile private var hasRecentFix = false
     private val prepare = TestRule { base, _ ->
         object : Statement() {
             override fun evaluate() {
                 context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE).edit()
                     .clear().putBoolean("first_launch_done", true).putBoolean("silence_enabled", false)
-                    .putBoolean("auto_location_update", false).commit()
+                    .commit()
                 DelegationLocator.locationProvider = object : DelegationLocationProvider {
                     private fun point() = Location("test").apply {
                         latitude = coordinate.first
@@ -46,7 +50,8 @@ class NeighborhoodPickerInstrumentedTest {
                         accuracy = 5f
                     }
                     override suspend fun findCurrentLocation(context: Context, permissionState: LocationPermissionState) = point()
-                    override suspend fun findRecentLocation(context: Context, permissionState: LocationPermissionState) = point()
+                    override suspend fun findRecentLocation(context: Context, permissionState: LocationPermissionState) =
+                        if (hasRecentFix) point() else null
                     override suspend fun findFreshLocation(context: Context, permissionState: LocationPermissionState) = point()
                 }
                 try { base.evaluate() } finally { DelegationLocator.resetLocationProviderForTests() }
@@ -94,6 +99,7 @@ class NeighborhoodPickerInstrumentedTest {
         }
         val bouaradaGovernor = LocalityRepository.loadAll(context).first { it.id == "municipal:bouarada:cite_14" }.governorateId
         compose.onNodeWithTag("locality_governorate_$bouaradaGovernor").assertIsDisplayed()
+        hasRecentFix = true
         compose.onNodeWithTag("locality_row_municipal:bouarada:cite_14").performClick()
         compose.onNode(hasText("حيّ السلام") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
 
@@ -115,10 +121,37 @@ class NeighborhoodPickerInstrumentedTest {
         saveScreenshot("neighborhood-gps.png")
     }
 
+    @Test fun megrineSearchMergesDuplicateAreasAndKeepsGpsSelectionHighlighted() {
+        coordinate = 36.767638 to 10.223168
+        pressGpsAndExpect("مقرين الرياض")
+        assertEquals("osm:way:124689902", PrefsManager.getLocationSelection(context).localityId)
+        compose.onNode(hasText("مقرين الرياض") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).performClick()
+        compose.onNodeWithTag("locality_search").performTextInput("megrine")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        val riadh = "locality_row_osm:relation:7174626"
+        compose.onNodeWithTag("locality_list").performScrollToNode(hasTestTag(riadh))
+        compose.onNodeWithTag(riadh).assertIsDisplayed().assertIsSelected()
+        compose.onNode(hasText("معتمدية مقرين") and hasAnyAncestor(hasTestTag(riadh)), useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodes(hasText("مقرين الرياض") and hasAnyAncestor(hasTestTag("locality_list"))).assertCountEquals(1)
+        compose.onNodeWithTag("locality_row_osm:way:124689902").assertDoesNotExist()
+        saveScreenshot("megrine-picker-fixed.png")
+
+        val sidiRezig = "locality_row_osm:relation:7174613"
+        compose.onNodeWithTag("locality_list").performScrollToNode(hasTestTag(sidiRezig))
+        compose.onNodeWithTag(sidiRezig).assertIsDisplayed()
+        compose.onNode(hasText("معتمدية مقرين") and hasAnyAncestor(hasTestTag(sidiRezig)), useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodes(hasText("سيدي رزيق") and hasAnyAncestor(hasTestTag("locality_list"))).assertCountEquals(1)
+        compose.onNodeWithTag("locality_row_osm:way:103565487").assertDoesNotExist()
+        compose.onNodeWithTag(sidiRezig).performClick()
+        compose.waitUntil(5_000) { PrefsManager.getLocationSelection(context).name == "سيدي رزيق" }
+        assertEquals(448, PrefsManager.getDelegationId(context))
+    }
+
     @Test fun labelRefreshesForBackgroundMoveWithUnchangedTimetable() {
         coordinate = 36.810562 to 10.146875
         pressGpsAndExpect("بوشوشة")
         coordinate = 36.805274 to 10.126553
+        hasRecentFix = true
         assertFalse(runBlocking { DelegationLocator.updateDelegationFromLastLocation(context) })
         compose.waitUntil(5_000) { PrefsManager.getLocationSelection(context).name == "خزندار" }
         compose.onNode(hasText("خزندار") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()
@@ -132,24 +165,28 @@ class NeighborhoodPickerInstrumentedTest {
         val destination = 36.3426978 to 9.6190025
         val destinationSource = GouvernoratRepository.findNearestDelegation(context, destination.first, destination.second)!!.id
         assertNotEquals(initialSource, destinationSource)
-        val today = Calendar.getInstance()
-        fun dhuhrTime(source: Int): String {
-            val time = PrayerTimesRepository.loadDayPrayerTimes(context, source,
-                today.get(Calendar.YEAR), today.get(Calendar.MONTH) + 1, today.get(Calendar.DAY_OF_MONTH))!!.dhuhr
-            return String.format(Locale.US, "%02d:%02d", time.hour, time.minute)
+        val today = LocalDate.now(PrayerPlace.Inm(initialSource).zone)
+        val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(ZoneId.systemDefault())
+        fun prayerTimes(source: Int): Map<Prayer, String> {
+            return PrayerTimesRepository.prayerOccurrences(context, today, PrayerPlace.Inm(source))
+                .associate { it.prayer to clock.format(it.at) }
         }
-        val initialTime = dhuhrTime(initialSource)
-        val destinationTime = dhuhrTime(destinationSource)
-        assertNotEquals("The public test locations must have different Dhuhr times", initialTime, destinationTime)
-        compose.onNodeWithTag("prayer_time_DHUHR").performScrollTo().assertIsDisplayed().assertTextEquals(initialTime)
+        val before = prayerTimes(initialSource)
+        val after = prayerTimes(destinationSource)
+        val prayer = before.keys.first { before.getValue(it) != after.getValue(it) }
+        val rowTag = "today_time_${prayer.name}"
+        val initialTime = hasText(before.getValue(prayer), substring = true)
+        val destinationTime = hasText(after.getValue(prayer), substring = true)
+        compose.onNodeWithTag(rowTag).performScrollTo().assertIsDisplayed().assert(initialTime)
 
         coordinate = destination
+        hasRecentFix = true
         assertTrue(runBlocking { DelegationLocator.updateDelegationFromLastLocation(context) })
         compose.waitUntil(5_000) {
-            compose.onAllNodes(hasTestTag("prayer_time_DHUHR") and hasText(destinationTime))
+            compose.onAllNodes(hasTestTag(rowTag) and destinationTime)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("prayer_time_DHUHR").assertIsDisplayed().assertTextEquals(destinationTime)
+        compose.onNodeWithTag(rowTag).assertIsDisplayed().assert(destinationTime)
         assertEquals(destinationSource, PrefsManager.getDelegationId(context))
         compose.onNodeWithTag(TestTags.LOCATION_PICKER).performScrollTo()
         compose.onNode(hasText("حيّ السلام") and hasAnyAncestor(hasTestTag(TestTags.LOCATION_PICKER))).assertIsDisplayed()

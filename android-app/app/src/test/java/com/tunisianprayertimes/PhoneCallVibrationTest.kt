@@ -8,7 +8,9 @@ import android.content.Intent
 import android.media.AudioManager
 import android.telephony.TelephonyManager
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -18,20 +20,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/**
- * Tests for the call-based end-of-silence vibration feature.
- *
- * Covers three distinct concerns:
- *
- *  1. [PhoneStateReceiver] correctly detects incoming calls and sets/skips the
- *     call flag based on silence state.
- *
- *  2. [SilenceReceiver] correctly consumes the call flag on unsilence, and
- *     respects the user's vibration-enabled toggle.
- *
- *  3. Fresh silence sessions always start with a clean call flag, preventing
- *     stale flags from previous windows from triggering spurious vibrations.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class PhoneCallVibrationTest {
@@ -62,7 +50,7 @@ class PhoneCallVibrationTest {
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    private fun ringtingIntent() =
+    private fun ringingIntent() =
         Intent(TelephonyManager.ACTION_PHONE_STATE_CHANGED).apply {
             putExtra(TelephonyManager.EXTRA_STATE, TelephonyManager.EXTRA_STATE_RINGING)
         }
@@ -89,7 +77,7 @@ class PhoneCallVibrationTest {
         silenceReceiver.onReceive(context, silenceIntent())
         assertTrue(PrefsManager.isAutoSilenceActive(context))
 
-        phoneReceiver.onReceive(context, ringtingIntent())
+        phoneReceiver.onReceive(context, ringingIntent())
 
         assertTrue(
             "RINGING during auto-silence must set the call flag",
@@ -102,7 +90,7 @@ class PhoneCallVibrationTest {
         SilenceModeController.setManualSilent(context)
         assertTrue(PrefsManager.isManualSilenceActive(context))
 
-        phoneReceiver.onReceive(context, ringtingIntent())
+        phoneReceiver.onReceive(context, ringingIntent())
 
         assertTrue(
             "RINGING during manual silence must set the call flag",
@@ -115,7 +103,7 @@ class PhoneCallVibrationTest {
         assertFalse(PrefsManager.isAutoSilenceActive(context))
         assertFalse(PrefsManager.isManualSilenceActive(context))
 
-        phoneReceiver.onReceive(context, ringtingIntent())
+        phoneReceiver.onReceive(context, ringingIntent())
 
         assertFalse(
             "RINGING outside any silence window must not set the call flag",
@@ -137,101 +125,63 @@ class PhoneCallVibrationTest {
         )
     }
 
-    // ── 2. SilenceReceiver: vibration gating based on flag and user toggle ──
-
     @Test
-    fun autoUnsilence_withCallFlag_vibrationEnabled_consumesFlag() {
-        PrefsManager.setCallEndVibrationEnabled(context, true)
+    fun automaticSilencePostsOneVibratingNotificationEvenWithOldPreferenceOff() {
+        PrefsManager.setDelegationId(context, 99999)
+        context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("call_end_vibration_enabled", false).commit()
+        val manager = context.getSystemService(NotificationManager::class.java)
         silenceReceiver.onReceive(context, silenceIntent())
-        PrefsManager.markCallReceivedDuringSilence(context)
+        phoneReceiver.onReceive(context, ringingIntent())
+        phoneReceiver.onReceive(context, ringingIntent())
+        assertTrue(manager.activeNotifications.none { it.tag == SilencedCallNotification.CHANNEL_ID })
 
         silenceReceiver.onReceive(context, unsilenceIntent())
-
-        assertFalse(
-            "Auto-unsilence must consume the call flag when vibration is enabled",
-            PrefsManager.consumeCallReceivedDuringSilence(context)
-        )
-    }
-
-    /**
-     * When the user disables call-end vibration the flag must still be consumed.
-     * If it were not consumed here, the next silence session would find a stale
-     * flag (from this window) and behave incorrectly.
-     *
-     * The real-world consequence: a spurious vibration two sessions later.
-     */
-    @Test
-    fun autoUnsilence_vibrationDisabled_flagIsStillConsumed() {
-        PrefsManager.setCallEndVibrationEnabled(context, false)
-        silenceReceiver.onReceive(context, silenceIntent())
-        PrefsManager.markCallReceivedDuringSilence(context)
-
+        val posted = manager.activeNotifications.single { it.tag == SilencedCallNotification.CHANNEL_ID }
+        val channel = manager.getNotificationChannel(posted.notification.channelId)
+        assertTrue(channel.shouldVibrate())
+        assertNull(channel.sound)
+        assertEquals(context.getString(R.string.silenced_call_alert_message),
+            posted.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))
+        manager.cancel(posted.tag, posted.id)
         silenceReceiver.onReceive(context, unsilenceIntent())
-
-        assertFalse(
-            "Auto-unsilence must consume the call flag even when vibration is disabled",
-            PrefsManager.consumeCallReceivedDuringSilence(context)
-        )
+        assertTrue(manager.activeNotifications.none { it.tag == SilencedCallNotification.CHANNEL_ID })
     }
 
     @Test
-    fun manualUnsilence_withCallFlag_vibrationEnabled_consumesFlag() {
-        // Prevent resumeAutoSilenceIfPossible from calling scheduleAll, which
-        // can call enableAutoSilence and clear the call flag before the receiver
-        // reads it.
+    fun manualTimerPostsCallNotificationWhenItExpires() {
         PrefsManager.setEnabled(context, false)
-        PrefsManager.setCallEndVibrationEnabled(context, true)
-
         SilenceModeController.setManualSilent(context)
-        ManualSilenceScheduler.schedule(context, 1)
-        PrefsManager.markCallReceivedDuringSilence(context)
+        phoneReceiver.onReceive(context, ringingIntent())
+        ManualSilenceScheduler.scheduleAt(context, System.currentTimeMillis() - 1)
 
         silenceReceiver.onReceive(context, Intent(ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE))
 
-        assertFalse(
-            "Manual-unsilence must consume the call flag when vibration is enabled",
-            PrefsManager.consumeCallReceivedDuringSilence(context)
-        )
+        assertTrue(context.getSystemService(NotificationManager::class.java).activeNotifications
+            .any { it.tag == SilencedCallNotification.CHANNEL_ID })
+        assertFalse(PrefsManager.consumeCallReceivedDuringSilence(context))
     }
 
     @Test
-    fun manualUnsilence_vibrationDisabled_flagIsStillConsumed() {
-        PrefsManager.setEnabled(context, false)
-        PrefsManager.setCallEndVibrationEnabled(context, false)
-
+    fun switchingFromAutomaticToManualSilenceKeepsThePendingAlert() {
+        silenceReceiver.onReceive(context, silenceIntent())
+        phoneReceiver.onReceive(context, ringingIntent())
         SilenceModeController.setManualSilent(context)
-        ManualSilenceScheduler.schedule(context, 1)
-        PrefsManager.markCallReceivedDuringSilence(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        assertTrue(manager.activeNotifications.none { it.tag == SilencedCallNotification.CHANNEL_ID })
 
-        silenceReceiver.onReceive(context, Intent(ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE))
-
-        assertFalse(
-            "Manual-unsilence must consume the call flag even when vibration is disabled",
-            PrefsManager.consumeCallReceivedDuringSilence(context)
-        )
-    }
-
-    @Test
-    fun manualEarlyDisable_afterMissedCall_vibrationEnabled_consumesFlag() {
-        PrefsManager.setCallEndVibrationEnabled(context, true)
-
-        // User enables manual silence for a long duration (e.g. 1h30) but turns
-        // it off early from the UI before the alarm expires.
-        SilenceModeController.setManualSilent(context)
-        ManualSilenceScheduler.schedule(context, 90)
-        phoneReceiver.onReceive(context, ringtingIntent())
-
-        // UI path calls setManualNormal(), then the missed-call notifier.
         SilenceModeController.setManualNormal(context)
-        SilenceModeController.notifyIfMissedCallDuringSilence(context)
 
-        assertFalse(
-            "Manual early disable must consume the call flag so missed-call alert is handled",
-            PrefsManager.consumeCallReceivedDuringSilence(context)
-        )
+        assertTrue(manager.activeNotifications.any { it.tag == SilencedCallNotification.CHANNEL_ID })
     }
 
-    // ── 3. Fresh session always starts with a clean flag ──────────────────────
+    @Test
+    fun endingSilenceWithoutACallPostsNoCallNotification() {
+        SilenceModeController.setManualSilent(context)
+        SilenceModeController.setManualNormal(context)
+        assertTrue(context.getSystemService(NotificationManager::class.java).activeNotifications
+            .none { it.tag == SilencedCallNotification.CHANNEL_ID })
+    }
 
     /**
      * A stale call flag left over from a previous (possibly missed) silence
@@ -285,18 +235,6 @@ class PhoneCallVibrationTest {
         assertFalse(
             "Scheduler-driven restore must consume missed-call flag",
             PrefsManager.consumeCallReceivedDuringSilence(context)
-        )
-    }
-
-    // ── 4. Default setting ────────────────────────────────────────────────────
-
-    @Test
-    fun callEndVibrationEnabled_defaultsToTrue() {
-        // Fresh prefs (cleared in setup) — must be true by default so the
-        // feature works out-of-the-box without any user action.
-        assertTrue(
-            "Call-end vibration must be enabled by default on fresh install",
-            PrefsManager.isCallEndVibrationEnabled(context)
         )
     }
 }

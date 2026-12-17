@@ -1,0 +1,61 @@
+name: Islamic Date Tests
+
+on:
+  push:
+    branches: [main, codex]
+    paths:
+      - "scripts/*lunar*.py"
+      - "scripts/prepare_islamic_date_pr.py"
+      - "scripts/data/umm-al-qura.tsv"
+      - "config/islamic-dates-public.pem"
+      - "test-data/islamic-calendar/**"
+      - "data/official-islamic-dates/**"
+      - "worker/lunar-monitor/**"
+      - ".github/workflows/notify-islamic-date-health.yml"
+      - ".github/workflows/check-islamic-dates.yml"
+      - ".github/workflows/publish-islamic-date.yml"
+      - ".github/workflows/islamic-date-tests.yml"
+  pull_request:
+    branches: [main, codex]
+    paths:
+      - "scripts/*lunar*.py"
+      - "scripts/prepare_islamic_date_pr.py"
+      - "scripts/data/umm-al-qura.tsv"
+      - "config/islamic-dates-public.pem"
+      - "test-data/islamic-calendar/**"
+      - "data/official-islamic-dates/**"
+      - "worker/lunar-monitor/**"
+      - ".github/workflows/notify-islamic-date-health.yml"
+      - ".github/workflows/check-islamic-dates.yml"
+      - ".github/workflows/publish-islamic-date.yml"
+      - ".github/workflows/islamic-date-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  offline-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check approved year revision history
+        run: python -B scripts/sign_lunar_dates.py check-history
+      - name: Run publisher, evidence, merge and app contract tests
+        run: python -B -m unittest discover -s scripts -p 'test_lunar*.py'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check the Cloudflare monitor against signed dates and failed deliveries
+        run: node --test worker/lunar-monitor/index.test.js

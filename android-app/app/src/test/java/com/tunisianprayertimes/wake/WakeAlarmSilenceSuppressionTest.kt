@@ -5,15 +5,19 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.PrefsManager
+import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.RingtonePreset
 import com.tunisianprayertimes.SilenceModeController
 import com.tunisianprayertimes.WakeMainAlarmMode
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,9 +32,27 @@ class WakeAlarmSilenceSuppressionTest {
     private lateinit var context: Context
     private lateinit var notificationManager: NotificationManager
 
+    // The scheduler's clock at 00:30 in Tunis, hours from any default window (6.9): these runs must not depend on
+    // the time of day, since an open or imminent prayer window turns an alarm into a prayer conflict.
+    @Before
+    fun pinSilenceClock() {
+        val tunis = java.time.ZoneId.of("Africa/Tunis")
+        SilenceScheduler.clock = { java.time.ZonedDateTime.of(java.time.LocalDate.now(tunis), java.time.LocalTime.of(0, 30), tunis).toInstant() }
+    }
+
+    @After
+    fun releaseSilenceClock() {
+        SilenceScheduler.clock = { java.time.Instant.now() }
+    }
+
     @Before
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
+        // The app's own start-up waits for the main looper's first idle, and its first silence pass ends an
+        // auto-silence it finds outside any open prayer window, as a missed end (6.9). Let it run now, before a test
+        // sets up the silence it checks, rather than in the middle of the test.
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        runBlocking { PrayerWakeRepository(context).clearAllWakeConfigs() }
         context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
             .edit()
             .clear()
@@ -51,7 +73,7 @@ class WakeAlarmSilenceSuppressionTest {
 
     @Test
     fun wakeAlarmWithoutSilenceStartsPlaybackService() {
-        WakeAlarmReceiver().onReceive(context, wakeAlarmIntent(wakeMainEventId("normal-alarm")))
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), wakeAlarmIntent(wakeMainEventId("normal-alarm")))
 
         assertStartedPlaybackService()
     }
@@ -60,7 +82,7 @@ class WakeAlarmSilenceSuppressionTest {
     fun wakeAlarmDuringAutoSilenceDoesNotStartPlaybackService() {
         markAutoSilenceActive()
 
-        WakeAlarmReceiver().onReceive(context, wakeAlarmIntent(wakeMainEventId("auto-silenced-alarm")))
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), wakeAlarmIntent(wakeMainEventId("auto-silenced-alarm")))
 
         assertNoStartedService("Wake alarm should not start playback during auto-silence")
     }
@@ -69,7 +91,7 @@ class WakeAlarmSilenceSuppressionTest {
     fun wakeAlarmDuringManualSilenceDoesNotStartPlaybackService() {
         assertTrue(SilenceModeController.setManualSilent(context))
 
-        WakeAlarmReceiver().onReceive(context, wakeAlarmIntent(wakeMainEventId("manual-silenced-alarm")))
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), wakeAlarmIntent(wakeMainEventId("manual-silenced-alarm")))
 
         assertNoStartedService("Wake alarm should not start playback during manual silence")
     }
@@ -78,7 +100,7 @@ class WakeAlarmSilenceSuppressionTest {
     fun wakeAlarmDuringOtherWakeSilenceDoesNotStartPlaybackService() {
         assertTrue(WakeAlarmScheduler.activateSilenceUntilAlarm(context, "other-alarm"))
 
-        WakeAlarmReceiver().onReceive(context, wakeAlarmIntent(wakeMainEventId("unrelated-alarm")))
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), wakeAlarmIntent(wakeMainEventId("unrelated-alarm")))
 
         assertNoStartedService("Wake alarm should not start playback during another wake-silence window")
     }
@@ -88,7 +110,7 @@ class WakeAlarmSilenceSuppressionTest {
         val alarmId = "self-silenced-alarm"
         assertTrue(WakeAlarmScheduler.activateSilenceUntilAlarm(context, alarmId))
 
-        WakeAlarmReceiver().onReceive(context, wakeAlarmIntent(wakeMainEventId(alarmId)))
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), wakeAlarmIntent(wakeMainEventId(alarmId)))
 
         assertStartedPlaybackService()
     }
@@ -99,7 +121,7 @@ class WakeAlarmSilenceSuppressionTest {
         assertTrue(WakeAlarmScheduler.activateSilenceUntilAlarm(context, alarmId))
         markAutoSilenceActive()
 
-        WakeAlarmReceiver().onReceive(context, wakeAlarmIntent(wakeMainEventId(alarmId)))
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), wakeAlarmIntent(wakeMainEventId(alarmId)))
 
         assertNoStartedService("Wake alarm should stay suppressed if auto-silence remains after releasing its own wake silence")
     }
@@ -113,7 +135,7 @@ class WakeAlarmSilenceSuppressionTest {
         )
         notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
 
-        WakeAlarmReceiver().onReceive(context, wakeAlarmIntent(wakeMainEventId("stale-auto-flag-alarm")))
+        context.deliverWakeBroadcast(WakeAlarmReceiver(), wakeAlarmIntent(wakeMainEventId("stale-auto-flag-alarm")))
 
         assertStartedPlaybackService()
     }
@@ -133,7 +155,7 @@ class WakeAlarmSilenceSuppressionTest {
             snoreTrackingEnabled = false,
             awakeCheckEnabled = false,
             isSubAlarm = false,
-        )
+        ).setAction(eventId)
 
     private fun markAutoSilenceActive() {
         PrefsManager.markAutoSilenceActive(

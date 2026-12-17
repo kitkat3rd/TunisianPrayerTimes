@@ -8,20 +8,27 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Re-schedule alarms after reboot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Request exemption from battery optimization (needed to prevent app hibernation) -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Fine location allows GPS/high-accuracy auto-detection when available -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Coarse location for auto-detecting nearest delegation -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Requested after a disclosure for city updates and mosque detection while the app is closed. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Internet access for fetching Ramadan override JSON -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Refresh official dates when a foreground calendar regains a connection -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Vibrate when silence period ends to alert about suppressed notifications -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Run wake alarm playback as a foreground service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Required for media playback foreground services on newer Android versions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Downloads of Quran pages and recitations for installs that did not come from Google Play -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Keep Quran audio playing when the screen turns off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Required for the silence guard keep-alive foreground service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Needed on Android 13+ so wake playback notifications can surface normally -->
@@ -30,8 +37,17 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Needed to observe phone call state changes -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <!-- We don't use advertising; remove AD_ID added transitively by Firebase/Play Services -->
+    <!-- The app does not collect advertising IDs or attribution signals. -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
+
+    <queries>
+        <provider android:authorities="androidx.car.app.connection" />
+        <intent>
+            <action android:name="miui.intent.action.OP_AUTO_START" />
+        </intent>
+    </queries>
 
     <!-- Gyroscope Maze wake-up challenge uses the device orientation sensor.
          Marked required=false so devices without a gyroscope are not filtered from the store;
@@ -45,6 +61,10 @@
     <application
         android:name=".TunisianPrayerTimesApplication"
         android:allowBackup="true"
+        android:backupAgent=".PrayerBackupAgent"
+        android:fullBackupOnly="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:layoutDirection="rtl"
@@ -53,26 +73,102 @@
         android:theme="@style/Theme.TunisianPrayerTimes">
 
         <meta-data
-            android:name="google_analytics_adid_collection_enabled"
-            android:value="false" />
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
         <meta-data
-            android:name="google_analytics_default_allow_ad_personalization_signals"
-            android:value="false" />
-
-        <activity
-            android:name=".OnboardingActivity"
-            android:exported="false"
-            android:theme="@style/Theme.TunisianPrayerTimes" />
+            android:name="com.google.android.gms.car.application.theme"
+            android:resource="@style/Theme.TunisianPrayerTimes.Auto" />
+        <meta-data
+            android:name="androidx.car.app.TintableAttributionIcon"
+            android:resource="@drawable/ic_launcher_monochrome" />
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection" />
+
+        <!-- The launcher entries: one for each colour of the logo, and only one is on (LauncherIcon). -->
+        <activity-alias
+            android:name=".LauncherTeal"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blue"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherRose"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_rose"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherLilac"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_lilac"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name=".WakeShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.TunisianPrayerTimes.Card" />
+
+        <activity
+            android:name=".SilenceShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.TunisianPrayerTimes.Card" />
+
+        <activity android:name=".mosque.MosqueFeedbackActivity" android:exported="false" android:label="@string/mr_feedback" />
+        <activity
+            android:name=".mosque.MosqueSettingsActivity"
+            android:exported="true"
+            android:label="@string/mosque_settings_title">
+            <intent-filter>
+                <action android:name="android.app.action.AUTOMATIC_ZEN_RULE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.service.zen.automatic.ruleType" android:value="@string/mosque_settings_title" />
+            <meta-data android:name="android.service.zen.automatic.ruleInstanceLimit" android:value="4" />
         </activity>
+        <service android:name=".mosque.MosqueObservationService" android:exported="false" android:foregroundServiceType="location" />
+        <service android:name=".mosque.MosqueLocationSwitchJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+        <receiver android:name=".mosque.MosqueControlReceiver" android:exported="false" />
+        <!-- AUTOMATIC_ZEN_RULE_STATUS_CHANGED is a protected system broadcast. -->
+        <receiver android:name=".mosque.MosqueRuleStatusReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.AUTOMATIC_ZEN_RULE_STATUS_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Internal receiver for silence/unsilence/reschedule alarms -->
         <receiver
@@ -85,6 +181,54 @@
                 <action android:name="com.tunisianprayertimes.ACTION_RESCHEDULE" />
             </intent-filter>
         </receiver>
+
+        <!-- The «المراجعة» reminder, after prayers or at the times chosen. -->
+        <receiver
+            android:name=".quran.hifz.HifzReminderReceiver"
+            android:exported="false" />
+
+        <!-- Private delivery and counter actions for adhkar reminders. -->
+        <receiver
+            android:name=".adhkar.DhikrReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".fasting.FastingReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".worship.WorshipReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".remembrance.DeathReminderReceiver"
+            android:exported="false" />
+
+        <!-- The adhan at prayer times: its alarms, its player and its settings. -->
+        <receiver
+            android:name=".adhan.AdhanReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".adhan.AdhanPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- The warning's countdown over the lock screen: its own task, out of recents. -->
+        <activity
+            android:name=".adhan.AdhanAlertActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.TunisianPrayerTimes"
+            android:turnScreenOn="true" />
+
+        <activity
+            android:name=".adhan.AdhanSettingsActivity"
+            android:exported="false"
+            android:label="@string/adhan_settings_title" />
 
         <!-- System broadcast receiver for boot/update (must be exported) -->
         <receiver
@@ -114,14 +258,80 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
+            android:screenOrientation="portrait"
             android:showWhenLocked="true"
             android:theme="@style/Theme.TunisianPrayerTimes"
             android:turnScreenOn="true" />
+
+        <!-- The death reminder's card, over whatever was on screen: its own task, out of recents. -->
+        <activity
+            android:name=".remembrance.DeathRemembranceActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.TunisianPrayerTimes.Card" />
 
         <service
             android:name=".wake.WakePlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".quran.audio.QuranPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <provider
+            android:name=".quran.audio.QuranAutoArtwork"
+            android:authorities="${applicationId}.quran.auto.art"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <service
+            android:name=".quran.audio.QuranAutoBrowserService"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <!-- The selected color enables one media browser entry. All entries share the same playback service. -->
+        <service
+            android:name=".quran.audio.QuranAutoBrowserService$Blue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blue">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".quran.audio.QuranAutoBrowserService$Rose"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_rose">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".quran.audio.QuranAutoBrowserService$Lilac"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_lilac">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <!-- QuranPackDownloadWorker keeps long Quran downloads in the foreground. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <receiver
             android:name=".wake.WakeActionReceiver"

@@ -3,7 +3,6 @@ package com.tunisianprayertimes
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -30,18 +29,36 @@ class SilenceGuardService : Service() {
         private const val CHANNEL_ID = "silence_guard"
         private const val NOTIFICATION_ID = 7001
 
+        private val lock = Any()
+
+        /** Starts asked for and not yet delivered to onStartCommand, which runs after onCreate's startForeground. */
+        private var pendingStarts = 0
+
         fun start(context: Context) {
             if (!shouldRun(context)) return
             val intent = Intent(context, SilenceGuardService::class.java)
-            try {
-                context.startForegroundService(intent)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to start foreground service", e)
+            synchronized(lock) {
+                pendingStarts++
+                try {
+                    context.startForegroundService(intent)
+                } catch (e: Exception) {
+                    pendingStarts--
+                    Log.w(TAG, "Failed to start foreground service", e)
+                }
             }
         }
 
+        /**
+         * Android crashes the app when a service started with startForegroundService is stopped before it calls
+         * startForeground (ForegroundServiceDidNotStartInTimeException), as two schedule runs a moment apart can do
+         * (a place change and the refresh of a zone change). While a start is under way the service decides in
+         * onStartCommand instead, stopping itself when it is no longer needed.
+         */
         fun stop(context: Context) {
-            context.stopService(Intent(context, SilenceGuardService::class.java))
+            synchronized(lock) {
+                if (pendingStarts > 0) return
+                context.stopService(Intent(context, SilenceGuardService::class.java))
+            }
         }
 
         fun stopIfNotNeeded(context: Context) {
@@ -66,14 +83,20 @@ class SilenceGuardService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        synchronized(lock) { if (pendingStarts > 0) pendingStarts-- }
         if (!shouldRun(this)) {
-            stopSelf()
+            // Only this start's stop: a newer start under way keeps the service until its own onStartCommand.
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        super.onDestroy()
+    }
 
     private fun createChannel() {
         val channel = NotificationChannel(
@@ -88,16 +111,11 @@ class SilenceGuardService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.mosque_silhouette)
+            .setNotificationAppearance(this, R.drawable.mosque_silhouette)
             .setContentTitle(getString(R.string.guard_notification_title))
             .setContentText(getString(R.string.guard_notification_text))
-            .setContentIntent(openIntent)
+            .setContentIntent(MainActivityPendingIntents.silenceGuard(this))
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)

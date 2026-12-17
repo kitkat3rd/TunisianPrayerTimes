@@ -9,13 +9,19 @@ import android.media.AudioManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.PrefsManager
+import com.tunisianprayertimes.SilenceScheduler
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.RingtonePreset
 import com.tunisianprayertimes.WakeMainAlarmMode
+import com.tunisianprayertimes.mosque.MosqueReportStore
+import com.tunisianprayertimes.telemetry.AlarmOutcomes
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,9 +39,26 @@ class AlarmServiceSilenceGuardTest {
     private lateinit var notificationManager: NotificationManager
     private lateinit var shadowAlarmManager: ShadowAlarmManager
 
+    // The scheduler's clock at 00:30 in Tunis, hours from any default window (6.9): these runs must not depend on
+    // the time of day, since an open or imminent prayer window turns an alarm into a prayer conflict.
+    @Before
+    fun pinSilenceClock() {
+        val tunis = java.time.ZoneId.of("Africa/Tunis")
+        SilenceScheduler.clock = { java.time.ZonedDateTime.of(java.time.LocalDate.now(tunis), java.time.LocalTime.of(0, 30), tunis).toInstant() }
+    }
+
+    @After
+    fun releaseSilenceClock() {
+        SilenceScheduler.clock = { java.time.Instant.now() }
+    }
+
     @Before
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
+        // The app's own start-up waits for the main looper's first idle, and its first silence pass ends an
+        // auto-silence it finds outside any open prayer window, as a missed end (6.9). Let it run now, before a test
+        // sets up the silence it checks, rather than in the middle of the test.
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
             .edit()
             .clear()
@@ -68,6 +91,7 @@ class AlarmServiceSilenceGuardTest {
                 delayMinutes = 7,
                 ringtonePresetName = null,
                 customRingtoneUri = null,
+                occurrenceAtMillis = occurrenceAtMillis(),
             ),
         )
         markAutoSilenceActive()
@@ -79,6 +103,8 @@ class AlarmServiceSilenceGuardTest {
                 eventId = eventId,
                 ringtonePreset = null,
                 customRingtoneUri = null,
+                scheduledTriggerAtMillis = deliveredTrigger(eventId),
+                occurrenceAtMillis = occurrenceAtMillis(),
             ),
         )
         val service = controller.create().get()
@@ -87,6 +113,9 @@ class AlarmServiceSilenceGuardTest {
         assertEquals(Service.START_NOT_STICKY, result)
         assertFalse(AwakeCheckService.isRunning.value)
         assertEquals(0, shadowAlarmManager.scheduledAlarms.size)
+        val startupNotification = Shadows.shadowOf(service).lastForegroundNotification
+        assertNotNull(startupNotification)
+        assertNull(startupNotification?.fullScreenIntent)
         controller.destroy()
     }
 
@@ -131,6 +160,9 @@ class AlarmServiceSilenceGuardTest {
         assertEquals(Service.START_NOT_STICKY, result)
         assertNull(WakeAlarmQueueHolder.queue.current)
         assertEquals(0, WakeAlarmQueueHolder.queue.pendingCount)
+        val startupNotification = Shadows.shadowOf(service).lastForegroundNotification
+        assertNotNull(startupNotification)
+        assertNull(startupNotification?.fullScreenIntent)
         controller.destroy()
     }
 
@@ -158,7 +190,15 @@ class AlarmServiceSilenceGuardTest {
 
     @Test
     fun wakePlaybackRefreshDuringAutoSilenceClearsCurrentAlarmBeforePlayback() {
-        WakeAlarmQueueHolder.queue.handleIncoming(wakePayload("wake:main:refresh-current"))
+        val store = MosqueReportStore.get(context)
+        store.put("participation", MosqueReportStore.SHARING_ON)
+        val due = System.currentTimeMillis()
+        for (slot in listOf("refresh-current", "refresh-pending")) {
+            val payload = wakePayload("wake:main:$slot").copy(triggerAtMillis = due)
+            AlarmOutcomes.armed(context, "wake", payload.eventId, due)
+            AlarmOutcomes.received(context, "wake", payload.eventId, due)
+            WakeAlarmQueueHolder.queue.handleIncoming(payload)
+        }
         markAutoSilenceActive()
 
         val controller = Robolectric.buildService(
@@ -172,6 +212,12 @@ class AlarmServiceSilenceGuardTest {
         assertEquals(Service.START_NOT_STICKY, result)
         assertNull(WakeAlarmQueueHolder.queue.current)
         assertEquals(0, WakeAlarmQueueHolder.queue.pendingCount)
+        store.sealAppCounts(System.currentTimeMillis())
+        val suppressed = store.keys("SELECT body FROM outbox WHERE kind=?", MosqueReportStore.APP_METRICS)
+            .map(::JSONObject)
+            .filter { it.getString("feature") == "wake" }
+            .sumOf { it.getJSONObject("counts").optInt("suppressed") }
+        assertEquals(2, suppressed)
         controller.destroy()
     }
 
@@ -186,9 +232,31 @@ class AlarmServiceSilenceGuardTest {
                 delayMinutes = 7,
                 ringtonePresetName = null,
                 customRingtoneUri = null,
+                occurrenceAtMillis = occurrenceAtMillis(),
             ),
         )
         assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
+    }
+
+    /**
+     * The ring the check follows, 00:25 today, five minutes before the pinned scheduler clock. A check belongs to one
+     * occurrence of its alarm, and the service cancels only the check of the occurrence it was started for.
+     */
+    private fun occurrenceAtMillis(): Long {
+        val tunis = java.time.ZoneId.of("Africa/Tunis")
+        return java.time.ZonedDateTime.of(java.time.LocalDate.now(tunis), java.time.LocalTime.of(0, 25), tunis).toInstant().toEpochMilli()
+    }
+
+    /**
+     * The check's trigger, as its receiver hands it to the service, which cancels only the check it was started for.
+     * Moved to 00:37, seven minutes after the pinned scheduler clock: the start asks the planner whether the trigger
+     * fell in a prayer window, and the real clock's could.
+     */
+    private fun deliveredTrigger(eventId: String): Long {
+        val tunis = java.time.ZoneId.of("Africa/Tunis")
+        val at = java.time.ZonedDateTime.of(java.time.LocalDate.now(tunis), java.time.LocalTime.of(0, 37), tunis).toInstant().toEpochMilli()
+        context.getSharedPreferences("awake_check_occurrences", Context.MODE_PRIVATE).edit().putLong("$eventId:trigger", at).commit()
+        return at
     }
 
     private fun startAwakeCheckService(eventId: String) =
@@ -199,6 +267,8 @@ class AlarmServiceSilenceGuardTest {
                 eventId = eventId,
                 ringtonePreset = null,
                 customRingtoneUri = null,
+                scheduledTriggerAtMillis = deliveredTrigger(eventId),
+                occurrenceAtMillis = occurrenceAtMillis(),
             ),
         ).also { controller ->
             val service = controller.create().get()

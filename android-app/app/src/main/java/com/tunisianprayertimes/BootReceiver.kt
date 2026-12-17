@@ -1,5 +1,10 @@
 package com.tunisianprayertimes
 
+import com.tunisianprayertimes.mosque.MosqueSilenceSettings
+import com.tunisianprayertimes.mosque.SilenceCoordinator
+import com.tunisianprayertimes.mosque.MosqueSilenceMonitor
+import com.tunisianprayertimes.mosque.mosqueQaEvent
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,6 +17,20 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         Log.d("BootReceiver", "Received action: $action")
+        mosqueQaEvent("system_schedule_trigger") { put("source", sourceForAction(action)) }
+        if (MosqueSilenceSettings.usesOwnedRules(context)) {
+            SilenceCoordinator.recover(context)
+            // These system broadcasts grant a foreground-service start exemption. The
+            // monitor rechecks the actual window, dismissal, background grant and saved areas.
+            if (MosqueSilenceSettings.combined(context)) {
+                MosqueSilenceMonitor.reconcile(context,
+                    canStart = action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED ||
+                        action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED)
+                if (action == ACTION_EXACT_ALARM_PERMISSION_CHANGED) synchronized(SilenceCoordinator.serial) {
+                    MosqueSilenceMonitor.requestRecheck(context)
+                }
+            }
+        }
 
         when (action) {
             Intent.ACTION_BOOT_COMPLETED,
@@ -24,20 +43,18 @@ class BootReceiver : BroadcastReceiver() {
 
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
-                    var refreshResult = "success"
                     try {
-                        refreshResult = refreshSchedules(context)
+                        // The scheduler's codes before 6.9's day slots, on every update, before the reschedule.
+                        if (action == Intent.ACTION_MY_PACKAGE_REPLACED) SilenceScheduler.cancelLegacyAlarms(context)
+                        // A new time zone may mean a trip. Check the place before rebuilding prayer schedules.
+                        if (action == Intent.ACTION_TIMEZONE_CHANGED) {
+                            runCatching { TravelPlaceWorker.checkAfterZoneChange(context) }
+                                .onFailure { Log.w("BootReceiver", "Travel check failed", it) }
+                        }
+                        refreshSchedules(context)
                     } catch (error: Exception) {
-                        refreshResult = "failure"
                         Log.w("BootReceiver", "Failed to refresh schedules", error)
                     } finally {
-                        AnalyticsTracker.scheduleRefreshResult(
-                            context = context,
-                            source = sourceForAction(action),
-                            result = refreshResult,
-                            silencePrayerCount = AnalyticsTracker.silencePrayerCount(context),
-                            wakeAlarmCount = AnalyticsTracker.enabledWakeAlarmCount(context),
-                        )
                         pendingResult.finish()
                     }
                 }
@@ -46,8 +63,19 @@ class BootReceiver : BroadcastReceiver() {
     }
 
     internal suspend fun refreshSchedules(context: Context): String {
-        AnalyticsTracker.installRamadanOverrideReporter(context)
-        RamadanOverrideChecker.startPollingIfNeeded()
+        // First, so that syncAll schedules from the state left after an expired manual silence ends.
+        runCatching { ManualSilenceScheduler.restoreTimer(context) }
+            .onFailure { Log.w("BootReceiver", "Failed to restore the manual silence timer", it) }
+        runCatching { com.tunisianprayertimes.quran.hifz.HifzReminder.refresh(context) }
+            .onFailure { Log.w("BootReceiver", "Failed to refresh the hifz reminder", it) }
+        runCatching { com.tunisianprayertimes.fasting.FastingReminder.refresh(context) }
+            .onFailure { Log.w("BootReceiver", "Failed to refresh the fasting reminder", it) }
+        com.tunisianprayertimes.worship.WorshipReminder.refreshAll(context)
+        runCatching { com.tunisianprayertimes.remembrance.DeathReminder.refresh(context) }
+            .onFailure { Log.w("BootReceiver", "Failed to refresh the remembrance reminder", it) }
+        runCatching { com.tunisianprayertimes.adhan.AdhanScheduler.refresh(context) }
+            .onFailure { Log.w("BootReceiver", "Failed to refresh the adhans", it) }
+        OfficialDateRefreshWorker.request(context)
         return ScheduleRefreshCoordinator.syncAll(context).analyticsResult
     }
 

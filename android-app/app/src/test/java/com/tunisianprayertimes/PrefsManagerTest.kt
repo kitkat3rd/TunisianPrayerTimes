@@ -2,6 +2,7 @@ package com.tunisianprayertimes
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -64,8 +65,7 @@ class PrefsManagerTest {
         assertEquals(60, PrefsManager.getAfterMinutes(context, Prayer.DHUHR))
         assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ASR))
         assertEquals(20, PrefsManager.getAfterMinutes(context, Prayer.MAGHRIB))
-        // Isha depends on Ramadan — just check it's > 0
-        assertTrue(PrefsManager.getAfterMinutes(context, Prayer.ISHA) > 0)
+        assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
     }
 
     @Test
@@ -175,40 +175,52 @@ class PrefsManagerTest {
         assertEquals(20, PrefsManager.getConfig(context, Prayer.DHUHR).afterMinutes)
         assertEquals(30, PrefsManager.getConfig(context, Prayer.ASR).afterMinutes)
         assertEquals(40, PrefsManager.getConfig(context, Prayer.MAGHRIB).afterMinutes)
-        // ISHA may be overridden during Ramadan, so check it's either 50 or 90
-        val ishaMinutes = PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes
-        assertTrue("ISHA afterMinutes should be 50 or 90 (Ramadan)", ishaMinutes == 50 || ishaMinutes == 90)
+        assertEquals(50, PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes)
     }
 
     @Test
-    fun ishaDefaultDuringRamadan_returns90() {
-        // This tests the Ramadan override: during Ramadan, default for Isha is 90
-        // If we're currently in Ramadan, getAfterMinutes returns 90 regardless of saved value
-        if (RamadanDetector.isRamadan()) {
-            // Save 30 for Isha — Ramadan override should still return 90
-            PrefsManager.setAfterMinutes(context, Prayer.ISHA, 30)
-            assertEquals(
-                "Ramadan: Isha should always be 90 regardless of saved value",
-                90,
-                PrefsManager.getAfterMinutes(context, Prayer.ISHA)
-            )
-        } else {
-            // Outside Ramadan: saved value is returned
-            PrefsManager.setAfterMinutes(context, Prayer.ISHA, 30)
-            assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        }
+    fun migratedUneditedIshaUsesTheNightDefaultWithoutWritingItIntoSettings() {
+        val settings = context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+        settings.edit().putInt("after_ISHA", 90)
+            .putInt("ramadan_isha_override_hijri_year", 1447)
+            .putInt("ramadan_isha_saved_after_minutes", Int.MIN_VALUE)
+            .putInt("ramadan_isha_saved_end_offset", Int.MIN_VALUE)
+            .commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        val ramadan = LocalDate.of(2026, 3, 1)
+        assertEquals(90, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan).afterMinutes)
+        assertEquals(30, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan.plusMonths(1)).afterMinutes)
+        assertFalse(settings.contains("after_ISHA"))
+        assertFalse(settings.contains("ramadan_isha_override_hijri_year"))
+        assertFalse(settings.contains("ramadan_isha_saved_after_minutes"))
+        assertFalse(settings.contains("ramadan_isha_saved_end_offset"))
+
+        // Moving only the start in the editor cannot make the seasonal 90 minutes permanent.
+        val shown = PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan)
+        PrefsManager.setConfig(context, Prayer.ISHA, shown.copy(delayMinutes = 7), end = PrefsManager.EndpointSave.KEEP)
+        assertEquals(7, PrefsManager.getDelayMinutes(context, Prayer.ISHA))
+        assertFalse(settings.contains("after_ISHA"))
+
+        PrefsManager.setAfterMinutes(context, Prayer.ISHA, 20)
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(20, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan).afterMinutes)
     }
 
     @Test
-    fun ishaDefault_outsideRamadan_is30() {
-        // Outside Ramadan, default Isha afterMinutes should be 30
-        if (!RamadanDetector.isRamadan()) {
-            assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        }
-        // If currently Ramadan, default is overridden to 90
-        if (RamadanDetector.isRamadan()) {
-            assertEquals(90, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        }
+    fun migrationPreservesAnEndEditedAfterTheBackupOrWithoutABackup() {
+        val settings = context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+        settings.edit().putInt("ramadan_isha_override_hijri_year", 1447)
+            .putInt("ramadan_isha_saved_after_minutes", 50)
+            .putInt("after_ISHA", 25)
+            .commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(25, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
+        assertFalse(settings.contains("ramadan_isha_saved_after_minutes"))
+
+        // Older versions discarded the backup after some edits. An explicit 90 cannot be distinguished.
+        settings.edit().putInt("ramadan_isha_override_hijri_year", 1447).putInt("after_ISHA", 90).commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(90, PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes)
     }
 
     @Test
@@ -251,6 +263,26 @@ class PrefsManagerTest {
     fun jomoaaDefaultFixedTime_is1315() {
         assertEquals(13, PrefsManager.getFixedTimeHour(context, Prayer.JOMOAA))
         assertEquals(15, PrefsManager.getFixedTimeMinute(context, Prayer.JOMOAA))
+    }
+
+    @Test
+    fun qiblaMethod_defaultsToGreatCircle() {
+        assertEquals(QiblaMethod.GreatCircle, PrefsManager.getQiblaMethod(context))
+    }
+
+    @Test
+    fun qiblaMethod_persistsTheChoice() {
+        PrefsManager.setQiblaMethod(context, QiblaMethod.RhumbLine)
+        assertEquals(QiblaMethod.RhumbLine, PrefsManager.getQiblaMethod(context))
+        PrefsManager.setQiblaMethod(context, QiblaMethod.GreatCircle)
+        assertEquals(QiblaMethod.GreatCircle, PrefsManager.getQiblaMethod(context))
+    }
+
+    @Test
+    fun qiblaMethod_unknownStoredValue_fallsBackToGreatCircle() {
+        context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+            .edit().putString("qibla_method", "Loxodrome").commit()
+        assertEquals(QiblaMethod.GreatCircle, PrefsManager.getQiblaMethod(context))
     }
 
     @Test

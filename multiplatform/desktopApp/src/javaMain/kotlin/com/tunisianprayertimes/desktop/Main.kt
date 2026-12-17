@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
@@ -33,9 +35,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.tunisianprayertimes.*
+import com.tunisianprayertimes.adhkar.MushafPassages
 import com.tunisianprayertimes.platform.*
 import com.tunisianprayertimes.ui.Strings
 import com.tunisianprayertimes.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import java.awt.MenuItem
 import java.awt.PopupMenu
 import java.awt.SystemTray
@@ -49,6 +56,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
+/** The app's mushaf font (resources/fonts, built by scripts/mushaf_font; SIL Open Font License). */
+private val MushafFont = FontFamily(Font("fonts/mushaf_qaloun.ttf"))
+
 /** Tray icon reference shared with the background scheduler for notifications. */
 private var globalTrayIcon: TrayIcon? = null
 
@@ -59,19 +69,25 @@ private fun showNotification(message: String, type: TrayIcon.MessageType = TrayI
 fun main() {
     // Force Arabic locale so Material3 DatePicker displays in Arabic
     Locale.setDefault(Locale("ar", "TN"))
+    // INM's times are Tunis clock times (UTC+1 all year): every calendar of the app reads them in Tunis, so a
+    // computer set to another zone still shows the delegation's day and silences at the right instants.
+    TimeZone.setDefault(TimeZone.getTimeZone("Africa/Tunis"))
 
     // Initialize data loaders with the data directory
     val dataDir = resolveDataDir()
     PrayerDataLoader.init(dataDir)
     GouvernoratLoader.init(dataDir)
 
-    // Start Ramadan override polling if near a moon-sighting event
-    RamadanOverrideChecker.startPollingIfNeeded()
-
     // Start background silence scheduler
     val silenceSchedulerHandle = startBackgroundSilenceScheduler()
 
     application {
+        LaunchedEffect(Unit) {
+            while (isActive) {
+                withContext(Dispatchers.IO) { RamadanOverrideChecker.refreshIfDue() }
+                delay(TimeUnit.MINUTES.toMillis(15))
+            }
+        }
         var isVisible by remember { mutableStateOf(true) }
         val windowState = rememberWindowState(width = 500.dp, height = 900.dp)
 
@@ -224,11 +240,34 @@ private fun scheduleAlarms() {
         jomoaaMinute = Preferences.getJomoaaTimeMinute()
     )
 
+    // A window of yesterday's still open after midnight (an Isha end at 00:30): the computer reads one day's times, so
+    // the midnight reschedule alone would end it at 00:01. Yesterday's computation at its last instant gives its end.
+    val endOfYesterday = (now.clone() as Calendar).apply {
+        add(Calendar.DAY_OF_YEAR, -1)
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }
+    val carriedEnds = PrayerDataLoader.loadDayPrayerTimes(
+        delegationId, endOfYesterday.get(Calendar.YEAR), endOfYesterday.get(Calendar.MONTH) + 1, endOfYesterday.get(Calendar.DAY_OF_MONTH),
+    )?.let { yesterdayTimes ->
+        SilenceAlarmComputer.compute(
+            now = endOfYesterday,
+            todayTimes = yesterdayTimes,
+            configs = configs,
+            isFriday = endOfYesterday.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY,
+            jomoaaHour = Preferences.getJomoaaTimeHour(),
+            jomoaaMinute = Preferences.getJomoaaTimeMinute()
+        ).alarms.filter { it.action == SilenceAlarmComputer.AlarmAction.UNSILENCE && it.triggerAtMillis > now.timeInMillis }
+    }.orEmpty()
+    val inSilenceWindow = result.currentlyInSilenceWindow || carriedEnds.isNotEmpty()
+
     // Handle immediate state: if we're inside a silence window right now, silence immediately
-    if (result.currentlyInSilenceWindow && !SilenceController.isSilent()) {
+    if (inSilenceWindow && !SilenceController.isSilent()) {
         SilenceController.enableSilence()
         showNotification(Strings.TOAST_SILENT_ENABLED)
-    } else if (!result.currentlyInSilenceWindow && SilenceController.isSilent()
+    } else if (!inSilenceWindow && SilenceController.isSilent()
         && !Preferences.isManualSilenceActive()) {
         SilenceController.disableSilence()
         showNotification(Strings.TOAST_NORMAL_RESTORED)
@@ -237,7 +276,7 @@ private fun scheduleAlarms() {
     // Schedule precise one-shot tasks for each future alarm
     val nowMillis = now.timeInMillis
     synchronized(pendingAlarms) {
-        for (alarm in result.alarms) {
+        for (alarm in result.alarms + carriedEnds) {
             val delayMs = alarm.triggerAtMillis - nowMillis
             if (delayMs <= 0) continue // already past
 
@@ -360,11 +399,6 @@ fun DesktopMainScreen() {
                 }
             )
 
-            // Ramadan badge
-            if (RamadanDetector.isRamadan()) {
-                RamadanBadge()
-            }
-
             // Manual silence
             ManualSilenceCard(
                 isSilent = isSilent,
@@ -453,7 +487,8 @@ private fun IslamicHeader() {
             .padding(top = 14.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text = "﷽", fontSize = 28.sp, color = Gold)
+        // The basmala as the app's Qaloon mushaf prints it, in the app's mushaf font.
+        Text(text = MushafPassages.text("basmala").orEmpty(), fontFamily = MushafFont, fontSize = 22.sp, color = Gold)
         Text(
             text = Strings.SUBTITLE,
             fontSize = 14.sp,
@@ -1585,22 +1620,6 @@ private fun AutoSilenceCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun RamadanBadge() {
-    Text(
-        text = Strings.RAMADAN_ACTIVE,
-        fontSize = 14.sp,
-        color = Gold,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp)
-            .background(RamadanBg, RoundedCornerShape(8.dp))
-            .padding(12.dp)
-    )
-}
-
-@Composable
 private fun ManualSilenceCard(
     isSilent: Boolean,
     manualUsesDuration: Boolean,
@@ -1747,7 +1766,7 @@ private fun formatTimeOfDay(targetTimeInMillis: Long): String {
 }
 
 private fun formatArabicDate(cal: Calendar): String {
-    val dayNames = arrayOf("الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+    val dayNames = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
     val monthNames = arrayOf(
         "جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان",
         "جويلية", "أوت", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
