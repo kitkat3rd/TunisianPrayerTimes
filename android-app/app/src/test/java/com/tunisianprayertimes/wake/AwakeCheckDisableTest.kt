@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.OffsetDirection
-import com.tunisianprayertimes.TunisianPrayerTimesApplication
+import com.tunisianprayertimes.platform.SharedAndroid
+import com.tunisianprayertimes.platform.SilenceController
+import com.tunisianprayertimes.platform.TimerScheduler
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.PrayerWakeConfig
 import com.tunisianprayertimes.PrayerWakeSubAlarm
@@ -28,8 +30,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 
 @RunWith(RobolectricTestRunner::class)
-// The app's own start-up: keeping an expired one-off until its awake check starts relies on what it initializes.
-@Config(sdk = [26], application = TunisianPrayerTimesApplication::class)
+@Config(sdk = [26])
 class AwakeCheckDisableTest {
     private lateinit var context: Context
     private lateinit var repository: PrayerWakeRepository
@@ -38,6 +39,10 @@ class AwakeCheckDisableTest {
     @Before
     fun setup() = runBlocking {
         context = ApplicationProvider.getApplicationContext()
+        // What the app's start-up wires for this, without the background work it also launches (robolectric.properties).
+        SharedAndroid.init(context)
+        SilenceController.init(context)
+        TimerScheduler.init(context)
         repository = PrayerWakeRepository(context)
         repository.clearAllWakeConfigs()
         shadowAlarmManager = Shadows.shadowOf(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)

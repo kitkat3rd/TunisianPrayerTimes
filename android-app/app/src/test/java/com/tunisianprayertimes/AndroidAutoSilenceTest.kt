@@ -13,6 +13,9 @@ import android.service.media.MediaBrowserService
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.mosque.SilenceCoordinator
 import com.tunisianprayertimes.mosque.SilenceOwner
+import com.tunisianprayertimes.platform.SharedAndroid
+import com.tunisianprayertimes.platform.SilenceController
+import com.tunisianprayertimes.platform.TimerScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,8 +28,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-// The app's own start-up: it observes the car's projection (AndroidAutoConnection.observe) and starts silence control.
-@Config(sdk = [33], application = TunisianPrayerTimesApplication::class)
+@Config(sdk = [33])
 class AndroidAutoSilenceTest {
     private lateinit var context: Context
     private lateinit var notifications: NotificationManager
@@ -36,7 +38,12 @@ class AndroidAutoSilenceTest {
     @Before
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
+        // What the app's start-up wires for this, without the background work it also launches (robolectric.properties).
+        SharedAndroid.init(context)
+        SilenceController.init(context)
+        TimerScheduler.init(context)
         projection = Robolectric.setupContentProvider(ProjectionProvider::class.java, AndroidAutoConnection.AUTHORITY)
+        AndroidAutoConnection.observe(context)
         notifications = context.getSystemService(NotificationManager::class.java)
         shadowOf(notifications).setNotificationPolicyAccessGranted(true)
         notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
