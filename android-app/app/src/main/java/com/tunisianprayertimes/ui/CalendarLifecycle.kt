@@ -128,47 +128,51 @@ internal fun rememberCalendarToday(zone: ZoneId? = null): LocalDate {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var today by remember(zone) { mutableStateOf(LocalDate.now(zone ?: ZoneId.systemDefault())) }
     LaunchedEffect(context, lifecycle, zone) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val changes = Channel<Unit>(Channel.CONFLATED)
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) changes.trySend(Unit)
-            }
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    changes.trySend(Unit)
+        // repeatOnLifecycle runs its block in this effect's dispatcher. The block adds and removes a
+        // lifecycle observer, which needs the main thread: a test dispatcher ended it on the test thread.
+        withContext(Dispatchers.Main.immediate) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val changes = Channel<Unit>(Channel.CONFLATED)
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) changes.trySend(Unit)
                 }
-            }
-            var receiverRegistered = false
-            var midnightRefresh: Job? = null
-            try {
-                lifecycle.addObserver(observer)
-                ContextCompat.registerReceiver(
-                    context,
-                    receiver,
-                    IntentFilter().apply {
-                        addAction(Intent.ACTION_DATE_CHANGED)
-                        addAction(Intent.ACTION_TIME_CHANGED)
-                        addAction(Intent.ACTION_TIMEZONE_CHANGED)
-                    },
-                    ContextCompat.RECEIVER_NOT_EXPORTED,
-                )
-                receiverRegistered = true
-                changes.trySend(Unit)
-                for (change in changes) {
-                    val now = ZonedDateTime.now(zone ?: ZoneId.systemDefault())
-                    today = now.toLocalDate()
-                    midnightRefresh?.cancel()
-                    midnightRefresh = launch {
-                        val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-                        delay(Duration.between(now, midnight).toMillis().coerceAtLeast(1L))
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
                         changes.trySend(Unit)
                     }
                 }
-            } finally {
-                midnightRefresh?.cancel()
-                lifecycle.removeObserver(observer)
-                if (receiverRegistered) context.unregisterReceiver(receiver)
-                changes.close()
+                var receiverRegistered = false
+                var midnightRefresh: Job? = null
+                try {
+                    lifecycle.addObserver(observer)
+                    ContextCompat.registerReceiver(
+                        context,
+                        receiver,
+                        IntentFilter().apply {
+                            addAction(Intent.ACTION_DATE_CHANGED)
+                            addAction(Intent.ACTION_TIME_CHANGED)
+                            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                        },
+                        ContextCompat.RECEIVER_NOT_EXPORTED,
+                    )
+                    receiverRegistered = true
+                    changes.trySend(Unit)
+                    for (change in changes) {
+                        val now = ZonedDateTime.now(zone ?: ZoneId.systemDefault())
+                        today = now.toLocalDate()
+                        midnightRefresh?.cancel()
+                        midnightRefresh = launch {
+                            val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                            delay(Duration.between(now, midnight).toMillis().coerceAtLeast(1L))
+                            changes.trySend(Unit)
+                        }
+                    }
+                } finally {
+                    midnightRefresh?.cancel()
+                    lifecycle.removeObserver(observer)
+                    if (receiverRegistered) context.unregisterReceiver(receiver)
+                    changes.close()
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.tunisianprayertimes
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -34,7 +35,7 @@ class AutoSilenceSettingInstrumentedTest {
         }
     }
 
-    private val composeRule = createAndroidComposeRule<MainActivity>()
+    private val composeRule = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(prefsRule).around(composeRule)

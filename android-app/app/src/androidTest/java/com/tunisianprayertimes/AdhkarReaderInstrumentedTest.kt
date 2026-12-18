@@ -1,5 +1,6 @@
 package com.tunisianprayertimes
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.*
@@ -19,7 +20,7 @@ import org.junit.runner.RunWith
 /** Real Compose + activity recreation, with the emulator's existing reading state restored afterward. */
 @RunWith(AndroidJUnit4::class)
 class AdhkarReaderInstrumentedTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     @Test fun invalidReminderShowsErrorBesideSaveWithoutEnablingAnything() {
         val context = ApplicationProvider.getApplicationContext<Context>()

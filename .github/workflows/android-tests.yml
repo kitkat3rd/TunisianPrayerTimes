@@ -249,6 +249,25 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # The emulator action downloads the emulator and the system image once, with no retry. A
+      # corrupt download ("Error reading Zip content from a SeekableByteChannel") failed whole runs
+      # on both API levels. Install them here with retries; the action then finds them installed.
+      - name: Install the emulator and its system image
+        env:
+          IMAGE: system-images;android-${{ matrix.api-level }};${{ matrix.target }};${{ matrix.arch }}
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # yes ends with SIGPIPE once sdkmanager has read all it needs.
+          yes 2>/dev/null | "$sdkmanager" --licenses > /dev/null || true
+          for attempt in 1 2 3; do
+            if "$sdkmanager" --install emulator "$IMAGE" > /dev/null; then
+              exit 0
+            fi
+            echo "::warning::sdkmanager failed on attempt $attempt"
+            sleep 20
+          done
+          exit 1
+
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:

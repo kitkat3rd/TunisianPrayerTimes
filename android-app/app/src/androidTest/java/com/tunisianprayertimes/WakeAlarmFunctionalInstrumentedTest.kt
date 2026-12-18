@@ -1,5 +1,6 @@
 package com.tunisianprayertimes
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,7 +27,7 @@ class WakeAlarmFunctionalInstrumentedTest {
         }
     }
 
-    private val composeRule = createAndroidComposeRule<MainActivity>()
+    private val composeRule = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(firstLaunchRule).around(composeRule)

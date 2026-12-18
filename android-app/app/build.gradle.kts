@@ -324,5 +324,8 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    // The Compose rules take a StandardTestDispatcher. Compose then runs the app's coroutines on the
+    // main thread, as the app does; the default dispatcher ran them on the test and IO threads.
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
