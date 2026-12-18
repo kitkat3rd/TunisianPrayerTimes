@@ -40,5 +40,9 @@ jobs:
           echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
 
+      # shellcheck's "info" level is style advice (ls rather than find on known file names, for instance);
+      # warnings and errors fail the check.
       - name: Check the workflows
+        env:
+          SHELLCHECK_OPTS: --severity=warning
         run: '"$RUNNER_TEMP/actionlint" -color'
