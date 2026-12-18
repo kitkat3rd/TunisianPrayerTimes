@@ -290,7 +290,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("net.sf.geographiclib:GeographicLib-Java:2.1")
     implementation("org.maplibre.gl:android-sdk:13.7.1")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
 
     // Compose
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
