@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.wake
 
+import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioManager
@@ -27,8 +28,10 @@ import java.time.ZonedDateTime
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
+// The plain Application: the app's own start-up reacts to official dates loaded on another thread, and a silence pass
+// that landed during the escalation's minute ended the test's silence before the check could pause it.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [33], application = Application::class)
 class AwakeCheckSilenceRestorationTest {
     private lateinit var context: Context
     private lateinit var notifications: NotificationManager

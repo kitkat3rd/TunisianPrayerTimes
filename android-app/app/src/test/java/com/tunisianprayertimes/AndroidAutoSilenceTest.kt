@@ -25,7 +25,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+// The app's own start-up: it observes the car's projection (AndroidAutoConnection.observe) and starts silence control.
+@Config(sdk = [33], application = TunisianPrayerTimesApplication::class)
 class AndroidAutoSilenceTest {
     private lateinit var context: Context
     private lateinit var notifications: NotificationManager
