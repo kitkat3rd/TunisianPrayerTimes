@@ -42,76 +42,80 @@ internal fun LoadOfficialCalendarYear(year: Int) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(year, context, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val requests = Channel<Unit>(Channel.CONFLATED)
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) requests.trySend(Unit)
-            }
-            val connectivity = context.getSystemService(ConnectivityManager::class.java)
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                private var validatedNetwork: Network? = null
-
-                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                    val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    if (online && validatedNetwork != network) {
-                        validatedNetwork = network
-                        requests.trySend(Unit)
-                    } else if (!online && validatedNetwork == network) {
-                        validatedNetwork = null
+        // Lifecycle calls need the main thread, whatever dispatcher runs the effect. A restart waits
+        // until the stopped run's network call ends; on an unconfined dispatcher it went on in that IO thread.
+        withContext(Dispatchers.Main.immediate) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val requests = Channel<Unit>(Channel.CONFLATED)
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) requests.trySend(Unit)
+                }
+                val connectivity = context.getSystemService(ConnectivityManager::class.java)
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    private var validatedNetwork: Network? = null
+    
+                    override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                        val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        if (online && validatedNetwork != network) {
+                            validatedNetwork = network
+                            requests.trySend(Unit)
+                        } else if (!online && validatedNetwork == network) {
+                            validatedNetwork = null
+                        }
+                    }
+    
+                    override fun onLost(network: Network) {
+                        if (validatedNetwork == network) validatedNetwork = null
                     }
                 }
-
-                override fun onLost(network: Network) {
-                    if (validatedNetwork == network) validatedNetwork = null
-                }
-            }
-            var callbackRegistered = false
-            var periodicRefresh: Job? = null
-            var refreshConsumer: Job? = null
-            try {
-                lifecycle.addObserver(observer)
-                callbackRegistered = runCatching {
-                    if (connectivity == null) false else {
-                        connectivity.registerDefaultNetworkCallback(callback)
-                        true
+                var callbackRegistered = false
+                var periodicRefresh: Job? = null
+                var refreshConsumer: Job? = null
+                try {
+                    lifecycle.addObserver(observer)
+                    callbackRegistered = runCatching {
+                        if (connectivity == null) false else {
+                            connectivity.registerDefaultNetworkCallback(callback)
+                            true
+                        }
+                    }.getOrDefault(false)
+                    requests.trySend(Unit)
+                    periodicRefresh = launch {
+                        while (isActive) {
+                            delay(Duration.ofMinutes(15).toMillis())
+                            requests.trySend(Unit)
+                        }
                     }
-                }.getOrDefault(false)
-                requests.trySend(Unit)
-                periodicRefresh = launch {
-                    while (isActive) {
-                        delay(Duration.ofMinutes(15).toMillis())
-                        requests.trySend(Unit)
-                    }
-                }
-                refreshConsumer = launch {
-                    for (request in requests) {
-                        withContext(Dispatchers.IO) {
-                            val supportedYears = HijrahChronology.INSTANCE.range(ChronoField.YEAR)
-                            // An offline screen can read saved years without delaying a later reconnect.
-                            val online = connectivity?.let { manager ->
-                                manager.getNetworkCapabilities(manager.activeNetwork)
-                                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                            } == true
-                            for (candidate in listOf(year, year - 1, year + 1)) {
-                                currentCoroutineContext().ensureActive()
-                                if (supportedYears.isValidValue(candidate.toLong())) {
-                                    if (online) OfficialIslamicDates.loadYear(candidate)
-                                    else OfficialIslamicDates.loadCachedYear(candidate)
+                    refreshConsumer = launch {
+                        for (request in requests) {
+                            withContext(Dispatchers.IO) {
+                                val supportedYears = HijrahChronology.INSTANCE.range(ChronoField.YEAR)
+                                // An offline screen can read saved years without delaying a later reconnect.
+                                val online = connectivity?.let { manager ->
+                                    manager.getNetworkCapabilities(manager.activeNetwork)
+                                        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                                } == true
+                                for (candidate in listOf(year, year - 1, year + 1)) {
+                                    currentCoroutineContext().ensureActive()
+                                    if (supportedYears.isValidValue(candidate.toLong())) {
+                                        if (online) OfficialIslamicDates.loadYear(candidate)
+                                        else OfficialIslamicDates.loadCachedYear(candidate)
+                                    }
                                 }
                             }
                         }
                     }
+                    // Unregister immediately on stop/disposal, even if the consumer's
+                    // synchronous network call still needs to finish its timeout.
+                    awaitCancellation()
+                } finally {
+                    periodicRefresh?.cancel()
+                    refreshConsumer?.cancel()
+                    lifecycle.removeObserver(observer)
+                    if (callbackRegistered) runCatching { connectivity?.unregisterNetworkCallback(callback) }
+                    requests.close()
                 }
-                // Unregister immediately on stop/disposal, even if the consumer's
-                // synchronous network call still needs to finish its timeout.
-                awaitCancellation()
-            } finally {
-                periodicRefresh?.cancel()
-                refreshConsumer?.cancel()
-                lifecycle.removeObserver(observer)
-                if (callbackRegistered) runCatching { connectivity?.unregisterNetworkCallback(callback) }
-                requests.close()
             }
         }
     }
