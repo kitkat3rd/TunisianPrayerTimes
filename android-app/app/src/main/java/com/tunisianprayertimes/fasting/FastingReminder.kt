@@ -1,6 +1,5 @@
 package com.tunisianprayertimes.fasting
 
-import com.tunisianprayertimes.access.ReminderAccessChanges
 
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -108,9 +107,7 @@ object FastingReminder {
 
     fun setEnabled(context: Context, enabled: Boolean): Boolean {
         if (enabled && !PrefsManager.hasConfirmedPlace(context)) return false
-        val wasActive = notificationsRequested(context)
         prefs(context).edit().putBoolean("enabled", enabled).remove("paused_until_day").apply()
-        if (wasActive != enabled) ReminderAccessChanges.changed()
         refreshLater(context)
         return true
     }
@@ -164,21 +161,17 @@ object FastingReminder {
      * eves, so the same tap skips the same days whatever the season; reads the prayer days, so not on the main thread.
      */
     fun pauseWeek(context: Context, now: Instant = Instant.now()) {
-        val wasActive = notificationsRequested(context, now)
         val today = now.atZone(zone(context)).toLocalDate()
         // Before Fajr the night still belongs to yesterday's eve.
         val fajr = PrayerTimesRepository.prayerDay(context, today)?.get(TimeEvent.FAJR)?.at
         val from = if (fajr != null && now < fajr) today.minusDays(1) else today
         prefs(context).edit().putLong("paused_until_day", from.plusDays(7).toEpochDay()).apply()
-        if (wasActive) ReminderAccessChanges.changed()
         cancelNotification(context)
         refresh(context, now)
     }
 
     fun resume(context: Context) {
-        val wasPaused = isEnabled(context) && isPaused(context)
         prefs(context).edit().remove("paused_until_day").apply()
-        if (wasPaused) ReminderAccessChanges.changed()
         refreshLater(context)
     }
 

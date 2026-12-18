@@ -22,24 +22,21 @@ import com.tunisianprayertimes.mosque.rememberMosqueInterruption
 
 @Composable
 internal fun AppAccessLayout(
-    issues: List<FeatureAccessIssue>,
     showMosqueInterruption: Boolean,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interruption = if (showMosqueInterruption) rememberMosqueInterruption() else null
-    val hasNotice = issues.isNotEmpty() || interruption != null
     Column(
         Modifier.fillMaxSize().background(AppBackground)
-            .then(if (hasNotice) Modifier.statusBarsPadding() else Modifier),
+            .then(if (interruption != null) Modifier.statusBarsPadding() else Modifier),
     ) {
-        if (hasNotice) {
+        if (interruption != null) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.45f)
                     .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                FeatureAccessNotice(issues)
-                if (interruption != null) MosqueInterruptionNotice(interruption)
+                MosqueInterruptionNotice(interruption)
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f), content = content)

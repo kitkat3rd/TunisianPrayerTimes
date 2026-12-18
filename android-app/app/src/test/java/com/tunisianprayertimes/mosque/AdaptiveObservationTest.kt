@@ -12,11 +12,11 @@ class AdaptiveObservationTest {
         monitor.accepted(monitor.generation, 0)
         monitor.tick(45_000)
         monitor.accepted(monitor.generation, 45_000)
-        monitor.tick(90_000)
+        monitor.tick(120_000)
         assertTrue(monitor.fallback)
         assertEquals(AdaptiveObservation.Sampling.BALANCED, monitor.sampling)
         val waiting = monitor.generation
-        monitor.accepted(waiting, 90_000)
+        monitor.accepted(waiting, 120_000)
         monitor.tick(240_000)
         assertEquals(waiting, monitor.generation)
 
@@ -79,9 +79,9 @@ class AdaptiveObservationTest {
         m.accepted(m.generation,350_000); val generation = m.generation
         m.tick(395_000); assertTrue(generation != m.generation)
         m.accepted(m.generation,396_000)
-        m.tick(439_999); assertFalse(m.desired)
-        m.tick(440_000); assertTrue(m.desired); assertTrue(m.fallback)
-        m.period(false,440_001); assertFalse(m.desired)
+        m.tick(469_999); assertFalse(m.desired)
+        m.tick(470_000); assertTrue(m.desired); assertTrue(m.fallback)
+        m.period(false,470_001); assertFalse(m.desired)
     }
 
     @Test fun validButImpreciseAndFarReadingsDoNotSilenceAtHome() {
@@ -107,10 +107,10 @@ class AdaptiveObservationTest {
     @Test fun theTimetableHoldsThroughReadingsThatCannotTellAndPreWindowTimeoutMustBeRechecked() {
         val m = AdaptiveObservation(areas(),0)
         m.start(0); m.accepted(m.generation,0); m.tick(90_000); assertFalse(m.desired)
-        m.period(true,100_000); m.accepted(m.generation,100_000); m.tick(190_000); assertTrue(m.desired)
-        m.start(191_000,true); m.accepted(m.generation,191_000)
+        m.period(true,100_000); m.accepted(m.generation,100_000); m.tick(220_000); assertTrue(m.desired)
+        m.start(221_000,true); m.accepted(m.generation,221_000)
         // Ten minutes of readings 70 m wide, centred in the mosque: neither a visit nor a phone that is away.
-        for (t in 191_000L..791_000L step 5_000) {
+        for (t in 221_000L..791_000L step 5_000) {
             m.observe(fix(t,a=70.0),t)
             assertTrue(m.desired)
         }
@@ -256,16 +256,16 @@ class AdaptiveObservationTest {
         m.tick(22_000)
         assertEquals(request, m.generation)
         assertEquals(end, m.requestEnd)
-        assertEquals(listOf("slow_gps_start"), notes(m))
-        // The check for an outage runs from that moment: one new request after 45 s, the timetable after 90 s.
+        assertEquals(listOf("slow_gps_start", "outage_start_precise"), notes(m))
+        // The check for an outage runs from that moment: one new request after 45 s, the timetable after 120 s.
         m.tick(66_000)
         assertEquals(request, m.generation)
         m.tick(67_000)
         assertTrue(request != m.generation)
         m.accepted(m.generation, 67_000)
-        m.tick(111_000)
+        m.tick(141_999)
         assertFalse(m.fallback)
-        m.tick(112_000)
+        m.tick(142_000)
         assertTrue(m.fallback)
         assertTrue(m.desired)
     }
@@ -276,8 +276,27 @@ class AdaptiveObservationTest {
         assertTrue(m.observe(fix(26_000, x = 120.0, a = 5.0), 26_000))
         assertTrue("reading_late_gps" in notes(m))
         // The outage check is over: no timetable follows.
-        m.tick(112_000)
+        m.tick(142_000)
         assertFalse(m.fallback)
+    }
+
+    @Test fun anOutsideFixInTheExtraThirtySecondsAvoidsFallback() {
+        val m = AdaptiveObservation(areas(), 0)
+        m.period(true, 0)
+        m.start(0)
+        m.accepted(m.generation, 0)
+        m.tick(45_000)
+        m.accepted(m.generation, 46_000)
+        m.tick(90_000)
+        assertFalse(m.desired)
+        assertTrue(m.observe(fix(104_000, x = 700.0), 104_000))
+        m.tick(120_000)
+        assertFalse(m.fallback)
+        assertFalse(m.desired)
+        assertEquals(listOf(
+            0L to "outage_start_balanced", 45_000L to "outage_retry", 46_000L to "outage_retry_accepted",
+            104_000L to "outage_callback", 104_000L to "outage_fix_away_le10", 104_000L to "outage_end",
+        ), m.drainJournal().filter { it.second.startsWith("outage_") })
     }
 
     @Test fun aLowPowerReadingThatComesAfterTwoMinutesIsUsedAndItsRequestIsKept() {

@@ -2,11 +2,9 @@ package com.tunisianprayertimes.access
 
 import android.app.NotificationManager
 import android.content.Context
-import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import com.tunisianprayertimes.PrefsManager
-import com.tunisianprayertimes.PrayerWakeConfig
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
 import com.tunisianprayertimes.mosque.MosqueReadiness
@@ -17,9 +15,7 @@ import kotlinx.coroutines.withContext
 
 internal data class AppAccessSnapshot(
     val silenceIssues: List<Int>?,
-    val issues: List<FeatureAccessIssue>,
-    val platform: PlatformAccess? = null,
-    val travelIssues: List<FeatureAccessIssue> = emptyList(),
+    val platform: PlatformAccess?,
 )
 
 internal data class PlatformAccess(
@@ -28,11 +24,8 @@ internal data class PlatformAccess(
     val batteryExempt: Boolean,
 )
 
-/** Inspect saved features and their current Android access without scheduling or activating them. */
-internal suspend fun readAppAccess(
-    context: Context,
-    storedWakeAlarms: List<PrayerWakeConfig>? = null,
-): AppAccessSnapshot = withContext(Dispatchers.IO) {
+/** Inspect access used by the Prayer screen without scheduling or activating silence. */
+internal suspend fun readAppAccess(context: Context): AppAccessSnapshot = withContext(Dispatchers.IO) {
     val app = context.applicationContext
     val platform = readAccessPart("Android access") {
         PlatformAccess(
@@ -49,13 +42,7 @@ internal suspend fun readAppAccess(
                 ?: listOf(R.string.mosque_invalid_mode)
         }
     }
-    val issues = buildList {
-        addAll(readAccessPart("silence repair actions") { silenceAccessIssues(silenceIssues.orEmpty()) }.orEmpty())
-        addAll(readAccessPart("adhan and reminders") { PrayerReminderAccess.issues(app) }.orEmpty())
-        addAll(readAccessPart("wake alarms") { WakeFeatureAccess.issues(app, storedWakeAlarms) }.orEmpty())
-    }
-    val travelIssues = readAccessPart("automatic city updates") { TravelFeatureAccess.issues(app) }.orEmpty()
-    AppAccessSnapshot(silenceIssues, issues.distinct(), platform, travelIssues)
+    AppAccessSnapshot(silenceIssues, platform)
 }
 
 /** A failed settings/store read leaves that part unknown, and the other checks can still finish. */
@@ -66,21 +53,4 @@ private inline fun <T> readAccessPart(feature: String, read: () -> T): T? = try 
 } catch (failure: Exception) {
     Log.w("AppAccess", "Could not inspect $feature", failure)
     null
-}
-
-/** Prayer also shows setup issues such as a missing saved area. Only actionable access belongs here. */
-private fun silenceAccessIssues(issues: List<Int>): List<FeatureAccessIssue> = issues.mapNotNull { issue ->
-    val action = when (issue) {
-        R.string.mosque_needs_dnd -> AccessAction.DND
-        R.string.mosque_needs_exact -> AccessAction.EXACT_ALARMS
-        R.string.mosque_needs_precise, R.string.mosque_needs_background -> AccessAction.MOSQUE_SETUP
-        R.string.mosque_needs_rules -> {
-            if (Build.VERSION.SDK_INT < 29 || R.string.mosque_needs_dnd in issues) return@mapNotNull null
-            AccessAction.MOSQUE_SETUP
-        }
-        R.string.mosque_needs_location -> AccessAction.DEVICE_LOCATION
-        R.string.mosque_background_restricted -> AccessAction.APP_DETAILS
-        else -> return@mapNotNull null
-    }
-    FeatureAccessIssue(R.string.auto_silence, issue, action)
 }

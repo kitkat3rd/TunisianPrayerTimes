@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="first_run_permissions_title">الأذونات والإعداد</string>
+    <string name="first_run_permissions_title">إعداد الإسكات</string>
     <string name="first_run_mosque_setup">الإسكات داخل المساجد</string>
     <string name="first_run_optional">إعدادات اختيارية</string>
     <string name="first_run_complete">مكتمل</string>

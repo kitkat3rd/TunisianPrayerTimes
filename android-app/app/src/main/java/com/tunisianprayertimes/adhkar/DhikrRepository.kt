@@ -2,7 +2,6 @@ package com.tunisianprayertimes.adhkar
 
 import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.PrayerTimesRepository
-import com.tunisianprayertimes.access.ReminderAccessChanges
 import android.content.Context
 import android.content.SharedPreferences
 import java.time.Instant
@@ -751,15 +750,8 @@ class DhikrRepository(context: Context) {
         val state = MutableStateFlow(read())
         fun legacyCount(key: String): Int = runCatching { JSONObject(prefs.getString("progress", "{}") ?: "{}").optInt(key, 0) }.getOrDefault(0)
         fun write(value: DhikrState) {
-            val previous = state.value
             check(prefs.edit().putString("state_v2", value.toJson().toString()).commit()) { "Could not save Adhkar state" }
             state.value = value
-            // Counts and reading progress keep all four settings collections by reference.
-            val configurationChanged = previous.reminders !== value.reminders || previous.customEntries !== value.customEntries ||
-                previous.collectionAdditions !== value.collectionAdditions || previous.collectionRemovals !== value.collectionRemovals
-            if (configurationChanged && previous.enabledReminderVibrations() != value.enabledReminderVibrations()) {
-                ReminderAccessChanges.changed()
-            }
         }
         fun initializeDefaults() {
             if (prefs.contains("state_v2") || prefs.contains("reminders")) return

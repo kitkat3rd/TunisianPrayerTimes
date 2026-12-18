@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -216,7 +215,7 @@ internal fun AdviceReminderSheet(
                             Text("أكّد مدينتك لتشغيل التذكير", color = AppAccent)
                         }
                     }
-                    ReminderNotificationsWarning(access, stringResource(R.string.advise_me))
+                    if (settings.placeReady && settings.pausedUntil == null) ReminderNotificationRepair(access)
                     if (settings.pauseLabel != null) {
                         Column(Modifier.fillMaxWidth().background(AppBackground, RoundedCornerShape(16.dp))
                             .padding(horizontal = 10.dp).padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -213,10 +213,10 @@ class MosqueMetricsTest {
         MosqueMetrics.scheduled(c, listOf(w), start.minusSeconds(700).toEpochMilli())
         MosqueMetrics.scope(c, MosquePeriods(null, null, listOf(w)), start.toEpochMilli(), true, emptyList())
         MosqueMetrics.notes(c, listOf(1_000L to "gps_routine", 1_000L to "precise", 5_000L to "gps_arrival"),
-            start.toEpochMilli())
+            start.toEpochMilli(), 5_000L, null, false)
         MosqueMetrics.notes(c, listOf(21_000L to "gps_end_time", 21_000L to "gps_fix_none", 21_000L to "balanced",
             30_000L to "look", 30_000L to "precise", 40_000L to "gps_end_other", 40_000L to "gps_fix_lt5",
-            40_000L to "balanced"), start.plusSeconds(40).toEpochMilli())
+            40_000L to "balanced"), start.plusSeconds(40).toEpochMilli(), 40_000L, null, false)
         MosqueMetrics.finish(c, end.toEpochMilli())
         val counts = reports().single { it.getString("kind") == "summary" }.getJSONObject("counts")
         assertEquals(1, counts.getInt("gps_routine"))
@@ -226,6 +226,41 @@ class MosqueMetricsTest {
         assertEquals(10, counts.getInt("gps_seconds_look"))
         assertEquals(1, counts.getInt("gps_end_time"))
         assertEquals(1, counts.getInt("gps_fix_none"))
+    }
+
+    @Test
+    fun outageDetailsKeepExtraTimeRecoveriesAndFallbacksInThePrayerSummary() {
+        store.put("participation", MosqueReportStore.SHARING_ON)
+        val w = window()
+        MosqueMetrics.scheduled(c, listOf(w), start.minusSeconds(700).toEpochMilli())
+        MosqueMetrics.scope(c, MosquePeriods(null, null, listOf(w)), start.toEpochMilli(), true, emptyList())
+        val notes = listOf(
+            1_000L to "outage_start_balanced", 46_000L to "outage_retry", 47_000L to "outage_retry_accepted",
+            102_000L to "outage_callback", 105_999L to "outage_fix_away_le10", 105_999L to "outage_end",
+            200_000L to "outage_start_precise", 320_000L to "outage_fallback",
+            330_000L to "outage_callback", 331_000L to "outage_fix_unclear_gt30", 351_000L to "timetable_end_away",
+            351_000L to "outage_end",
+        )
+        val power = PhonePower(saver = false, locationMode = 0, screenOn = false, idle = true, exempt = false)
+        MosqueMetrics.notes(c, notes, start.plusSeconds(350).toEpochMilli(), 351_000L, power, true)
+        MosqueMetrics.finish(c, end.toEpochMilli())
+        val report = reports().single { it.getString("kind") == "summary" }
+        val counts = report.getJSONObject("counts")
+        assertEquals(2, counts.getInt("outage_at_90"))
+        assertEquals(1, counts.getInt("outage_fix_90_120"))
+        assertEquals(1, counts.getInt("outage_away_90_120"))
+        assertEquals(1, counts.getInt("outage_fallback_120"))
+        val details = report.getJSONArray("outages")
+        assertEquals(2, details.length())
+        assertEquals(45, details.getJSONObject(0).getInt("retry_s"))
+        assertEquals(104, details.getJSONObject(0).getInt("fix_s"))
+        val fallback = details.getJSONObject(1)
+        assertEquals(120, fallback.getInt("fallback_s"))
+        assertEquals(130, fallback.getInt("callback_after_fallback_s"))
+        assertEquals("gt30", fallback.getString("fix_accuracy"))
+        assertEquals(151, fallback.getInt("decision_s"))
+        assertEquals("away", fallback.getString("decision"))
+        assertTrue(fallback.getJSONObject("power").getBoolean("doze"))
     }
 
     @Test

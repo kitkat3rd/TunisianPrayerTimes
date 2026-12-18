@@ -293,7 +293,7 @@ private constructor(private val app: Context, val db: SQLiteDatabase) {
         // 6: a silent location no longer ends a confirmed visit, and the timetable holds until a clear answer.
         // 7: a reading that comes late is used, not dropped, and a precise request that is slow to start is
         //    left running.
-        const val DETECTOR_VERSION = 7
+        const val DETECTOR_VERSION = 8
         const val OUTBOX_RETENTION_MS = 14 * 24 * 60 * 60_000L
         fun isAutomatic(kind: String): Boolean = kind == "metrics" || kind == APP_METRICS
 

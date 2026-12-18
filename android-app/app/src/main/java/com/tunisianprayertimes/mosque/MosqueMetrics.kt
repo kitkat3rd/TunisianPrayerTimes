@@ -428,12 +428,17 @@ internal object MosqueMetrics {
      * What the engine noted since the last look, each with its elapsed-time clock. A release that follows at once
      * takes its cause from here.
      */
-    fun notes(c: Context, notes: List<Pair<Long, String>>, now: Long) =
+    fun notes(c: Context, notes: List<Pair<Long, String>>, now: Long, elapsed: Long,
+        outagePower: PhonePower?, availabilityLost: Boolean) =
         event(c) {
             change { s ->
                 val n = counts(s)
                 var previous: String? = null
                 for ((at, what) in notes) {
+                    if (what.startsWith("outage_") || what.startsWith("timetable_end_")) {
+                        MosqueOutageMetrics.note(s, n, what, at, now - (elapsed - at), outagePower, availabilityLost)
+                        if (what.startsWith("outage_")) continue
+                    }
                     countedNotes[what]?.let { n.increment(it) }
                     when {
                         what == "visit_quiet" -> s.put("quiet", true)
@@ -487,6 +492,11 @@ internal object MosqueMetrics {
 
     /** Google's location service said that it had no location. Counted each time, for the reports only. */
     fun availabilityLost(c: Context) = event(c) { change { s -> counts(s).increment("availability_lost") } }
+
+    fun outageStopped(c: Context, windowKeys: List<String>, elapsed: Long) =
+        event(c) {
+            change(windowKeys) { s -> MosqueOutageMetrics.note(s, counts(s), "outage_end", elapsed, 0, null, false) }
+        }
 
     fun surveyCount(c: Context, reason: String) =
         event(c) {
@@ -543,7 +553,7 @@ internal object MosqueMetrics {
                 MosqueFieldTrial.changed(c, desired, success, elapsed, windows)
             }
         }.onFailure { android.util.Log.w("MosqueReports", "Could not record field-trial write") }
-        recordRule(c, desired, success, now, cleanup)
+        recordRule(c, desired, success, now, elapsed, cleanup)
     }
 
     private fun recordRule(
@@ -551,6 +561,7 @@ internal object MosqueMetrics {
         desired: Boolean,
         success: Boolean,
         now: Long,
+        elapsed: Long,
         cleanup: Boolean,
     ) =
         event(c) {
@@ -560,6 +571,7 @@ internal object MosqueMetrics {
             val reason =
                 (if (desired) "activation" else "release") + if (success) "_ok" else "_failed"
             if (desired || !success) put("owner", JSONArray(ids).toString())
+            change(ids) { MosqueOutageMetrics.rule(it, reason, elapsed) }
             writeOutcome(ids, reason, !success, now)
             if (!desired && success) {
                 if (cleanup) writeOutcome(ids, "cleanup_ok", false, now)
@@ -656,6 +668,7 @@ internal object MosqueMetrics {
                 .put("prayer", s.getString("prayer"))
                 .put("day", s.getString("day"))
                 .put("counts", counters)
+        if (kind == "summary" || kind == "partial") MosqueOutageMetrics.details(s)?.let { body.put("outages", it) }
         queue("metrics", body, now)
     }
 

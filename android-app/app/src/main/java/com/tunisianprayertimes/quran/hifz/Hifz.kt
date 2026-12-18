@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import android.util.AtomicFile
-import com.tunisianprayertimes.access.ReminderAccessChanges
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -936,7 +935,7 @@ object HifzRepository {
             // Commit the reset before exposing it, so a failed write still prevents loading.
             decoded ?: emptyList<HifzPoint>().also { write(context, it) }
         } else emptyList()
-        publishPoints(context, loadedPoints)
+        publishPoints(loadedPoints)
     }
 
     /**
@@ -1094,18 +1093,13 @@ object HifzRepository {
         val (next, result) = block(mutablePoints.value)
         val sorted = next.sortedBy { it.verse }
         write(context, sorted)
-        publishPoints(context, sorted)
+        publishPoints(sorted)
         result
     }
 
-    private fun publishPoints(context: Context, points: List<HifzPoint>) {
-        val couldChangeAccess = !loaded || mutablePoints.value.isEmpty() != points.isEmpty()
-        val wasActive = couldChangeAccess && HifzReminder.hasConfiguredNotification(context)
+    private fun publishPoints(points: List<HifzPoint>) {
         mutablePoints.value = points
         loaded = true
-        if (couldChangeAccess && wasActive != HifzReminder.hasConfiguredNotification(context)) {
-            ReminderAccessChanges.changed()
-        }
     }
 
     private fun write(context: Context, points: List<HifzPoint>) {
@@ -1308,7 +1302,6 @@ data class HifzSettings(
         }
 
         fun write(context: Context, settings: HifzSettings) {
-            val wasActive = HifzReminder.hasConfiguredNotification(context)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean("reminder", settings.reminder)
                 .putString("times", settings.times.encode())
@@ -1320,7 +1313,6 @@ data class HifzSettings(
                 .putInt("quiet_end_minute", settings.quietEndMinute.coerceIn(0, 1439))
                 .putInt("daily_goal", settings.dailyGoal.coerceIn(1, 50))
                 .apply()
-            if (wasActive != HifzReminder.hasConfiguredNotification(context)) ReminderAccessChanges.changed()
         }
     }
 }

@@ -2,7 +2,12 @@
 <resources>
     <string name="silenced_call_alert_title">مكالمات أثناء الإسكات</string>
     <string name="silenced_call_alert_message">وردت مكالمة أثناء إسكات الهاتف.</string>
-    <string name="call_feedback_uses_phone_state">اسمح بإذن الهاتف لتتلقّى تنبيهًا عند انتهاء الإسكات.</string>
+    <string name="prayer_call_feedback_action">تنبيه بالمكالمات بعد الإسكات</string>
+    <string name="prayer_allow_phone">السماح بإذن الهاتف</string>
+    <string name="prayer_location_settings_group">المدينة والسفر</string>
+    <string name="prayer_travel_background_title">تحديث المدينة في الخلفية</string>
+    <string name="prayer_travel_background_ready">مسموح</string>
+    <string name="prayer_allow_location">السماح بالموقع</string>
     <string name="travel_allow_background">السماح بالموقع طوال الوقت</string>
     <string name="travel_background_disclosure">يستخدم التطبيق موقعك أثناء إغلاقه لضبط مواقيت الصلاة عند تنقّلك ولرصد وصولك إلى المسجد إذا فعّلت الإسكات في المساجد. يبقى موقعك على هاتفك ما لم تفعّل مشاركة مسارات المسجد.</string>
     <string name="travel_permission_settings_option">من أذونات التطبيق، افتح «الموقع» ثم اختر «%1$s».</string>

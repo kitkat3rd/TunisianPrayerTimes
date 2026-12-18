@@ -38,6 +38,38 @@ const call = (env, path, body, key, method = body ? 'POST' : 'GET') =>
     }),
     env,
   );
+test('outage timelines are private and expire independently of aggregate counts', async () => {
+  const env = environment(), now = Date.now();
+  const report = { ...sample(), detector: 8, counts: {
+    started: 1, outage_at_90: 2, outage_fix_90_120: 1, outage_away_90_120: 1, outage_fallback_120: 1,
+  }, outages: [
+    { mode: 'balanced', window_s: 17, retry_s: 45, retry_accepted_s: 46, callback_s: 101, fix_s: 103, fix_away: true },
+    { mode: 'precise', window_s: 300, fallback_s: 120, activation_s: 122, activation: true,
+      callback_after_fallback_s: 131, fix_s: 139, decision_s: 159, decision: 'away',
+      release_s: 160, release: true, provider_unavailable: true,
+      power: { doze: true, screen_on: false, battery_saver: false, battery_exempt: false, location_saver_mode: 0 } },
+  ] };
+  assert.throws(() => metric({ ...report, outages: [{ ...report.outages[0], coordinates: [48, 2] }] }));
+  assert.throws(() => metric({ ...report, outages: [{ ...report.outages[0], fix_s: 86401 }] }));
+  assert.equal((await call(env, '/v1/metrics', report)).status, 202);
+  assert.equal((await call(env, '/v1/metrics', report)).status, 202);
+  assert.equal((await call(env, '/admin/outages')).status, 403);
+  const read = async (path) => (await (await call(env, path, null, env.REVIEW_KEY)).json());
+  const { items } = await read('/admin/outages?prayer=FAJR&detector=8&device_model=CPH2747');
+  assert.equal(items.length, 1);
+  assert.deepEqual(items[0].outages, report.outages);
+  assert.equal((await read('/admin/outages?prayer=ASR')).items.length, 0);
+  assert.equal((await read('/admin/outages?synthetic=1')).items.length, 0);
+  const realNow = Date.now;
+  try {
+    Date.now = () => now + 8 * 86400000;
+    await env.LEDGER.get('live-metrics').alarm();
+    assert.equal((await read('/admin/outages?days=14')).items.length, 0);
+    const [{ counts }] = (await read('/admin/metrics?days=14')).totals;
+    assert.equal(counts.outage_fix_90_120, 1);
+  } finally { Date.now = realNow; }
+});
+
 test('shared walks protect route and outline, deduplicate, expire and allow withdrawal', async () => {
   const env = environment(), secret = 'w'.repeat(72);
   const now = Date.now();

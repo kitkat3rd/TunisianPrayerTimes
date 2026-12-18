@@ -159,6 +159,8 @@ internal object AdaptiveMosqueMonitor {
         restartVisit = null
         val r = current
         if (barrier && r != null) prefs(c).edit().putLong("adaptive_blocked_start", r.observation.start).commit()
+        if (r?.engine?.tracingOutage == true)
+            MosqueMetrics.outageStopped(c, r.targets.map(MosquePrayerActions::key), SystemClock.elapsedRealtime())
         if (r != null) finishObservation(c, r)
         current = null
     }
@@ -443,9 +445,14 @@ internal object AdaptiveMosqueMonitor {
         val notes = r.engine.drainJournal()
         if (!MosqueReportStore.enabled(c)) return
         runCatching {
-            for ((at, what) in notes) MosqueWalkSharing.event(c, wall - (now - at), what)
+            for ((at, what) in notes) {
+                if (!what.startsWith("outage_")) MosqueWalkSharing.event(c, wall - (now - at), what)
+            }
             if (startsExtraTime) MosqueWalkSharing.event(c, wall, "extra_time")
-            if (notes.isNotEmpty()) MosqueMetrics.notes(c, notes, wall)
+            if (notes.isNotEmpty()) {
+                val power = if (notes.any { it.second == "outage_fallback" }) PhonePower.read(c) else null
+                MosqueMetrics.notes(c, notes, wall, now, power, r.availabilityLost)
+            }
             if (r.power != null && now - r.powerReadAt < 5_000L) return@runCatching
             r.powerReadAt = now
             val power = PhonePower.read(c) ?: return@runCatching

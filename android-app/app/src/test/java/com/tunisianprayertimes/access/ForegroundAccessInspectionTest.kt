@@ -1,9 +1,7 @@
 package com.tunisianprayertimes.access
 
 import kotlinx.coroutines.test.StandardTestDispatcher
-import android.Manifest
 import android.app.Application
-import android.app.NotificationManager
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,15 +12,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.core.app.ApplicationProvider
-import com.tunisianprayertimes.PrefsManager
-import com.tunisianprayertimes.R
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 
@@ -33,12 +28,7 @@ class ForegroundAccessInspectionTest {
 
     @Test fun openingAndReturningCheckOnceEvenWithoutAPrayerWindow() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        PrefsManager.setEnabled(app, false)
-        PrefsManager.markManualSilenceActive(app, android.media.AudioManager.RINGER_MODE_NORMAL, NotificationManager.INTERRUPTION_FILTER_ALL)
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(true)
-        ShadowAlarmManager.setCanScheduleExactAlarms(true)
-        shadowOf(app).denyPermissions(Manifest.permission.READ_PHONE_STATE)
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
 
         val owner = object : LifecycleOwner {
             val registry = LifecycleRegistry.createUnsafe(this)
@@ -51,20 +41,17 @@ class ForegroundAccessInspectionTest {
         compose.setContent {
             LaunchedEffect(owner) {
                 owner.lifecycle.inspectAccessWhenResumed {
-                    access.value = readAppAccess(app, storedWakeAlarms = emptyList())
+                    access.value = readAppAccess(app)
                     completed.incrementAndGet()
                 }
             }
-            AppAccessLayout(access.value?.issues.orEmpty(), showMosqueInterruption = false) {
-                Text(tick.intValue.toString())
-            }
+            Text("${tick.intValue}: ${access.value?.platform?.exact}")
         }
         compose.waitForIdle()
         assertEquals(0, completed.get())
         compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
         compose.waitUntil(10_000) { completed.get() == 1 }
-        val warning = app.getString(R.string.feature_access_review_one, app.getString(R.string.silenced_call_alert_title))
-        compose.onNodeWithText(warning).assertExists()
+        compose.onNodeWithText("0: false").assertExists()
 
         repeat(3) {
             compose.mainClock.advanceTimeBy(1_000)
@@ -73,13 +60,13 @@ class ForegroundAccessInspectionTest {
         compose.waitForIdle()
         assertEquals(1, completed.get())
         compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
-        shadowOf(app).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
         compose.mainClock.advanceTimeBy(5_000)
         compose.waitForIdle()
         assertEquals(1, completed.get())
 
         compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
         compose.waitUntil(10_000) { completed.get() == 2 }
-        compose.onNodeWithText(warning).assertDoesNotExist()
+        compose.onNodeWithText("3: true").assertExists()
     }
 }

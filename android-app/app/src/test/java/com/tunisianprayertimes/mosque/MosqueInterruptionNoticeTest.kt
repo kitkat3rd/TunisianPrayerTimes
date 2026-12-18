@@ -119,7 +119,7 @@ class MosqueInterruptionNoticeTest {
         app.getSharedPreferences("mosque_presence", 0).edit()
             .putString("interrupted_location_observation", """{"id":"legacy","prayer":"FAJR","confirmed":true}""")
             .commit()
-        show(1f) { AppAccessLayout(emptyList(), showMosqueInterruption = true) {} }
+        show(1f) { AppAccessLayout(showMosqueInterruption = true) {} }
         assertNull(MosqueObservationInterruptions.pending(app))
         compose.onNodeWithText(app.getString(R.string.mosque_interruption_title)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.mosque_battery_settings)).assertDoesNotExist()
@@ -135,7 +135,7 @@ class MosqueInterruptionNoticeTest {
         val adhan = Instant.parse("2026-12-08T06:00:00Z")
         val title = app.getString(R.string.mosque_interruption_title)
         val showNotice = mutableStateOf(true)
-        show(scale) { AppAccessLayout(emptyList(), showMosqueInterruption = showNotice.value) {} }
+        show(scale) { AppAccessLayout(showMosqueInterruption = showNotice.value) {} }
         compose.onNodeWithText(title).assertDoesNotExist()
         compose.runOnIdle {
             MosqueObservationInterruptions.silenceEndedEarly(app, listOf(

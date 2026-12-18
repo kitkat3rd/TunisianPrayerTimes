@@ -18,7 +18,7 @@ const band = '(?:lt10|lt30|lt60|ge60|unknown)';
 const counters = new RegExp(
   '^(?:confirmed_window|approach_unconfirmed|no_approach|no_usable_fix|observation_unknown|activation_unverified|release_unverified|expected|joined_in_progress|started|missed_start|skipped|skipped_expected|survey_(?:shown|skipped|answered)|wake|grace|approach|provisional|provisional_expired|usable_fix|fix_stale|fix_rejected|geofence_failed|pause_android_auto|pause_awake_check|precise_seconds|android_status_[1-5]|accuracy_(?:le10|le30|gt30|unknown)|arrival_(?:inside|edge|earlier_precise|walked_in)|exit_(?:clear_outside|sustained_outside|exterior_path)|fallback_(?:unavailable|no_fix)|visit_(?:quiet|heard|handover|lapsed)|visit_fix_(?:accurate|coarse)|visit_gap_(?:lt2m|lt5m|lt15m|ge15m)|look_unsure|timetable_end_(?:visit|away)|request_unanswered|slow_gps_start|reading_late(?:_gps)?|gps_(?:first|wake|routine|motion|moving|approach|entry|arrival|return|leaving|exterior|visit_coarse|visit_edge|visit_quiet|window|end_(?:far|rest|inside|time|other)|fix_(?:lt5|lt10|lt20|ge20|none))|gps_seconds_(?:first|wake|routine|motion|moving|approach|entry|arrival|return|leaving|exterior|visit_coarse|visit_edge|visit_quiet|window|look)|gps_look|availability_lost|power_saver|location_saver_[1-4]|battery_optimised|doze|activation_(?:ok|failed)|release_(?:ok|failed|overdue)|cleanup_ok|monitor_start_failed|deadline_failed|(?:entry_delay|exit_delay|first_fix|start)_' +
     band +
-    '|block_(?:needs_(?:android|rules|precise|background|disclosure|location|dnd|exact|notifications|play_services)|background_restricted|store_unavailable|catalogue_unavailable|no_areas|too_many_areas|observation_notifications_blocked)|(?:end|overdue)_(?:user|departure|lapsed|quiet|away|timetable|grace|nominal|interrupted|pause|expiry|unknown)|interrupted|setup_(?:participant|enabled|selected|ready|still_enabled|disabled|followup|completed7)|expired_accuracy_(?:le10|le30|gt30|unknown)|slow_(?:inside|edge|earlier_precise|walked_in|provisional)|field_(?:entry|exit|pass|unknown|already_active|pass_activated|early_release|(?:entry|exit)_(?:lt10|lt30|lt60|ge60|unknown)))$',
+    '|outage_(?:at_90|fix_90_120|away_90_120|fallback_120|interrupted_after_90)|block_(?:needs_(?:android|rules|precise|background|disclosure|location|dnd|exact|notifications|play_services)|background_restricted|store_unavailable|catalogue_unavailable|no_areas|too_many_areas|observation_notifications_blocked)|(?:end|overdue)_(?:user|departure|lapsed|quiet|away|timetable|grace|nominal|interrupted|pause|expiry|unknown)|interrupted|setup_(?:participant|enabled|selected|ready|still_enabled|disabled|followup|completed7)|expired_accuracy_(?:le10|le30|gt30|unknown)|slow_(?:inside|edge|earlier_precise|walked_in|provisional)|field_(?:entry|exit|pass|unknown|already_active|pass_activated|early_release|(?:entry|exit)_(?:lt10|lt30|lt60|ge60|unknown)))$',
 );
 /** What a walk can say happened, each with its time. The first twelve are the events of builds up to 157. */
 export const walkEvents = [
@@ -107,6 +107,32 @@ export function walkOffer(data, publicIds) {
   return data;
 }
 
+function validOutages(outages) {
+  const offsets = ['retry_s', 'retry_accepted_s', 'callback_s', 'callback_after_fallback_s',
+    'fix_s', 'fallback_s', 'decision_s', 'end_s', 'activation_s', 'release_s'];
+  const flags = ['fix_away', 'activation', 'release', 'provider_unavailable'];
+  check(Array.isArray(outages) && outages.length > 0 && outages.length <= 4);
+  for (const trace of outages) {
+    fields(trace, ['mode', 'window_s', 'decision', 'power', 'fix_accuracy', ...offsets, ...flags]);
+    check(['balanced', 'precise'].includes(trace.mode) && Number.isInteger(trace.window_s)
+      && Math.abs(trace.window_s) <= 86400);
+    for (const field of offsets)
+      if (field in trace) check(Number.isInteger(trace[field]) && trace[field] >= 0 && trace[field] <= 86400);
+    for (const field of flags)
+      if (field in trace) check(typeof trace[field] === 'boolean');
+    check([trace.fix_s, trace.fallback_s, trace.end_s].some((at) => at >= 90));
+    if ('fix_accuracy' in trace) check(['le10', 'le30', 'gt30'].includes(trace.fix_accuracy) && 'fix_s' in trace);
+    if ('decision' in trace) check(['away', 'visit'].includes(trace.decision) && 'decision_s' in trace);
+    if ('power' in trace) {
+      const state = ['doze', 'screen_on', 'battery_saver', 'battery_exempt'];
+      fields(trace.power, [...state, 'location_saver_mode']);
+      check(state.every((key) => typeof trace.power[key] === 'boolean'));
+      check(Number.isInteger(trace.power.location_saver_mode)
+        && trace.power.location_saver_mode >= 0 && trace.power.location_saver_mode <= 4);
+    }
+  }
+}
+
 export function metric(data, publicIds) {
   check(object(data));
   const app = data.schema === 2;
@@ -114,7 +140,7 @@ export function metric(data, publicIds) {
   fields(data, boundary ? [...metricFields, 'catalogue_id', 'boundary_revision', 'detector',
     'transition', 'sector', 'accuracy', 'position'] : app ? [...metricFields, 'feature'] : [
     ...metricFields, 'detector', 'catalogue', 'android_api_level', 'manufacturer',
-    'device_model', 'kind', 'prayer',
+    'device_model', 'kind', 'prayer', 'outages',
   ]);
   check(
     uuid(data.id) &&
@@ -171,6 +197,10 @@ export function metric(data, publicIds) {
       prayers.includes(data.prayer),
   );
   validCounts(data.counts);
+  if ('outages' in data) {
+    check(data.detector >= 8 && ['summary', 'partial'].includes(data.kind) && !['SHARED', 'APP'].includes(data.prayer));
+    validOutages(data.outages);
+  }
   if (data.kind === 'fault')
     check(
       Object.keys(data.counts).length === 1 &&

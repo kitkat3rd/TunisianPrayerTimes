@@ -230,6 +230,7 @@ internal fun AdviseMeCard(modifier: Modifier = Modifier) {
     }
     val switch = rememberRemembranceSwitch(access, onPlaceRequired = { placeRequired = true }) { revision++ }
     val settings = remember(revision) { adviceReminderSettings(context) }
+    val canDeliver = settings.enabled && settings.placeReady && settings.pausedUntil == null
 
     val shape = RoundedCornerShape(20.dp)
     Column(
@@ -251,14 +252,14 @@ internal fun AdviseMeCard(modifier: Modifier = Modifier) {
         ) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text("إعدادات التذكير", color = AppAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                if (settings.enabled && access.action == ReminderNotificationAction.None) {
+                if (settings.enabled && (!canDeliver || access.action == ReminderNotificationAction.None)) {
                     Text(settings.status, color = TextMuted, fontSize = 12.sp, lineHeight = 18.sp)
                 }
             }
             ReminderSwitchDivider()
             AdviceSwitch(settings.enabled, switch)
         }
-        if (settings.enabled) ReminderNotificationsWarning(access, stringResource(R.string.advise_me))
+        if (canDeliver) ReminderNotificationRepair(access)
     }
     if (sheet) AdviceReminderSheet(
         settings, access, switch, onPlaceRequired = { placeRequired = true }, onDismiss = { sheet = false }, onChanged = { revision++ },

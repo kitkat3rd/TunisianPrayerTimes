@@ -15,7 +15,6 @@ import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.SilenceStatus
-import com.tunisianprayertimes.access.ReminderAccessChanges
 import com.tunisianprayertimes.adhkar.DhikrReminderScheduler
 import com.tunisianprayertimes.place.PrayerPlace
 import com.tunisianprayertimes.postReminderIfAllowed
@@ -64,7 +63,6 @@ internal enum class WorshipReminder(
         if (choice != null && !PrefsManager.hasConfirmedPlace(context)) return false
         if (timing(context) != choice) {
             prefs(context).edit().putString("timing", choice?.name).putLong("chosen_at", now.toEpochMilli()).apply()
-            ReminderAccessChanges.changed()
         }
         if (choice == null) cancel(context) else refresh(context, now)
         return true

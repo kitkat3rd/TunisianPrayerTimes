@@ -107,7 +107,7 @@ internal fun WorshipReminderControl(
             Text(label, Modifier.padding(start = 5.dp), fontSize = 14.sp)
         }
     }
-    if (timing != null) ReminderNotificationsWarning(access, title)
+    if (timing != null && PrefsManager.canUsePlaceForAutomation(context)) ReminderNotificationRepair(access)
 
     val awaitingPlace = pendingPlace
     if (awaitingPlace != null) {

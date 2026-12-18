@@ -35,7 +35,6 @@ class AppAccessSnapshotTest {
         PrefsManager.setEnabled(app, false)
         val off = readAppAccess(app)
         assertNull(off.silenceIssues)
-        assertTrue(off.issues.none { it.feature == R.string.auto_silence })
 
         PrefsManager.markFirstLaunchDone(app)
         PrefsManager.setEnabled(app, true)
@@ -44,22 +43,18 @@ class AppAccessSnapshotTest {
         assertEquals(listOf(R.string.mosque_needs_dnd), timed.silenceIssues)
         assertEquals(false, timed.platform?.dnd)
         assertEquals(true, timed.platform?.exact)
-        assertEquals(listOf(AccessAction.DND), timed.issues.filter { it.feature == R.string.auto_silence }.map { it.action })
     }
 
-    @Test fun malformedSilencePreferencesDoNotHideOtherFeaturesOrTheirPlatformGrants() = runBlocking {
+    @Test fun malformedSilencePreferencesDoNotHidePlatformGrants() = runBlocking {
         PrefsManager.markFirstLaunchDone(app)
         PrefsManager.setEnabled(app, true)
         app.getSharedPreferences("mosque_silence_settings", Context.MODE_PRIVATE)
             .edit().putInt("mode", -1).commit()
-        shadowOf(app).denyPermissions(Manifest.permission.READ_PHONE_STATE)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
 
-        val result = readAppAccess(app, storedWakeAlarms = emptyList())
+        val result = readAppAccess(app)
         assertNull(result.silenceIssues)
-        assertTrue(result.issues.any { it.feature == R.string.silenced_call_alert_title })
-        shadowOf(app).grantPermissions(Manifest.permission.READ_PHONE_STATE, Manifest.permission.POST_NOTIFICATIONS)
-        val repaired = readAppAccess(app, storedWakeAlarms = emptyList())
-        assertFalse(repaired.issues.any { it.feature == R.string.silenced_call_alert_title })
+        assertEquals(true, result.platform?.exact)
     }
 
     @Test fun freshSnapshotsReflectLocationGrantsWithoutStartingObservation() = runBlocking {
@@ -78,16 +73,12 @@ class AppAccessSnapshotTest {
             val before = readAppAccess(app)
             assertTrue(R.string.mosque_needs_precise in before.silenceIssues.orEmpty())
             assertTrue(R.string.mosque_needs_background in before.silenceIssues.orEmpty())
-            assertTrue(before.issues.any { it.message == R.string.mosque_needs_precise && it.action == AccessAction.MOSQUE_SETUP })
-            assertTrue(before.issues.any { it.message == R.string.mosque_needs_background && it.action == AccessAction.MOSQUE_SETUP })
             assertTrue(R.string.mosque_catalogue_unavailable !in before.silenceIssues.orEmpty())
-            assertTrue(before.issues.none { it.message == R.string.mosque_needs_disclosure })
 
             shadowOf(app).grantPermissions(fine, background)
             val granted = readAppAccess(app)
             assertFalse(R.string.mosque_needs_precise in granted.silenceIssues.orEmpty())
             assertFalse(R.string.mosque_needs_background in granted.silenceIssues.orEmpty())
-            assertTrue(granted.issues.none { it.message == R.string.mosque_needs_background })
 
             shadowOf(app).denyPermissions(background)
             assertTrue(R.string.mosque_needs_background in readAppAccess(app).silenceIssues.orEmpty())

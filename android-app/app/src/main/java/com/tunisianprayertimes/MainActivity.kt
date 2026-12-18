@@ -254,16 +254,7 @@ class MainActivity : AppCompatActivity() {
                             else stringResource(R.string.first_run_preparing_city, city))
                     }
                 } else {
-                    MainScreen(
-                        activity = this,
-                        requestedDestination = tabRequest.destination,
-                        requestedDestinationSequence = tabRequest.sequence,
-                        requestedDhikrReminderId = tabRequest.dhikrReminderId,
-                        requestedDhikrOccurrenceId = tabRequest.dhikrOccurrenceId,
-                        requestedQuranAction = tabRequest.quranAction,
-                        requestedPrayersAction = tabRequest.prayersAction,
-                        requestedWorshipAction = tabRequest.worshipAction,
-                    )
+                    MainScreen(activity = this, request = tabRequest)
                 }
                 if (showMosqueUpgradeIntro) {
                     MosqueUpgradeIntroduction(

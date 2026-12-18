@@ -1,8 +1,6 @@
 package com.tunisianprayertimes.ui
 
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -59,8 +57,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tunisianprayertimes.MethodPresentation
 import com.tunisianprayertimes.PlaceResolution
+import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.PrayerTimesRepository
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.SilenceAccessSettings
 import com.tunisianprayertimes.adhan.AdhanSettings
 import com.tunisianprayertimes.adhan.AdhanSettingsActivity
 import com.tunisianprayertimes.mosque.MosqueFeedbackActivity
@@ -127,10 +127,6 @@ internal fun PrayerTabSettingsSheet(
     val overviewScroll = rememberScrollState()
     var showInmExplanation by rememberSaveable { mutableStateOf(false) }
     val showOverview = { onPageChange(PrayerTabSettingsPage.Overview) }
-    val openAppSettings = {
-        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-    }
-
     LaunchedEffect(page, abroad != null) {
         if (page == PrayerTabSettingsPage.Calculation && abroad == null) showOverview()
     }
@@ -223,6 +219,8 @@ internal fun PrayerTabSettingsSheet(
                             onClick = { context.startActivity(Intent(context, MosqueSettingsActivity::class.java)) },
                         )
                         PrayerSettingsDivider()
+                        SilencedCallAccessRow()
+                        PrayerSettingsDivider()
                         PrayerSettingsLink(
                             title = stringResource(R.string.mr_report_unlisted),
                             onClick = { context.startActivity(MosqueFeedbackActivity.missingMosqueIntent(context)) },
@@ -251,13 +249,20 @@ internal fun PrayerTabSettingsSheet(
                             )
                         }
                     }
+                    if (PrefsManager.canUsePlaceForAutomation(context)) {
+                        TravelAccessSettings()
+                    }
                     if (access.offerBatteryHelp) {
                         PrayerSettingsGroup {
-                            PrayerSettingsLink(
-                                title = stringResource(R.string.prayer_check_battery),
-                                summary = stringResource(R.string.prayer_check_battery_summary),
-                                onClick = openAppSettings,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val title = stringResource(R.string.prayer_check_battery)
+                                PrayerSettingsLink(
+                                    title = title,
+                                    onClick = { SilenceAccessSettings.openAppBattery(context) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                AppInfoButton(title, stringResource(R.string.prayer_check_battery_summary))
+                            }
                         }
                     }
                     PrayerSettingsGroup {

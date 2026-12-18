@@ -1,6 +1,5 @@
 package com.tunisianprayertimes.remembrance
 
-import com.tunisianprayertimes.access.ReminderAccessChanges
 
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -98,7 +97,6 @@ object DeathReminder {
 
     fun setEnabled(context: Context, enabled: Boolean): Boolean {
         if (enabled && !PrefsManager.hasConfirmedPlace(context)) return false
-        val wasActive = notificationsRequested(context)
         val edit = prefs(context).edit().putBoolean("enabled", enabled).remove("paused_until_day")
         if (enabled && !isEnabled(context)) {
             val now = Instant.now().toEpochMilli()
@@ -106,7 +104,6 @@ object DeathReminder {
             if (schedule(context).usesRollingInterval) edit.putLong(LAST_INTERVAL_AT, now)
         }
         edit.apply()
-        if (wasActive != enabled) ReminderAccessChanges.changed()
         if (!enabled) cancelNotification(context)
         refreshLater(context)
         return true
@@ -170,17 +167,13 @@ object DeathReminder {
 
     internal fun pause(context: Context, days: Int, now: Instant = Instant.now()) {
         require(days in 1..365)
-        val wasActive = notificationsRequested(context, now)
         prefs(context).edit().putLong("paused_until_day", today(context, now).plusDays(days.toLong()).toEpochDay()).apply()
-        if (wasActive) ReminderAccessChanges.changed()
         cancelNotification(context)
         refreshLater(context)
     }
 
     fun resume(context: Context) {
-        val wasPaused = isEnabled(context) && pausedUntil(context) != null
         prefs(context).edit().remove("paused_until_day").putLong(SLOTS_AFTER, Instant.now().toEpochMilli()).apply()
-        if (wasPaused) ReminderAccessChanges.changed()
         refreshLater(context)
     }
 

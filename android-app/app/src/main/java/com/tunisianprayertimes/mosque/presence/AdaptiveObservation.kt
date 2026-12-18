@@ -1,5 +1,7 @@
 package com.tunisianprayertimes.mosque.presence
 
+internal const val NO_FIX_FALLBACK_MILLIS = 120_000L
+
 /** Sampling and DND eligibility have independent lifetimes. All durations use elapsed realtime. */
 internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedAt: Long) {
     /** PARKED asks for no readings: before the first start, with location off, or after a check no provider answered. */
@@ -31,6 +33,10 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     private var lastDistance: Double? = null
     private var lastRadius = 0.0
     private var retried = false
+    var tracingOutage = false
+        private set
+    private var tracedCallback = false
+    private var tracedFix = false
     /** The outage check runs on a precise request that was slow to start and was left running. */
     private var keepsRequest = false
     /** The service holds a reading that [observe] has not judged yet. */
@@ -98,6 +104,8 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     // need not cover the whole eight metres between any adjacent pair of readings.
     private val visitDistances = ArrayDeque<ApproachFix>()
     private companion object {
+        const val OUTAGE_RETRY_MILLIS = 45_000L
+        const val CONFIRMED_VISIT_QUIET_MILLIS = 90_000L
         const val EXIT_PROBE_MILLIS = 30_000L
         const val VISIT_PROBE_RETRY_MILLIS = 120_000L
         /** Balanced readings too coarse to show an approach, for this long, get a few precise ones this often. */
@@ -203,6 +211,7 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         unavailable = disabled
         validFrom = now
         if (disabled) {
+            endOutageTrace()
             clearSamplingEvidence(Sampling.PARKED)
             detector.reset()
             lastDistance = null
@@ -227,6 +236,7 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     fun period(active: Boolean, now: Long) {
         if (active == eligiblePeriod) return
         clock = now
+        if (!active) endOutageTrace()
         eligiblePeriod = active
         requested = false
         if (active && unavailable) note("timetable")
@@ -257,10 +267,23 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         if (request != generation || sampling == Sampling.PARKED) return
         clock = now
         acceptedAt = now
-        if (!fallback && !quietVisit && diagnosticStart == null && lastValid == null) {
-            diagnosticStart = now
-            keepsRequest = false
-        }
+        if (!fallback && !quietVisit && diagnosticStart == null && lastValid == null) beginOutageCheck(now)
+        else if (tracingOutage && !fallback && retried) note("outage_retry_accepted")
+    }
+
+    private fun beginOutageCheck(now: Long, keepRequest: Boolean = false) {
+        diagnosticStart = now
+        keepsRequest = keepRequest
+        if (!eligiblePeriod || detector.arrival != null) return
+        tracingOutage = true
+        tracedCallback = false
+        tracedFix = false
+        note("outage_start_" + sampling.name.lowercase())
+    }
+
+    private fun endOutageTrace() {
+        if (tracingOutage) note("outage_end")
+        tracingOutage = false
     }
 
     /**
@@ -379,6 +402,10 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         tick(now)
         arriving = false
         if (sampling == Sampling.PARKED || unavailable) return false
+        if (tracingOutage && !tracedCallback) {
+            note("outage_callback")
+            tracedCallback = true
+        }
         val at = fix.elapsedRealtimeMillis
         val present = detector.arrival != null
         detector.stillSince = stillSince.takeIf { motionHeard }
@@ -402,6 +429,17 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         if (sampling == Sampling.PRECISE && lookFixAt == null && radius <= 30.0) lookFixAt = now
         val distance = detector.distance
         val near = distance <= radius + 100
+        if (tracingOutage && !tracedFix) {
+            val position = if (detector.clearlyAway && (!near || radius <= 30)) "away" else "unclear"
+            val accuracy = when {
+                radius <= 10 -> "le10"
+                radius <= 30 -> "le30"
+                else -> "gt30"
+            }
+            note("outage_fix_${position}_$accuracy")
+            tracedFix = true
+            if (!fallback) endOutageTrace()
+        }
         val settled = at - restSince >= SETTLED_MILLIS
         // Without satellites a reading can be 100 m wide, and several in a row show neither a walk nor an arrival.
         val coarse = radius > 30.0 && at - seenAt >= COARSE_MILLIS
@@ -429,6 +467,7 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
             if (detector.arrival != null || away) {
                 note(if (detector.arrival != null) "timetable_end_visit" else "timetable_end_away")
                 endFallback()
+                endOutageTrace()
             }
         }
         val tentativeUntil = detector.tentativeUntil
@@ -616,7 +655,11 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         return true
     }
 
-    private fun finishOutageCheck() {
+    private fun finishOutageCheck(timedOut: Boolean = false) {
+        if (timedOut && tracingOutage) {
+            note("outage_fallback")
+            tracedCallback = false
+        } else endOutageTrace()
         note(if (eligiblePeriod) "timetable" else "no_answer")
         fallback = eligiblePeriod
         clearRecovery()
@@ -662,14 +705,15 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
         if (arriving) {
             // A reading is in hand. It is judged first: a check that ran now would take its request for
             // unanswered, replace the request, and the reading would be dropped with the old request.
-        } else if (diag != null && now >= diag + 90_000) {
+        } else if (diag != null && now >= diag + outageTimeout) {
             if (detector.arrival != null) {
                 quietVisit = true
                 diagnosticStart = null; retried = false
                 note("visit_quiet")
-            } else finishOutageCheck()
-        } else if (diag != null && now >= diag + 45_000 && !retried) {
+            } else finishOutageCheck(timedOut = true)
+        } else if (diag != null && now >= diag + OUTAGE_RETRY_MILLIS && !retried) {
             retried = true
+            if (tracingOutage) note("outage_retry")
             change(sampling, force = true)
         } else if (diag == null && sampling != Sampling.PARKED && overdue(now)) {
             if (sampling == Sampling.PRECISE && lastValid!! <= acceptedAt!!) {
@@ -678,10 +722,7 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
                 // wait again. The check for an outage starts now, as it would on a new request.
                 note("slow_gps_start")
                 lastValid = null
-                if (!fallback && !quietVisit) {
-                    diagnosticStart = now
-                    keepsRequest = true
-                }
+                if (!fallback && !quietVisit) beginOutageCheck(now, keepRequest = true)
             } else {
                 note("unanswered")
                 lastValid = null
@@ -702,10 +743,13 @@ internal class AdaptiveObservation(areas: List<SilenceArea>, private val openedA
     val waitingForProviderRecovery get() = fallback && recoveryStart == null && sampling == Sampling.BALANCED
     // An outage check on a request that was left running does not shorten that request: a new end time would
     // replace it. The engine still wakes when the check is due.
-    val requestEnd get() = listOfNotNull(burstEnd, diagnosticStart?.takeUnless { keepsRequest }?.plus(90_000),
+    private val outageTimeout get() =
+        if (detector.arrival == null) NO_FIX_FALLBACK_MILLIS else CONFIRMED_VISIT_QUIET_MILLIS
+
+    val requestEnd get() = listOfNotNull(burstEnd, diagnosticStart?.takeUnless { keepsRequest }?.plus(outageTimeout),
         recoveryUntil).minOrNull()
-    val deadline get() = listOfNotNull(requestEnd, diagnosticStart?.plus(90_000), detector.tentativeUntil, detector.expiry,
-        diagnosticStart?.takeUnless { retried }?.plus(45_000)).minOrNull()
+    val deadline get() = listOfNotNull(requestEnd, diagnosticStart?.plus(outageTimeout), detector.tentativeUntil, detector.expiry,
+        diagnosticStart?.takeUnless { retried }?.plus(OUTAGE_RETRY_MILLIS)).minOrNull()
     val state get() = when {
         fallback -> PresenceState.SCHEDULE_FALLBACK
         detector.checkingExterior -> PresenceState.EXITING

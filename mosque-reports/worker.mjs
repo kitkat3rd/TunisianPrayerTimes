@@ -280,6 +280,8 @@ export class ReportLedger {
       CREATE INDEX IF NOT EXISTS totals_day ON totals(day);
       CREATE TABLE IF NOT EXISTS metric_intake(day TEXT PRIMARY KEY, accepted INTEGER, duplicates INTEGER, rejected INTEGER);
       CREATE TABLE IF NOT EXISTS faults(id TEXT PRIMARY KEY, received INTEGER, info TEXT);
+      CREATE TABLE IF NOT EXISTS outages(cursor INTEGER PRIMARY KEY, received INTEGER, info TEXT);
+      CREATE INDEX IF NOT EXISTS outages_age ON outages(received);
       CREATE INDEX IF NOT EXISTS faults_age ON faults(received);
       CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY, proof TEXT NOT NULL, kind TEXT, payload TEXT, status TEXT, reason TEXT, version TEXT, created INTEGER, updated INTEGER);
       CREATE INDEX IF NOT EXISTS ticket_kind_created ON tickets(kind, created);
@@ -517,6 +519,7 @@ export class ReportLedger {
     );
     this.sql.exec('DELETE FROM seen WHERE created<?', now - 16 * dayMs);
     this.sql.exec('DELETE FROM faults WHERE received<?', now - 7 * dayMs);
+    this.sql.exec('DELETE FROM outages WHERE received<=?', now - 7 * dayMs);
     this.sql.exec(
       "DELETE FROM tickets WHERE status IN ('withdrawn','published','duplicate','declined','closed') AND updated<?",
       now - 90 * dayMs,
@@ -774,6 +777,9 @@ export class ReportLedger {
                 age: d.age,
               }),
             );
+          if (d.outages)
+            this.sql.exec('INSERT INTO outages(received,info) VALUES(?,?)', now,
+              JSON.stringify({ ...info, id: d.id, outages: d.outages }));
         });
         if (
           d.kind === 'fault' &&
@@ -782,6 +788,29 @@ export class ReportLedger {
         )
           await this.ctx.storage.setAlarm(Date.now() + 1000);
         return json({ accepted: true }, 202);
+      }
+      if (p === '/admin/outages' && req.method === 'GET') {
+        const query = url.searchParams;
+        const {after, until} = receiptRange(query, now);
+        const before = Number(query.get('before') || Number.MAX_SAFE_INTEGER);
+        check(Number.isSafeInteger(before) && before > 0);
+        const where = ['cursor<?', 'received>?', "json_extract(info,'$.day')>=?", "json_extract(info,'$.day')<?"];
+        const params = [before, now - 7 * dayMs, utcDay(after), utcDay(until)];
+        for (const key of ['prayer', 'channel', 'build', 'manufacturer', 'device_model', 'android_api_level', 'detector', 'catalogue']) {
+          const value = query.get(key);
+          if (!value) continue;
+          check(value.length <= 100);
+          where.push(`lower(CAST(json_extract(info,'$.${key}') AS TEXT))=?`);
+          params.push(value.toLowerCase());
+        }
+        const rows = this.sql.exec(
+          'SELECT cursor,received,info FROM outages WHERE ' + where.join(' AND ') + ' ORDER BY cursor DESC LIMIT 21',
+          ...params,
+        ).toArray();
+        return json({
+          items: rows.slice(0, 20).map((r) => ({ ...JSON.parse(r.info), received: r.received })),
+          next: rows.length > 20 ? rows[19].cursor : null,
+        });
       }
       if (p === '/admin/metrics' && req.method === 'GET') {
         const days = Number(url.searchParams.get('days') || 7);

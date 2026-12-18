@@ -122,6 +122,12 @@
                 </summary>
                 <div id="faults" class="scroll"></div>
               </details>
+              <details class="panel" id="outagePanel">
+                <summary>Location outages and timetable fallback</summary>
+                <div id="outageComparison" class="scroll"></div>
+                <div id="outageTraces" class="scroll" aria-live="polite"></div>
+                <button id="olderOutages" class="quiet" hidden>Older timelines</button>
+              </details>
               <section class="panel">
                 <div class="panel-head"><h2>Build performance</h2></div>
                 <div id="builds" class="scroll"></div>
@@ -522,6 +528,11 @@
         const first = el('login').hidden;
         signedIn = false;
         activeView = null;
+        outageQuery = '';
+        outageCursor = null;
+        outageRequest++;
+        el('outageTraces').replaceChildren();
+        el('olderOutages').hidden = true;
         el('login').hidden = false;
         el('navigation').hidden = true;
         el('notify').hidden = el('signOut').hidden = true;
@@ -1166,6 +1177,100 @@
           }
         }
       }
+      function renderOutageComparison(windows) {
+        const cohorts = new Map();
+        for (const row of windows) {
+          if (row.detector < 7) continue;
+          const label = row.channel + ' · build ' + row.build + ' · detector ' + row.detector;
+          if (!cohorts.has(label)) cohorts.set(label, []);
+          cohorts.get(label).push(row);
+        }
+        table('outageComparison', [
+          'Version', 'Fallbacks per 100 started windows', 'Resolved checks reaching 90 s',
+          'Fix at 90–119 s', 'First fix away at 90–119 s', 'Fallback after waiting 120 s', 'Interrupted after 90 s',
+        ], [...cohorts].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([label, rows]) => {
+          const count = sum(rows), hasTimelines = rows[0].detector >= 8;
+          const per100 = count.started ? ((count.fallback_no_fix || 0) * 100 / count.started).toFixed(1) : '—';
+          return [label, per100 + ' (' + (count.fallback_no_fix || 0) + ' / ' + (count.started || 0) + ')',
+            ...['outage_at_90', 'outage_fix_90_120', 'outage_away_90_120', 'outage_fallback_120',
+              'outage_interrupted_after_90'].map((key) => hasTimelines ? count[key] || 0 : '—')];
+        }));
+      }
+
+      const outageLabels = {
+        retry_s: 'Retry requested', retry_accepted_s: 'Retry accepted',
+        callback_s: 'First location callback', callback_after_fallback_s: 'First callback after fallback',
+        fix_s: 'First usable fix', fallback_s: 'Timetable fallback', activation_s: 'Silence activation',
+        decision_s: 'Location decision', release_s: 'Silence release', end_s: 'Check ended',
+      };
+      let outageQuery = '', outageCursor = null, outageRequest = 0;
+      function outageTimeline(trace) {
+        const list = element('ul');
+        const accuracy = { le10: ' · within 10 m', le30: ' · 10–30 m accuracy', gt30: ' · over 30 m accuracy' };
+        const labels = {
+          fix_s: (trace.fix_away ? 'First usable fix placed phone away' : 'First usable fix')
+            + (accuracy[trace.fix_accuracy] || ''),
+          activation_s: trace.activation ? 'Silence activated' : 'Silence activation failed',
+          release_s: trace.release ? 'Silence released' : 'Silence release failed',
+          decision_s: trace.decision === 'away' ? 'Readings confirmed phone was away' : 'Mosque visit confirmed',
+        };
+        Object.keys(outageLabels).filter((key) => key in trace).sort((a, b) => trace[a] - trace[b])
+          .forEach((key) => list.append(element('li', '+' + trace[key] + ' s · ' + (labels[key] || outageLabels[key]))));
+        return list;
+      }
+      async function loadOutages(more = false, refresh = false) {
+        if (!el('outagePanel').open || activeView !== 'overview' || !through || (more && !outageCursor)) return;
+        const query = new URLSearchParams({ start: dayOffset(through, 1 - Number(period.value)), through });
+        for (const [key, select] of Object.entries(selects)) if (select.value) query.set(key, select.value);
+        const scope = query.toString();
+        if (!more && !refresh && scope === outageQuery) return;
+        if (more) query.set('before', outageCursor);
+        const request = ++outageRequest;
+        const host = el('outageTraces'), button = el('olderOutages');
+        button.disabled = true;
+        if (!more && scope !== outageQuery) host.textContent = 'Loading timelines…';
+        try {
+          const { items, next } = await api('/admin/outages?' + query);
+          if (request !== outageRequest) return;
+          outageQuery = scope;
+          outageCursor = next;
+          if (!more) host.replaceChildren();
+          if (!items.length && !more) host.append(element('p', 'No matching timelines from the last seven days.'));
+          for (const report of items) {
+            const details = element('details');
+            details.append(element('summary', [report.day, formatPrayer(report.prayer),
+              report.manufacturer + ' ' + report.device_model, 'received ' + when(report.received)].join(' · ')));
+            report.outages.forEach((trace) => {
+              const start = trace.window_s === 0 ? 'at silence window start' :
+                Math.abs(trace.window_s) + ' s ' + (trace.window_s < 0 ? 'before' : 'after') + ' silence window start';
+              details.append(element('p', (trace.mode === 'precise' ? 'High accuracy' : 'Balanced location')
+                + ' · check began ' + start));
+              details.append(outageTimeline(trace));
+              const power = trace.power;
+              if (power || trace.provider_unavailable) {
+                const flags = [];
+                if (power) flags.push(power.doze ? 'Doze on' : 'Doze off', power.screen_on ? 'Interactive' : 'Non-interactive',
+                  power.battery_exempt ? 'Battery optimization exempt' : 'Battery optimization enabled',
+                  power.battery_saver ? 'Battery saver on (location mode ' + power.location_saver_mode + ')' : 'Battery saver off');
+                if (trace.provider_unavailable) flags.push('Location reported unavailable');
+                details.append(element('p', 'At fallback · ' + flags.join(' · ')));
+              }
+            });
+            host.append(details);
+          }
+          button.hidden = !next;
+        } catch (e) {
+          if (request !== outageRequest || e.signIn) return;
+          host.textContent = 'Could not load timelines. Close and reopen to retry.';
+          outageQuery = '';
+          button.hidden = true;
+        } finally {
+          if (request === outageRequest) button.disabled = false;
+        }
+      }
+      el('outagePanel').ontoggle = () => { if (el('outagePanel').open) loadOutages(false, true); };
+      el('olderOutages').onclick = () => loadOutages(true);
+
       function render() {
         if (!through) return;
         const periodStart = dayOffset(through, 1 - Number(period.value));
@@ -1178,6 +1283,8 @@
         const rows = selected.filter((r) => r.kind !== 'app' && r.kind !== 'boundary' && matches(r));
         const summaries = rows.filter((r) => r.kind === 'summary');
         const windows = summaries.filter((r) => r.prayer !== 'SHARED' && r.prayer !== 'APP');
+        renderOutageComparison(windows);
+        loadOutages();
         const c = sum(summaries);
         const recentFaults = faults.filter((r) => r.received >= Date.parse(periodStart));
         const shown = recentFaults.filter((r) => matches(r));
@@ -1526,6 +1633,8 @@
           el('notify').hidden = el('signOut').hidden = false;
           el('fixture').hidden = !synthetic;
           if (!activeView) routeLocation();
+          if (el('outagePanel').open && batch.some((r) =>
+            r.counts.outage_at_90 || r.counts.outage_interrupted_after_90)) loadOutages(false, true);
           el('login').hidden = true;
         } catch (e) {
           if (e.signIn) el('status').textContent = e.message;

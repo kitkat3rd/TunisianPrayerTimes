@@ -29,7 +29,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -274,6 +273,8 @@ internal fun FastingCard(modifier: Modifier = Modifier, displayClock: () -> Inst
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val current = state
             current?.occasion?.let { Text(it, color = AppStrongAccent, fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold) }
+            val reminderAccessNeeded = current?.enabled == true && PrefsManager.canUsePlaceForAutomation(context) &&
+                FastingReminder.notificationsRequested(context) && access.action != ReminderNotificationAction.None
             when {
                 current == null -> Unit
                 current.tonight != null -> {
@@ -306,10 +307,10 @@ internal fun FastingCard(modifier: Modifier = Modifier, displayClock: () -> Inst
                     }
                     current.lines.forEach { Text(it, Modifier.fillMaxWidth(), color = TextMuted, fontSize = 13.sp, lineHeight = 19.sp) }
                 }
-                !current.enabled || access.action == ReminderNotificationAction.None ->
+                !reminderAccessNeeded ->
                     current.lines.forEach { Text(it, Modifier.fillMaxWidth(), color = TextMuted, fontSize = 13.sp, lineHeight = 19.sp) }
             }
-            if (current?.enabled == true) ReminderNotificationsWarning(access, "تذكير الصيام")
+            if (reminderAccessNeeded) ReminderNotificationRepair(access)
         }
     }
 
@@ -439,13 +440,15 @@ private fun FastingSheet(
                         )
                     }
                 }
-                ReminderNotificationsWarning(access, "تذكير الصيام")
+                val reminderAccessNeeded = !paused && PrefsManager.canUsePlaceForAutomation(context) &&
+                    access.action != ReminderNotificationAction.None
+                if (reminderAccessNeeded) ReminderNotificationRepair(access)
                 Column(
                     Modifier.fillMaxWidth().testTag("fasting_status_sheet").clip(RoundedCornerShape(12.dp))
                         .border(BorderStroke(1.dp, Gold.copy(alpha = 0.25f)), RoundedCornerShape(12.dp)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (access.action == ReminderNotificationAction.None) {
+                    if (!reminderAccessNeeded) {
                         statusLines.forEach { Text(it, Modifier.fillMaxWidth(), color = TextDark, fontSize = 14.sp, lineHeight = 21.sp) }
                     }
                     if (!PrefsManager.canUsePlaceForAutomation(context)) {
@@ -597,25 +600,5 @@ private fun FastingReason(text: String, source: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(text, color = TextDark, fontSize = 14.sp, lineHeight = 22.sp)
         Text(source, color = TextMuted, fontSize = 12.sp)
-    }
-}
-
-/** Shown only while the reminder cannot reach the reader, with the one way to allow it. */
-@Composable
-internal fun ReminderNotificationsWarning(access: ReminderNotificationAccess, channelName: String) {
-    if (access.action == ReminderNotificationAction.None) return
-    val problem = when (access.action) {
-        ReminderNotificationAction.GroupSettings -> "مجموعة إشعارات «$channelName» متوقّفة في إعدادات الهاتف."
-        ReminderNotificationAction.ChannelSettings -> "إشعارات «$channelName» متوقّفة في إعدادات الهاتف."
-        else -> "إشعارات التطبيق متوقّفة. إعدادات تذكيرك محفوظة."
-    }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.errorContainer)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-    ) {
-        Text(problem, fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer)
-        TextButton(onClick = { access.perform() }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(if (access.action == ReminderNotificationAction.Request) "السماح بالإشعارات" else "إعدادات الإشعارات")
-        }
     }
 }

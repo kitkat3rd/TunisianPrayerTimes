@@ -334,6 +334,15 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
         mutate({ DhikrReminderScheduler.refresh(activity, rearm = true) })
         afterNotificationPrompt()
     }
+    val placeReady = PrefsManager.canUsePlaceForAutomation(activity)
+    val reminderChannels = remember(state, placeReady) {
+        val deliverable = if (placeReady) state else state.copy(reminders = state.reminders.filterNot { it.usesPrayerTimes() })
+        deliverable.enabledReminderVibrations().map(DhikrReminderScheduler::channelId)
+    }
+    val reminderDeliveryAccess = rememberReminderNotificationAccess(reminderChannels) {
+        now = System.currentTimeMillis()
+        mutate({ DhikrReminderScheduler.refresh(activity, rearm = true) })
+    }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -458,6 +467,7 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
                 if (page == "today") {
                     AdhkarTodayPage(
                         state = state, listState = homeScroll,
+                        reminderAccess = reminderDeliveryAccess,
                         collectionPeriodKeys = collectionPeriodKeys,
                         onPage = { page = it },
                         onSearch = {
@@ -486,6 +496,7 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
                 if (showReminders) {
                     DhikrRemindersSheet(
                         activity = activity, state = state, now = now, exactAlarmsAvailable = exactAlarmsAvailable,
+                        reminderAccess = reminderDeliveryAccess,
                         snackbar = snackbar, scrollToId = savedReminderId, onScrolled = { savedReminderId = null },
                         onClose = { showReminders = false },
                         onDraft = ::requestDraft,
@@ -793,6 +804,7 @@ private fun AdhkarPageTabs(selected: String, onSelect: (String) -> Unit) {
 @Composable
 private fun AdhkarTodayPage(
     state: DhikrState, listState: LazyListState,
+    reminderAccess: ReminderNotificationAccess,
     collectionPeriodKeys: Map<DhikrCategory, String>,
     onPage: (String) -> Unit,
     onSearch: () -> Unit,
@@ -850,6 +862,7 @@ private fun AdhkarTodayPage(
             TodaySectionHeader("تذكيراتي", R.drawable.ic_adhkar_bell,
                 action = if (state.reminders.isEmpty()) "إضافة تذكير" else "إدارة",
                 actionTag = "adhkar_reminders_action", onAction = onShowReminders)
+            ReminderNotificationRepair(reminderAccess, Modifier.padding(horizontal = 20.dp))
         }
         items(state.reminders, key = { "home_${it.id}" }) { rule ->
             val entry = state.findDhikr(rule.dhikrId)
@@ -1150,6 +1163,7 @@ private fun rememberRingerSilent(activity: AppCompatActivity): Boolean {
 @Composable
 private fun DhikrRemindersSheet(
     activity: AppCompatActivity, state: DhikrState, now: Long, exactAlarmsAvailable: Boolean,
+    reminderAccess: ReminderNotificationAccess,
     snackbar: SnackbarHostState, scrollToId: String?, onScrolled: () -> Unit,
     onClose: () -> Unit,
     onDraft: (DhikrReminder) -> Unit,
@@ -1189,7 +1203,7 @@ private fun DhikrRemindersSheet(
     }
     // Blocked for the whole app, which no single reminder can change: said once, above the list.
     val appNotificationsOff = remember(now) { NotificationAccess.issue(activity, null) != null }
-    val notificationNotice = appNotificationsOff && state.reminders.any { it.enabled }
+    val notificationNotice = appNotificationsOff && reminderAccess.action != ReminderNotificationAction.None
     val exactAlarmNotice = state.reminders.any { it.enabled } && !exactAlarmsAvailable
     // The reminders vibrate and make no sound, and Android does not vibrate while the ringer is on silent. The app's own
     // silence (a prayer, a manual silence) ends by itself and holds the nudges back, and a blocked app or a channel
@@ -1227,13 +1241,7 @@ private fun DhikrRemindersSheet(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (notificationNotice) item {
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(16.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text("الإشعارات غير مسموح بها", fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onErrorContainer)
-                            TextButton(onClick = { openDhikrNotificationSettings(activity) }) { Text("إعدادات الإشعارات") }
-                        }
-                    }
+                    ReminderNotificationRepair(reminderAccess)
                 }
                 if (exactAlarmNotice) item {
                     Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(16.dp)) {

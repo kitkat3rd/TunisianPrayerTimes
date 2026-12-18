@@ -64,7 +64,10 @@ internal fun WakeAlarmAccessNotice(
                     when {
                         !access.exact && saved -> R.string.wake_access_saved_needs_exact
                         !access.exact -> R.string.wake_access_draft_needs_exact
-                        else -> R.string.wake_access_presentation
+                        access.ringingIssue == NotificationAccess.Issue.LOW_IMPORTANCE -> R.string.wake_access_health_channel_quiet
+                        access.ringingIssue != null -> R.string.wake_access_health_notifications
+                        !access.fullScreen -> R.string.wake_access_health_lock_screen
+                        else -> R.string.wake_access_health_awake_check
                     },
                 ),
                 fontWeight = FontWeight.Bold,
