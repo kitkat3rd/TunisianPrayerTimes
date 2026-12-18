@@ -116,7 +116,10 @@ class QuranReadingHoldTest {
         assertEquals(left, released.getLong("at"))
         deliver(released, left)
         assertEquals(1, shown())
-        assertEquals(1, context.getSystemService(NotificationManager::class.java).activeNotifications.size)
+        // The reminder's own notifications only: other process-wide work can post its own during the test.
+        assertEquals(1, context.getSystemService(NotificationManager::class.java).activeNotifications.count {
+            it.notification.channelId in setOf(DhikrReminderScheduler.CHANNEL_ID, DhikrReminderScheduler.QUIET_CHANNEL_ID)
+        })
         // Its alarm come again, or the reading's own end, brings nothing more.
         deliver(released, left + 1)
         deliver(held, window.startMillis + 9 * minute)
