@@ -58,7 +58,19 @@ jobs:
         with:
           java-version: "17"
           distribution: "temurin"
-          cache: gradle
+
+      # Gradle's downloads, restored from the newest earlier run when the build files change: setup-java's own cache
+      # restores only an exact match, and a cold start can be refused by Maven Central (429 Too Many Requests).
+      - name: Restore Gradle's downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-shared-${{ hashFiles('multiplatform/**/*.gradle.kts', 'multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-shared-
+            setup-java-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
