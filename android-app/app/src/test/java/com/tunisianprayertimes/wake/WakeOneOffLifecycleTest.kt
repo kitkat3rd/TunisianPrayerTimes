@@ -35,6 +35,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.Calendar
 
 @RunWith(RobolectricTestRunner::class)
@@ -48,6 +50,11 @@ class WakeOneOffLifecycleTest {
 
     @Before
     fun setup() = runBlocking {
+        // AwakeCheckScheduler.isPending drops a check scheduled before boot (the wall clock less elapsedRealtime), and
+        // Robolectric's elapsedRealtime starts near 100 ms and stands still while the wall clock runs: a slow moment
+        // made a pending check "from before boot" (AwakeCheckDisableTest, CI, 18 Dec 2026). An hour since boot, set
+        // before anything is scheduled, keeps the two clocks as a phone has them.
+        ShadowSystemClock.advanceBy(Duration.ofHours(1))
         context = ApplicationProvider.getApplicationContext()
         repository = PrayerWakeRepository(context)
         repository.clearAllWakeConfigs()

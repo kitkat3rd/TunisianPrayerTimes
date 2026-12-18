@@ -29,6 +29,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
@@ -39,6 +41,11 @@ class AwakeCheckDisableTest {
 
     @Before
     fun setup() = runBlocking {
+        // AwakeCheckScheduler.isPending drops a check scheduled before boot, the wall clock less elapsedRealtime. Here
+        // the wall clock is real time but elapsedRealtime starts near 100 ms and stands still, so a check became "from
+        // before boot", and its one-off was deleted, once that much real time had passed (CI, 18 Dec 2026). An hour
+        // since boot, set before anything is scheduled, keeps the two clocks as a phone has them.
+        ShadowSystemClock.advanceBy(Duration.ofHours(1))
         context = ApplicationProvider.getApplicationContext()
         // What the app's start-up wires for this, without the background work it also launches (robolectric.properties).
         SharedAndroid.init(context)
