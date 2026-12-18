@@ -430,21 +430,25 @@ fun AdhkarScreen(activity: AppCompatActivity, requestedReminderId: String? = nul
             } else null
         }
         val opened = occurrence?.let { withContext(Dispatchers.IO) { runCatching { openDeepLink(it) }.getOrNull() } }
-        // Marked only once the lookup finished: a request cancelled midway (the tab left, or the
-        // activity was re-created) is retried when this tab composes again; openSession reuses its session.
-        consumedRequest = requestedReminderSequence
-        if (occurrence != null) {
-            if (opened != null) {
-                showReader(opened, occurrence.ruleId)
-            } else {
-                val current = repo.state.value
-                val collection = current.reminders.find {
-                    it.id == occurrence.ruleId && it.revision == occurrence.revision
-                }?.collection
-                if (collection != null && current.collectionEntries(collection).isEmpty()) offerCollectionEntries(collection)
-                else snackbar.showSnackbar("هذا التذكير لم يعد متاحًا. يمكنك القراءة من المكتبة.")
-            }
-        } else snackbar.showSnackbar("هذه الفترة لم تعد متاحة. يمكنك القراءة من المكتبة.")
+        // The rest moves focus and the screen's state: the main thread. The app's effects come back to it after the
+        // lookups above; Compose's test dispatcher does not, and clearing focus from the IO thread failed on Android 8.
+        withContext(Dispatchers.Main.immediate) {
+            // Marked only once the lookup finished: a request cancelled midway (the tab left, or the
+            // activity was re-created) is retried when this tab composes again; openSession reuses its session.
+            consumedRequest = requestedReminderSequence
+            if (occurrence != null) {
+                if (opened != null) {
+                    showReader(opened, occurrence.ruleId)
+                } else {
+                    val current = repo.state.value
+                    val collection = current.reminders.find {
+                        it.id == occurrence.ruleId && it.revision == occurrence.revision
+                    }?.collection
+                    if (collection != null && current.collectionEntries(collection).isEmpty()) offerCollectionEntries(collection)
+                    else snackbar.showSnackbar("هذا التذكير لم يعد متاحًا. يمكنك القراءة من المكتبة.")
+                }
+            } else snackbar.showSnackbar("هذه الفترة لم تعد متاحة. يمكنك القراءة من المكتبة.")
+        }
     }
 
     AdhkarTheme {
