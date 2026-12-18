@@ -10,7 +10,7 @@ java {
 dependencies {
     // Provided at runtime by the builds that apply the plugin.
     compileOnly("com.android.tools.build:gradle-api:9.1.0")
-    compileOnly("org.jetbrains.kotlin:kotlin-stdlib:2.2.10")
+    compileOnly("org.jetbrains.kotlin:kotlin-stdlib:2.5.0")
 }
 
 gradlePlugin {
