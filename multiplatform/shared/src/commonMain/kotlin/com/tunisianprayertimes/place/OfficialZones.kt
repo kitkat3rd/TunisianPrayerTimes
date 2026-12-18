@@ -46,11 +46,11 @@ data class AuthorityZones(
 /** Reads and writes the official-zone assets. */
 object OfficialZones {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
+    private val prettyJson = Json { prettyPrint = true; encodeDefaults = false; explicitNulls = false }
 
     fun parse(text: String): AuthorityZones = json.decodeFromString(AssetJson.serializer(), text).toZones()
 
-    fun write(zones: AuthorityZones): String = Json { prettyPrint = true; encodeDefaults = false; explicitNulls = false }
-        .encodeToString(AssetJson.serializer(), AssetJson.of(zones))
+    fun write(zones: AuthorityZones): String = prettyJson.encodeToString(AssetJson.serializer(), AssetJson.of(zones))
 
     @Serializable
     internal data class PointJson(val latE5: Int, val lngE5: Int) {
