@@ -1,5 +1,7 @@
 import org.gradle.api.GradleException
 import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.dsl.ApplicationExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 import java.net.URI
 import java.security.MessageDigest
@@ -59,7 +61,13 @@ val catalogueDigest = MessageDigest.getInstance("SHA-256").let { digest ->
     digest.digest().take(8).joinToString("") { "%02x".format(it) }
 }
 
-android {
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+configure<ApplicationExtension> {
     namespace = "com.tunisianprayertimes"
     compileSdk = 36
 
@@ -137,18 +145,13 @@ android {
     sourceSets {
         getByName("daily") {
             manifest.srcFile("src/debug/AndroidManifest.xml")
-            res.srcDir("src/debug/res")
+            res.directories.add("src/debug/res")
         }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        @Suppress("DEPRECATION")
-        jvmTarget = "17"
     }
 
     buildFeatures {

@@ -14,6 +14,10 @@ plugins {
     kotlin("plugin.compose")
 }
 
+// The Compose libraries at the versions the org.jetbrains.compose plugin (multiplatform/build.gradle.kts) brings.
+val composeVersion: String = org.jetbrains.compose.ComposeBuildConfig.composeVersion
+val composeMaterial3Version: String = org.jetbrains.compose.ComposeBuildConfig.composeMaterial3Version
+
 // Both Android apps compile the same public key into their shared calendar code.
 object IslamicDatePublicKey {
     fun decode(pem: String): ByteArray {
@@ -111,18 +115,18 @@ kotlin {
         val commonMain by getting {
             kotlin.srcDir(generateDateSigningKey.flatMap { it.sources })
             dependencies {
-                implementation(compose.runtime)
-                implementation(compose.foundation)
-                implementation(compose.material3)
-                implementation(compose.ui)
-                implementation(compose.components.resources)
+                implementation("org.jetbrains.compose.runtime:runtime:$composeVersion")
+                implementation("org.jetbrains.compose.foundation:foundation:$composeVersion")
+                implementation("org.jetbrains.compose.material3:material3:$composeMaterial3Version")
+                implementation("org.jetbrains.compose.ui:ui:$composeVersion")
+                implementation("org.jetbrains.compose.components:components-resources:$composeVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
             }
         }
 
         val javaMain by getting {
             dependencies {
-                implementation(compose.desktop.common)
+                implementation("org.jetbrains.compose.desktop:desktop:$composeVersion")
             }
         }
 
