@@ -859,16 +859,15 @@ class NoPublishRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def tafsir_urlopen(request: urllib.request.Request, timeout: int):
-    """Route both public verification and authenticated publication through the machine proxy."""
+    """Open a tafsir verification or publication request: HTTPS only, and never following a redirect.
+
+    The request goes direct, like every other one. A proxy applies only when the environment names one
+    (HTTPS_PROXY): a machine's own setup, never this script's."""
     if request.type != 'https':
         raise LayoutError('The tafsir distribution endpoint must use HTTPS')
-    # Set the CONNECT tunnel explicitly: ProxyHandler alone honors the user's NO_PROXY exclusions.
-    # urllib's preprocessing otherwise derives the HTTP Host header from the proxy after set_proxy.
-    request.add_unredirected_header('Host', request.host)
-    request.set_proxy('127.0.0.1:8888', 'http')
-    request.add_header('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-                                     '(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36')
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoPublishRedirect())
+    if not request.has_header('User-agent'):
+        request.add_header('User-Agent', USER_AGENT)
+    opener = urllib.request.build_opener(NoPublishRedirect())
     return opener.open(request, timeout=timeout)
 
 

@@ -14,9 +14,9 @@ import unicodedata
 from pathlib import Path
 
 if __package__:
-    from .ingest_editions import RESEARCH, through_proxy
+    from .ingest_editions import RESEARCH, fetch_source
 else:
-    from ingest_editions import RESEARCH, through_proxy
+    from ingest_editions import RESEARCH, fetch_source
 
 
 MASTER_SHA256 = '4367e77beab3759337c95960b8fa3acb2abcb2f476aef18a3f2677dcdca6d392'
@@ -304,7 +304,7 @@ def fetch_missing(research):
         path = root / name
         if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
             continue
-        data = through_proxy(url)
+        data = fetch_source(url)
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"Changed source, review the new edition before use: {url}")
         path.write_bytes(data)

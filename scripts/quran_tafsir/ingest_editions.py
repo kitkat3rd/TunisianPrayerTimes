@@ -1,19 +1,17 @@
 """Cache the verse index of Ibn Ashur under work/ for comparison with the print master.
 
 The saved GitHub tree fixes the blob IDs for all 114 chapters. A local copy
-with the same bytes is reused. Every HTTPS request uses the project's proxy.
+with the same bytes is reused. Requests go direct; a proxy applies only when the environment names one.
 """
 
 import argparse
 import base64
 import hashlib
-import http.client
 import json
-import ssl
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -23,17 +21,12 @@ REPO_API = "https://api.github.com/repos/spa5k/tafsir_api"
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
 
 
-def through_proxy(url):
+def fetch_source(url):
+    """Download an edition source over HTTPS. An HTTP error raises (HTTPError is an OSError)."""
     request = urlsplit(url)
     if request.scheme != "https" or request.port not in (443, None):
         raise ValueError(f"Expected an HTTPS edition source, got {url}")
-    with closing(http.client.HTTPSConnection(
-        "127.0.0.1", 8888, timeout=45, context=ssl.create_default_context(),
-    )) as connection:
-        connection.set_tunnel(request.hostname, 443)
-        path = request.path + ("?" + request.query if request.query else "")
-        connection.request("GET", path, headers={"User-Agent": AGENT})
-        response = connection.getresponse()
+    with urlopen(Request(url, headers={"User-Agent": AGENT}), timeout=45) as response:
         if response.status != 200:
             raise OSError(f"{url} returned HTTP {response.status}")
         return response.read()
@@ -53,7 +46,7 @@ def cache_ashur_index(root):
         chapters = [entry for entry in tree if entry["name"].endswith(".json")
                     and entry["name"][:-5].isdigit()]
     else:
-        tree = json.loads(through_proxy(f"{REPO_API}/git/trees/{INDEX_TREE}"))
+        tree = json.loads(fetch_source(f"{REPO_API}/git/trees/{INDEX_TREE}"))
         if tree["sha"] != INDEX_TREE or tree["truncated"]:
             raise ValueError("Incomplete or incorrect Git tree")
         chapters = [
@@ -86,11 +79,11 @@ def cache_ashur_index(root):
         reused_existing = existing == path and blob_id(data) == entry["sha"]
         if blob_id(data) != entry["sha"]:
             try:
-                data = through_proxy(entry["download_url"])
+                data = fetch_source(entry["download_url"])
             except OSError:
                 data = b""
         if blob_id(data) != entry["sha"]:
-            record = json.loads(through_proxy(entry["git_url"]))
+            record = json.loads(fetch_source(entry["git_url"]))
             data = base64.b64decode(record["content"])
         if len(data) != entry["size"] or blob_id(data) != entry["sha"]:
             raise ValueError(f"Edition blob mismatch in {entry['name']}")

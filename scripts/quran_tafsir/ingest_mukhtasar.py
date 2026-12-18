@@ -7,12 +7,12 @@ The release builder calls load_mukhtasar offline.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import http.client
 import json
 from pathlib import Path
 import re
-import ssl
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 
 MUKHTASAR_SOURCE = "https://quranenc.com/ar/browse/arabic_mokhtasar"
@@ -74,24 +74,19 @@ def _read_chapters(source):
 def _download(research):
     source = _source_dir(research)
     source.mkdir(parents=True, exist_ok=True)
-    tls = ssl.create_default_context()
 
     def fetch(surah, staging):
-        # Explicitly connect via the project proxy and verify QuranEnc's TLS identity.
-        connection = http.client.HTTPSConnection("127.0.0.1", 8888, context=tls, timeout=45)
-        connection.set_tunnel("quranenc.com", 443)
+        # HTTPS, direct (a proxy applies only when the environment names one); TLS checks QuranEnc's identity.
+        request = Request(f"https://quranenc.com/api/v1/translation/sura/arabic_mokhtasar/{surah}",
+                          headers={"User-Agent": _USER_AGENT, "Accept": "application/json"})
         try:
-            connection.request("GET", f"/api/v1/translation/sura/arabic_mokhtasar/{surah}",
-                               headers={"User-Agent": _USER_AGENT, "Accept": "application/json"})
-            response = connection.getresponse()
-            if response.status != 200:
-                raise ValueError(f"QuranEnc returned HTTP {response.status} for surah {surah}")
-            raw = response.read()
-            if not json.loads(raw).get("result"):
-                raise ValueError(f"Missing source rows for surah {surah}")
-            (staging / f"{surah}.json").write_bytes(raw)
-        finally:
-            connection.close()
+            with urlopen(request, timeout=45) as response:
+                raw = response.read()
+        except HTTPError as error:
+            raise ValueError(f"QuranEnc returned HTTP {error.code} for surah {surah}") from error
+        if not json.loads(raw).get("result"):
+            raise ValueError(f"Missing source rows for surah {surah}")
+        (staging / f"{surah}.json").write_bytes(raw)
 
     # Validate the candidate as a whole before replacing any saved source file.
     with TemporaryDirectory(dir=source.parent) as directory:

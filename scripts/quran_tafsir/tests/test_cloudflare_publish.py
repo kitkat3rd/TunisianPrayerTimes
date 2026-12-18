@@ -129,16 +129,20 @@ class TafsirCloudflarePublishTest(unittest.TestCase):
             assets.mark_published(layout['cdn'], old)
         self.assertFalse(any(self.flags()))
 
-    def test_publication_forces_connect_proxy_and_project_user_agent(self):
+    def test_tafsir_requests_go_direct_without_following_redirects(self):
         opener = mock.Mock()
-        with mock.patch('urllib.request.build_opener', return_value=opener), mock.patch.dict(os.environ, NO_PROXY='*'):
+        with mock.patch('urllib.request.build_opener', return_value=opener) as build:
             req = urllib.request.Request('https://worker.test/v1/packs/example.zip')
             assets.tafsir_urlopen(req, 18)
-        self.assertEqual(('127.0.0.1:8888', 'worker.test'), (req.host, req._tunnel_host))
-        self.assertEqual('worker.test', req.get_header('Host'))
-        self.assertEqual('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-                         '(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36', req.get_header('User-agent'))
+        self.assertEqual(('worker.test', None), (req.host, req._tunnel_host))
+        self.assertEqual(assets.USER_AGENT, req.get_header('User-agent'))
+        self.assertTrue(any(isinstance(handler, assets.NoPublishRedirect) for handler in build.call_args.args))
         opener.open.assert_called_once_with(req, timeout=18)
+
+    def test_tafsir_requests_refuse_plain_http(self):
+        with mock.patch('urllib.request.build_opener') as build, self.assertRaises(assets.LayoutError):
+            assets.tafsir_urlopen(urllib.request.Request('http://worker.test/v1/packs/example.zip'), 18)
+        build.assert_not_called()
 
 
 if __name__ == '__main__':
