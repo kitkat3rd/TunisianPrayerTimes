@@ -40,14 +40,50 @@ class DelegationLocatorTest {
     }
 
     @Test
-    fun `silent update changes delegation for recent accurate location`() = runBlocking {
+    fun `silent update uses a recent accurate location even with the legacy preference off`() = runBlocking {
         PrefsManager.setDelegationId(context, 386)
+        context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("auto_location_update", false).apply()
         DelegationLocator.locationProvider = FakeLocationProvider(mouroujLocation())
 
         val changed = DelegationLocator.updateDelegationFromLastLocation(context)
 
         assertTrue(changed)
         assertEquals(447, PrefsManager.getDelegationId(context))
+    }
+
+    @Test
+    fun `foreground refresh keeps a city selected manually during first run`() = runBlocking {
+        PrefsManager.initializeFirstRun(context)
+        val city = LocalityRepository.loadAll(context).first { it.delegationId != 447 }
+        assertTrue(PrefsManager.completeFirstRun(context, FirstRunPlaceChoice.Local(city)))
+        var reads = 0
+        DelegationLocator.locationProvider = object : DelegationLocationProvider by FakeLocationProvider(null) {
+            override suspend fun findRecentLocation(context: Context, permissionState: LocationPermissionState): Location {
+                reads++
+                return mouroujLocation()
+            }
+        }
+
+        assertFalse(DelegationLocator.updateDelegationFromLastLocation(context))
+        assertEquals(0, reads)
+        assertEquals(city.id, PrefsManager.getLocationSelection(context).localityId)
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aFixReturningAfterBackgroundPermissionIsRevokedKeepsTheSelectedPlace() = runBlocking {
+        PrefsManager.setDelegationId(context, 386)
+        val device = Shadows.shadowOf(context as Application)
+        device.grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        DelegationLocator.locationProvider = object : DelegationLocationProvider by FakeLocationProvider(null) {
+            override suspend fun findRecentLocation(context: Context, permissionState: LocationPermissionState): Location {
+                device.denyPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                return mouroujLocation()
+            }
+        }
+        assertEquals(DelegationLocator.FixOutcome.NO_FIX, DelegationLocator.updatePlaceFromLastLocation(context, background = true))
+        assertEquals(386, PrefsManager.getDelegationId(context))
     }
 
     @Test
@@ -145,16 +181,20 @@ class DelegationLocatorTest {
             accuracy = 2_000f
         }
         assertEquals(fine, chooseBestLocation(listOf(coarse, fine), now))
-        val result = DelegationLocator.resolveGpsLocation(context, fine.latitude, fine.longitude)
+        val result = DelegationLocator.resolveGpsLocation(
+            context, fine.latitude, fine.longitude, fine.accuracy.toDouble()
+        )
             as DelegationLocationResult.Success
-        assertEquals("النصر 2", result.locality?.name)
+        assertEquals("osm:relation:7115049", result.locality?.id)
     }
 
     @Test
     fun `GPS returns neighborhood label and independently nearest timetable`() {
-        val result = DelegationLocator.resolveGpsLocation(context, 36.8428, 10.1465)
+        val result = DelegationLocator.resolveGpsLocation(context, 36.8428, 10.1465, accuracyMeters = 5.0)
             as DelegationLocationResult.Success
-        assertEquals("المنزه 9 أ", result.locality?.name)
+        val catalogRow = LocalityRepository.loadAll(context).single { it.id == "osm:relation:7201547" }
+        assertEquals(catalogRow.id, result.locality?.id)
+        assertEquals(catalogRow.name, result.locality?.name)
         assertEquals(GouvernoratRepository.findNearestDelegation(context, 36.8428, 10.1465)?.id, result.delegation.id)
         assertEquals(result.delegation.id, result.locality?.delegationId)
     }
@@ -163,10 +203,14 @@ class DelegationLocatorTest {
     fun `GPS button obtains a named polygon from device coordinates`() = runBlocking {
         DelegationLocator.locationProvider = FakeLocationProvider(testLocation(36.8640, 10.1647))
         val result = DelegationLocator.detectNearestDelegation(context) as DelegationLocationResult.Success
-        assertEquals("النصر 2", result.locality?.name)
+        val catalogRow = LocalityRepository.loadAll(context).single { it.id == "osm:relation:7115049" }
+        assertEquals(catalogRow.id, result.locality?.id)
+        assertEquals(catalogRow.name, result.locality?.name)
         PrefsManager.setGpsLocation(context, result)
-        assertEquals("النصر 2", PrefsManager.getLocationSelection(context).name)
-        assertTrue(PrefsManager.getLocationSelection(context).fromGps)
+        val saved = PrefsManager.getLocationSelection(context)
+        assertEquals(catalogRow.id, saved.localityId)
+        assertEquals(catalogRow.name, saved.name)
+        assertTrue(saved.fromGps)
     }
 
     @Test
@@ -175,9 +219,9 @@ class DelegationLocatorTest {
         DelegationLocator.updateDelegationFromLastLocation(context)
         assertEquals("بوشوشة", PrefsManager.getLocationSelection(context).name)
         assertEquals(394, PrefsManager.getDelegationId(context))
-        DelegationLocator.locationProvider = FakeLocationProvider(testLocation(36.805274, 10.126553))
+        DelegationLocator.locationProvider = FakeLocationProvider(testLocation(36.814158, 10.132327))
         assertFalse(DelegationLocator.updateDelegationFromLastLocation(context))
-        assertEquals("خزندار", PrefsManager.getLocationSelection(context).name)
+        assertEquals("باردو الشمالي", PrefsManager.getLocationSelection(context).name)
         assertEquals(394, PrefsManager.getDelegationId(context))
     }
 
@@ -206,7 +250,8 @@ class DelegationLocatorTest {
     }
 
     @Test
-    fun `silent update ignores location outside Tunisia`() = runBlocking {
+    fun `silent update abroad stores the place`() = runBlocking {
+        // Plan 6.8: no outside-Tunisia gate, every region open (owner, 2026-10-19); a fix in Paris becomes a place abroad.
         PrefsManager.setDelegationId(context, 386)
         DelegationLocator.locationProvider = FakeLocationProvider(
             testLocation(lat = 48.8566, lng = 2.3522)
@@ -214,8 +259,10 @@ class DelegationLocatorTest {
 
         val changed = DelegationLocator.updateDelegationFromLastLocation(context)
 
-        assertFalse(changed)
-        assertEquals(386, PrefsManager.getDelegationId(context))
+        assertTrue(changed)
+        val place = PrefsManager.getPlace(context) as com.tunisianprayertimes.place.PrayerPlace.Coordinates
+        assertEquals("FR", place.countryCode)
+        assertEquals("Europe/Paris", place.zoneId)
     }
 
     @Test

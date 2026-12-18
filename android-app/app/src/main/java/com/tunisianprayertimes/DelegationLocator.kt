@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.CurrentLocationRequest
@@ -14,18 +15,25 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.selects.select
 
 private const val FUSED_TIMEOUT_MS = 8_000L
 private const val LOCATION_PROVIDER_TIMEOUT_MS = 8_000L
 private const val MAX_LAST_LOCATION_AGE_MS = 5 * 60 * 1_000L
 private const val MAX_SILENT_UPDATE_ACCURACY_METERS = 10_000f
+private const val LAST_FUSED_LOCATION_TIMEOUT_MS = 2_000L
+
+/** How long [awaitFirstMatching] waits for a usable answer: the budget each live source gets. */
+internal const val FIRST_LOCATION_TIMEOUT_MS = FUSED_TIMEOUT_MS
 
 /**
  * Simplified polygon of Tunisia's border from OpenStreetMap / Nominatim,
@@ -80,12 +88,26 @@ internal fun isInsideTunisiaBounds(lat: Double, lng: Double): Boolean {
     return ringContainsPoint(TUNISIA_BORDER, lat, lng)
 }
 
+/**
+ * Whether a location fix counts as Tunisia: inside the country outline from neighborhoods.bin,
+ * or inside the widened [TUNISIA_BORDER]. The widened border alone decides when the index
+ * cannot load. Both the GPS gate and [SilenceVerifyWorker] use this one test, so one cannot
+ * turn prayer silencing off while the other turns it back on.
+ */
+internal fun isInsideTunisia(context: Context, lat: Double, lng: Double): Boolean {
+    return isInsideTunisiaBounds(lat, lng) || NeighborhoodRepository.isInsideCountry(context, lat, lng)
+}
+
 sealed interface DelegationLocationResult {
+    /** A Tunisian delegation (INM). */
     data class Success(val delegation: Delegation, val locality: Locality? = null) : DelegationLocationResult
+
+    /** A place abroad (6.8), stored rounded to 0.01°, with its «قرب X» label or none. */
+    data class Abroad(val place: com.tunisianprayertimes.place.PrayerPlace.Coordinates, val label: String?) : DelegationLocationResult
+
     data object PermissionDenied : DelegationLocationResult
     data object LocationUnavailable : DelegationLocationResult
     data object NoDelegationFound : DelegationLocationResult
-    data object OutsideTunisia : DelegationLocationResult
 }
 
 internal data class LocationPermissionState(
@@ -108,6 +130,19 @@ object DelegationLocator {
         return locationPermissionState(context).hasAny
     }
 
+    /**
+     * The location also while no screen of the app is open (6.8's travel rule): on Android 10 and later only with the
+     * background-location permission, which the user grants by choosing «always» in the system's location page;
+     * before Android 10 the location permission covers it.
+     */
+    fun hasBackgroundLocationPermission(context: Context): Boolean =
+        hasLocationPermission(context) && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED)
+
+    fun canUpdateTravelInBackground(context: Context): Boolean =
+        PrefsManager.canUsePlaceForAutomation(context) && hasBackgroundLocationPermission(context)
+
     suspend fun detectCurrentLocation(context: Context): Location? {
         val permissionState = locationPermissionState(context)
         if (!permissionState.hasAny) return null
@@ -116,33 +151,79 @@ object DelegationLocator {
     }
 
     /**
+     * The first fresh fix from any source. Unlike [detectCurrentLocation], it does not
+     * keep waiting for GPS once fused or network location answers, so use it when speed
+     * matters more than the last few metres of precision.
+     */
+    suspend fun detectFirstLocation(context: Context, lastKnown: Location? = null): Location? {
+        val permissionState = locationPermissionState(context)
+        if (!permissionState.hasAny) return null
+
+        val live = locationProvider.findFirstLocation(context, permissionState)
+            ?.takeIf { isUsableLocation(it, maxAgeMs = FRESH_FIX_MS) } ?: return null
+        // A coarse network answer can move the Qibla several degrees near Mecca. Keep a
+        // better fix only if it is still fresh and inside the new fix's accuracy radius.
+        return lastKnown?.takeIf {
+            isUsableLocation(it, maxAgeMs = FRESH_FIX_MS) &&
+                it.hasAccuracy() && live.hasAccuracy() && it.accuracy < live.accuracy &&
+                it.distanceTo(live) <= live.accuracy
+        } ?: live
+    }
+
+    /** The best location already known to the phone, no older than [maxAgeMs]; starts no new fix. */
+    suspend fun lastKnownLocation(context: Context, maxAgeMs: Long): Location? {
+        val permissionState = locationPermissionState(context)
+        if (!permissionState.hasAny) return null
+
+        return locationProvider.findLastKnownLocation(context, permissionState, maxAgeMs)
+            ?.takeIf { isUsableLocation(it, maxAgeMs = maxAgeMs) }
+    }
+
+    /** What a silent fix did (plan 6.8): none came, it kept the saved place, or it stored a new one. */
+    enum class FixOutcome { NO_FIX, UNCHANGED, CHANGED }
+
+    /**
      * Uses a recent cached or fused location to silently update the saved
      * delegation if the user has moved to a different one. Returns true if the
      * delegation changed.
      */
-    suspend fun updateDelegationFromLastLocation(context: Context): Boolean {
-        return updateDelegationFromLocation(context) { permissionState ->
+    suspend fun updateDelegationFromLastLocation(context: Context): Boolean =
+        updatePlaceFromLastLocation(context) == FixOutcome.CHANGED
+
+    /** [updateDelegationFromLastLocation], telling a missing fix apart from an unchanged place (6.8's travel rule). */
+    suspend fun updatePlaceFromLastLocation(context: Context, background: Boolean = false): FixOutcome =
+        updateDelegationFromLocation(context, background) { permissionState ->
             locationProvider.findRecentLocation(context, permissionState)
         }
-    }
 
     /**
      * Uses a bounded fresh-location lookup before silently updating the saved
      * delegation. Use this from scheduled background checks where a short
      * location wait is acceptable.
      */
-    suspend fun updateDelegationFromCurrentLocation(context: Context): Boolean {
-        return updateDelegationFromLocation(context) { permissionState ->
+    suspend fun updateDelegationFromCurrentLocation(context: Context): Boolean =
+        updatePlaceFromCurrentLocation(context) == FixOutcome.CHANGED
+
+    /** [updateDelegationFromCurrentLocation], telling a missing fix apart from an unchanged place. */
+    suspend fun updatePlaceFromCurrentLocation(context: Context, background: Boolean = false): FixOutcome =
+        updateDelegationFromLocation(context, background) { permissionState ->
             locationProvider.findFreshLocation(context, permissionState)
         }
-    }
 
     private suspend fun updateDelegationFromLocation(
         context: Context,
+        background: Boolean,
         locationSource: suspend (LocationPermissionState) -> Location?
-    ): Boolean {
+    ): FixOutcome {
+        fun canUpdatePlace(): Boolean {
+            if (background) return canUpdateTravelInBackground(context)
+            if (!PrefsManager.canUsePlaceForAutomation(context) || !hasLocationPermission(context)) return false
+            // In the revised flow, choosing a city is an explicit alternative to following the device.
+            return !PrefsManager.usesPlaceOnboarding(context) || PrefsManager.getLocationSelection(context).fromGps
+        }
+        if (!canUpdatePlace()) return FixOutcome.NO_FIX
         val permissionState = locationPermissionState(context)
-        if (!permissionState.hasAny) return false
+        if (!permissionState.hasAny) return FixOutcome.NO_FIX
 
         val location: Location? = try {
             locationSource(permissionState)
@@ -150,16 +231,41 @@ object DelegationLocator {
             null
         }
 
-        if (location == null) return false
-        if (!isUsableSilentUpdateLocation(location)) return false
+        if (location == null) return FixOutcome.NO_FIX
+        if (!isUsableSilentUpdateLocation(location)) return FixOutcome.NO_FIX
 
+        val accuracyMeters = if (location.hasAccuracy()) location.accuracy.toDouble() else null
         val result = withContext(Dispatchers.IO) {
-            resolveGpsLocation(context, location.latitude, location.longitude)
-        } as? DelegationLocationResult.Success ?: return false
-        val currentId = PrefsManager.getDelegationId(context)
-        // Refresh the neighborhood even when travel stays within one timetable's area.
-        PrefsManager.setGpsLocation(context, result)
-        return result.delegation.id != currentId
+            resolveGpsLocation(context, location.latitude, location.longitude, accuracyMeters)
+        }
+        if (!canUpdatePlace()) return FixOutcome.NO_FIX
+        val saved = PrefsManager.getPlace(context)
+        val savedLabel = PrefsManager.getPlaceNameSnapshot(context)
+        return when (result) {
+            is DelegationLocationResult.Success -> {
+                // Refresh the neighborhood even when travel stays within one timetable's area.
+                PrefsManager.setGpsLocation(context, result)
+                val changed = saved != com.tunisianprayertimes.place.PrayerPlace.Inm(result.delegation.id)
+                if (changed) PlaceResolution.onPlaceChanged(context, saved, PrefsManager.getPlace(context), savedLabel, result.delegation.nomAr)
+                if (changed) FixOutcome.CHANGED else FixOutcome.UNCHANGED
+            }
+            is DelegationLocationResult.Abroad -> {
+                // 6.8: a semantic change at any distance, otherwise only a move of more than 3 km.
+                // The fix's own mapping may scan a year (6.5), and the screen reads a stored place at once: both off the
+                // main thread (this runs on the main thread when the app comes back to the front).
+                val store = withContext(Dispatchers.Default) {
+                    PlaceResolution.shouldStore(context, saved, result.place).also { store ->
+                        if (store) runCatching { PrayerTimesRepository.warm(context, result.place) }
+                    }
+                }
+                if (!store) return FixOutcome.UNCHANGED
+                if (!canUpdatePlace()) return FixOutcome.NO_FIX
+                PrefsManager.setPlace(context, result.place, result.label, fromGps = true)
+                PlaceResolution.onPlaceChanged(context, saved, result.place, savedLabel, result.label)
+                FixOutcome.CHANGED
+            }
+            else -> FixOutcome.NO_FIX
+        }
     }
 
     suspend fun detectNearestDelegation(context: Context): DelegationLocationResult {
@@ -168,11 +274,14 @@ object DelegationLocator {
             return DelegationLocationResult.PermissionDenied
         }
 
-        val location = findCurrentLocation(context, permissionState)
+        // A deliberate tap: the first fine fix answers it, where waiting for GPS indoors used to take its whole timeout.
+        val location = locationProvider.findPreciseEnoughLocation(context, permissionState)
+            ?.takeIf { isUsableLocation(it) }
             ?: return DelegationLocationResult.LocationUnavailable
 
+        val accuracyMeters = if (location.hasAccuracy()) location.accuracy.toDouble() else null
         return withContext(Dispatchers.IO) {
-            resolveGpsLocation(context, location.latitude, location.longitude)
+            resolveGpsLocation(context, location.latitude, location.longitude, accuracyMeters)
         }
     }
 
@@ -185,19 +294,24 @@ object DelegationLocator {
         permissionState: LocationPermissionState
     ): Location? {
         return locationProvider.findCurrentLocation(context, permissionState)
-            ?.takeIf { isUsableLocation(it) }
+            ?.takeIf { isUsableLocation(it, maxAgeMs = FRESH_FIX_MS) }
     }
 
-    internal fun resolveGpsLocation(context: Context, lat: Double, lng: Double): DelegationLocationResult {
+    internal fun resolveGpsLocation(
+        context: Context,
+        lat: Double,
+        lng: Double,
+        accuracyMeters: Double? = null,
+    ): DelegationLocationResult {
         if (!validCoordinates(lat, lng)) return DelegationLocationResult.LocationUnavailable
+        // Outside the outline nothing is rejected (6.8): a place abroad, a closed region, or Tunisia's nearest delegation.
+        if (!isInsideTunisia(context, lat, lng)) return PlaceResolution.resolveAbroad(context, lat, lng)
         val index = runCatching { NeighborhoodRepository.load(context) }.getOrNull()
-        val insideCountry = index?.isInsideCountry(lat, lng) ?: isInsideTunisiaBounds(lat, lng)
-        if (!insideCountry) return DelegationLocationResult.OutsideTunisia
         val nearest = GouvernoratRepository.findNearestDelegation(context, lat, lng)
             ?: return DelegationLocationResult.NoDelegationFound
         // Containment determines only the user's visible location. Timetables are
         // selected by distance from the GPS fix, never by an administrative alias.
-        val locality = index?.find(lat, lng)?.copy(delegationId = nearest.id)
+        val locality = index?.findWithAccuracy(lat, lng, accuracyMeters)?.copy(delegationId = nearest.id)
         return DelegationLocationResult.Success(nearest, locality)
     }
 
@@ -222,6 +336,23 @@ internal interface DelegationLocationProvider {
         context: Context,
         permissionState: LocationPermissionState
     ): Location?
+
+    suspend fun findFirstLocation(
+        context: Context,
+        permissionState: LocationPermissionState
+    ): Location? = findCurrentLocation(context, permissionState)
+
+    /** The locate button's fix: like [findCurrentLocation], but a fine fix ends the wait (see awaitPreciseEnough). */
+    suspend fun findPreciseEnoughLocation(
+        context: Context,
+        permissionState: LocationPermissionState
+    ): Location? = findCurrentLocation(context, permissionState)
+
+    suspend fun findLastKnownLocation(
+        context: Context,
+        permissionState: LocationPermissionState,
+        maxAgeMs: Long
+    ): Location? = findRecentLocation(context, permissionState)
 }
 
 private object AndroidDelegationLocationProvider : DelegationLocationProvider {
@@ -254,26 +385,101 @@ private object AndroidDelegationLocationProvider : DelegationLocationProvider {
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun findCurrentLocationInternal(
+    override suspend fun findFirstLocation(
+        context: Context,
+        permissionState: LocationPermissionState
+    ): Location? {
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        // The Qibla shows a cached fix separately. It must not win the live race and cancel GPS.
+        return coroutineScope {
+            val requests = mutableListOf(async {
+                runCatching { currentFusedLocation(context, permissionState, maxAgeMs = FRESH_FIX_MS) }.getOrNull()
+            })
+            fallbackProviders(permissionState)
+                .filter { isProviderEnabled(locationManager, it) }
+                .forEach { provider ->
+                    requests += async { currentProviderLocation(locationManager, provider, maxAgeMs = FRESH_FIX_MS) }
+                }
+            awaitFirstMatching(requests) { isUsableLocation(it, maxAgeMs = FRESH_FIX_MS) }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    override suspend fun findLastKnownLocation(
+        context: Context,
+        permissionState: LocationPermissionState,
+        maxAgeMs: Long
+    ): Location? {
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val fusedLocation = withTimeoutOrNull(LAST_FUSED_LOCATION_TIMEOUT_MS) {
+            runCatching { lastFusedLocation(context) }.getOrNull()
+        }
+        val knownLocations = fallbackProviders(permissionState)
+            .filter { isProviderEnabled(locationManager, it) }
+            .mapNotNull { provider ->
+                runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()
+            }
+        val candidates = listOfNotNull(fusedLocation) + knownLocations
+        return chooseBestLocation(candidates, maxAgeMs = minOf(FRESH_FIX_MS, maxAgeMs))
+            ?: chooseBestLocation(candidates, maxAgeMs = maxAgeMs)
+    }
+
+    @SuppressLint("MissingPermission")
+    override suspend fun findPreciseEnoughLocation(
         context: Context,
         permissionState: LocationPermissionState
     ): Location? {
         val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val knownLocation = freshestKnownLocation(locationManager, permissionState)
-        // Fine GPS must get a chance even when fused/network returns a coarse fix.
-        // The requests run together, keeping the live lookup within one timeout.
-        val liveLocations = coroutineScope {
-            val requests = mutableListOf(async {
-                runCatching { currentFusedLocation(context, permissionState) }.getOrNull()
+        // Same sources as findCurrentLocationInternal, but a fine fix ends the wait at once and a coarse one still
+        // leaves GPS its chance (awaitPreciseEnough).
+        return coroutineScope {
+            // Fused hands back its cached fix when it is recent enough: here a few seconds, not minutes, since the
+            // place may have changed since then.
+            val requests = mutableListOf(LiveSource.OTHER to async {
+                runCatching { currentFusedLocation(context, permissionState, maxAgeMs = FRESH_FIX_MS) }.getOrNull()
             })
             fallbackProviders(permissionState)
                 .filter { isProviderEnabled(locationManager, it) }
                 .forEach { provider ->
-                    requests += async { currentProviderLocation(locationManager, provider) }
+                    val source = when (provider) {
+                        LocationManager.GPS_PROVIDER -> LiveSource.GPS
+                        LocationManager.PASSIVE_PROVIDER -> LiveSource.PASSIVE
+                        else -> LiveSource.OTHER
+                    }
+                    requests += source to async { currentProviderLocation(locationManager, provider) }
+                }
+            awaitPreciseEnough(
+                requests = requests,
+                known = knownLocation,
+                best = { chooseBestLocation(it) },
+                accuracyMeters = { if (it.hasAccuracy()) it.accuracy else Float.POSITIVE_INFINITY },
+                ageMs = { System.currentTimeMillis() - it.time },
+            )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun findCurrentLocationInternal(
+        context: Context,
+        permissionState: LocationPermissionState
+    ): Location? {
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        // Fine GPS must get a chance even when fused/network returns a coarse fix.
+        // The requests run together, keeping the live lookup within one timeout.
+        val liveLocations = coroutineScope {
+            val requests = mutableListOf(async {
+                runCatching { currentFusedLocation(context, permissionState, maxAgeMs = FRESH_FIX_MS) }.getOrNull()
+            })
+            fallbackProviders(permissionState)
+                .filter { isProviderEnabled(locationManager, it) }
+                .forEach { provider ->
+                    requests += async { currentProviderLocation(locationManager, provider, maxAgeMs = FRESH_FIX_MS) }
                 }
             requests.awaitAll().filterNotNull()
         }
-        return chooseBestLocation(liveLocations + listOfNotNull(knownLocation))
+        // A more precise fix from the previous stop would move the bearing back there.
+        return chooseBestLocation(liveLocations, maxAgeMs = FRESH_FIX_MS)
     }
 
     @SuppressLint("MissingPermission")
@@ -302,7 +508,8 @@ private object AndroidDelegationLocationProvider : DelegationLocationProvider {
     @SuppressLint("MissingPermission")
     private suspend fun currentFusedLocation(
         context: Context,
-        permissionState: LocationPermissionState
+        permissionState: LocationPermissionState,
+        maxAgeMs: Long = MAX_LAST_LOCATION_AGE_MS,
     ): Location? {
         val client = LocationServices.getFusedLocationProviderClient(context)
         val tokenSource = CancellationTokenSource()
@@ -314,7 +521,7 @@ private object AndroidDelegationLocationProvider : DelegationLocationProvider {
                     Priority.PRIORITY_BALANCED_POWER_ACCURACY
                 }
             )
-            .setMaxUpdateAgeMillis(MAX_LAST_LOCATION_AGE_MS)
+            .setMaxUpdateAgeMillis(maxAgeMs)
             .setDurationMillis(FUSED_TIMEOUT_MS)
             .build()
 
@@ -346,7 +553,8 @@ private object AndroidDelegationLocationProvider : DelegationLocationProvider {
     @SuppressLint("MissingPermission")
     private suspend fun currentProviderLocation(
         locationManager: LocationManager,
-        provider: String
+        provider: String,
+        maxAgeMs: Long = MAX_LAST_LOCATION_AGE_MS,
     ): Location? {
         var listener: LocationListener? = null
 
@@ -355,7 +563,7 @@ private object AndroidDelegationLocationProvider : DelegationLocationProvider {
                 suspendCancellableCoroutine { continuation ->
                     val currentListener = object : LocationListener {
                         override fun onLocationChanged(location: Location) {
-                            if (!isUsableLocation(location)) return
+                            if (!isUsableLocation(location, maxAgeMs = maxAgeMs)) return
                             runCatching { locationManager.removeUpdates(this) }
                             if (continuation.isActive) {
                                 continuation.resume(location)
@@ -449,19 +657,24 @@ internal fun fallbackProviders(permissionState: LocationPermissionState): List<S
     }
 }
 
-internal fun isUsableLocation(location: Location, nowMs: Long = System.currentTimeMillis()): Boolean {
+internal fun isUsableLocation(
+    location: Location,
+    nowMs: Long = System.currentTimeMillis(),
+    maxAgeMs: Long = MAX_LAST_LOCATION_AGE_MS
+): Boolean {
     if (!validCoordinates(location.latitude, location.longitude)) return false
-    if (location.time <= 0L || location.time > nowMs || nowMs - location.time > MAX_LAST_LOCATION_AGE_MS) return false
+    if (location.time <= 0L || location.time > nowMs || nowMs - location.time > maxAgeMs) return false
     // An omitted accuracy is unknown; a supplied nonpositive/nonfinite value is invalid.
     return !location.hasAccuracy() || (location.accuracy.isFinite() && location.accuracy > 0f)
 }
 
 internal fun chooseBestLocation(
     candidates: List<Location>,
-    nowMs: Long = System.currentTimeMillis()
+    nowMs: Long = System.currentTimeMillis(),
+    maxAgeMs: Long = MAX_LAST_LOCATION_AGE_MS
 ): Location? {
     return chooseBestCandidate(
-        candidates = candidates.filter { isUsableLocation(it, nowMs) },
+        candidates = candidates.filter { isUsableLocation(it, nowMs, maxAgeMs) },
         timeSelector = { it.time },
         accuracySelector = { if (it.hasAccuracy()) it.accuracy else Float.POSITIVE_INFINITY }
     )
@@ -484,3 +697,106 @@ internal fun <T> chooseBestCandidate(
         }
     }
 }
+
+/**
+ * Returns the first result that [accept] takes, cancelling the requests still running.
+ * Gives up with null after [timeoutMs], so a source that never answers cannot hold the caller.
+ */
+internal suspend fun <T : Any> awaitFirstMatching(
+    requests: List<Deferred<T?>>,
+    timeoutMs: Long = FIRST_LOCATION_TIMEOUT_MS,
+    accept: (T) -> Boolean
+): T? {
+    val pending = requests.toMutableList()
+    try {
+        return withTimeoutOrNull(timeoutMs) {
+            while (pending.isNotEmpty()) {
+                val (finished, result) = select<Pair<Deferred<T?>, T?>> {
+                    pending.forEach { request ->
+                        request.onAwait { value -> request to value }
+                    }
+                }
+                pending.remove(finished)
+                if (result != null && accept(result)) return@withTimeoutOrNull result
+            }
+            null
+        }
+    } finally {
+        pending.forEach { it.cancel() }
+    }
+}
+
+/** Which live source a request of [awaitPreciseEnough] is. */
+internal enum class LiveSource { GPS, PASSIVE, OTHER }
+
+/**
+ * The locate button's wait (the Qibla's refinement keeps [detectCurrentLocation][DelegationLocator.detectCurrentLocation],
+ * which waits for GPS). A fresh fix (taken within [FRESH_FIX_MS]) from GPS, or within [GOOD_ENOUGH_ACCURACY_METERS] from
+ * any source, ends the wait, and the best fresh live fix is the answer: an older one may be from a place left since.
+ * Without such a fix, the best of the live fixes and [known] is, as before. Once fused and network have
+ * answered (passive only relays them) with a fix within [COARSE_ENOUGH_ACCURACY_METERS], GPS gets [gpsGraceMs] more:
+ * indoors it never answers, and it used to hold every tap for its whole timeout. A coarser best still leaves GPS
+ * the full [timeoutMs], so a fine GPS fix beats a coarse network one. The requests still running are cancelled.
+ */
+internal suspend fun <T : Any> awaitPreciseEnough(
+    requests: List<Pair<LiveSource, Deferred<T?>>>,
+    known: T?,
+    best: (List<T>) -> T?,
+    accuracyMeters: (T) -> Float,
+    ageMs: (T) -> Long,
+    timeoutMs: Long = FIRST_LOCATION_TIMEOUT_MS,
+    gpsGraceMs: Long = GPS_GRACE_MS,
+): T? = coroutineScope {
+    // The grace timer belongs to this scope: started under withTimeoutOrNull, it would hold the answer until it ran out.
+    val scope = this
+    var answer = best(listOfNotNull(known))
+    // The grace and an early answer follow fresh live fixes only: the known fix, or a fix a source kept, may be minutes
+    // old, and a place left since then must not win on accuracy over the fix that ended the wait.
+    var liveAnswer: T? = null
+    var settled = false
+    val pending = requests.toMutableList()
+    var grace: Deferred<Unit>? = null
+    try {
+        withTimeoutOrNull(timeoutMs) {
+            while (pending.isNotEmpty()) {
+                val finished = select<Pair<Pair<LiveSource, Deferred<T?>>, T?>?> {
+                    pending.forEach { request -> request.second.onAwait { value -> request to value } }
+                    grace?.onAwait { null }
+                }
+                if (finished == null) {
+                    // GPS had its grace: the fresh fix that started it answers.
+                    settled = true
+                    break
+                }
+                val (request, fix) = finished
+                pending.remove(request)
+                // Only a usable live fix counts: best() drops stale and malformed ones.
+                if (fix != null && best(listOf(fix)) != null) {
+                    answer = best(listOfNotNull(answer, fix))
+                    if (ageMs(fix) <= FRESH_FIX_MS) {
+                        liveAnswer = best(listOfNotNull(liveAnswer, fix))
+                        if (request.first == LiveSource.GPS || accuracyMeters(fix) <= GOOD_ENOUGH_ACCURACY_METERS) {
+                            settled = true
+                            break
+                        }
+                    }
+                }
+                val coarseEnough = liveAnswer?.let { accuracyMeters(it) <= COARSE_ENOUGH_ACCURACY_METERS } == true
+                if (grace == null && coarseEnough && pending.none { it.first == LiveSource.OTHER }) {
+                    grace = scope.async { delay(gpsGraceMs) }
+                }
+            }
+        }
+    } finally {
+        pending.forEach { it.second.cancel() }
+        grace?.cancel()
+    }
+    if (settled) liveAnswer else answer
+}
+
+// Indoor Wi-Fi fixes are about 15 m; a coarser one gives GPS its short grace, for the neighbourhood's name near an edge.
+private const val GOOD_ENOUGH_ACCURACY_METERS = 30f
+private const val COARSE_ENOUGH_ACCURACY_METERS = 100f
+private const val GPS_GRACE_MS = 2_000L
+/** How old a fix may be to count as live for the locate button or the Qibla. */
+private const val FRESH_FIX_MS = 30_000L

@@ -10,7 +10,6 @@
               <build path="$PROJECT_DIR$/../multiplatform" name="TunisianPrayerTimesMultiplatform">
                 <projects>
                   <project path="$PROJECT_DIR$/../multiplatform" />
-                  <project path="$PROJECT_DIR$/../multiplatform/desktopApp" />
                   <project path="$PROJECT_DIR$/../multiplatform/shared" />
                 </projects>
               </build>
@@ -22,7 +21,6 @@
         <option name="modules">
           <set>
             <option value="$PROJECT_DIR$/../multiplatform" />
-            <option value="$PROJECT_DIR$/../multiplatform/desktopApp" />
             <option value="$PROJECT_DIR$/../multiplatform/shared" />
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/app" />

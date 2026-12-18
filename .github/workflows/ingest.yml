@@ -31,31 +31,31 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          # Full history allows git to push back cleanly
+          # The commit step below pushes with this checkout's token.
           fetch-depth: 1
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Install dependencies
         run: cd scraper && bun install
 
+      # The inputs reach the script as environment variables, never pasted into it, and must be numbers.
       - name: Resolve target year
         id: vars
+        env:
+          YEAR_INPUT: ${{ inputs.year }}
+          CONCURRENCY_INPUT: ${{ inputs.concurrency }}
         run: |
-          if [ -n "${{ github.event.inputs.year }}" ]; then
-            echo "year=${{ github.event.inputs.year }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "year=$(date +%Y)" >> "$GITHUB_OUTPUT"
+          year=${YEAR_INPUT:-$(date +%Y)}
+          concurrency=${CONCURRENCY_INPUT:-5}
+          if [[ ! "$year" =~ ^20[0-9]{2}$ || ! "$concurrency" =~ ^[1-9][0-9]?$ ]]; then
+            echo "::error::year must look like 2027 and concurrency be 1 to 99"; exit 1
           fi
-
-          if [ -n "${{ github.event.inputs.concurrency }}" ]; then
-            echo "concurrency=${{ github.event.inputs.concurrency }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "concurrency=5" >> "$GITHUB_OUTPUT"
-          fi
+          echo "year=$year" >> "$GITHUB_OUTPUT"
+          echo "concurrency=$concurrency" >> "$GITHUB_OUTPUT"
 
       - name: Run ingest script
         env:
@@ -65,6 +65,8 @@ jobs:
         run: cd scraper && bun src/index.ts
 
       - name: Commit and push generated files
+        env:
+          YEAR: ${{ steps.vars.outputs.year }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -75,7 +77,6 @@ jobs:
           if git diff --staged --quiet; then
             echo "No new files to commit. Everything was already up to date."
           else
-            YEAR=${{ steps.vars.outputs.year }}
             COUNT=$(git diff --staged --name-only | wc -l | tr -d ' ')
             git commit -m "Ingest prayer times ${YEAR} (${COUNT} files)"
             git push

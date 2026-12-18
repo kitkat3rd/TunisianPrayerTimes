@@ -6,6 +6,7 @@ import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.WakeMainAlarmMode
 import com.tunisianprayertimes.formatArabicMinutes
+import java.util.Calendar
 import java.util.Locale
 
 internal fun Prayer.displayName(context: Context): String = when (this) {
@@ -43,52 +44,19 @@ internal fun WakeTriggerPayload.title(context: Context): String =
         context.getString(R.string.wake_alarm_notification_title, effectivePrayer.displayName(context))
     }
 
-internal fun WakeTriggerPayload.contentText(context: Context): String =
-    if (mainAlarmMode == WakeMainAlarmMode.FROM_NOW && isSubAlarm && offsetMinutes != null && offsetDirection != null) {
-        context.getString(
-            R.string.wake_alarm_notification_text_one_off_subalarm,
-            formatWakeOffset(context, offsetMinutes, offsetDirection),
-            formatWakeTime(hour, minute),
-        )
-    } else if (mainAlarmMode == WakeMainAlarmMode.FROM_NOW) {
-        context.getString(
-            R.string.wake_alarm_notification_text_one_off_main,
-            formatWakeTime(hour, minute),
-        )
-    } else if (mainAlarmMode == WakeMainAlarmMode.FIXED_TIME && isSubAlarm && offsetMinutes != null && offsetDirection != null) {
-        context.getString(
-            R.string.wake_alarm_notification_text_fixed_subalarm,
-            formatWakeOffset(context, offsetMinutes, offsetDirection),
-            formatWakeTime(hour, minute),
-        )
-    } else if (mainAlarmMode == WakeMainAlarmMode.FIXED_TIME) {
-        context.getString(
-            R.string.wake_alarm_notification_text_fixed_main,
-            formatWakeTime(hour, minute),
-        )
-    } else if (isSubAlarm && offsetMinutes != null && offsetDirection != null) {
-        context.getString(
-            R.string.wake_alarm_notification_text_subalarm,
-            formatWakeOffset(context, offsetMinutes, offsetDirection),
-            effectivePrayer.displayName(context),
-            formatWakeTime(hour, minute),
-        )
-    } else {
-        context.getString(
-            R.string.wake_alarm_notification_text_main,
-            effectivePrayer.displayName(context),
-            formatWakeTime(hour, minute),
-        )
+internal fun WakeTriggerPayload.notificationTime(): String {
+    // The payload's hour and minute refer to the parent alarm.
+    if (triggerAtMillis > 0L) {
+        val trigger = Calendar.getInstance().apply { timeInMillis = triggerAtMillis }
+        return formatWakeTime(trigger.get(Calendar.HOUR_OF_DAY), trigger.get(Calendar.MINUTE))
     }
-
-internal fun WakeTriggerPayload.statusText(context: Context): String = when {
-    vibrationOnly -> context.getString(R.string.wake_alarm_vibration_only)
-    isSubAlarm && offsetMinutes != null && offsetDirection != null -> context.getString(
-        R.string.wake_alarm_subalarm_label,
-        formatWakeOffset(context, offsetMinutes, offsetDirection),
-    )
-
-    else -> context.getString(R.string.wake_alarm_main_label)
+    val offset = when (offsetDirection) {
+        OffsetDirection.BEFORE -> -(offsetMinutes ?: 0)
+        OffsetDirection.AFTER -> offsetMinutes ?: 0
+        null -> 0
+    }
+    val minutes = (hour * 60 + minute + if (isSubAlarm) offset else 0).mod(24 * 60)
+    return formatWakeTime(minutes / 60, minutes % 60)
 }
 
 internal fun WakeTriggerPayload.alertTypeLabel(context: Context): String = when {
@@ -99,34 +67,4 @@ internal fun WakeTriggerPayload.alertTypeLabel(context: Context): String = when 
 
     isSubAlarm -> context.getString(R.string.wake_alarm_alert_subalarm_type_plain)
     else -> context.getString(R.string.wake_alarm_main_label)
-}
-
-internal fun WakeTriggerPayload.alertContextText(context: Context): String = when (mainAlarmMode) {
-    WakeMainAlarmMode.PRAYER_RELATIVE -> context.getString(
-        if (isSubAlarm) {
-            R.string.wake_alarm_alert_context_prayer_subalarm
-        } else {
-            R.string.wake_alarm_alert_context_prayer_main
-        },
-        effectivePrayer.displayName(context),
-        formatWakeTime(hour, minute),
-    )
-
-    WakeMainAlarmMode.FIXED_TIME -> context.getString(
-        if (isSubAlarm) {
-            R.string.wake_alarm_alert_context_fixed_subalarm
-        } else {
-            R.string.wake_alarm_alert_context_fixed_main
-        },
-        formatWakeTime(hour, minute),
-    )
-
-    WakeMainAlarmMode.FROM_NOW -> context.getString(
-        if (isSubAlarm) {
-            R.string.wake_alarm_alert_context_one_off_subalarm
-        } else {
-            R.string.wake_alarm_alert_context_one_off_main
-        },
-        formatWakeTime(hour, minute),
-    )
 }

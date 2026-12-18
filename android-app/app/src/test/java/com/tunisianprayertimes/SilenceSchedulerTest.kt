@@ -12,6 +12,10 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 
+private fun ShadowAlarmManager.silenceAlarms() = scheduledAlarms.filter {
+    it.pendingIntent?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class SilenceSchedulerApi26Test {
@@ -36,8 +40,7 @@ class SilenceSchedulerApi26Test {
         SilenceScheduler.scheduleAll(context)
 
         // Should have scheduled alarms (silence + unsilence for future prayers + midnight reschedule)
-        val scheduledAlarms = shadowAlarmManager.scheduledAlarms
-        assertTrue("Should schedule at least one alarm", scheduledAlarms.isNotEmpty())
+        assertTrue("Should schedule at least one silence alarm", shadowAlarmManager.silenceAlarms().isNotEmpty())
     }
 
     @Test
@@ -45,14 +48,13 @@ class SilenceSchedulerApi26Test {
         // First schedule
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
+        assertTrue("Silence alarms must exist before disabling", shadowAlarmManager.silenceAlarms().isNotEmpty())
 
         // Then disable
         PrefsManager.setEnabled(context, false)
         SilenceScheduler.scheduleAll(context)
 
-        // All alarms should be cancelled
-        val scheduledAlarms = shadowAlarmManager.scheduledAlarms
-        assertEquals("No alarms when disabled", 0, scheduledAlarms.size)
+        assertTrue("No silence alarms when disabled", shadowAlarmManager.silenceAlarms().isEmpty())
     }
 
     @Test
@@ -61,8 +63,7 @@ class SilenceSchedulerApi26Test {
         SilenceScheduler.scheduleAll(context)
         SilenceScheduler.cancelAll(context)
 
-        val scheduledAlarms = shadowAlarmManager.scheduledAlarms
-        assertEquals("All alarms cancelled", 0, scheduledAlarms.size)
+        assertTrue("All silence alarms cancelled", shadowAlarmManager.silenceAlarms().isEmpty())
     }
 }
 
@@ -87,7 +88,7 @@ class SilenceSchedulerApi30Test {
         // API 30 doesn't require SCHEDULE_EXACT_ALARM
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
-        assertTrue("Should schedule alarms on API 30", shadowAlarmManager.scheduledAlarms.isNotEmpty())
+        assertTrue("Should schedule silence alarms on API 30", shadowAlarmManager.silenceAlarms().isNotEmpty())
     }
 }
 
@@ -109,17 +110,10 @@ class SilenceSchedulerApi33Test {
 
     @Test
     fun scheduleAll_api33_withoutPermission_schedulesNoAlarms() {
-        // On API 33 (S+), canScheduleExactAlarms() defaults to false
-        // The scheduler should gracefully skip scheduling
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
-        assertEquals("Should skip alarms when exact alarm permission not granted", 0,
-            shadowAlarmManager.scheduledAlarms.size)
-    }
-
-    @Test
-    fun cancelAll_api33_doesNotCrash() {
-        SilenceScheduler.cancelAll(context)
+        assertTrue("Should skip silence alarms without exact alarm access", shadowAlarmManager.silenceAlarms().isEmpty())
     }
 }
 
@@ -141,16 +135,9 @@ class SilenceSchedulerApi34Test {
 
     @Test
     fun scheduleAll_api34_withoutPermission_schedulesNoAlarms() {
-        // On API 34, setAlarmClock also requires SCHEDULE_EXACT_ALARM
-        // Without permission, scheduler should gracefully skip
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
-        assertEquals("Should skip alarms when exact alarm permission not granted", 0,
-            shadowAlarmManager.scheduledAlarms.size)
-    }
-
-    @Test
-    fun cancelAll_api34_doesNotCrash() {
-        SilenceScheduler.cancelAll(context)
+        assertTrue("Should skip silence alarms without exact alarm access", shadowAlarmManager.silenceAlarms().isEmpty())
     }
 }

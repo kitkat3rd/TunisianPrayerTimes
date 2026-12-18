@@ -9,36 +9,45 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,24 +55,37 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.tunisianprayertimes.ui.AndroidAppTheme
 import com.tunisianprayertimes.MathDifficulty
 import com.tunisianprayertimes.R
 import com.tunisianprayertimes.WakeUpCheckStep
 import com.tunisianprayertimes.WakeUpCheckType
-import com.tunisianprayertimes.ui.theme.BgCream
 import kotlinx.coroutines.delay
-import com.tunisianprayertimes.ui.theme.GreenPrimary
-import com.tunisianprayertimes.ui.theme.GreenPrimaryDark
-import com.tunisianprayertimes.ui.theme.TunisianPrayerTimesTheme
+import kotlinx.coroutines.isActive
+import java.util.Calendar
 import java.util.Locale
 
 class WakeAlertActivity : AppCompatActivity() {
@@ -73,6 +95,10 @@ class WakeAlertActivity : AppCompatActivity() {
 
     private val dismissReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == ACTION_SYNC_WAKE_ALERT) {
+                showQueueCurrentOrFinish()
+                return
+            }
             val eventId = intent.wakeEventId()
             android.util.Log.d("WakeFlow", "Activity.dismissReceiver eventId=$eventId current=${queue.current?.eventId}")
             if (!queue.handleDismiss(eventId)) {
@@ -100,9 +126,24 @@ class WakeAlertActivity : AppCompatActivity() {
 
     private fun advanceToNextPayload(): Boolean {
         val advanced = queue.advance()
-        payload = queue.current
-        pendingCount = queue.pendingCount
+        if (advanced) showQueueCurrentOrFinish()
         return advanced
+    }
+
+    /**
+     * Shows the queue's current alarm, or finishes when there is none. A finishing window keeps the
+     * alarm it showed: clearing [payload] would recompose it into the empty fallback layout while it
+     * animates away, which reads as a flicker on Stop.
+     */
+    private fun showQueueCurrentOrFinish(): Boolean {
+        val current = queue.current
+        if (current == null) {
+            finish()
+            return false
+        }
+        payload = current
+        pendingCount = queue.pendingCount
+        return true
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -145,34 +186,37 @@ class WakeAlertActivity : AppCompatActivity() {
         }
 
         setContent {
-            TunisianPrayerTimesTheme {
+            AndroidAppTheme {
+                val displayedPayload = payload
                 WakeAlertScreen(
-                    payload = payload,
+                    payload = displayedPayload,
                     pendingCount = pendingCount,
-                    onStop = { wakeupCheckCompleted ->
+                    motivation = rememberWakeMotivation(displayedPayload),
+                    onStop = {
                         android.util.Log.d(
                             "WakeFlow",
-                            "Activity.onStopButton payloadEventId=${payload?.eventId} queueCurrent=${queue.current?.eventId}",
+                            "Activity.onStopButton payloadEventId=${displayedPayload?.eventId} queueCurrent=${queue.current?.eventId}",
                         )
-                        payload?.let { p ->
-                            WakeDismissalCoordinator.recordDismissal(
-                                context = this@WakeAlertActivity,
-                                payload = p,
-                                stopSource = "alert_activity",
-                                wakeupCheckCompleted = wakeupCheckCompleted,
-                            )
+                        if (displayedPayload !== queue.current) {
+                            // Skip can remove the displayed alarm before its sync broadcast arrives.
+                            // A Stop tap for that stale screen must not dismiss the promoted alarm.
+                            signalServiceCurrentChanged()
+                            showQueueCurrentOrFinish()
+                        } else if (displayedPayload != null) {
+                            val p = displayedPayload
+                            WakeDismissalCoordinator.onDismissed(this@WakeAlertActivity, p)
+                            val advanced = advanceToNextPayload()
                             WakeDismissalCoordinator.removeExpiredOneOffAlarmAfterDismissalAsync(
                                 context = this@WakeAlertActivity,
                                 payload = p,
                             )
-                        }
-                        val advanced = advanceToNextPayload()
-                        // Ask the service to refresh notification + ringtone
-                        // for whatever is now current, or stop itself if the
-                        // queue is empty.
-                        signalServiceCurrentChanged()
-                        if (!advanced) {
-                            finish()
+                            // Ask the service to refresh notification + ringtone
+                            // for whatever is now current, or stop itself if the
+                            // queue is empty.
+                            signalServiceCurrentChanged()
+                            if (!advanced) {
+                                finish()
+                            }
                         }
                     },
 
@@ -191,15 +235,13 @@ class WakeAlertActivity : AppCompatActivity() {
         // Only trust the queue (populated by the service). Never feed intent
         // extras into the queue from here — a stale PendingIntent (e.g. a
         // deferred fullScreenIntent) could otherwise resurrect a dead alarm.
-        payload = queue.current
-        pendingCount = queue.pendingCount
-        if (payload == null) {
+        if (queue.current == null) {
             android.util.Log.d(
                 "WakeFlow",
                 "Activity.onNewIntent finishing — queue is empty (stale launch)",
             )
-            finish()
         }
+        showQueueCurrentOrFinish()
     }
 
     override fun onStart() {
@@ -211,18 +253,13 @@ class WakeAlertActivity : AppCompatActivity() {
         // Resync from the singleton in case the queue advanced or was cleared
         // while this activity was paused/stopped (e.g., user opened another app
         // and a sub-alarm fired).
-        payload = queue.current
-        pendingCount = queue.pendingCount
-        if (payload == null) {
-            // Nothing to show — either the alarm was dismissed externally or
-            // the process was just rebuilt with no queue state. Bail out.
-            finish()
-            return
-        }
+        // Nothing to show — either the alarm was dismissed externally or
+        // the process was just rebuilt with no queue state. Bail out.
+        if (!showQueueCurrentOrFinish()) return
         ContextCompat.registerReceiver(
             this,
             dismissReceiver,
-            IntentFilter(ACTION_DISMISS_WAKE_ALERT),
+            IntentFilter(ACTION_DISMISS_WAKE_ALERT).apply { addAction(ACTION_SYNC_WAKE_ALERT) },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
     }
@@ -258,12 +295,13 @@ class WakeAlertActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun WakeAlertScreen(
+internal fun WakeAlertScreen(
     payload: WakeTriggerPayload?,
     pendingCount: Int,
+    motivation: WakeMotivation? = null,
+    clock: () -> Long = System::currentTimeMillis,
     onStop: (Boolean) -> Unit,
 ) {
-    val context = LocalContext.current
     val checkEnabled = payload?.wakeUpCheckEnabled == true
     val eventId = payload?.eventId ?: ""
 
@@ -280,292 +318,254 @@ private fun WakeAlertScreen(
     var completedSteps by rememberSaveable(eventId) { mutableIntStateOf(0) }
     val allDone = !checkEnabled || completedSteps >= steps.size
     val currentStep = if (!allDone) steps[completedSteps] else null
-    val gyroscopeMazeSensorState = if (currentStep?.type == WakeUpCheckType.GYROSCOPE_MAZE) {
-        rememberGyroscopeMazeSensorState(probeKey = "$eventId:$completedSteps")
-    } else {
-        null
-    }
-    val isActiveMazeChallenge = currentStep?.type == WakeUpCheckType.GYROSCOPE_MAZE &&
-        gyroscopeMazeSensorState == GyroscopeMazeSensorState.READY
 
-    val gradient = Brush.verticalGradient(
-        colors = listOf(GreenPrimaryDark, GreenPrimary, BgCream),
-    )
-    val contentScrollState = rememberScrollState()
+    // Back would close the screen while the alarm keeps ringing, and the progress would be lost.
+    // A challenge alarm has no Stop in its notification, so Back is swallowed even once the steps are done.
+    BackHandler(enabled = checkEnabled) { }
 
-    Surface {
-        Box(
+    Surface(color = WakeAlarmColors.Background, contentColor = WakeAlarmColors.Ink) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(gradient)
+                .wakeAlarmBackground()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(24.dp),
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
         ) {
+            val compactHeader = maxHeight < 560.dp || currentStep != null || LocalDensity.current.fontScale > 1.4f
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(
+                WakeAlarmHeader(payload = payload, pendingCount = pendingCount, compact = compactHeader, clock = clock)
+
+                if (steps.size > 1 && !allDone) {
+                    WakeStepProgress(completed = completedSteps, total = steps.size)
+                }
+
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .then(
-                            if (isActiveMazeChallenge) {
-                                Modifier
-                            } else {
-                                Modifier.verticalScroll(contentScrollState)
-                            },
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .testTag("wake_alarm_body"),
                 ) {
-                    Text(
-                        text = payload?.title(context)
-                            ?: stringResource(R.string.wake_alarm_fallback_title),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = payload?.let { formatWakeTime(it.hour, it.minute) }
-                            ?: stringResource(R.string.wake_alarm_time_placeholder),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-
-                    payload?.let { currentPayload ->
-                        WakeAlarmContextPanel(
-                            payload = currentPayload,
-                            pendingCount = pendingCount,
-                            allDone = allDone,
-                            checkEnabled = checkEnabled,
-                        )
-                    }
-
-                    if (steps.size > 1 && !allDone) {
-                        Text(
-                            text = stringResource(
-                                R.string.wake_alarm_step_progress,
-                                completedSteps + 1,
-                                steps.size,
-                            ),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        LinearProgressIndicator(
-                            progress = { completedSteps.toFloat() / steps.size },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    val challengeStatusText = when {
-                        payload == null -> stringResource(R.string.wake_alarm_now_ringing)
-                        !checkEnabled -> null
-                        allDone -> stringResource(R.string.wake_alarm_stop_challenge_done)
-                        currentStep == null -> stringResource(R.string.wake_alarm_wake_up_check_required)
-                        currentStep.type == WakeUpCheckType.MATH ->
-                            stringResource(R.string.wake_alarm_wake_up_check_required)
-                        currentStep.type == WakeUpCheckType.WHACK_A_MOLE ->
-                            stringResource(R.string.wake_alarm_whack_a_mole_required)
-                        currentStep.type == WakeUpCheckType.GYROSCOPE_MAZE &&
-                            gyroscopeMazeSensorState == GyroscopeMazeSensorState.CHECKING ->
-                            stringResource(R.string.wake_alarm_gyroscope_maze_checking)
-                        currentStep.type == WakeUpCheckType.GYROSCOPE_MAZE &&
-                            gyroscopeMazeSensorState == GyroscopeMazeSensorState.UNAVAILABLE ->
-                            stringResource(R.string.wake_alarm_gyroscope_maze_unavailable_fallback)
-                        currentStep.type == WakeUpCheckType.GYROSCOPE_MAZE &&
-                            gyroscopeMazeSensorState == GyroscopeMazeSensorState.READY -> null
-                        currentStep.type == WakeUpCheckType.GYROSCOPE_MAZE ->
-                            stringResource(R.string.wake_alarm_gyroscope_maze_prompt)
-                        else -> payload.statusText(context)
-                    }
-                    if (challengeStatusText != null) {
-                        Text(
-                            text = challengeStatusText,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    }
-
-                    if (currentStep != null) {
-                        when (currentStep.type) {
-                            WakeUpCheckType.MATH -> {
-                                val challengeSeed = payload?.wakeUpCheckSeed
-                                val scheduledChallenge = payload?.wakeUpCheckChallenge
-                                val challenge = remember(
-                                    eventId,
-                                    challengeSeed,
-                                    scheduledChallenge,
-                                    completedSteps,
-                                    currentStep.difficulty,
-                                ) {
-                                    if (
-                                        challengeSeed == null &&
-                                        completedSteps == 0 &&
-                                        scheduledChallenge != null &&
-                                        payload?.wakeUpCheckSteps.isNullOrEmpty()
-                                    ) {
-                                        scheduledChallenge
-                                    } else {
-                                        wakeUpCheckChallengeForStep(
-                                            eventId = eventId,
-                                            triggerAtMillis = challengeSeed,
-                                            stepIndex = completedSteps,
-                                            difficulty = currentStep.difficulty,
-                                        )
+                    // Reserve a stable quote slot while a game runs. On a short viewport (including
+                    // an open keyboard), give that space back to the challenge; the full message is
+                    // available again when it is solved. Stop always has its own space below.
+                    val showQuoteAboveChallenge = currentStep != null && maxHeight >= 340.dp
+                    val quoteHeight = minOf(156.dp, maxHeight * 0.3f)
+                    val compactMessage = maxHeight < 300.dp
+                    // The enabled Stop button already confirms completion on a short viewport.
+                    // Do not let the extra success sentence squeeze the message into a sliver.
+                    val showCompletionNote = checkEnabled && allDone && maxHeight >= 180.dp
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (showQuoteAboveChallenge) {
+                            Box(Modifier.fillMaxWidth().height(quoteHeight)) {
+                                motivation?.let { message ->
+                                    key(message.reviewId) {
+                                        WakeMotivationCard(message, Modifier.fillMaxSize(), compact = true)
                                     }
                                 }
-                                MathStepContent(
-                                    stepKey = completedSteps,
-                                    challenge = challenge,
-                                    onSolved = { completedSteps++ },
-                                )
                             }
-                            WakeUpCheckType.WHACK_A_MOLE -> {
-                                val killTarget = remember(currentStep.difficulty) {
-                                    when (currentStep.difficulty) {
-                                        MathDifficulty.EASY -> 5
-                                        MathDifficulty.INTERMEDIATE -> 10
-                                        MathDifficulty.HARD -> 15
+                        }
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            if (payload == null) {
+                                WakeChallengeNote(stringResource(R.string.wake_alarm_now_ringing))
+                            } else if (currentStep != null) {
+                                key(eventId, completedSteps) {
+                                    WakeChallengeStep(
+                                        payload = payload,
+                                        step = currentStep,
+                                        stepIndex = completedSteps,
+                                        onSolved = { completedSteps++ },
+                                    )
+                                }
+                            } else {
+                                motivation?.let { message ->
+                                    key(message.reviewId) {
+                                        WakeMotivationCard(message, Modifier.fillMaxWidth(), compact = compactMessage)
                                     }
                                 }
-                                WhackAMoleGame(
-                                    killTarget = killTarget,
-                                    difficulty = currentStep.difficulty,
-                                    onCompleted = { completedSteps++ },
-                                )
                             }
-                            WakeUpCheckType.GYROSCOPE_MAZE -> {
-                                when (gyroscopeMazeSensorState) {
-                                    GyroscopeMazeSensorState.READY -> {
-                                        GyroscopeMazeGame(
-                                            difficulty = currentStep.difficulty,
-                                            onCompleted = { completedSteps++ },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .weight(1f),
-                                            fitAvailableHeight = true,
-                                        )
-                                    }
-                                    GyroscopeMazeSensorState.UNAVAILABLE -> {
-                                        val challengeSeed = payload?.wakeUpCheckSeed
-                                        val challenge = remember(
-                                            eventId,
-                                            challengeSeed,
-                                            completedSteps,
-                                            currentStep.difficulty,
-                                        ) {
-                                            wakeUpCheckChallengeForStep(
-                                                eventId = eventId,
-                                                triggerAtMillis = challengeSeed,
-                                                stepIndex = completedSteps,
-                                                difficulty = currentStep.difficulty,
-                                            )
-                                        }
-                                        MathStepContent(
-                                            stepKey = completedSteps,
-                                            challenge = challenge,
-                                            onSolved = { completedSteps++ },
-                                        )
-                                    }
-                                    GyroscopeMazeSensorState.CHECKING,
-                                    null -> Unit
-                                }
-                            }
+                        }
+                        if (showCompletionNote) {
+                            Text(
+                                text = stringResource(R.string.wake_alarm_stop_challenge_done),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = WakeAlarmColors.Muted,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Button(
+                    onClick = { onStop(allDone) },
+                    enabled = allDone,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .testTag("wake_alarm_stop"),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WakeAlarmColors.Stop,
+                        contentColor = WakeAlarmColors.OnStop,
+                        disabledContainerColor = WakeAlarmColors.LockedStop,
+                        disabledContentColor = WakeAlarmColors.OnLockedStop,
+                    ),
                 ) {
-                    Button(
-                        onClick = { onStop(allDone) },
-                        enabled = allDone,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = stringResource(R.string.wake_alarm_stop))
-                    }
-                    if (!allDone) {
-                        Text(
-                            text = stringResource(R.string.wake_alarm_stop_locked_until_challenge),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            textAlign = TextAlign.Center,
-                        )
-                    } else if (checkEnabled) {
-                        Text(
-                            text = stringResource(R.string.wake_alarm_stop_available_after_challenge),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Icon(painterResource(R.drawable.ic_stop), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.wake_alarm_stop),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = WakeAlarmFont,
+                            fontSize = 16.sp,
+                            lineHeight = 1.5.em,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * The quiet metadata line reserves its height, so a queued alarm arriving during a game does not
+ * push the game down. The clock fits its width even with large accessibility text.
+ */
 @Composable
-private fun WakeAlarmContextPanel(
-    payload: WakeTriggerPayload,
+private fun WakeAlarmHeader(
+    payload: WakeTriggerPayload?,
     pendingCount: Int,
-    allDone: Boolean,
-    checkEnabled: Boolean,
+    compact: Boolean,
+    clock: () -> Long,
 ) {
     val context = LocalContext.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = payload.alertTypeLabel(context),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-                Text(
-                    text = if (checkEnabled && !allDone) {
-                        stringResource(R.string.wake_alarm_stop_locked_short)
-                    } else {
-                        stringResource(R.string.wake_alarm_stop_ready_short)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
+    val density = LocalDensity.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var currentTime by remember(clock) { mutableStateOf(currentWakeTime(clock())) }
+    LaunchedEffect(lifecycle, clock) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                currentTime = currentWakeTime(clock())
+                delay(1_000L)
             }
-            Text(
-                text = payload.alertContextText(context),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onPrimary,
+        }
+    }
+    val queueText = if (pendingCount > 0) {
+        pluralStringResource(R.plurals.wake_alarm_queue, pendingCount, pendingCount)
+    } else {
+        null
+    }
+    val infoLines = listOfNotNull(
+        payload?.takeIf { it.isSubAlarm }?.alertTypeLabel(context),
+        queueText,
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_tab_alarms_outline),
+                contentDescription = null,
+                tint = WakeAlarmColors.Muted,
+                modifier = Modifier.size(18.dp),
             )
-            if (pendingCount > 0) {
-                Text(
-                    text = if (pendingCount == 1) {
-                        stringResource(R.string.wake_alarm_queue_one)
-                    } else {
-                        stringResource(R.string.wake_alarm_queue_many, pendingCount)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
+            Text(
+                text = payload?.title(context) ?: stringResource(R.string.wake_alarm_fallback_title),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = WakeAlarmFont,
+                    fontSize = 17.sp,
+                    lineHeight = 1.4.em,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                ),
+                textAlign = TextAlign.Center,
+                color = WakeAlarmColors.Muted,
+            )
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val clockSize = minOf(if (compact) 52f else 76f, maxWidth.value / (density.fontScale * 2.85f)).sp
+            Text(
+                text = currentTime,
+                modifier = Modifier.fillMaxWidth().testTag("wake_alarm_clock"),
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Light,
+                    fontSize = clockSize,
+                    lineHeight = clockSize * 1.15f,
+                    fontFeatureSettings = "tnum",
+                    textDirection = TextDirection.Ltr,
+                ),
+                color = WakeAlarmColors.Ink,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
+        Text(
+            text = infoLines.joinToString(" · "),
+            modifier = Modifier.fillMaxWidth().heightIn(min = with(density) { 20.sp.toDp() }),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = WakeAlarmFont, lineHeight = 20.sp),
+            color = WakeAlarmColors.Muted,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun currentWakeTime(nowMillis: Long): String = Calendar.getInstance().apply { timeInMillis = nowMillis }.let { now ->
+    formatWakeTime(now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE))
+}
+
+/** "Challenge 2 of 3" with one segment per challenge. */
+@Composable
+private fun WakeStepProgress(completed: Int, total: Int) {
+    val onGradient = MaterialTheme.colorScheme.onPrimary
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.wake_alarm_step_progress, completed + 1, total),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = onGradient,
+        )
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            repeat(total) { index ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            onGradient.copy(
+                                alpha = when {
+                                    index < completed -> 1f
+                                    index == completed -> 0.6f
+                                    else -> 0.25f
+                                },
+                            ),
+                        ),
                 )
             }
         }
@@ -573,13 +573,124 @@ private fun WakeAlarmContextPanel(
 }
 
 @Composable
-private fun MathStepContent(
+private fun WakeChallengeNote(text: String) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onPrimary,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun WakeChallengeStep(
+    payload: WakeTriggerPayload,
+    step: WakeUpCheckStep,
+    stepIndex: Int,
+    onSolved: () -> Unit,
+) {
+    when (step.type) {
+        WakeUpCheckType.MATH -> {
+            val challenge = rememberWakeMathChallenge(payload, stepIndex, step.difficulty)
+            MathStepContent(
+                stepKey = stepIndex,
+                challenge = challenge,
+                onSolved = onSolved,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+            )
+        }
+        WakeUpCheckType.WHACK_A_MOLE -> WhackAMoleGame(
+            difficulty = step.difficulty,
+            onCompleted = onSolved,
+            modifier = Modifier.fillMaxSize(),
+            fitAvailableHeight = true,
+        )
+        WakeUpCheckType.GYROSCOPE_MAZE -> {
+            val sensorState = rememberGyroscopeMazeSensorState(probeKey = "${payload.eventId}:$stepIndex")
+            when (sensorState) {
+                GyroscopeMazeSensorState.READY -> GyroscopeMazeGame(
+                    difficulty = step.difficulty,
+                    onCompleted = onSolved,
+                    modifier = Modifier.fillMaxSize(),
+                    fitAvailableHeight = true,
+                )
+                GyroscopeMazeSensorState.UNAVAILABLE -> Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.wake_alarm_gyroscope_maze_unavailable_fallback),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    MathStepContent(
+                        stepKey = stepIndex,
+                        challenge = rememberWakeMathChallenge(payload, stepIndex, step.difficulty),
+                        onSolved = onSolved,
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+                GyroscopeMazeSensorState.CHECKING ->
+                    WakeChallengeNote(stringResource(R.string.wake_alarm_gyroscope_maze_checking))
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberWakeMathChallenge(
+    payload: WakeTriggerPayload,
+    stepIndex: Int,
+    difficulty: MathDifficulty,
+): WakeUpCheckChallenge {
+    val eventId = payload.eventId
+    val challengeSeed = payload.wakeUpCheckSeed
+    val scheduledChallenge = payload.wakeUpCheckChallenge
+    return remember(eventId, challengeSeed, scheduledChallenge, stepIndex, difficulty) {
+        if (
+            challengeSeed == null &&
+            stepIndex == 0 &&
+            scheduledChallenge != null &&
+            payload.wakeUpCheckSteps.isEmpty()
+        ) {
+            scheduledChallenge
+        } else {
+            wakeUpCheckChallengeForStep(
+                eventId = eventId,
+                triggerAtMillis = challengeSeed,
+                stepIndex = stepIndex,
+                difficulty = difficulty,
+            )
+        }
+    }
+}
+
+/**
+ * The question and a field that takes the keyboard straight away. The step is solved as soon as the
+ * typed number is the answer; the field is the only thing to touch.
+ */
+@Composable
+internal fun MathStepContent(
     stepKey: Int,
     challenge: WakeUpCheckChallenge,
     onSolved: () -> Unit,
+    modifier: Modifier = Modifier,
+    autoFocus: Boolean = true,
 ) {
     var answer by rememberSaveable(stepKey) { mutableStateOf("") }
     val solved = challenge.matches(answer)
+    val onGradient = MaterialTheme.colorScheme.onPrimary
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(solved) {
         if (solved) {
@@ -588,44 +699,60 @@ private fun MathStepContent(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.wake_alarm_solve_wake_up_check_prompt),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onPrimary,
-        )
+    LaunchedEffect(stepKey, autoFocus) {
+        if (autoFocus) {
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        }
+    }
+
+    // Scrolling is the caller's call: a screen that may be short makes it scroll, a dialog that
+    // already scrolls must not nest a second one (an infinite height would crash it).
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         Text(
             text = challenge.prompt,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.displayMedium,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimary,
+            color = onGradient,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = answer,
-            onValueChange = { input ->
-                answer = input.filterIndexed { index, character ->
-                    character.isDigit() || (character == '-' && index == 0)
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
+            onValueChange = { input -> answer = answerDigits(input) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester),
             label = { Text(stringResource(R.string.wake_alarm_answer)) },
             singleLine = true,
             textStyle = LocalTextStyle.current.copy(
                 textAlign = TextAlign.Right,
                 textDirection = TextDirection.Ltr,
             ),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = onGradient,
+                unfocusedTextColor = onGradient,
+                focusedBorderColor = onGradient,
+                unfocusedBorderColor = onGradient.copy(alpha = 0.7f),
+                focusedLabelColor = onGradient,
+                unfocusedLabelColor = onGradient.copy(alpha = 0.8f),
+                cursorColor = onGradient,
+            ),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
-        Text(
-            text = if (solved) {
-                stringResource(R.string.wake_alarm_wake_up_check_complete)
-            } else {
-                stringResource(R.string.wake_alarm_wake_up_check_incomplete)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onPrimary,
-        )
+    }
+}
+
+/** Western digits only: Arabic-Indic digits typed on an Arabic keyboard are converted, not refused. */
+private fun answerDigits(input: String): String = buildString(input.length) {
+    for (c in input) {
+        when (c) {
+            in '0'..'9' -> append(c)
+            in '٠'..'٩' -> append('0' + (c - '٠'))
+            in '۰'..'۹' -> append('0' + (c - '۰'))
+        }
     }
 }

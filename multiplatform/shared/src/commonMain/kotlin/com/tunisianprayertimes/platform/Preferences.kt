@@ -62,9 +62,17 @@ expect object Preferences {
     fun getAidAdhaTimeMinute(): Int
     fun setAidAdhaTime(hour: Int, minute: Int)
 
-    // Ramadan override (persisted JSON from GitHub Pages)
-    fun getRamadanOverrideJson(): String?
-    fun setRamadanOverrideJson(json: String?)
+    // Each group of corrected years is persisted in one transaction before publishing the new calendar.
+    fun getVerifiedIslamicDates(hijriYear: Int): String?
+    fun setVerifiedIslamicDates(years: Map<Int, String>)
+
+    // The last successful or failed network check for a year, including empty years.
+    fun getOfficialDateRefreshAttempt(hijriYear: Int): String?
+    fun setOfficialDateRefreshAttempt(hijriYear: Int, value: String)
+
+    // Ramadan and Eid dates an admin set by hand (all Hijri years in one JSON object).
+    fun getManualIslamicDatesJson(): String?
+    fun setManualIslamicDatesJson(json: String?)
 
     // Config bundle
     fun getConfig(prayer: Prayer): PrayerSilenceConfig

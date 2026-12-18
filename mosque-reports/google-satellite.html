@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Google Satellite</title>
+  <style>html, body, #map { width: 100%; height: 100%; margin: 0; overflow: hidden; }</style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    const report = (type) => parent.postMessage({ type }, location.origin);
+    let map, camera, started;
+    window.gm_authFailure = () => report('satellite-auth-error');
+    window.initSatellite = async () => {
+      try {
+        const { Map } = await google.maps.importLibrary('maps');
+        map = new Map(document.getElementById('map'), {
+          ...camera,
+          mapTypeId: 'satellite',
+          tilt: 0,
+          isFractionalZoomEnabled: true,
+          disableDefaultUI: true,
+          gestureHandling: 'none',
+          keyboardShortcuts: false,
+          clickableIcons: false,
+          backgroundColor: '#f6f5ef',
+        });
+        google.maps.event.addListenerOnce(map, 'tilesloaded', () => report('satellite-tiles-loaded'));
+      } catch {
+        report('satellite-load-error');
+      }
+    };
+    addEventListener('message', ({ source, origin, data }) => {
+      if (source !== parent || origin !== location.origin || data?.type !== 'satellite-camera') return;
+      camera = data.camera;
+      if (map) map.moveCamera(camera);
+      if (started || !data.key) return;
+      started = true;
+      const script = document.createElement('script');
+      const query = new URLSearchParams({
+        key: data.key, callback: 'initSatellite', loading: 'async', v: 'quarterly',
+        auth_referrer_policy: 'origin', region: 'TN',
+      });
+      script.async = true;
+      script.src = 'https://maps.googleapis.com/maps/api/js?' + query;
+      script.onerror = () => report('satellite-load-error');
+      document.head.append(script);
+    });
+    report('satellite-frame-ready');
+  </script>
+</body>
+</html>

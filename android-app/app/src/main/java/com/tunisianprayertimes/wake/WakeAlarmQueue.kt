@@ -6,10 +6,10 @@ import android.util.Log
 private const val TAG = "WakeFlow"
 
 enum class IncomingResult {
-    /** Payload became the new current (queue was empty / current had no challenge). */
+    /** Payload became the new current because the queue was empty. */
     BECAME_CURRENT,
 
-    /** Payload was added to the pending queue behind an active challenge. */
+    /** Payload was added to the pending queue behind an active alarm. */
     QUEUED,
 
     /** Payload was rejected because its eventId duplicates current or a queued payload. */
@@ -21,22 +21,120 @@ class WakeAlarmQueue {
         private set
 
     private val pending = ArrayDeque<WakeTriggerPayload>()
+    private val skippedPending = mutableMapOf<Pair<String, Long>, List<SkippedPendingPayload>>()
 
     val pendingCount: Int get() = pending.size
 
     fun pendingEventIds(): List<String> = pending.map { it.eventId }
 
+    fun activeOccurrenceForAlarm(alarmId: String): Long? {
+        current?.takeIf { payload -> wakeAlarmIdFromEventId(payload.eventId) == alarmId }
+            ?.let { payload -> return payload.resolvedOccurrenceAtMillis() }
+        return pending
+            .filter { payload -> wakeAlarmIdFromEventId(payload.eventId) == alarmId }
+            .maxOfOrNull { payload -> payload.resolvedOccurrenceAtMillis() }
+    }
+
+    /** A delivered ring of one alarm: the one going now, or one [waiting] behind another alarm's ring. */
+    data class QueuedRing(val payload: WakeTriggerPayload, val waiting: Boolean)
+
+    /**
+     * The alarm's ring in the queue: the current one if it is this alarm's, else its first one waiting. Rings of the
+     * alarm queued behind its own current ring are not returned; they ring after it.
+     */
+    fun ringForAlarm(alarmId: String): QueuedRing? {
+        current?.takeIf { payload -> wakeAlarmIdFromEventId(payload.eventId) == alarmId }
+            ?.let { payload -> return QueuedRing(payload, waiting = false) }
+        return pending
+            .firstOrNull { payload -> wakeAlarmIdFromEventId(payload.eventId) == alarmId }
+            ?.let { payload -> QueuedRing(payload, waiting = true) }
+    }
+
+    /** Stop all playback already delivered for one occurrence, preserving other alarms. */
+    fun discardOccurrence(
+        alarmId: String,
+        occurrenceAtMillis: Long,
+        onDiscard: (WakeTriggerPayload) -> Unit = {},
+    ): Boolean {
+        val removedCurrent = current?.takeIf { payload ->
+            wakeAlarmIdFromEventId(payload.eventId) == alarmId &&
+                payload.resolvedOccurrenceAtMillis() == occurrenceAtMillis
+        }
+        val removedPending = removePendingForSkippedOccurrence(alarmId, occurrenceAtMillis) > 0
+        if (removedCurrent != null) {
+            current = pending.removeFirstOrNull()
+            onDiscard(removedCurrent)
+        }
+        if (removedPending) skippedPending[alarmId to occurrenceAtMillis]?.forEach { onDiscard(it.payload) }
+        return removedCurrent != null || removedPending
+    }
+
+    /** Drop queued triggers belonging to the recurring occurrence just marked to skip. */
+    fun removePendingForSkippedOccurrence(alarmId: String, occurrenceAtMillis: Long): Int {
+        val key = alarmId to occurrenceAtMillis
+        val entries = pending.mapIndexedNotNull { index, payload ->
+            if (wakeAlarmIdFromEventId(payload.eventId) == alarmId &&
+                payload.resolvedOccurrenceAtMillis() == occurrenceAtMillis
+            ) {
+                SkippedPendingPayload(index, payload)
+            } else {
+                null
+            }
+        }
+        if (entries.isEmpty()) return 0
+        skippedPending[key] = entries
+        val retained = pending.filterNot { payload ->
+            wakeAlarmIdFromEventId(payload.eventId) == alarmId &&
+                payload.resolvedOccurrenceAtMillis() == occurrenceAtMillis
+        }
+        val removedCount = pending.size - retained.size
+        if (removedCount > 0) {
+            pending.clear()
+            pending.addAll(retained)
+        }
+        return removedCount
+    }
+
+    fun restorePendingForOccurrence(alarmId: String, occurrenceAtMillis: Long): Int {
+        val removed = skippedPending.remove(alarmId to occurrenceAtMillis).orEmpty()
+        if (removed.isEmpty()) return 0
+        val restored = pending.toMutableList()
+        var restoredCount = 0
+        removed.forEach { entry ->
+            if (current?.eventId != entry.payload.eventId &&
+                restored.none { payload -> payload.eventId == entry.payload.eventId }
+            ) {
+                restored.add(entry.index.coerceIn(0, restored.size), entry.payload)
+                restoredCount++
+            }
+        }
+        pending.clear()
+        pending.addAll(restored)
+        return restoredCount
+    }
+
+    fun discardSkippedOccurrence(alarmId: String, occurrenceAtMillis: Long) {
+        skippedPending.remove(alarmId to occurrenceAtMillis)
+    }
+
+    fun discardSkippedOccurrencesForAlarm(alarmId: String, exceptOccurrenceAtMillis: Long? = null) {
+        skippedPending.keys
+            .filter { (pendingAlarmId, occurrenceAtMillis) ->
+                pendingAlarmId == alarmId && occurrenceAtMillis != exceptOccurrenceAtMillis
+            }
+            .forEach(skippedPending::remove)
+    }
+
     /**
      * Handle an incoming payload.
      *
-     * - If there is no current payload or the current has no active challenge,
-     *   the incoming payload replaces the current one immediately.
-     * - If a challenge IS active, the incoming payload is queued — unless its
-     *   eventId already matches the current or any queued payload (dedup).
+     * - If there is no current payload, the incoming payload starts immediately.
+     * - Otherwise it waits until the current alarm is dismissed, with or without a challenge.
+     * - An eventId matching the current or any queued payload is rejected (dedup).
      */
     fun handleIncoming(payload: WakeTriggerPayload): IncomingResult {
         val cur = current
-        val result = if (cur == null || !cur.wakeUpCheckEnabled) {
+        val result = if (cur == null) {
             current = payload
             IncomingResult.BECAME_CURRENT
         } else if (cur.eventId == payload.eventId) {
@@ -87,9 +185,13 @@ class WakeAlarmQueue {
     /**
      * Clear all state. Used when the alarm session fully ends or for testing.
      */
-    fun clear() {
+    fun clear(onDiscard: (WakeTriggerPayload) -> Unit = {}) {
+        current?.let(onDiscard)
+        pending.forEach(onDiscard)
+        skippedPending.values.forEach { entries -> entries.forEach { onDiscard(it.payload) } }
         current = null
         pending.clear()
+        skippedPending.clear()
     }
 
     /**
@@ -123,6 +225,11 @@ class WakeAlarmQueue {
         private const val KEY_PENDING_COUNT = "pending_count"
         private const val KEY_PENDING_PREFIX = "pending_"
     }
+
+    private data class SkippedPendingPayload(
+        val index: Int,
+        val payload: WakeTriggerPayload,
+    )
 }
 
 /**
@@ -136,4 +243,3 @@ class WakeAlarmQueue {
 object WakeAlarmQueueHolder {
     val queue = WakeAlarmQueue()
 }
-

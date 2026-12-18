@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.AudioManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,7 @@ import java.util.Calendar
 class SilenceSchedulerIntegrationTest {
 
     private lateinit var context: Context
+    private lateinit var officialDates: OfficialDateTestStore
     private lateinit var shadowAlarmManager: ShadowAlarmManager
 
     @Before
@@ -36,24 +38,12 @@ class SilenceSchedulerIntegrationTest {
         shadowAlarmManager = Shadows.shadowOf(alarmManager)
         context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-        setCachedOverrideForTest(null)
+        officialDates = OfficialDateTestStore()
     }
 
-    private fun setCachedOverrideForTest(override: RamadanOverrideChecker.RamadanOverride?) {
-        val field = RamadanOverrideChecker::class.java.getDeclaredField("cachedOverride")
-        field.isAccessible = true
-        field.set(RamadanOverrideChecker, override)
-    }
-
-    private fun setOfficial1447Override() {
-        setCachedOverrideForTest(
-            RamadanOverrideChecker.RamadanOverride(
-                hijriYear = 1447,
-                ramadanStart = LocalDate.of(2026, 2, 19),
-                eidFitrDate = LocalDate.of(2026, 3, 20),
-                eidAdhaDate = LocalDate.of(2026, 5, 27),
-            )
-        )
+    @After
+    fun restoreDates() {
+        officialDates.close()
     }
 
     private fun calendarAt(year: Int, month: Int, day: Int, hour: Int, minute: Int): Calendar {
@@ -82,25 +72,28 @@ class SilenceSchedulerIntegrationTest {
 
     @Test
     fun fullCycle_enableScheduleDisableCancel() {
+        fun silenceAlarms() = shadowAlarmManager.scheduledAlarms.filter {
+            it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
+        }
+
         // 1. Enable auto-silence
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
-        val alarmsAfterSchedule = shadowAlarmManager.scheduledAlarms.size
-        assertTrue("Should have alarms after scheduling", alarmsAfterSchedule > 0)
+        assertTrue("Should have silence alarms after scheduling", silenceAlarms().isNotEmpty())
 
         // 2. Disable auto-silence
         PrefsManager.setEnabled(context, false)
         SilenceScheduler.scheduleAll(context)
-        assertEquals("Should have no alarms after disabling", 0, shadowAlarmManager.scheduledAlarms.size)
+        assertTrue("Should have no silence alarms after disabling", silenceAlarms().isEmpty())
 
         // 3. Re-enable
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
-        assertTrue("Should have alarms after re-enabling", shadowAlarmManager.scheduledAlarms.size > 0)
+        assertTrue("Should have silence alarms after re-enabling", silenceAlarms().isNotEmpty())
 
         // 4. Cancel all
         SilenceScheduler.cancelAll(context)
-        assertEquals("Should have no alarms after cancel", 0, shadowAlarmManager.scheduledAlarms.size)
+        assertTrue("Should have no silence alarms after cancel", silenceAlarms().isEmpty())
     }
 
     @Test
@@ -288,7 +281,7 @@ class SilenceSchedulerIntegrationTest {
     fun eidFitrOverride_schedulesDefaultShurukSilence() {
         PrefsManager.setEnabled(context, true)
         PrefsManager.setDelegationId(context, 615)
-        setOfficial1447Override()
+        officialDates.publish1447()
 
         val now = calendarAt(2026, Calendar.MARCH, 20, 3, 0)
         val times = PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2026, 3, 20)!!
@@ -305,7 +298,7 @@ class SilenceSchedulerIntegrationTest {
     fun eidAdhaOverride_schedulesDefaultShurukSilence() {
         PrefsManager.setEnabled(context, true)
         PrefsManager.setDelegationId(context, 615)
-        setOfficial1447Override()
+        officialDates.publish1447()
 
         val now = calendarAt(2026, Calendar.MAY, 27, 3, 0)
         val times = PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2026, 5, 27)!!
@@ -323,7 +316,7 @@ class SilenceSchedulerIntegrationTest {
         PrefsManager.setEnabled(context, true)
         PrefsManager.setDelegationId(context, 615)
         PrefsManager.setAidAdhaTime(context, 7, 15)
-        setOfficial1447Override()
+        officialDates.publish1447()
 
         val now = calendarAt(2026, Calendar.MAY, 27, 3, 0)
 
@@ -496,8 +489,9 @@ class SilenceSchedulerIntegrationTest {
         PrefsManager.setDelayMode(context, Prayer.FAJR, DelayMode.MINUTES)
         PrefsManager.setDelayMinutes(context, Prayer.FAJR, 0)
 
-        // "now" is 05:30 — outside the original 10-min window, inside the new fixed-time window
+        // Use a summer prayer day when Fajr is before 05:30, as in this regression.
         val now = Calendar.getInstance().apply {
+            set(2026, Calendar.JUNE, 1)
             set(Calendar.HOUR_OF_DAY, 5)
             set(Calendar.MINUTE, 30)
             set(Calendar.SECOND, 0)
@@ -521,132 +515,61 @@ class SilenceSchedulerIntegrationTest {
         )
     }
 
-    // --- Year boundary fallback tests ---
+    // --- The scan arms all of D+1 a day ahead, with no same-day-last-year fallback (plan 6.9) ---
 
-    @Test
-    fun tomorrowFajr_dec31_fallsBackToPreviousYear() {
-        PrefsManager.setEnabled(context, true)
+    private fun prayerAlarmTriggers(): List<Long> = shadowAlarmManager.scheduledAlarms
+        .filter { Shadows.shadowOf(it.operation).savedIntent.action?.endsWith("SILENCE") == true }
+        .map { it.triggerAtTime }
 
-        // Simulate Dec 31 at 23:00 — tomorrow is Jan 1 of a year with no data (2027)
-        val dec31 = Calendar.getInstance().apply {
-            set(Calendar.YEAR, 2026)
-            set(Calendar.MONTH, Calendar.DECEMBER)
-            set(Calendar.DAY_OF_MONTH, 31)
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
+    private fun fajrStart(year: Int, month: Int, day: Int): Long {
+        val times = PrayerTimesRepository.loadDayPrayerTimes(context, 615, year, month, day)!!
+        return Calendar.getInstance().apply {
+            set(year, month - 1, day, times.fajr.hour, times.fajr.minute, 0)
             set(Calendar.MILLISECOND, 0)
-        }
-
-        // Verify 2027 data doesn't exist but 2026 data does
-        assertNull(
-            "2027 data should not exist",
-            PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2027, 1, 1)
-        )
-        assertNotNull(
-            "2026 Jan 1 data should exist as fallback",
-            PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2026, 1, 1)
-        )
-
-        // Call scheduleTomorrowPrayers with Dec 31 — should use 2026 fallback
-        SilenceScheduler.scheduleTomorrowPrayers(context, 615, dec31)
-
-        val alarms = shadowAlarmManager.scheduledAlarms
-        assertTrue(
-            "Should schedule Fajr alarms using previous year fallback",
-            alarms.isNotEmpty()
-        )
-
-        // Verify the alarm is set for Jan 1 2027 (correct date) using 2026 Fajr times
-        val fallbackTimes = PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2026, 1, 1)!!
-        val config = PrefsManager.getConfig(context, Prayer.FAJR)
-        val expectedSilence = Calendar.getInstance().apply {
-            set(Calendar.YEAR, 2027)
-            set(Calendar.MONTH, Calendar.JANUARY)
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, fallbackTimes.fajr.hour)
-            set(Calendar.MINUTE, fallbackTimes.fajr.minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            add(Calendar.MINUTE, config.delayMinutes)
-        }
-
-        val triggerTimes = alarms.map { it.triggerAtTime }
-        assertTrue(
-            "Alarm should fire at Jan 1 2027 Fajr time from 2026 fallback data",
-            triggerTimes.contains(expectedSilence.timeInMillis)
-        )
+            add(Calendar.MINUTE, PrefsManager.getConfig(context, Prayer.FAJR).delayMinutes)
+        }.timeInMillis
     }
 
     @Test
-    fun tomorrowFajr_dec31_noFallback_noAlarms() {
+    fun tomorrowFajr_lastSupportedYear_hasNoFallback() {
         PrefsManager.setEnabled(context, true)
+        val lastYear = PrayerTimesRepository.SUPPORTED_YEARS.last
+        assertNull(PrayerTimesRepository.loadDayPrayerTimes(context, 615, lastYear + 1, 1, 1))
 
-        // Simulate a delegation with no data at all for the fallback year
-        val dec31 = Calendar.getInstance().apply {
-            set(Calendar.YEAR, 2026)
-            set(Calendar.MONTH, Calendar.DECEMBER)
-            set(Calendar.DAY_OF_MONTH, 31)
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
+        SilenceScheduler.scheduleAllInternal(context, calendarAt(lastYear, Calendar.DECEMBER, 31, 23, 0))
 
-        // Non-existent delegation — neither 2027 nor 2026 data exists
-        SilenceScheduler.scheduleTomorrowPrayers(context, 99999, dec31)
-
-        assertEquals(
-            "Should not schedule any alarms when no data exists at all",
-            0, shadowAlarmManager.scheduledAlarms.size
-        )
+        // Nothing is armed from the same day of the previous year.
+        val jan1 = Calendar.getInstance().apply { set(lastYear + 1, Calendar.JANUARY, 1, 0, 0, 0) }.timeInMillis
+        assertTrue("no window after the supported years", prayerAlarmTriggers().none { it >= jan1 })
     }
 
     @Test
-    fun tomorrowFajr_withinSameYear_doesNotUseFallback() {
+    fun tomorrowFajr_dec31_usesComputedNextYear() {
         PrefsManager.setEnabled(context, true)
 
-        // A normal day within 2026 — tomorrow is also in 2026
-        val march30 = Calendar.getInstance().apply {
-            set(Calendar.YEAR, 2026)
-            set(Calendar.MONTH, Calendar.MARCH)
-            set(Calendar.DAY_OF_MONTH, 30)
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
+        SilenceScheduler.scheduleAllInternal(context, calendarAt(2026, Calendar.DECEMBER, 31, 23, 0))
 
-        // 2026 March 31 data should exist directly
-        assertNotNull(
-            "March 31 2026 data should exist",
-            PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2026, 3, 31)
-        )
+        assertTrue("the computed Jan 1 2027 Fajr is armed a day ahead", prayerAlarmTriggers().contains(fajrStart(2027, 1, 1)))
+    }
 
-        SilenceScheduler.scheduleTomorrowPrayers(context, 615, march30)
+    @Test
+    fun tomorrowFajr_unknownDelegation_armsNoWindow() {
+        PrefsManager.setEnabled(context, true)
+        PrefsManager.setDelegationId(context, 99999)
 
-        val alarms = shadowAlarmManager.scheduledAlarms
-        assertTrue("Should schedule Fajr alarms normally", alarms.isNotEmpty())
+        SilenceScheduler.scheduleAllInternal(context, calendarAt(2026, Calendar.DECEMBER, 31, 23, 0))
 
-        // Verify it uses the correct March 31 data, not any fallback
-        val march31Times = PrayerTimesRepository.loadDayPrayerTimes(context, 615, 2026, 3, 31)!!
-        val config = PrefsManager.getConfig(context, Prayer.FAJR)
-        val expectedSilence = Calendar.getInstance().apply {
-            set(Calendar.YEAR, 2026)
-            set(Calendar.MONTH, Calendar.MARCH)
-            set(Calendar.DAY_OF_MONTH, 31)
-            set(Calendar.HOUR_OF_DAY, march31Times.fajr.hour)
-            set(Calendar.MINUTE, march31Times.fajr.minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            add(Calendar.MINUTE, config.delayMinutes)
-        }
+        assertEquals("no prayer window without times", 0, prayerAlarmTriggers().size)
+    }
 
-        val triggerTimes = alarms.map { it.triggerAtTime }
-        assertTrue(
-            "Alarm should use current year data, not fallback",
-            triggerTimes.contains(expectedSilence.timeInMillis)
-        )
+    @Test
+    fun tomorrowFajr_armedAtMidday() {
+        PrefsManager.setEnabled(context, true)
+
+        // Plan 6.9: all of D+1 is armed a day ahead, not only after D's last window.
+        SilenceScheduler.scheduleAllInternal(context, calendarAt(2026, Calendar.MARCH, 30, 12, 0))
+
+        assertTrue("March 31's Fajr is armed from March 30", prayerAlarmTriggers().contains(fajrStart(2026, 3, 31)))
     }
 
     /**

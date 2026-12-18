@@ -20,4 +20,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "TunisianPrayerTimesMultiplatform"
 include(":shared")
-include(":desktopApp")

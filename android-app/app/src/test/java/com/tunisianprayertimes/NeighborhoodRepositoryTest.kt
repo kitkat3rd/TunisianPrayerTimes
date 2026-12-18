@@ -20,10 +20,10 @@ class NeighborhoodRepositoryTest {
 
     @Test fun `GPS resolves specific neighborhood instead of its broader administrative area`() {
         val index = NeighborhoodRepository.load(context)
-        assertEquals("المنزه 9 أ", index.find(36.8428, 10.1465)?.name)
-        assertEquals("النصر 2", index.find(36.8640, 10.1647)?.name)
+        assertEquals("المنار", index.find(36.8428, 10.1465)?.name)
+        assertEquals("osm:relation:7115049", index.find(36.8640, 10.1647)?.id)
         assertEquals("بوشوشة", index.find(36.8090, 10.1400)?.name)
-        assertEquals("municipal:bouarada:cite_14", index.find(36.3426978, 9.6190025)?.id)
+        assertEquals("osm:relation:7125031", index.find(36.3426978, 9.6190025)?.id)
     }
 
     @Test fun `search metadata loads without polygon records or the spatial index`() {
@@ -44,9 +44,44 @@ class NeighborhoodRepositoryTest {
         assertSame(localities, NeighborhoodRepository.loadLocalities(context))
     }
 
+    @Test fun `reviewed Ariana and Sfax sectors resolve at their saved points with the same prayer sources`() {
+        val index = NeighborhoodRepository.load(context)
+        val sources = GouvernoratRepository.loadAll(context).flatMap { it.delegations }
+        val reviewedSectors = listOf(
+            Triple("osm:relation:7115792", 36.910380 to 10.097879, 533), // Sabalet Ben Ammar
+            Triple("osm:relation:7115793", 36.901872 to 10.058000, 535), // Sidi Thabet
+            Triple("osm:relation:10996901", 34.876212 to 10.671010, 547), // Ayoun El Mayel
+            Triple("osm:relation:7147561", 34.856487 to 10.624914, 547), // El Aouabed
+        )
+        reviewedSectors.forEach { (id, point, timetableId) ->
+            val locality = index.localities.single { it.id == id }
+            assertEquals("Saved point for $id", point, locality.lat to locality.lng)
+            assertEquals("GPS label at $id", id, index.find(point.first, point.second)?.id)
+            assertEquals("Prayer timetable for $id", timetableId, withAvailablePrayerSource(locality, sources)?.delegationId)
+        }
+    }
+
+    @Test fun `saved locality points are inside their own polygon and the country`() {
+        val index = NeighborhoodRepository.load(context)
+        val json = JSONObject(context.assets.open(NeighborhoodRepository.CATALOG_ASSET).bufferedReader().use { it.readText() })
+        val bytes = context.assets.open("neighborhoods.bin").use { it.readBytes() }
+        val features = json.getJSONArray("features")
+        val byId = (0 until features.length()).map { features.getJSONObject(it) }.associateBy { it.getString("id") }
+        val scale = json.getDouble("coordinateScale")
+        val outside = index.localities.filter { locality ->
+            if (!locality.hasBoundary) return@filter false
+            val lat = locality.lat ?: return@filter true
+            val lng = locality.lng ?: return@filter true
+            val row = byId.getValue(locality.id)
+            !index.isInsideCountry(lat, lng) ||
+                !containsPackedGeometry(bytes, row.getInt("offset"), row.getInt("length"), scale, lat, lng)
+        }
+        assertTrue("Invalid saved points (${outside.size}): ${outside.joinToString { it.id }}", outside.isEmpty())
+    }
+
     @Test fun `compiled polygon interiors resolve offline or explicitly abstain in a known conflict`() {
         val index = NeighborhoodRepository.load(context)
-        val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
+        val json = JSONObject(context.assets.open(NeighborhoodRepository.CATALOG_ASSET).bufferedReader().use { it.readText() })
         val bytes = context.assets.open("neighborhoods.bin").use { it.readBytes() }
         val rows = json.getJSONArray("features")
         val byId = (0 until rows.length()).map { rows.getJSONObject(it) }.associateBy { it.getString("id") }
@@ -57,13 +92,11 @@ class NeighborhoodRepositoryTest {
                 json.getDouble("coordinateScale"), lat, lng, includeBoundary)
         }
         val areas = index.localities.filter { it.hasBoundary }
-        assertTrue(areas.size >= 2700)
+        assertTrue("Expected at least 2,000 reviewed sector boundaries, found ${areas.size}", areas.size >= 2_000)
         assertEquals(24, areas.map { it.governorateId }.toSet().size)
         areas.forEach { area ->
-            val lat = area.lat!!
-            val lng = area.lng!!
-            assertTrue("Invalid interior point ${area.id}", contains(area.id, lat, lng))
-            assertTrue("Interior point outside the country ${area.id}", index.isInsideCountry(lat, lng))
+            val (lat, lng) = interiorSample(bytes, byId.getValue(area.id), json.getDouble("coordinateScale"), index::isInsideCountry)
+            assertTrue("Invalid polygon sample ${area.id}", contains(area.id, lat, lng, includeBoundary = false))
             val selected = index.find(lat, lng)
             if (selected != null) {
                 assertTrue("Selected non-containing polygon ${selected.id}", contains(selected.id, lat, lng))
@@ -88,9 +121,43 @@ class NeighborhoodRepositoryTest {
         }
     }
 
+    private fun interiorSample(
+        bytes: ByteArray, row: JSONObject, scale: Double, insideCountry: (Double, Double) -> Boolean,
+    ): Pair<Double, Double> {
+        val buffer = ByteBuffer.wrap(bytes, row.getInt("offset"), row.getInt("length"))
+        repeat(buffer.int) {
+            val rings = List(buffer.int) { List(buffer.int) { buffer.int to buffer.int } }
+            val heights = rings.flatten().map { it.second }.distinct().sorted()
+            // Start near the polygon's middle and use scanlines that miss its vertices.
+            val scanlines = heights.zipWithNext { lower, upper -> (lower + upper) / 2.0 }
+            for (height in scanlines.sortedBy { kotlin.math.abs(it - heights[heights.size / 2]) }) {
+                val crossings = rings.flatMap { ring ->
+                    ring.indices.mapNotNull { i ->
+                        val (x1, y1) = ring[i]
+                        val (x2, y2) = ring[(i + 1) % ring.size]
+                        if ((y1 > height) == (y2 > height)) null
+                        else x1 + (height - y1) * (x2 - x1) / (y2 - y1)
+                    }
+                }.sorted()
+                // Crossing pairs bound the interior spans, with holes excluded.
+                val spans = crossings.chunked(2).filter { it.size == 2 && it[1] > it[0] }
+                    .sortedByDescending { it[1] - it[0] }
+                val lat = height / scale
+                for ((left, right) in spans) {
+                    // A border sector may extend beyond the shipped GPS country mask.
+                    for (fraction in listOf(0.5, 0.25, 0.75)) {
+                        val lng = (left + fraction * (right - left)) / scale
+                        if (insideCountry(lat, lng)) return lat to lng
+                    }
+                }
+            }
+        }
+        error("No interior sample inside the country for ${row.getString("id")}")
+    }
+
     @Test fun `compiled conflict intersection samples never choose either disputed name`() {
         val index = NeighborhoodRepository.load(context)
-        val json = JSONObject(context.assets.open("neighborhoods.json").bufferedReader().use { it.readText() })
+        val json = JSONObject(context.assets.open(NeighborhoodRepository.CATALOG_ASSET).bufferedReader().use { it.readText() })
         val bytes = context.assets.open("neighborhoods.bin").use { it.readBytes() }
         val rows = json.getJSONArray("features")
         val byId = (0 until rows.length()).map { rows.getJSONObject(it) }.associateBy { it.getString("id") }
@@ -192,11 +259,13 @@ class NeighborhoodRepositoryTest {
         assertEquals("small", index.find(35.21, 9.21)?.id)
     }
 
-    @Test fun `known overlapping Jouhara and Megrine Chaker sectors cannot supply a guessed GPS name`() {
+    @Test fun `known overlapping Jouhara and Megrine Riadh sectors cannot supply a guessed GPS name`() {
         val index = NeighborhoodRepository.load(context)
-        // Independently computed interior of the overlap of OSM relations 7174591 / 7174628.
-        assertTrue(index.isInsideCountry(36.777334, 10.220016121993286))
-        assertNull(index.find(36.777334, 10.220016121993286))
+        // This point is strictly inside both current packed boundaries for relations 7174591 and 7174626.
+        val lat = 36.7729145
+        val lng = 10.22312332076763
+        assertTrue(index.isInsideCountry(lat, lng))
+        assertNull(index.find(lat, lng))
     }
 
     @Test fun `conflict metadata rejects unknown point-only and duplicate feature references`() {

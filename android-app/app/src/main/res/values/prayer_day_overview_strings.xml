@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prayer_day_overview_alarm_count">المنبّهات والتنبيهات: %1$d</string>
+    <string name="prayer_day_overview_main_alarm">منبّه رئيسي</string>
+    <string name="prayer_day_overview_extra_alarm">تنبيه إضافي</string>
+    <string name="prayer_day_overview_edit_named_alarm">تعديل %1$s، %2$s</string>
+    <string name="prayer_day_overview_sun_angle">ارتفاع الشمس الآن</string>
+    <string name="prayer_day_overview_sun_angle_description">ارتفاع الشمس عن الأفق الآن %1$s.</string>
+</resources>

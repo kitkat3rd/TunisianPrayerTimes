@@ -1,0 +1,292 @@
+{
+ "schema": 1,
+ "authority": "luxembourg_shoura",
+ "methodId": "luxembourg_shoura",
+ "country": "LU",
+ "mapping": "NATIONAL",
+ "source": "The Shoura of Luxembourg's 2026 prayer timetable (shoura.lu): one table for the Grand Duchy",
+ "fit": {
+  "fittedOn": [
+   {
+    "source": "The Shoura's 2026 table (shoura.lu), 12 months",
+    "from": "2026-01-01",
+    "to": "2026-12-31",
+    "days": 364,
+    "zones": 1,
+    "monthSplit": false
+   }
+  ],
+  "heldOut": [
+   {
+    "source": "The Shoura's 2026 table (shoura.lu), 12 months, held out by month",
+    "from": "2026-01-01",
+    "to": "2026-12-31",
+    "days": 364,
+    "zones": 1,
+    "monthSplit": true
+   }
+  ],
+  "exact": {
+   "FAJR": 0.8623,
+   "SUNRISE": 0.8462,
+   "DHUHR": 0.8898,
+   "ASR": 0.7982,
+   "MAGHRIB": 0.6768,
+   "ISHA": 0.5907
+  },
+  "within1": {
+   "FAJR": 1.0,
+   "SUNRISE": 1.0,
+   "DHUHR": 1.0,
+   "ASR": 1.0,
+   "MAGHRIB": 1.0,
+   "ISHA": 1.0
+  },
+  "daysPerMonth": {
+   "FAJR": [
+    31,
+    28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    30,
+    29,
+    31
+   ],
+   "SUNRISE": [
+    31,
+    28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    29,
+    31
+   ],
+   "DHUHR": [
+    31,
+    28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    30,
+    29,
+    31
+   ],
+   "ASR": [
+    31,
+    28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    9,
+    30,
+    31,
+    29,
+    31
+   ],
+   "MAGHRIB": [
+    31,
+    28,
+    29,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    29,
+    31
+   ],
+   "ISHA": [
+    31,
+    28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    29,
+    31
+   ]
+  },
+  "heldOutRamadanDays": 0,
+  "quirkDays": 26,
+  "maxDiffMin": 1
+ },
+ "zones": [
+  {
+   "id": "lu",
+   "point": {
+    "latE5": 4961167,
+    "lngE5": 613000
+   },
+   "morningPoint": {
+    "latE5": 4961667,
+    "lngE5": 622259
+   },
+   "eveningPoint": {
+    "latE5": 4961667,
+    "lngE5": 622259
+   },
+   "nameAr": "لوكسمبورغ",
+   "namedPlaces": [
+    {
+     "centre": {
+      "latE5": 4961167,
+      "lngE5": 613000
+     },
+     "catalogueIds": [
+      2960316
+     ],
+     "areaKm": 0.0
+    }
+   ],
+   "fit": {
+    "fittedOn": [
+     {
+      "source": "The Shoura's 2026 table (shoura.lu), 12 months",
+      "from": "2026-01-01",
+      "to": "2026-12-31",
+      "days": 364,
+      "zones": 1,
+      "monthSplit": false
+     }
+    ],
+    "heldOut": [
+     {
+      "source": "The Shoura's 2026 table (shoura.lu), 12 months, held out by month",
+      "from": "2026-01-01",
+      "to": "2026-12-31",
+      "days": 364,
+      "zones": 1,
+      "monthSplit": true
+     }
+    ],
+    "exact": {
+     "FAJR": 0.8623,
+     "SUNRISE": 0.8462,
+     "DHUHR": 0.8898,
+     "ASR": 0.7982,
+     "MAGHRIB": 0.6768,
+     "ISHA": 0.5907
+    },
+    "within1": {
+     "FAJR": 1.0,
+     "SUNRISE": 1.0,
+     "DHUHR": 1.0,
+     "ASR": 1.0,
+     "MAGHRIB": 1.0,
+     "ISHA": 1.0
+    },
+    "daysPerMonth": {
+     "FAJR": [
+      31,
+      28,
+      31,
+      30,
+      31,
+      30,
+      31,
+      31,
+      30,
+      30,
+      29,
+      31
+     ],
+     "SUNRISE": [
+      31,
+      28,
+      31,
+      30,
+      31,
+      30,
+      31,
+      31,
+      30,
+      31,
+      29,
+      31
+     ],
+     "DHUHR": [
+      31,
+      28,
+      31,
+      30,
+      31,
+      30,
+      31,
+      31,
+      30,
+      30,
+      29,
+      31
+     ],
+     "ASR": [
+      31,
+      28,
+      31,
+      30,
+      31,
+      30,
+      31,
+      9,
+      30,
+      31,
+      29,
+      31
+     ],
+     "MAGHRIB": [
+      31,
+      28,
+      29,
+      30,
+      31,
+      30,
+      31,
+      31,
+      30,
+      31,
+      29,
+      31
+     ],
+     "ISHA": [
+      31,
+      28,
+      31,
+      30,
+      31,
+      30,
+      31,
+      31,
+      30,
+      31,
+      29,
+      31
+     ]
+    },
+    "heldOutRamadanDays": 0,
+    "quirkDays": 26,
+    "maxDiffMin": 1
+   }
+  }
+ ]
+}

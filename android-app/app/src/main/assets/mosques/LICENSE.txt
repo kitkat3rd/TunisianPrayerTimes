@@ -1,0 +1,46 @@
+Tunisia mosque inventory and mapped footprints
+
+Data © OpenStreetMap contributors.
+Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+Attribution and source terms: https://www.openstreetmap.org/copyright
+Country extract distributor: https://download.geofabrik.de/africa/tunisia.html
+
+This is a filtered, classified and partly deduplicated derived database.
+It is not an official census, a surveyed boundary dataset, or proof of current
+mosque use. See source metadata and each record's polygonEligible/status fields.
+
+Explicitly reviewed external building outlines:
+Microsoft Global Building Footprints, release 2026-08-13.
+https://github.com/microsoft/GlobalMLBuildingFootprints
+Licensed under Community Data License Agreement - Permissive 2.0.
+The complete license text is included in CDLA-Permissive-2.0.txt beside this file.
+External geometry is identified separately from OSM identity data in each
+record's externalGeometrySource and reviewedExternalBoundary properties.
+No Google Maps imagery is included in this dataset or app asset.
+
+Algeria mosque inventory and reviewed boundaries
+
+The Algeria catalogue combines the supplied location inventory with independent
+mosque searches and reviewed building outlines. Coverage is incomplete.
+The catalogue is retained for source data and local review only. The app
+does not package it or use its locations for automatic silencing.
+
+Map data © OpenStreetMap contributors, under ODbL 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Algeria extract distributed by Geofabrik, 11 December 2026.
+https://download.geofabrik.de/africa/algeria.html
+
+Building data used to find and compare footprints includes Google Open
+Buildings v3 under ODbL 1.0 and Microsoft Global Building Footprints under
+the Community Data License Agreement – Permissive 2.0.
+https://sites.research.google/gr/open-buildings/
+https://github.com/microsoft/GlobalMLBuildingFootprints
+
+Additional place information from Overture Maps Foundation and Meta,
+Overture Places 2026-11-18.0, under the Community Data License Agreement –
+Permissive 2.0. See the accompanying CDLA-Permissive-2.0.txt.
+https://overturemaps.org/
+
+The catalogue includes local corrections, deduplicated identities and hand
+traced exteriors. The app contains no satellite tiles or review photographs.

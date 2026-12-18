@@ -82,6 +82,12 @@ private fun PrayerWakeConfig.normalizedFor(
         prayer = prayer,
         mainAlarm = mainAlarm.normalized(),
         repeatMode = if (mainAlarm.mode == WakeMainAlarmMode.FROM_NOW) WakeRepeatMode.ONCE else repeatMode,
+        skipNextOccurrenceAtMillis = skipNextOccurrenceAtMillis.takeIf {
+            mainAlarm.mode != WakeMainAlarmMode.FROM_NOW && repeatMode == WakeRepeatMode.RECURRING
+        },
+        stoppedOccurrenceAtMillis = stoppedOccurrenceAtMillis.takeIf {
+            mainAlarm.mode != WakeMainAlarmMode.FROM_NOW && repeatMode == WakeRepeatMode.RECURRING
+        },
         scheduledDays = scheduledDays.normalizedWakeScheduleDays(),
         playback = playback.normalized(),
         subAlarms = subAlarms
@@ -104,6 +110,8 @@ private fun com.tunisianprayertimes.WakePlaybackOptions.normalized(): com.tunisi
     copy(
         customRingtoneUri = customRingtoneUri?.trim()?.takeIf { it.isNotEmpty() },
         awakeCheckDelayMinutes = awakeCheckDelayMinutes.normalizedAwakeCheckDelayMinutes(),
+        initialVibrationSeconds = initialVibrationSeconds.coerceIn(0, 300),
+        volumeStepIntervalSeconds = volumeStepIntervalSeconds.coerceIn(1, 300),
     )
 
 private fun Int.normalizedAwakeCheckDelayMinutes(): Int =

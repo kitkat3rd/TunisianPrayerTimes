@@ -1,10 +1,13 @@
 # 🕌 Tunisian Prayer Times
 
-Fetches daily prayer times for **every delegation in Tunisia** from the [Institut National de la Météorologie](https://www.meteo.tn), stores them as CSV files compatible with [mawaqit.net](https://mawaqit.net), and serves them through a static web app, an Android app, and a cross-platform desktop app. Also includes a Qaloon Quran recitation recognition pipeline.
+[![Android Tests](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/android-tests.yml/badge.svg?branch=main)](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/android-tests.yml)
+[![Shared JVM Tests](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/shared-jvm-tests.yml/badge.svg?branch=main)](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/shared-jvm-tests.yml)
+[![TV Tests](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/tv-tests.yml/badge.svg?branch=main)](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/tv-tests.yml)
+
+Fetches daily prayer times for **every delegation in Tunisia** from the [Institut National de la Météorologie](https://www.meteo.tn), stores them as CSV files compatible with [mawaqit.net](https://mawaqit.net), and serves them through a static web app and an Android app. Also includes a Qaloon Quran recitation recognition pipeline.
 
 🔗 **Live site:** hosted on GitHub Pages (`docs/`)
 📱 **Android app:** [Download APK from Releases](https://github.com/bsafwen/TunisianPrayerTimes/releases)
-🖥️ **Desktop app:** [Download JAR/DMG/MSI from Releases](https://github.com/bsafwen/TunisianPrayerTimes/releases)
 
 ---
 
@@ -16,12 +19,11 @@ Fetches daily prayer times for **every delegation in Tunisia** from the [Institu
 | **CSV export** | Generates per-month CSV files in Mawaqit format, downloadable as a ZIP |
 | **Prayer calendar** | Interactive monthly calendar view in the browser |
 | **Mawaqit push** | Push prayer times directly to mawaqit.net from the browser via a Cloudflare Worker proxy |
-| **Android app** | Auto-silence phone during prayer times with per-delegation schedules, GPS auto-detect, boot reschedule |
-| **Desktop app** | Cross-platform (Windows/macOS/Linux) Compose Multiplatform app with the same prayer time & silence features |
+| **Android app** | Auto-silence phone during prayer times with per-delegation schedules, GPS auto-detect, boot reschedule; prayer times computed on-device with [INM's formula](scripts/prayer_formula/README.md) |
 | **Qaloon model** | Fine-tuned Whisper ASR model for Qaloon (Nafi' riwaya) Quran recitation |
 | **Qaloon app** | Android app for on-device Qaloon recitation recognition with word-level error detection |
 | **Voice contributions** | Cloudflare Worker API for recording and storing Qaloon ayah readings (R2 bucket) |
-| **CI/CD** | GitHub Actions for automated data ingestion, builds, tests, and multi-platform releases |
+| **CI/CD** | GitHub Actions for automated data ingestion, builds, tests, and Android releases |
 | **Incremental updates** | Only fetches missing days; supports partial-year and repair modes |
 
 ---
@@ -43,17 +45,16 @@ Fetches daily prayer times for **every delegation in Tunisia** from the [Institu
 │   └── qaloon-model-plan.md
 ├── android-app/          # Android prayer times app (Kotlin / Compose)
 │   └── app/src/main/     # Auto-silence, GPS locate, boot reschedule
-├── multiplatform/        # Desktop app (Compose Multiplatform — Windows/macOS/Linux)
-│   ├── shared/           # Shared Kotlin module (models, parsers, theme, strings)
-│   └── desktopApp/       # Desktop Compose UI
+├── multiplatform/        # Shared Kotlin code for phone and TV
+│   └── shared/           # Models, parsers, theme, strings, and tests
 ├── qaloon-model/         # Whisper fine-tuning pipeline (Python)
 │   ├── scripts/          # 30+ scripts: download, segment, train, evaluate
 │   └── data/             # Audio segments, metadata, text references
 ├── qaloon-app/           # Qaloon recitation Android app (Kotlin + C++ Whisper)
 ├── worker/               # Cloudflare Worker — mawaqit proxy + contributions API
-├── .github/workflows/    # CI/CD (ingest, release, android-tests, desktop-tests)
-├── release.sh            # Local release: bump version, build, tag, publish
-└── fix.sh                # RTL/LTR layout fixer for Android XML layouts
+├── quran-cdn/            # Cloudflare Worker — serves the Quran media packs from R2
+├── .github/workflows/    # CI/CD: tests, the phone and TV releases, Pages, data jobs (see below)
+└── RELEASING.md          # How a release is built, checked and published
 ```
 
 ---
@@ -98,40 +99,49 @@ YEAR=2026 CONCURRENCY=3 DELAY_MS=500 bun src/index.ts
 
 ### Android App
 
-Requires Android SDK and JDK 17+.
+Requires the Android SDK and JDK 21 (CI uses Temurin 21).
 
 ```bash
 cd android-app
-./gradlew assembleRelease    # Build APK
-./gradlew bundleRelease      # Build AAB for Play Store
+./gradlew assembleDebug                              # Debug APK
+./gradlew assembleRelease -PunsignedRelease=true     # Release APK (R8), unsigned
 ```
 
+Signed releases are built by the Release workflow, not on a developer's computer: see [RELEASING.md](RELEASING.md).
+
+#### Quran pages and recitations
+
+The mushaf page scans and the recitations are in neither git nor the base app. Recitations are
+64 kbps mono MP3 at a constant bitrate (Al-Husary's Qaloun recitation is about 1.1 GB), made from
+the published recordings by `scripts/quran_assets.py convert`. The script groups the media into
+packs, described by `android-app/quran-assets/manifest.tsv` and the app asset `quran/packs.json`:
+
+- The page scans and the first ten reciters (9 packs each) are Play Asset Delivery packs, one
+  Gradle module each under `android-app/quran-packs/`. Google Play installs receive them through
+  Play when the reader needs them.
+- The [`quran-cdn`](quran-cdn/README.md) Worker serves every pack. Installs from elsewhere (the
+  GitHub APK, Android Studio runs) download all of them from it; Play installs download only the
+  reciters after the tenth from it.
+
+```bash
+python3 scripts/quran_assets.py stage   # fetch every Play pack into android-app/quran-packs (cached in ~/.cache/quran-assets)
+cd android-app
+./gradlew bundleRelease                 # the AAB carries every Play pack; refuses to run until they are staged
+./test-asset-packs.sh                   # install with locally served packs (bundletool --local-testing)
+```
+
+`assembleRelease` builds the APK without any pack. The Release workflow stages the packs from the
+CDN and builds both: the APK for GitHub Releases and the AAB for Google Play.
+
+To add a reciter, follow [docs/adding-a-quran-reciter.md](docs/adding-a-quran-reciter.md).
+
 **Key capabilities:**
+- Prayer times computed on the device with INM's formula ([scripts/prayer_formula](scripts/prayer_formula/README.md)), matching meteo.tn to the minute for any year
 - Auto-silence / Do Not Disturb during prayer times
 - GPS-based delegation auto-detection
 - Reschedules alarms on device boot
 - Battery optimization exemption for reliable scheduling
 - Onboarding wizard for first-time setup
-
----
-
-### Desktop App
-
-Requires JDK 17+. See [multiplatform/README.md](multiplatform/README.md) for full details.
-
-```bash
-cd multiplatform
-./setup-data.sh              # Symlink prayer CSVs from docs/
-./gradlew :desktopApp:run    # Run the desktop app
-```
-
-Build native installers:
-
-```bash
-./gradlew :desktopApp:packageDmg    # macOS
-./gradlew :desktopApp:packageMsi    # Windows
-./gradlew :desktopApp:packageDeb    # Linux
-```
 
 ---
 
@@ -183,89 +193,28 @@ See [worker/README.md](worker/README.md) for deployment instructions.
 
 ## CI/CD
 
-Four GitHub Actions workflows automate the project:
-
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ingest.yml` | Jan 1 yearly + manual | Fetch prayer data for the new year, commit CSVs |
-| `release.yml` | Tag push (`v*`) | Build Android APK/AAB + desktop installers (macOS/Windows/Linux), publish GitHub Release |
-| `android-tests.yml` | Push / PR | Unit tests (Robolectric) + instrumented tests on emulator (API 26/30/33/34) |
-| `desktop-tests.yml` | Push / PR | Desktop build verification |
+| `android-tests.yml` | Push to `main`, pull request | Unit tests (Robolectric), the release build (R8, lint), instrumented tests on emulators (API 26, 34) |
+| `shared-jvm-tests.yml` | Push to `main`, pull request | Shared Kotlin tests and prayer formula reference checks |
+| `tv-tests.yml` | Push to `main`, pull request | TV app build, unit tests and Play policy checks |
+| `islamic-date-tests.yml` | Push, pull request | Ramadan and Eid date publisher and monitor tests |
+| `release.yml` | Android Tests passed on a push to `main` that changed the app since the last release, manual | Phone release: version, signed APK + AAB, tag, Google Play beta track, GitHub release ([RELEASING.md](RELEASING.md)) |
+| `tv-release.yml` | Manual, from `main` | TV release: tests, signed AAB + self-updating APK |
+| `pages.yml` | Push to `main` | GitHub Pages with the signed Islamic date records |
+| `check-islamic-dates.yml`, `publish-islamic-date.yml`, `notify-islamic-date-health.yml` | Schedule, manual | Ramadan and Eid date checks, publication and alerts |
+| `ingest.yml` | 1 January, manual | Fetch the new year's prayer data and commit the CSVs |
+| `workflow-lint.yml` | Push to `main`, pull request | actionlint on every workflow |
 
-Local releases can also be created with `./release.sh "description"`, which bumps the version, builds all artifacts, tags, and publishes.
+Every action is pinned to a full commit SHA; Dependabot (`.github/dependabot.yml`) proposes updates.
 
 ---
 
-## Official Islamic Date Corrections
+## Ramadan and Eid dates in Tunisia
 
-The Tunisian Ministry of Religious Affairs determines the start of Ramadan and Eid al-Fitr by physical moon sighting, announced after Maghreb prayer. This can differ by ±1 day from the algorithmic Hijri calendar (`HijrahDate`). The app supports an override mechanism to use the official dates.
+The Mufti of Tunisia announces the first day of Ramadan and the dates that determine Eid al-Fitr and Eid al-Adha. A maintainer reviews the announcement before publication. The phone and mosque TV show estimated dates while they wait. An Eid silence window or a definite mosque prayer notice requires an announcement or an explicit local choice.
 
-### How it works
-
-1. A JSON file `data/official-islamic-dates/{hijriYear}.json` is served via GitHub Pages at `/data/official-islamic-dates/{hijriYear}.json`
-2. All apps (Android, TV, Desktop) poll this file **hourly**, starting **2 days before** the expected event according to `HijrahDate`
-3. Once the relevant date is fetched (non-null), polling **stops automatically**
-4. `RamadanDetector` checks the override first; if unavailable, falls back to algorithmic `HijrahDate`
-
-The Pages deployment also publishes a generated `ramadan-override-{hijriYear}.json` compatibility copy for already-released app versions.
-
-### When to update
-
-| Event | When to edit | Field to set |
-|-------|-------------|--------------|
-| Ramadan start | Evening of 29th Sha'ban, after Ministry announcement | `ramadanStart` |
-| Eid al-Fitr | Evening of 29th Ramadan, after Ministry announcement | `eidFitrDate` |
-| Eid al-Adha | Evening of 29th Dhul Qi'dah, after Ministry announcement | `eidAdhaDate` |
-
-### Steps
-
-```bash
-# 1. Edit the file for the current Hijri year (e.g. 1448)
-vi data/official-islamic-dates/1448.json
-
-# 2. Set the announced date(s) — use Gregorian (ISO 8601) format
-{
-  "hijriYear": 1448,
-  "ramadanStart": "2027-02-17",
-  "eidFitrDate": null,
-  "eidAdhaDate": null,
-  "lastUpdated": "2027-02-16T20:30:00Z"
-}
-
-# 3. Push to GitHub — Pages updates in ~10 minutes
-git add data/official-islamic-dates/1448.json
-git commit -m "Ramadan 1448 starts 2027-02-17"
-git push
-```
-
-### Yearly setup
-
-Before each new Hijri year, create a fresh override file:
-
-```bash
-cp data/official-islamic-dates/1448.json data/official-islamic-dates/1449.json
-# Edit: set hijriYear to 1449, reset all dates to null
-```
-
-### Polling windows
-
-The app only polls during these Hijri date windows (to avoid unnecessary network requests):
-
-- **Ramadan start**: 28th–29th Sha'ban (algorithmic ±1 buffer, drift unknown)
-- **Eid al-Fitr**: real 29th Ramadan (computed from known `ramadanStart` + 28 days), for 3 days
-- **Eid al-Adha**: real 29th Dhul Qi'dah (computed using drift from Eid al-Fitr), for ~13 days through 10th Dhul Hijja
-
-Outside these windows, no network requests are made.
-
-### Moon sighting drift
-
-When the Ministry's announced Eid al-Fitr date differs from the algorithmic Umm al-Qura calendar (e.g. +1 day), the app saves this **drift** and automatically applies it to predict the Eid al-Adha date. This means:
-
-1. Ministry announces Eid al-Fitr → app computes `drift = announced − algorithmic`
-2. For Eid al-Adha (if not yet announced), the app uses `algorithmic_10_dhul_hijja + drift`
-3. Once the actual Eid al-Adha date is announced and pushed to the JSON, it takes precedence
-
-This way, the app can show the correct Eid al-Adha row even before the official announcement, based on the pattern observed at Eid al-Fitr. The same drift is computed from `ramadanStart` if `eidFitrDate` is not yet available.
+The apps download signed yearly records and keep the last verified version for offline use. A newer record can correct or withdraw a date. [How to publish and correct dates](docs/aid-and-ramadan-date-corrections.md)
 
 ---
 
@@ -280,7 +229,7 @@ All prayer times are sourced from the **Institut National de la Météorologie**
 
 ## Privacy
 
-The Android app collects **no analytics and no device identifiers**. The only network request is an hourly check to GitHub Pages for official Ramadan/Eid date overrides, made only during a narrow window around moon-sighting dates (a few days per year). All prayer data is bundled in the APK. See [`docs/privacy-policy.html`](docs/privacy-policy.html) for the full privacy policy.
+The calendar checks GitHub Pages around an announcement and refreshes stale dates when connectivity returns. Prayer times are computed on the device from bundled delegation data (see [`scripts/prayer_formula`](scripts/prayer_formula/README.md)). See [`docs/privacy-policy.html`](docs/privacy-policy.html) for the full privacy policy.
 
 ---
 

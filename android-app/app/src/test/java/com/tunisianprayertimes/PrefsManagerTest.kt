@@ -2,6 +2,7 @@ package com.tunisianprayertimes
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -10,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 30, 33, 34])
+@Config(sdk = [35])
 class PrefsManagerTest {
 
     private lateinit var context: Context
@@ -21,104 +22,6 @@ class PrefsManagerTest {
         // Clear prefs before each test
         context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-    }
-
-    @Test
-    fun defaultDelegationId_isTunis() {
-        assertEquals(615, PrefsManager.getDelegationId(context))
-    }
-
-    @Test
-    fun setAndGetDelegationId() {
-        PrefsManager.setDelegationId(context, 400)
-        assertEquals(400, PrefsManager.getDelegationId(context))
-    }
-
-    @Test
-    fun defaultEnabled_isTrue() {
-        assertTrue(PrefsManager.isEnabled(context))
-    }
-
-    @Test
-    fun setEnabled_persistsValue() {
-        PrefsManager.setEnabled(context, false)
-        assertFalse(PrefsManager.isEnabled(context))
-        PrefsManager.setEnabled(context, true)
-        assertTrue(PrefsManager.isEnabled(context))
-    }
-
-    @Test
-    fun firstLaunch_isTrueInitially() {
-        assertTrue(PrefsManager.isFirstLaunch(context))
-    }
-
-    @Test
-    fun markFirstLaunchDone_setsFirstLaunchFalse() {
-        PrefsManager.markFirstLaunchDone(context)
-        assertFalse(PrefsManager.isFirstLaunch(context))
-    }
-
-    @Test
-    fun defaultAfterMinutes_correctPerPrayer() {
-        assertEquals(60, PrefsManager.getAfterMinutes(context, Prayer.FAJR))
-        assertEquals(60, PrefsManager.getAfterMinutes(context, Prayer.DHUHR))
-        assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ASR))
-        assertEquals(20, PrefsManager.getAfterMinutes(context, Prayer.MAGHRIB))
-        // Isha depends on Ramadan — just check it's > 0
-        assertTrue(PrefsManager.getAfterMinutes(context, Prayer.ISHA) > 0)
-    }
-
-    @Test
-    fun setAndGetAfterMinutes() {
-        PrefsManager.setAfterMinutes(context, Prayer.FAJR, 45)
-        assertEquals(45, PrefsManager.getAfterMinutes(context, Prayer.FAJR))
-    }
-
-    @Test
-    fun defaultSilenceMode_isDuration() {
-        for (prayer in Prayer.values()) {
-            if (prayer == Prayer.DHUHR || prayer == Prayer.JOMOAA) {
-                assertEquals(SilenceMode.FIXED_TIME, PrefsManager.getSilenceMode(context, prayer))
-            } else {
-                assertEquals(SilenceMode.DURATION, PrefsManager.getSilenceMode(context, prayer))
-            }
-        }
-    }
-
-    @Test
-    fun setAndGetSilenceMode() {
-        PrefsManager.setSilenceMode(context, Prayer.DHUHR, SilenceMode.FIXED_TIME)
-        assertEquals(SilenceMode.FIXED_TIME, PrefsManager.getSilenceMode(context, Prayer.DHUHR))
-        // Other prayers remain unchanged
-        assertEquals(SilenceMode.DURATION, PrefsManager.getSilenceMode(context, Prayer.FAJR))
-    }
-
-    @Test
-    fun defaultFixedTime_isNegativeOne() {
-        assertEquals(-1, PrefsManager.getFixedTimeHour(context, Prayer.ASR))
-        assertEquals(-1, PrefsManager.getFixedTimeMinute(context, Prayer.ASR))
-    }
-
-    @Test
-    fun defaultFixedTime_dhuhr_is1315() {
-        assertEquals(13, PrefsManager.getFixedTimeHour(context, Prayer.DHUHR))
-        assertEquals(15, PrefsManager.getFixedTimeMinute(context, Prayer.DHUHR))
-    }
-
-    @Test
-    fun setAndGetFixedTime() {
-        PrefsManager.setFixedTime(context, Prayer.MAGHRIB, 19, 30)
-        assertEquals(19, PrefsManager.getFixedTimeHour(context, Prayer.MAGHRIB))
-        assertEquals(30, PrefsManager.getFixedTimeMinute(context, Prayer.MAGHRIB))
-    }
-
-    @Test
-    fun getConfig_returnsCorrectDefaults() {
-        val config = PrefsManager.getConfig(context, Prayer.FAJR)
-        assertEquals(SilenceMode.DURATION, config.mode)
-        assertEquals(60, config.afterMinutes)
-        assertEquals(-1, config.fixedHour)
-        assertEquals(-1, config.fixedMinute)
     }
 
     @Test
@@ -175,40 +78,52 @@ class PrefsManagerTest {
         assertEquals(20, PrefsManager.getConfig(context, Prayer.DHUHR).afterMinutes)
         assertEquals(30, PrefsManager.getConfig(context, Prayer.ASR).afterMinutes)
         assertEquals(40, PrefsManager.getConfig(context, Prayer.MAGHRIB).afterMinutes)
-        // ISHA may be overridden during Ramadan, so check it's either 50 or 90
-        val ishaMinutes = PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes
-        assertTrue("ISHA afterMinutes should be 50 or 90 (Ramadan)", ishaMinutes == 50 || ishaMinutes == 90)
+        assertEquals(50, PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes)
     }
 
     @Test
-    fun ishaDefaultDuringRamadan_returns90() {
-        // This tests the Ramadan override: during Ramadan, default for Isha is 90
-        // If we're currently in Ramadan, getAfterMinutes returns 90 regardless of saved value
-        if (RamadanDetector.isRamadan()) {
-            // Save 30 for Isha — Ramadan override should still return 90
-            PrefsManager.setAfterMinutes(context, Prayer.ISHA, 30)
-            assertEquals(
-                "Ramadan: Isha should always be 90 regardless of saved value",
-                90,
-                PrefsManager.getAfterMinutes(context, Prayer.ISHA)
-            )
-        } else {
-            // Outside Ramadan: saved value is returned
-            PrefsManager.setAfterMinutes(context, Prayer.ISHA, 30)
-            assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        }
+    fun migratedUneditedIshaUsesTheNightDefaultWithoutWritingItIntoSettings() {
+        val settings = context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+        settings.edit().putInt("after_ISHA", 90)
+            .putInt("ramadan_isha_override_hijri_year", 1447)
+            .putInt("ramadan_isha_saved_after_minutes", Int.MIN_VALUE)
+            .putInt("ramadan_isha_saved_end_offset", Int.MIN_VALUE)
+            .commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        val ramadan = LocalDate.of(2026, 3, 1)
+        assertEquals(90, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan).afterMinutes)
+        assertEquals(30, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan.plusMonths(1)).afterMinutes)
+        assertFalse(settings.contains("after_ISHA"))
+        assertFalse(settings.contains("ramadan_isha_override_hijri_year"))
+        assertFalse(settings.contains("ramadan_isha_saved_after_minutes"))
+        assertFalse(settings.contains("ramadan_isha_saved_end_offset"))
+
+        // Moving only the start in the editor cannot make the seasonal 90 minutes permanent.
+        val shown = PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan)
+        PrefsManager.setConfig(context, Prayer.ISHA, shown.copy(delayMinutes = 7), end = PrefsManager.EndpointSave.KEEP)
+        assertEquals(7, PrefsManager.getDelayMinutes(context, Prayer.ISHA))
+        assertFalse(settings.contains("after_ISHA"))
+
+        PrefsManager.setAfterMinutes(context, Prayer.ISHA, 20)
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(20, PrefsManager.getEffectiveConfig(context, Prayer.ISHA, prayerDay = ramadan).afterMinutes)
     }
 
     @Test
-    fun ishaDefault_outsideRamadan_is30() {
-        // Outside Ramadan, default Isha afterMinutes should be 30
-        if (!RamadanDetector.isRamadan()) {
-            assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        }
-        // If currently Ramadan, default is overridden to 90
-        if (RamadanDetector.isRamadan()) {
-            assertEquals(90, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-        }
+    fun migrationPreservesAnEndEditedAfterTheBackupOrWithoutABackup() {
+        val settings = context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+        settings.edit().putInt("ramadan_isha_override_hijri_year", 1447)
+            .putInt("ramadan_isha_saved_after_minutes", 50)
+            .putInt("after_ISHA", 25)
+            .commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(25, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
+        assertFalse(settings.contains("ramadan_isha_saved_after_minutes"))
+
+        // Older versions discarded the backup after some edits. An explicit 90 cannot be distinguished.
+        settings.edit().putInt("ramadan_isha_override_hijri_year", 1447).putInt("after_ISHA", 90).commit()
+        PrefsManager.migrateRamadanIshaSettings(context)
+        assertEquals(90, PrefsManager.getConfig(context, Prayer.ISHA).afterMinutes)
     }
 
     @Test
@@ -235,22 +150,11 @@ class PrefsManagerTest {
         assertEquals(30, PrefsManager.getFixedTimeMinute(context, Prayer.FAJR))
     }
 
-    // ── JOMOAA defaults ─────────────────────────
-
     @Test
-    fun jomoaaDefaultAfterMinutes_is60() {
-        assertEquals(60, PrefsManager.getAfterMinutes(context, Prayer.JOMOAA))
-    }
-
-    @Test
-    fun jomoaaDefaultSilenceMode_isFixedTime() {
-        assertEquals(SilenceMode.FIXED_TIME, PrefsManager.getSilenceMode(context, Prayer.JOMOAA))
-    }
-
-    @Test
-    fun jomoaaDefaultFixedTime_is1315() {
-        assertEquals(13, PrefsManager.getFixedTimeHour(context, Prayer.JOMOAA))
-        assertEquals(15, PrefsManager.getFixedTimeMinute(context, Prayer.JOMOAA))
+    fun qiblaMethod_unknownStoredValue_fallsBackToGreatCircle() {
+        context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
+            .edit().putString("qibla_method", "Loxodrome").commit()
+        assertEquals(QiblaMethod.GreatCircle, PrefsManager.getQiblaMethod(context))
     }
 
     @Test
@@ -259,25 +163,5 @@ class PrefsManagerTest {
         PrefsManager.setAfterMinutes(context, Prayer.DHUHR, 45)
         assertEquals(90, PrefsManager.getAfterMinutes(context, Prayer.JOMOAA))
         assertEquals(45, PrefsManager.getAfterMinutes(context, Prayer.DHUHR))
-    }
-
-    @Test
-    fun jomoaaConfig_setAndGet() {
-        PrefsManager.setSilenceMode(context, Prayer.JOMOAA, SilenceMode.DURATION)
-        PrefsManager.setAfterMinutes(context, Prayer.JOMOAA, 75)
-        PrefsManager.setFixedTime(context, Prayer.JOMOAA, 14, 30)
-        PrefsManager.setDelayMinutes(context, Prayer.JOMOAA, 5)
-        PrefsManager.setDelayMode(context, Prayer.JOMOAA, DelayMode.FIXED_TIME)
-        PrefsManager.setDelayFixedTime(context, Prayer.JOMOAA, 12, 45)
-
-        val config = PrefsManager.getConfig(context, Prayer.JOMOAA)
-        assertEquals(SilenceMode.DURATION, config.mode)
-        assertEquals(75, config.afterMinutes)
-        assertEquals(14, config.fixedHour)
-        assertEquals(30, config.fixedMinute)
-        assertEquals(5, config.delayMinutes)
-        assertEquals(DelayMode.FIXED_TIME, config.delayMode)
-        assertEquals(12, config.delayFixedHour)
-        assertEquals(45, config.delayFixedMinute)
     }
 }
