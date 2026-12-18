@@ -285,7 +285,9 @@ class QuranReadingHoldTest {
         @Suppress("DEPRECATION")
         val alarmAt get() = Shadows.shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
             .single { Shadows.shadowOf(it.operation).savedIntent.action == HifzReminder.ACTION_REMIND }.triggerAtTime
-        val posted get() = Shadows.shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.size
+        /** Review reminders shown: leaving the reader also releases what other features held during the reading. */
+        val posted get() = Shadows.shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+            .count { it.channelId == HifzReminder.CHANNEL_ID }
         fun close() {
             HifzRepository.delete(context, slip.id)
             HifzReminder.clearReminder(context)
