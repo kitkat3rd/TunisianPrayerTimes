@@ -3456,7 +3456,6 @@ private fun QuranReader(
                 listening = listening,
                 track = track,
                 surahName = surahName(surah),
-                verseCount = catalog?.surahs?.getOrNull(surah - 1)?.verseCount,
                 pageLabel = sessionVerse?.let { catalog?.pagesForVerse(it.surah, it.ayah)?.firstOrNull() }?.let(::quranPageLabel).orEmpty(),
                 reciterShortName = reciter.shortName,
                 playAction = playAction,
@@ -4475,7 +4474,7 @@ private fun quranDockText(
     }
     val subtitle = when {
         playback.gapAfter != null -> "دورك: ردّد ${quranAyah(playback.gapAfter)}"
-        // The repetition first: with both, the timer stays in the player's «يتوقّف الاستماع», as the line is short.
+        // When repeating, the timer remains visible under «الإيقاف التلقائي» in the player.
         repeating != null -> repeating
         stopping != null -> stopping
         !listening.continueAfterSurah && verse != null && count != null && verse >= count - 1 -> "يتوقّف في آخر السورة"

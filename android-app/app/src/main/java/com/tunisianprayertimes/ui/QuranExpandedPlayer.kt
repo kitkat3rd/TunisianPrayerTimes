@@ -94,7 +94,6 @@ internal fun QuranExpandedPlayer(
     listening: QuranListening,
     track: QuranSurahRecording?,
     surahName: String,
-    verseCount: Int?,
     pageLabel: String,
     reciterShortName: String,
     playAction: QuranPlayAction,
@@ -150,45 +149,31 @@ internal fun QuranExpandedPlayer(
                 Modifier.fillMaxWidth().pointerInput(Unit) {
                     var total = 0f
                     detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total > 40.dp.toPx()) currentActions.collapse() }) { _, amount -> total += amount }
-                }.padding(horizontal = 8.dp),
+                }.padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = actions::collapse, modifier = Modifier.testTag("quran_player_collapse")) {
                     Icon(painterResource(R.drawable.ic_expand_more), "تصغير المشغّل", tint = AppStrongAccent)
                 }
-                TextButton(
-                    onClick = actions::close,
-                    enabled = playback.surah != null,
-                    modifier = Modifier.testTag("quran_player_close"),
-                    colors = ButtonDefaults.textButtonColors(contentColor = AppStrongAccent),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    Text(stringResource(R.string.quran_player_stop_recitation), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(6.dp))
-                    Icon(painterResource(R.drawable.ic_adhkar_close), null, Modifier.size(20.dp))
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                // With large text the reciter goes under the title, which would otherwise lose the verse's number.
-                BesideOrBelow(Modifier.weight(1f), fitWhole = false, leading = { Column {
+                BesideOrBelow(Modifier.weight(1f), gap = 6.dp, fitWhole = false, leading = { Column {
                     val verse = playback.ayah ?: playback.gapAfter
                     Text(
-                        if (verse != null && verse > 0) quranVerseLabel(surahName, verse) else "سورة $surahName",
-                        fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        if (verse != null && verse > 0) "الآية ${ltr("$verse")} من سورة $surahName" else "سورة $surahName",
+                        fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
                     )
                     // The repetition, as the dock says it; otherwise where the verse is.
                     if (repeatLine != null) Text(
                         repeatLine, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppAccent, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    ) else Text(
-                        listOfNotNull(
-                            if (verse != null && verseCount != null) "الآية ${ltr("$verse")} من ${ltr("$verseCount")}" else null,
-                            pageLabel.ifEmpty { null },
-                        ).joinToString(" · "),
+                    ) else if (pageLabel.isNotEmpty()) Text(
+                        pageLabel,
                         fontSize = 12.sp, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 } }) {
-                    QuranReciterChip(reciterShortName, actions::reciter, Modifier.padding(vertical = 2.dp))
+                    PlayerSetting("القارئ", reciterShortName, onClick = actions::reciter)
+                }
+                IconButton(onClick = actions::close, enabled = playback.surah != null, modifier = Modifier.testTag("quran_player_close")) {
+                    Icon(painterResource(R.drawable.ic_adhkar_close), stringResource(R.string.quran_player_stop_recitation), Modifier.size(20.dp), tint = TextMuted)
                 }
             }
             Box {
@@ -234,6 +219,7 @@ internal fun QuranExpandedPlayer(
                             track = { sliderState ->
                                 SliderDefaults.Track(
                                     sliderState = sliderState,
+                                    modifier = Modifier.height(8.dp),
                                     enabled = sliderEnabled,
                                     colors = lineColors,
                                     // Keep the position marker connected to the timeline, including at the start.
@@ -386,33 +372,29 @@ internal fun QuranExpandedPlayer(
             val pointsNow = drillNow?.isPointListening == true
             val previousLabel = if (pointsNow) "الموضع السابق" else "الآية السابقة"
             val nextLabel = if (pointsNow) "الموضع التالي" else "الآية التالية"
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-                // Balance the repeat control so play and the verse steps stay centred.
-                Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
                 LabeledControl(previousLabel, Modifier.weight(1f)) {
                     DockSkip(R.drawable.ic_quran_verse_prev, previousLabel, playback.surah != null && !playback.loading,
                         actions::previous, -5_000L, actions::skipBy, actions::hold, size = 52.dp)
                 }
-                DockPlay(playback, playAction, null, actions::play, Modifier.testTag("quran_player_play"), size = 60.dp)
+                DockPlay(playback, playAction, null, actions::play, Modifier.testTag("quran_player_play"), size = PlayerPlaySize)
                 LabeledControl(nextLabel, Modifier.weight(1f)) {
                     DockSkip(R.drawable.ic_quran_verse_next, nextLabel, playback.surah != null && !playback.loading,
                         actions::next, 5_000L, actions::skipBy, actions::hold, size = 52.dp)
                 }
-                // The same control as the dock's: its word says what repeats, a tap opens the choices.
-                LabeledControl(
-                    // The same words TalkBack says: «إيقاف التدريب», or «إيقاف الاستماع» for points listened to.
-                    if (drillNow != null) quranPlaylistStopLabel(drillNow.title) else repeatLabel ?: "كرّر",
-                    Modifier.weight(1f),
-                    color = if (drillNow == null && repeatLabel != null) AppAccent else AppStrongAccent,
-                    bold = drillNow == null && repeatLabel != null,
-                ) {
-                    Box(Modifier.size(48.dp).testTag("quran_player_repeat"), contentAlignment = Alignment.Center) {
-                        DockRepeat(playback, repeatLabel, actions::repeat, size = 48.dp, showLabel = false)
-                    }
-                }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 val drill = playback.playlist
+                PlayerSetting(
+                    title = if (drill == null) "التكرار" else null,
+                    value = if (drill != null) quranPlaylistStopLabel(drill.title) else repeatLabel ?: "غير مفعّل",
+                    modifier = Modifier.weight(1f).fillMaxHeight().testTag("quran_player_repeat"),
+                    selected = drill == null && repeatLabel != null,
+                    onClick = actions::repeat,
+                )
                 val speed = drill?.speed ?: listening.speed
                 PlayerTile("السرعة", quranSpeedLabel(speed), enabled = drill == null, Modifier.weight(1f).testTag("quran_player_speed")) { close ->
                     QuranSpeeds.forEach { v ->
@@ -422,8 +404,8 @@ internal fun QuranExpandedPlayer(
                         )
                     }
                 }
-                PlayerTile("يتوقّف الاستماع", quranSleepLabel(listening.sleep), enabled = true, Modifier.weight(1.4f).testTag("quran_player_sleep")) { close ->
-                    if (listening.sleep != null) DropdownMenuItem(text = { Text("عندما توقفه") }, onClick = { close(); actions.sleep(null) })
+                PlayerTile("الإيقاف التلقائي", quranSleepLabel(listening.sleep), enabled = true, Modifier.weight(1.4f).testTag("quran_player_sleep"), selected = listening.sleep != null) { close ->
+                    if (listening.sleep != null) DropdownMenuItem(text = { Text("إلغاء الإيقاف التلقائي") }, onClick = { close(); actions.sleep(null) })
                     DropdownMenuItem(text = { Text("بعد هذه الآية") }, onClick = { close(); actions.sleep(QuranSleep.Kind.Verse) })
                     DropdownMenuItem(text = { Text("في آخر الصفحة") }, onClick = { close(); actions.sleep(QuranSleep.Kind.Page) })
                     listOf(15, 30, 60).forEach { m ->
@@ -435,12 +417,15 @@ internal fun QuranExpandedPlayer(
     }
 }
 
+private val PlayerPlaySize = 54.dp
+
 @Composable
-private fun LabeledControl(label: String, modifier: Modifier, color: Color = AppStrongAccent, bold: Boolean = false, content: @Composable () -> Unit) {
+private fun LabeledControl(label: String, modifier: Modifier, content: @Composable () -> Unit) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        content()
+        // DockPlay reserves another 8 dp for the progress ring.
+        Box(Modifier.height(PlayerPlaySize + 8.dp), contentAlignment = Alignment.Center) { content() }
         Text(
-            label, fontSize = 12.sp, color = color, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+            label, fontSize = 12.sp, color = AppStrongAccent,
             textAlign = TextAlign.Center, maxLines = 2, autoSize = WholeWords(12.sp, maxLines = 2),
         )
     }
@@ -474,25 +459,38 @@ private fun PlayerTile(
     value: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
     items: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Surface(
-            onClick = { open = true },
-            enabled = enabled,
-            shape = RoundedCornerShape(14.dp),
-            color = Color.White,
-            border = androidx.compose.foundation.BorderStroke(1.dp, AppBorder),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                // With large text both wrap, between words, rather than be cut.
-                Text(title, fontSize = 11.sp, color = TextMuted, autoSize = WholeWords(11.sp))
-                Text("$value${com.tunisianprayertimes.quran.hifz.HifzReminder.NB}▾", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) AppStrongAccent else TextMuted, autoSize = WholeWords(14.sp))
-            }
-        }
+    Box(modifier.fillMaxHeight()) {
+        PlayerSetting(title, value, Modifier.fillMaxSize(), enabled, selected) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) { items { open = false } }
+    }
+}
+
+@Composable
+private fun PlayerSetting(
+    title: String?,
+    value: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) AppAccent.copy(alpha = 0.09f) else Color.White,
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) AppAccent else AppBorder),
+        modifier = modifier.heightIn(min = 48.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
+            if (title != null) Text(title, fontSize = 11.sp, color = TextMuted, autoSize = WholeWords(11.sp))
+            val arrow = if (enabled && title != null) "${com.tunisianprayertimes.quran.hifz.HifzReminder.NB}▾" else ""
+            Text("$value$arrow", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) AppStrongAccent else TextMuted, autoSize = WholeWords(14.sp))
+        }
     }
 }
 
@@ -500,9 +498,9 @@ private fun PlayerTile(
 internal fun quranSpeedLabel(speed: Float): String = if (speed == 1f) "عادية" else
     ltr((if (speed == speed.toInt().toFloat()) String.format(Locale.ROOT, "%d", speed.toInt()) else String.format(Locale.ROOT, "%s", speed)) + "×")
 
-/** When listening stops: «عندما توقفه», «بعد 12 دقيقة», «بعد هذه الآية», «في آخر الصفحة». */
+/** When listening stops: «غير مفعّل», «بعد 12 دقيقة», «بعد هذه الآية», «في آخر الصفحة». */
 internal fun quranSleepLabel(sleep: QuranSleep?, nowElapsed: Long = android.os.SystemClock.elapsedRealtime()): String = when (sleep?.kind) {
-    null -> "عندما توقفه"
+    null -> "غير مفعّل"
     QuranSleep.Kind.Verse -> "بعد هذه الآية"
     QuranSleep.Kind.Page -> "في آخر الصفحة"
     QuranSleep.Kind.Surah -> "في آخر السورة"

@@ -49,15 +49,15 @@ quran_vector	quran/vector/pages/page_042.mvp3	37125	4da8e2f5ad013d486fd9bd8d9aec
 quran_vector	quran/vector/pages/page_043.mvp3	51549	1674e9a763b63615a2e07201b8e0dcd99ec9e19419f64b42f281cb3a7c11e5c5	-	play
 quran_vector	quran/vector/pages/page_044.mvp3	36835	bc40fd328818fd4f7d22f169df5b9a34e3506ed512e9bb7de47f40202f2e666b	-	play
 quran_vector	quran/vector/pages/page_045.mvp3	37184	5a39cd8e388b549015a10442990d37233985b37695ffe9e80edfd2e88b9f08b6	-	play
-quran_vector	quran/vector/pages/page_046.mvp3	34916	4a5957d0a3cd83e63c17ef5d4fb8578a404c5070dc58237031709478b77888b4	-	play
+quran_vector	quran/vector/pages/page_046.mvp3	34902	9bdc34213a68dc01702c8bec236d7cbeda1cfe7220db76841e2a4c7d7549057b	-	play
 quran_vector	quran/vector/pages/page_047.mvp3	35224	4a48996f9e7f1d62ba4aa856cc5b7c855b6bc4fbf497da319bebb9f78e7e8e9c	-	play
 quran_vector	quran/vector/pages/page_048.mvp3	37568	9b79dd46595e590423e0560f7e9528936788fbfcf874cc11ad891f812f54f741	-	play
 quran_vector	quran/vector/pages/page_049.mvp3	40269	b20fbef72beb47000d5a0761e1a87c14b06c0366d32451446955310d8ea7cb3c	-	play
 quran_vector	quran/vector/pages/page_050.mvp3	37133	dc558a35fa4cf1a2c2de1de1ca5252137eb5244536125d97f1796504d53852e9	-	play
 quran_vector	quran/vector/pages/page_051.mvp3	42114	a353fa48438547f4f426bce75d9e773581d0c88fbd575cc8e01d8788789c4728	-	play
-quran_vector	quran/vector/pages/page_052.mvp3	42421	61bf4406cd30915e13b2ae763a8809cac517f3a3d996293de664d8e5c9aaace8	-	play
-quran_vector	quran/vector/pages/page_053.mvp3	41008	551a6a12d6b8d1978b981d98944e59d0e50744d97d5bfa9731d12340ab9b8d5e	-	play
-quran_vector	quran/vector/pages/page_054.mvp3	36454	f3a2898a72288ff7dbfef14182406a91dcc1992f02f0231f382940c530da9e7c	-	play
+quran_vector	quran/vector/pages/page_052.mvp3	42405	c47f6524c14e05895686a9b37ae535d5eb39277b9898ffff318fb96f1a9dfd6a	-	play
+quran_vector	quran/vector/pages/page_053.mvp3	40903	f31ab0fb9fdc1c2f7cee4617cb7f9db8d186f27d1b8eb41fc1d072a932807148	-	play
+quran_vector	quran/vector/pages/page_054.mvp3	36429	40e6ae4e2b876af89b72f60e80807c2ebfd0ff9b31d965f7da82c0bd8b998a8a	-	play
 quran_vector	quran/vector/pages/page_055.mvp3	42937	d97522b0e8a40d97fe7d0f4d4f4d49fd46263e726d1b9ec0cb3db88ad474fa6d	-	play
 quran_vector	quran/vector/pages/page_056.mvp3	35429	f417f25f6c0a9faf98a53f91c0f934cdb4fa29760c4dad7d76173281a1c1cfbb	-	play
 quran_vector	quran/vector/pages/page_057.mvp3	47603	bb43f87ea452935880087626e20dd14d4f589af5d4a91f24fca25b068d5fae72	-	play
@@ -251,7 +251,7 @@ quran_vector	quran/vector/pages/page_244.mvp3	30224	8fa08339325b1f638bcbf0d256ba
 quran_vector	quran/vector/pages/page_245.mvp3	35214	0adea5457381ebcb3a105f623e79d3252edadae66b524fc0f09351b686a89566	-	play
 quran_vector	quran/vector/pages/page_246.mvp3	32783	e89e2255a9c299f24ee80ef99a154c25df232c2df058bd4d0e26458e5524b5ea	-	play
 quran_vector	quran/vector/pages/page_247.mvp3	36427	882dcc4072a34940a161985cc6b1ff0a61bf61c4c3aa0484625b84e90ed356fd	-	play
-quran_vector	quran/vector/pages/page_248.mvp3	35832	cc5986a0068212abfc031bd15a72ccc9cc74ff7b6f1414920b939627b2afbe95	-	play
+quran_vector	quran/vector/pages/page_248.mvp3	35826	907db6e7ed4652eeb555b1678177e19e239f0c8865e541a3535a39e8e1b01c81	-	play
 quran_vector	quran/vector/pages/page_249.mvp3	32765	8240d52f801a80ac108fbd16800e061c015a5fcfc0b0b5746faf9d964261a124	-	play
 quran_vector	quran/vector/pages/page_250.mvp3	39978	a27b5af1b597857591d73346550fc4fa73397002c58a2d6a8ae9a91b8fb06fca	-	play
 quran_vector	quran/vector/pages/page_251.mvp3	40508	89b08c543c5b621a0afb487f11d2f2cba6e238a34ec61a1e3fdbb73ec848e45e	-	play
@@ -468,11 +468,11 @@ quran_vector	quran/vector/pages/page_461.mvp3	37777	4993c97a2a13fe0ab9ec4ab382cf
 quran_vector	quran/vector/pages/page_462.mvp3	32837	05331b306b0e5730cf95190b8c738a6e050067f0645d54fc602f60dddc48987d	-	play
 quran_vector	quran/vector/pages/page_463.mvp3	35973	6dbe12960e46e4e8d3d5fb30fefb45cb5c897e45aef8ee1fce20b161790d7aeb	-	play
 quran_vector	quran/vector/pages/page_464.mvp3	35174	d20fc9228754a93c47ac2735bb34c893f9ce36113bebfa9c09461dab93c47457	-	play
-quran_vector	quran/vector/pages/page_465.mvp3	33884	582c3dcaeef1d10eaa44fcf2fcea3758b5e522ee28554007e7bf37e796601f2a	-	play
+quran_vector	quran/vector/pages/page_465.mvp3	33805	6d75b144ffd8bc7fcf8196e753d630a6e004e09bc5daf4a247e211d41b779c53	-	play
 quran_vector	quran/vector/pages/page_466.mvp3	30597	ffc343ac14bab32f02e66b93c4a05b7c6881dbf2bdda253c3da0f4a7ea11b950	-	play
 quran_vector	quran/vector/pages/page_467.mvp3	36592	400e714d3916ab920a5f8bc00effb13ac4fa07e271f8122f869ffb0c61e8bf27	-	play
 quran_vector	quran/vector/pages/page_468.mvp3	36172	c3a6933fe7c750952acfd2c2cbb7b23699b04030afa24df43e8904322e7b2a6c	-	play
-quran_vector	quran/vector/pages/page_469.mvp3	37586	d71b249fe7f080fd3b0b9d068082e12b974b9aa328207434b774286d8abacf7d	-	play
+quran_vector	quran/vector/pages/page_469.mvp3	37570	a6cc61f676a00a7c19ec41e3310e0d4472c5f0a27a44c784b93cb491ae1a5cb6	-	play
 quran_vector	quran/vector/pages/page_470.mvp3	35187	298a7c5f2691c76d34e55433295f8ea3d43e68739d588af1ea982e5159032488	-	play
 quran_vector	quran/vector/pages/page_471.mvp3	34332	0986bdf85a92e88aa00f01396277a77ba85e19713faf7b7b3d9b911fdc80a6f9	-	play
 quran_vector	quran/vector/pages/page_472.mvp3	31968	467e4295f898a217e6cd32a76aa553ba8140649e3f88ed63542f80925a62660b	-	play
@@ -488,7 +488,7 @@ quran_vector	quran/vector/pages/page_481.mvp3	39366	cc35eee02caf3a6ea20c2eacb277
 quran_vector	quran/vector/pages/page_482.mvp3	34733	1e26c8820d554072ddc84c95082cd705266d5fbe0c7c235f3ba1b2fd44872140	-	play
 quran_vector	quran/vector/pages/page_483.mvp3	38971	b1b2a16be6df76e5fb388fd08b707940f354414c72d4fe53cea1a0397feb4646	-	play
 quran_vector	quran/vector/pages/page_484.mvp3	35673	3d44563fe44b0f2eac9de5639b6afabb6e734a839c2af5898bd401beb033e207	-	play
-quran_vector	quran/vector/pages/page_485.mvp3	38107	0a708f1105cad01afb8e9d30e283838aba6c30cc7f45a9dd3597d8198dbeb33c	-	play
+quran_vector	quran/vector/pages/page_485.mvp3	37999	fa689ef081607e944f4f3df6a2a685bb512b4b9bfe3e32efd4f557800c82fc36	-	play
 quran_vector	quran/vector/pages/page_486.mvp3	37981	605be1abb825004698b9dc4e4b740e722f3225994043e59db1c108381129e286	-	play
 quran_vector	quran/vector/pages/page_487.mvp3	39265	b7619b54a33403d55c339c50e07e0e839e1d8c55c03fc45844fcadcba01b1ec7	-	play
 quran_vector	quran/vector/pages/page_488.mvp3	34023	83b0703fdcec2cd913d7d2bfe95770d1b0aba70cca6f9e15cfb79fabc394f2cc	-	play
@@ -501,7 +501,7 @@ quran_vector	quran/vector/pages/page_494.mvp3	35775	19311113a1f00bd556ac005eae49
 quran_vector	quran/vector/pages/page_495.mvp3	34745	6222bb00425a8d3988ad05c6109ebc9316b843c042d264e0bd0b4c90d718ad23	-	play
 quran_vector	quran/vector/pages/page_496.mvp3	39277	b0bc2a8831dfda5a560d8890ba91eff652ede70920dbcd88dc4345aa96f873c3	-	play
 quran_vector	quran/vector/pages/page_497.mvp3	31005	ef0bc5a41dd3a5c129345be1810b1d181579fef54e397c8ea66b08b9f5bd368f	-	play
-quran_vector	quran/vector/pages/page_498.mvp3	40545	b7cd1d1e523129fd01c0d246944004aede6d2d8da36297119b487f8c6b36eac0	-	play
+quran_vector	quran/vector/pages/page_498.mvp3	40538	6a253d85c66c1ea741a106ac7d03cee2ae98ba0d470ba159384e0e8269fedd85	-	play
 quran_vector	quran/vector/pages/page_499.mvp3	33697	98153e72335fecfd4645d45a8ce443a43f3d83b7f044bfe51ca3db8e75d9857e	-	play
 quran_vector	quran/vector/pages/page_500.mvp3	38694	22f62cac9af62db027384b63fb046345943aabba1ea3046c6e630e6f2cb7b213	-	play
 quran_vector	quran/vector/pages/page_501.mvp3	38550	b9f2d6ed14d27786f12368f3dd4360746ba4be0c6a122afbd6df5559f17666ef	-	play
@@ -522,7 +522,7 @@ quran_vector	quran/vector/pages/page_515.mvp3	36849	ed74a7f2331c4b41392c5fca4dc3
 quran_vector	quran/vector/pages/page_516.mvp3	37798	9e391dadf2aea7710e37e5921df51b4f79666679680b3f1e4081ff13064ca619	-	play
 quran_vector	quran/vector/pages/page_517.mvp3	37608	ac567cebc6c3e820a837d89b4e0b148c0454232ebc8786f14ee5d71e9516ad38	-	play
 quran_vector	quran/vector/pages/page_518.mvp3	41718	f58b6018d293993746d06aea4cbbf521499e262634bf09d218cb64652d8b17b4	-	play
-quran_vector	quran/vector/pages/page_519.mvp3	34243	d20c7d8b3c21777c86a0685cefaf6a66005a8ce5e84e741355eeeb842e12d616	-	play
+quran_vector	quran/vector/pages/page_519.mvp3	34144	172b19bf91b0486442543fdb847bfb21603db00b6011c75df30a582f77a4be0c	-	play
 quran_vector	quran/vector/pages/page_520.mvp3	36980	7ba2017bb6002508fffa16d70d59f8fd0594e65e4330f2524158ae44d3ced0a6	-	play
 quran_vector	quran/vector/pages/page_521.mvp3	37637	7cab589c519964ea6c6f556c7ff9bb98d001245ed841eebb70c5032616073bbd	-	play
 quran_vector	quran/vector/pages/page_522.mvp3	33744	81b857d4e80e0f0ee82462a677c379887b19b4db722aef88f379dd138c6d9a86	-	play
@@ -559,7 +559,7 @@ quran_vector	quran/vector/pages/page_552.mvp3	34962	b95925e33eb4170dc411d3ab0de9
 quran_vector	quran/vector/pages/page_553.mvp3	35470	5794477830c167aa6881f2142c2ee5c0cb84c47dd3fe74ce418e9ce662ab263a	-	play
 quran_vector	quran/vector/pages/page_554.mvp3	38460	0c49c68c30fb488361db6b27f595ccdc952e5c31e566712431fb3fe6caf76c67	-	play
 quran_vector	quran/vector/pages/page_555.mvp3	42304	5d5cebf34e6623ab72cb9c1652beb970322fbf9f07575b3b0e4c7b926f5616bf	-	play
-quran_vector	quran/vector/pages/page_556.mvp3	32570	5422e012dbcbe3f470c5c8ea865b2b96e82f6cd67dade43df09c6cd877d43005	-	play
+quran_vector	quran/vector/pages/page_556.mvp3	32559	697793fde58caa0b7ea245a1fedb3410b7268e8f420325e717d0a74f63f21afa	-	play
 quran_vector	quran/vector/pages/page_557.mvp3	47926	597406b8c47116cd7907f35b4333fbabc3f176ae36ade42c5282f3c1e51e8e0c	-	play
 quran_vector	quran/vector/pages/page_558.mvp3	47167	20679a2898d667b2239ebf308f0a82eb9ca25c5f357ec778347d380bfac3955a	-	play
 quran_vector	quran/vector/pages/page_559.mvp3	55975	a1b1d9da17a1e34a7e4a84ef0d99ae29a90c6bb0a5f2c0215a81a483883465b3	-	play
@@ -568,7 +568,7 @@ quran_vector	quran/vector/pages/page_561.mvp3	39126	5d98cf47998f5bf2a44d90103691
 quran_vector	quran/vector/pages/page_562.mvp3	39985	ab2ade51a37fb54dac669dd0240e45065551c61342eaed7644669f695cfc5fa4	-	play
 quran_vector	quran/vector/pages/page_563.mvp3	33763	ec4738df04ddf79902851a215bb0acb317363c1ce2099776c051e8a9366586c6	-	play
 quran_vector	quran/vector/pages/page_564.mvp3	41565	88c323724ffacd59f92454981e2a2fd3357edd88434650e559d9cab01aba87cd	-	play
-quran_vector	quran/vector/pages/page_565.mvp3	38357	eacb40ce1a6991931a820c52ce94dca731caa176a394d0e47a322251324f89f3	-	play
+quran_vector	quran/vector/pages/page_565.mvp3	38335	1f33d851344e90ca925fb7f58ce8cd1d3c6315ba3e9631fd2a7db1803333a0eb	-	play
 quran_vector	quran/vector/pages/page_566.mvp3	37314	82ce604f9c2c3837dfe0265073faeece6433b4bf321fc4c1716db41b0dfc290d	-	play
 quran_vector	quran/vector/pages/page_567.mvp3	38460	fa88effaef79224efc975d47824ac859e52befa28dab3f68b9df94e2aa0d7805	-	play
 quran_vector	quran/vector/pages/page_568.mvp3	36667	60c469ab26e46bb2c6a74d10f050ccc197a8f6309eac427d443fd32d4e2d7d96	-	play
@@ -591,7 +591,7 @@ quran_vector	quran/vector/pages/page_584.mvp3	43327	c7ca31d371680f4650c05011f0de
 quran_vector	quran/vector/pages/page_585.mvp3	30529	312396655a6e6dce8d0fd4f63292ae359e7ace8e15c741876d5498bd7201ed0c	-	play
 quran_vector	quran/vector/pages/page_586.mvp3	32117	56f7c63dc497ce09389503df2b54915869fee8d9cd1d130239d491b2648d3d23	-	play
 quran_vector	quran/vector/pages/page_587.mvp3	36432	b0149f5fec56cd7a05ac46576e1d6dda42f449db4ea45bce148ca901ce1b6ef9	-	play
-quran_vector	quran/vector/pages/page_588.mvp3	32682	556d0620a48beb03be8b25b5290d9e2e656a79152d907524f98a22280b461364	-	play
+quran_vector	quran/vector/pages/page_588.mvp3	32677	5a5231fb92bdf2e851bc83584ce6bde4d8d8ea6ca192a903cd41c48c40b6fd38	-	play
 quran_vector	quran/vector/pages/page_589.mvp3	35050	c331941df1ffa8b9f8815739a3fba8b0ea0ec6962629e6459cf7a8fe4cb4c6ae	-	play
 quran_vector	quran/vector/pages/page_590.mvp3	41207	4e3f6378ac632e450b055b9e1d782ea43a35784b31ab213e4568378bf62e0b93	-	play
 quran_vector	quran/vector/pages/page_591.mvp3	32137	dbfee5f45f551ad7f4db30b38a95657972311bcf0d6a24b409b24080baf80300	-	play
@@ -601,7 +601,7 @@ quran_vector	quran/vector/pages/page_594.mvp3	32243	e3b98bc3b8aca92445aa0115f7f7
 quran_vector	quran/vector/pages/page_595.mvp3	30336	b582f64880300f7ac246263e52f430a720a8952222b18e2eebea27200ec4973e	-	play
 quran_vector	quran/vector/pages/page_596.mvp3	31083	7b06d7e1acb57266a21cfce202b1909ec5d6c1fd03ff869219c25ede26742a21	-	play
 quran_vector	quran/vector/pages/page_597.mvp3	30286	108aba20b34099552ddc610143d66c03ef61765946ea1ea2c7f7c689bc9d98b5	-	play
-quran_vector	quran/vector/pages/page_598.mvp3	31398	3c9c8ccaa8574b10b3707196a8b3980c8a1ad99101757e4dfe8b9920fae17649	-	play
+quran_vector	quran/vector/pages/page_598.mvp3	31361	c55516b956527261c2854bc65dd605a6a379524134cfe1d0cce5c5bf6daff53b	-	play
 quran_vector	quran/vector/pages/page_599.mvp3	28042	c0a0a21d76f761406745f93234c813c14d5b8c0127c430e09cdc717b596af838	-	play
 quran_vector	quran/vector/pages/page_600.mvp3	45727	da7ddb12ddf4a2f2713754770d1805f78869e59d4348ccbbfaa55b18afa4977d	-	play
 quran_vector	quran/vector/pages/page_601.mvp3	24626	836cbf014d53f8bd090da53f6142eb72874478773950e2127f3effb5b42ac676	-	play
