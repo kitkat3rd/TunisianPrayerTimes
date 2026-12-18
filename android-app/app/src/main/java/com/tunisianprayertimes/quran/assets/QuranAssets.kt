@@ -8,7 +8,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import com.google.android.play.core.assetpacks.AssetPackManagerFactory
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,14 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
  * or from the quran-cdn Worker.
  */
 object QuranAssets {
-    /**
-     * The packs' background work: their states, transfers and clean-ups. A failure in it ends that piece of work
-     * and is logged, instead of escaping as an uncaught exception that stops the app. (Under Robolectric, a read
-     * that ends after its test closed WorkManager's database used to fail the next test this way.)
-     */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
-        Log.e(TAG, "Quran pack work failed", error)
-    })
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var source: QuranPackSource? = null
     private val bundledFolders = ConcurrentHashMap<String, Set<String>>()
 
