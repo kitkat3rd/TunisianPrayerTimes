@@ -9,7 +9,7 @@ developer's computer, and no commit is made for a version bump.
 
 | | Beta | Production |
 |---|---|---|
-| Starts | By itself, on every push or merge to `main` that changes the app | By hand only |
+| Starts | By itself, when Android Tests passes on a push or merge to `main` that changed the app | By hand only |
 | Google Play | The beta testers who joined from the Play Store | A draft in the production track: you start the rollout |
 | GitHub | A pre-release | The latest release |
 | The app's reports | Channel `beta` | Channel `production` |
@@ -21,32 +21,42 @@ the same commit again for production, with the next version number.
 
 ### Automatic beta releases
 
-Every push or merge to `main` that changes what goes into the app is released to beta. It needs no action:
+Every push or merge to `main` that changes what goes into the app is released to beta, once its tests pass.
+It needs no action:
 
-1. It picks the next version: the name goes up by one (`2.146` → `2.147`) and so does the code.
-2. It runs the whole of Android Tests (unit, release build, both emulators) on that commit. If a test fails,
-   nothing is released.
-3. It stages the Quran packs from the CDN and builds the signed APK and the signed AAB.
-4. It checks that the AAB's book pack matches the catalog byte for byte, that the APK carries the new
+1. Android Tests runs on the push (unit, release build, both emulators). If a test fails, nothing is
+   released. When it passes, the Release workflow starts for the tested commit. The tests run once for each
+   push: Release does not run them again.
+2. Release compares the tested commit with the last phone release (beta or production). If nothing that goes
+   into the app changed, it stops and says so in the run's summary.
+3. It picks the next version: the name goes up by one (`2.146` → `2.147`) and so does the code.
+4. It stages the Quran packs from the CDN and builds the signed APK and the signed AAB.
+5. It checks that the AAB's book pack matches the catalog byte for byte, that the APK carries the new
    version, and that the APK, the AAB and the last release share one signing certificate.
-5. It uploads the AAB to Google Play's open testing track (the API's `beta` track), if Play access is set up
+6. It uploads the AAB to Google Play's open testing track (the API's `beta` track), if Play access is set up
    (below). If your testers are in a closed test instead, set the repository variable `PLAY_BETA_TRACK` to
    that track's name (`alpha` for the default closed test).
-6. It tags the commit `v<versionName>` and publishes a GitHub pre-release: the APK, its R8 mapping,
+7. It tags the commit `v<versionName>` and publishes a GitHub pre-release: the APK, its R8 mapping,
    `SHA256SUMS` and a build provenance attestation. The notes list the pull requests merged since the last
    release.
 
 If Play access is not set up, the run keeps the AAB as its `play-bundle` artifact for 30 days. Download it
 from the run's page and upload it in the Play Console.
 
-**What counts as a change to the app:** `android-app/`, the shared module and its build files,
-`build-logic/`, `data/`, the Islamic dates' public key, and the Quran pack tools and catalogs. Tests,
-Markdown files, workflows, docs and the other folders do not start a release.
+**What counts as a change to the app:** a file that changed between the last phone release's tag and the
+tested commit, in `android-app/`, the shared module and its build files, `build-logic/`, `data/`, the
+Islamic dates' public key, or the Quran pack tools and catalogs. Tests, Markdown files, workflows, docs and
+the other folders do not count. Because Release compares with the last release, not with the previous push,
+the next push that passes Android Tests also releases the changes of a release that failed. To try a failed
+release again at once, re-run it, or run Release by hand.
 
 **Skip a release:** put `[skip release]` in the commit message (for a merge, in the merge commit's message).
+Android Tests still runs. The next release holds the skipped changes.
 
-**Several pushes close together:** one release runs at a time. While it runs, only the newest push waits;
-it replaces an older waiting one, and its release holds both changes.
+**Several pushes close together:** Android Tests stops its run for an older push when a newer push arrives,
+so only the newest push is tested and released; its release holds the changes of all of them. One release
+runs at a time. While it runs, only the newest tested push waits; it replaces an older waiting one, and its
+release holds both changes.
 
 ### Production releases, and releases by hand
 
@@ -77,7 +87,8 @@ notes on everything since the previous production release.
 
 A pull request that changes `.github/workflows/release.yml` runs the same build as a dry run. The dry run
 signs with a throwaway key and publishes nothing, so a change to the release can be checked before release
-day.
+day. GitHub reads the trigger that starts Release after Android Tests (`workflow_run`) from the file on
+`main`, so a change to that trigger takes effect only after it is merged.
 
 ### Verify a downloaded APK
 
@@ -130,6 +141,9 @@ These steps need the owner's accounts. The workflows work without them, with the
   tests decide whether a commit ships, and the person decides in the Play Console when it reaches users.
   Only `main` releases; the TV app is still released by hand, because its GitHub builds install themselves
   on the boxes the same night.
+- **The tests start the release (18 Dec 2026).** Release used to start on the push and run Android Tests
+  again, so each push to `main` was tested twice. Now Android Tests tests each push once, and Release starts
+  when it passes. A run by hand still runs the tests itself.
 - **Beta testers first (owner, 18 Dec 2026).** Automatic releases go to the testers who joined from the Play
   Store. Production is always chosen by hand, and even then it waits as a draft until a person starts the
   rollout.

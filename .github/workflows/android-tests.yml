@@ -1,6 +1,8 @@
 name: Android Tests
 
-# Also run by Release before it builds (workflow_call), so a release passes the same checks.
+# A pass on a push to main starts Release (its workflow_run trigger finds this workflow by its name: keep the
+# name). A Release run by hand runs these checks itself (workflow_call). The paths hold all that goes into the
+# phone app (Release compares the same list with the last release): a change that is not tested is not released.
 on:
   workflow_dispatch:
   workflow_call:
@@ -11,8 +13,13 @@ on:
       - "multiplatform/shared/**"
       - "multiplatform/*.gradle.kts"
       - "multiplatform/gradle/**"
-      - "data/prayer-formula/**"
-      - "data/official-islamic-dates/**"
+      - "multiplatform/gradle.properties"
+      - "data/**"
+      - "config/islamic-dates-public.pem"
+      - "scripts/quran_assets.py"
+      - "scripts/quran_tafsir/packaging.py"
+      - "scripts/quran-data/tafsir-stage.json"
+      - "scripts/quran-data/tafsir-catalog.json"
       - "test-data/**"
       - "build-logic/**"
       - ".github/workflows/android-tests.yml"

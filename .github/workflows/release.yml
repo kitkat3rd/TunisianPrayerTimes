@@ -2,13 +2,13 @@ name: Release
 
 # The phone app's release, built and signed here from main, never on a developer's computer (RELEASING.md).
 # Two channels, one build each, so that every report the app sends names the channel its user is on:
-# - beta: by itself when a push or merge to main changes what goes into the app. The Play Store's beta testers
-#   receive it, and GitHub publishes it as a pre-release.
+# - beta: by itself when Android Tests passed on a push or merge to main, and what goes into the app changed since
+#   the last release. The Play Store's beta testers receive it, and GitHub publishes it as a pre-release.
 # - production: by hand (Actions > Release > Run workflow, channel "production"). It waits in Play's production
 #   track as a draft until a person starts the rollout, and becomes GitHub's latest release.
 # Each run
 #   1. picks the next version (or checks the one asked for) against the published releases;
-#   2. runs the whole of Android Tests on the same commit;
+#   2. by hand, runs the whole of Android Tests on the same commit (after a push, it starts once they passed);
 #   3. builds the signed APK and the signed Play bundle (AAB) with the Quran packs, and checks both;
 #   4. uploads the AAB to Google Play when the PLAY_SERVICE_ACCOUNT_JSON secret is set, and attaches it to the
 #      run in any case;
@@ -17,27 +17,14 @@ name: Release
 # A commit message with [skip release] releases nothing. A pull request that changes this file runs step 3
 # and its checks as a dry run: the same build, signed with a throwaway key, published nowhere.
 on:
-  push:
+  # Each push to main is tested once, by Android Tests, which runs on every change to the app. When it passed, this
+  # workflow releases the tested commit if the app changed since the last release (the check job).
+  # GitHub reads a workflow_run trigger from this file on the default branch: a change to it takes effect once it
+  # is merged into main. A pull request's dry run checks the build, not this trigger.
+  workflow_run:
+    workflows: ["Android Tests"] # android-tests.yml's name: keep the two the same
+    types: [completed]
     branches: [main]
-    # What goes into the app (the inputs release.sh compared with the last tag); its tests and notes do not.
-    paths:
-      - "android-app/**"
-      - "multiplatform/shared/**"
-      - "multiplatform/gradle/**"
-      - "multiplatform/*.gradle.kts"
-      - "multiplatform/gradle.properties"
-      - "build-logic/**"
-      - "data/**"
-      - "config/islamic-dates-public.pem"
-      - "scripts/quran_assets.py"
-      - "scripts/quran_tafsir/packaging.py"
-      - "scripts/quran-data/tafsir-stage.json"
-      - "scripts/quran-data/tafsir-catalog.json"
-      - "!android-app/app/src/test/**"
-      - "!android-app/app/src/androidTest/**"
-      - "!multiplatform/shared/src/*Test/**"
-      - "!build-logic/tests/**"
-      - "!**/*.md"
   workflow_dispatch:
     inputs:
       channel:
@@ -64,37 +51,126 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # The commit to release. After Android Tests (workflow_run), github.sha is main's newest commit, which can be
+  # newer than the tested one: the tested commit is the run's head_sha.
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-# One release at a time, never cancelled. While one runs, only the newest push waits: it replaces an older
-# waiting one, and its release holds both changes. A newer push cancels a pull request's dry run.
+# One release at a time, never cancelled. While one runs, only the newest waits: it replaces an older waiting
+# one, and its release holds both changes. A run after tests that cannot release (the check job's condition:
+# tests failed or cancelled, not a push, [skip release]) gets a group of its own, so that it never replaces a
+# waiting release. A newer push cancels a pull request's dry run.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('release-dry-run-{0}', github.ref) || 'release' }}
+  group: >-
+    ${{ github.event_name == 'pull_request' && format('release-dry-run-{0}', github.ref) ||
+    github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' ||
+    github.event.workflow_run.event != 'push' ||
+    contains(github.event.workflow_run.head_commit.message, '[skip release]')) &&
+    format('release-none-{0}', github.run_id) || 'release' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     name: Branch and version
+    # After tests (workflow_run): only when Android Tests passed on a push, without [skip release].
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip release]'))
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      !contains(github.event.workflow_run.head_commit.message, '[skip release]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      release: ${{ steps.changed.outputs.release }}
       version-name: ${{ steps.version.outputs.name }}
       version-code: ${{ steps.version.outputs.code }}
       # A push releases to beta; production is only ever chosen by hand.
       channel: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'beta' }}
     steps:
-      # main is where every change passed review and CI; another branch may hold anything.
+      # main is where every change passed review and CI; another branch may hold anything. After tests, this run's
+      # own ref is always the default branch: the tested run's branch is the one that counts.
       - name: Release from main only
+        env:
+          TESTED_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error::Releases are built from main only, not $GITHUB_REF"; exit 1
+          ref=$GITHUB_REF
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            ref="refs/heads/$TESTED_BRANCH"
+          fi
+          if [ "$ref" != "refs/heads/main" ]; then
+            echo "::error::Releases are built from main only, not $ref"; exit 1
           fi
 
+      # Every commit and tag, without the files' contents (the history is about 1.1 GB): the next step compares
+      # trees only. The files checked out are the tested commit's.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+
+      # After tests, no path filter decides: the tested commit is compared with the last phone release (beta or
+      # production) on what goes into the app (the inputs release.sh compared with the last tag; tests and notes
+      # do not count). So the next push tries a failed release again. A run by hand always releases.
+      # git diff-tree compares trees and reads no file contents; git diff read them in a partial clone (a test of
+      # 18 Dec 2026).
+      - name: Did the app change since the last release
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "workflow_run" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+            --jq '[.[] | select((.draft | not) and (.tag_name | test("^v[0-9]")))][0].tag_name // empty')
+          if [ -z "$last" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "No earlier phone release: releasing $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          last_commit=$(git rev-parse --verify "refs/tags/$last^{commit}")
+
+          # A test run started again on an older commit must not bring older code back under a newer version.
+          status=0
+          git merge-base --is-ancestor "$RELEASE_SHA" "$last_commit" || status=$?
+          if (( status > 1 )); then
+            echo "::error::git merge-base failed on $RELEASE_SHA and $last ($last_commit)"; exit 1
+          fi
+          if (( status == 0 )); then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "No release: $RELEASE_SHA is already in $last" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          app=(
+            ':(glob)android-app/**'
+            ':(glob)multiplatform/shared/**'
+            ':(glob)multiplatform/gradle/**'
+            ':(glob)multiplatform/*.gradle.kts'
+            ':(glob)multiplatform/gradle.properties'
+            ':(glob)build-logic/**'
+            ':(glob)data/**'
+            ':(glob)config/islamic-dates-public.pem'
+            ':(glob)scripts/quran_assets.py'
+            ':(glob)scripts/quran_tafsir/packaging.py'
+            ':(glob)scripts/quran-data/tafsir-stage.json'
+            ':(glob)scripts/quran-data/tafsir-catalog.json'
+            ':(exclude,glob)android-app/app/src/test/**'
+            ':(exclude,glob)android-app/app/src/androidTest/**'
+            ':(exclude,glob)multiplatform/shared/src/*Test/**'
+            ':(exclude,glob)build-logic/tests/**'
+            ':(exclude,glob)**/*.md'
+          )
+          changed=$(git diff-tree -r --name-only "$last_commit" "$RELEASE_SHA" -- "${app[@]}")
+          if [ -z "$changed" ]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "No release: the app did not change between $last and $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "$(wc -l <<< "$changed") app files changed between $last and $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # The name goes up from the highest of the published tags and the build file's (2.146 > 2.147); a name asked
       # for must be above it. Play refuses a version code it has seen and an installed APK refuses an older one: the
@@ -102,6 +178,7 @@ jobs:
       # into a variable on its own, so a failed one stops the release under bash -e instead of passing empty.
       - name: Pick the version
         id: version
+        if: steps.changed.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ inputs.versionName }}
@@ -148,17 +225,22 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Releasing v$VERSION_NAME, version code $code (after $last)" >> "$GITHUB_STEP_SUMMARY"
 
+  # A run by hand tests its commit here. After tests (workflow_run), Android Tests already passed on that commit.
   tests:
     name: Android Tests
     needs: check
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/android-tests.yml
 
   build:
     name: Signed APK + AAB
     needs: [check, tests]
-    # A dry run has no check or tests job; a release builds only after both passed.
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.check.result == 'success' && needs.tests.result == 'success')) }}
+    # A dry run has no check or tests job. A release builds when the check job found something to release, after
+    # the tests job passed, or after Android Tests' own run on that commit (workflow_run, tests job skipped).
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'pull_request' ||
+      (needs.check.result == 'success' && needs.check.outputs.release == 'true' &&
+      (needs.tests.result == 'success' || (github.event_name == 'workflow_run' && needs.tests.result == 'skipped')))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # Its protection rules and secrets (RELEASING.md) apply to releases, not to dry runs.
@@ -176,6 +258,7 @@ jobs:
       # No token left on disk while third-party build code runs next to the signing key.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
 
       # Before the long build: the service account signs in, opens an edit of the app and deletes it, which changes
@@ -473,6 +556,8 @@ jobs:
           path: release
 
       # Anyone can check that an APK was built here, from this commit: gh attestation verify <apk> --repo <owner/repo>
+      # The attestation names github.sha: after tests, main's newest commit when this run started, which is the
+      # released commit unless main moved on during the tests.
       - name: Attest the APK's build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -501,7 +586,7 @@ jobs:
             title="Tunisian Prayer Times $VERSION_NAME (beta)"
           fi
           changes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=v$VERSION_NAME" \
-            -f "target_commitish=$GITHUB_SHA" -f "previous_tag_name=$previous" --jq '.body')
+            -f "target_commitish=$RELEASE_SHA" -f "previous_tag_name=$previous" --jq '.body')
           {
             if [ -n "$NOTES" ]; then
               echo "$NOTES"
@@ -518,5 +603,5 @@ jobs:
             echo "\`SHA256SUMS\` lists the files' checksums; \`gh attestation verify $apk --repo $GITHUB_REPOSITORY\`"
             echo "shows that this repository's Release workflow built it."
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION_NAME" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "v$VERSION_NAME" release/* --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
             --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${kind[@]}"
