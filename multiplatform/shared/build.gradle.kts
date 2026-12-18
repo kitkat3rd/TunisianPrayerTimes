@@ -120,7 +120,7 @@ kotlin {
                 implementation("org.jetbrains.compose.material3:material3:$composeMaterial3Version")
                 implementation("org.jetbrains.compose.ui:ui:$composeVersion")
                 implementation("org.jetbrains.compose.components:components-resources:$composeVersion")
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
             }
         }
 

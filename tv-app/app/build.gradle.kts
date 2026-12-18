@@ -153,7 +153,7 @@ tasks.withType<Test>().configureEach {
 dependencies {
     implementation("com.tunisianprayertimes:shared")
     // JSON for the dashboard's API and the GitHub release list (the shared module keeps its copy private)
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     // AndroidX Core
     implementation("androidx.core:core-ktx:1.16.0")
@@ -171,10 +171,10 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // Coil — image loading for custom backgrounds & announcements
-    implementation("io.coil-kt:coil-compose:2.6.0")
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     // QR code of the phone-management address (drawn offline, no network)
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.5.4")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
