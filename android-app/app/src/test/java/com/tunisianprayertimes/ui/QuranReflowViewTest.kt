@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
@@ -37,7 +38,7 @@ import kotlin.math.roundToInt
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class QuranReflowViewTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createComposeRule(effectContext = StandardTestDispatcher())
 
     private val page = QuranRowsFixture.page603()
     // The rows' layout and their touch need the units' boxes only: nothing is drawn.

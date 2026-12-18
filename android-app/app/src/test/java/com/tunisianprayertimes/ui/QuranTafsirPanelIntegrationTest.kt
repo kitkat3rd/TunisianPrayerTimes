@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
@@ -40,7 +41,7 @@ internal fun ComposeTestRule.openTafsirAccessibilityAction() {
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class QuranTafsirPanelIntegrationTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     private val selected = QuranVerseReference(67, 13)
     private val nextPage = QuranVerseReference(67, 14)

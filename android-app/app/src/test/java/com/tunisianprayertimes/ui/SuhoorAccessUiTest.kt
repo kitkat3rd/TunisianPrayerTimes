@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Application
 import androidx.activity.compose.setContent
@@ -24,7 +25,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 @Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SuhoorAccessUiTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     @Test fun tonightRequiresExactAccessAndExplainsBlockedNotificationsWithoutPrompting() {
         val controller = Robolectric.buildActivity(AppCompatActivity::class.java)

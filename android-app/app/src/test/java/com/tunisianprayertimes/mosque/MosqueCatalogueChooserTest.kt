@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -24,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = Application::class, qualifiers = "ar-rTN-w360dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MosqueCatalogueChooserTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test fun arabicChooserSelectsTheReviewedMosque() = checkChooser(1f)
 

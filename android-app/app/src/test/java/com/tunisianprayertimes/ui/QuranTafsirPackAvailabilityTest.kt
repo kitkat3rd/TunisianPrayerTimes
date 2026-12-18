@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,7 +21,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class QuranTafsirPackAvailabilityTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test
     fun installingAnotherBookOrReplacingAnOldEditionReloadsTheReaderWhileDownloadProgressDoesNot() {

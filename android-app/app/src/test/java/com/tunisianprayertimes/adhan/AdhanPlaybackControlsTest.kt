@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.adhan
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.os.SystemClock
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,7 +43,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdhanPlaybackControlsTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test
     fun openingMidFajrFollowsTheRecordingAndLetsTheReaderScrollBack() {

@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
@@ -38,7 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 class AppReportingSwitchTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private val store get() = MosqueReportStore.get(app)
     private fun row(label: Int) = compose.onNodeWithText(app.getString(label))

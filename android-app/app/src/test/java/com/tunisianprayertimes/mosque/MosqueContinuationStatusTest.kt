@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.text.format.DateFormat
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -26,7 +27,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class MosqueContinuationStatusTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test fun checkingDepartureAfterCutoffShowsLatestEndAndLetsTheUserSkipTheHeldPrayer() {
         val app = ApplicationProvider.getApplicationContext<Application>()

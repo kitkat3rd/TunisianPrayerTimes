@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -64,7 +65,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w320dp-h700dp-mdpi", application = Application::class)
 class FirstTimetableUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val context: Application get() = ApplicationProvider.getApplicationContext()
 
     private fun anchors(date: LocalDate): Map<Prayer, PrayerTimelineAnchor> {

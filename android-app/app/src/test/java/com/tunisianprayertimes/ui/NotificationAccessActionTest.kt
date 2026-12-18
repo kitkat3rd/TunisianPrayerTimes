@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Application
 import androidx.activity.compose.setContent
@@ -26,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NotificationAccessActionTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     @Test fun anInterruptedRequestCanBeRetriedWithoutOpeningSettings() {
         val controller = Robolectric.buildActivity(AppCompatActivity::class.java)

@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.wake
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -50,7 +51,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w320dp-h640dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WakeMotivationUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private var stopped = false
 
     private fun payload(challenge: Boolean = false) = WakeTriggerPayload(

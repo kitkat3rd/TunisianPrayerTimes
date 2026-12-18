@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.access
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
@@ -28,7 +29,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ForegroundAccessInspectionTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test fun openingAndReturningCheckOnceEvenWithoutAPrayerWindow() {
         val app = ApplicationProvider.getApplicationContext<Application>()

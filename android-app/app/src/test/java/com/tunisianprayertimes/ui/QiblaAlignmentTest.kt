@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -51,7 +52,7 @@ import org.robolectric.shadows.ShadowSystemClock
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-xhdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class QiblaAlignmentTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private val sensors get() = shadowOf(app.getSystemService(SensorManager::class.java))
     private val magnetic = ShadowSensor.newInstance(Sensor.TYPE_MAGNETIC_FIELD)

@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.view.inspector.WindowInspector
 import androidx.activity.compose.setContent
@@ -58,7 +59,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdhkarReaderEntryPointTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     private var state by mutableStateOf(DhikrState())
     private val ids = state.collectionEntries(DhikrCategory.EVENING).map { it.id }

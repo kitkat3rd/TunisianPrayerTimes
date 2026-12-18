@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
@@ -56,7 +57,7 @@ import org.robolectric.shadows.ShadowBuild
 @Config(sdk = [35], qualifiers = "ar-rTN-w320dp-h640dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MosqueInterruptionNoticeTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val app: Application get() = ApplicationProvider.getApplicationContext()
 
     @Test

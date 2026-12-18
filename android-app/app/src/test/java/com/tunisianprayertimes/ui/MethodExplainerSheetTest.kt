@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.graphics.Insets
 import android.view.WindowInsets
@@ -35,7 +36,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w393dp-h873dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MethodExplainerSheetTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     private val method = checkNotNull(PrayerMethods.byId("ecfr_90"))
     private val credit = "GeoNames (CC BY 4.0)، والأسماء العربية الناقصة من Wikidata (CC0)"

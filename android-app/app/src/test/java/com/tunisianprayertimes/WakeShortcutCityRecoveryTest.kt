@@ -1,5 +1,6 @@
 package com.tunisianprayertimes
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -32,7 +33,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WakeShortcutCityRecoveryTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
     private val app: Context get() = ApplicationProvider.getApplicationContext()
     private lateinit var controller: ActivityController<WakeShortcutActivity>
 

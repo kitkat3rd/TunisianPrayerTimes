@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Activity
 import android.app.Application
@@ -31,7 +32,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class PrayerHeaderGpsActionTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
     private val choice = mutableIntStateOf(1)
     private var locates = 0

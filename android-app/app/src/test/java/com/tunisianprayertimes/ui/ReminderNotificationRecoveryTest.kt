@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Application
 import android.app.NotificationChannel
@@ -34,7 +35,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReminderNotificationRecoveryTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     @Test fun aFastDenialLeavesTheReaderInPlaceUntilTheyChooseSettings() {
         val controller = Robolectric.buildActivity(AppCompatActivity::class.java)

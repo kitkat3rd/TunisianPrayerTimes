@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w320dp-h640dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MosqueParticipationSettingsUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test fun defaultArabicTextShowsSharingChoice() = verifySharingChoice(1f)
     @Test fun enlargedArabicTextShowsSharingChoice() = verifySharingChoice(1.5f)

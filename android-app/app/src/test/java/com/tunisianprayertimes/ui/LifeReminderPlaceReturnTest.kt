@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w400dp-h900dp-mdpi", application = Application::class)
 class LifeReminderPlaceReturnTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test fun anotherAdviceIsAvailableWithRemindersOffAndSurvivesRecreation() {
         val app = ApplicationProvider.getApplicationContext<Application>()

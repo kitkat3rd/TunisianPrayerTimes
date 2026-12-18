@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import androidx.compose.material3.Card
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w393dp-h895dp-440dpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PrayerDayCoastalLayoutTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test
     fun maghribIsOnTheNightSideOnTheShortRedmiWinterDay() {

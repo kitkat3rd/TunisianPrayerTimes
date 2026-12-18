@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Activity
 import android.app.Application
@@ -46,7 +47,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class MosqueArrivalPermissionTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test fun restoringTheEditorReadsOnlyItsOwnLatestPrivateDraft() {
         val app = ApplicationProvider.getApplicationContext<Application>()

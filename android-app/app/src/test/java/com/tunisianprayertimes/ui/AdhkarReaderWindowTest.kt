@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.os.Looper
 import android.os.SystemClock
@@ -55,7 +56,7 @@ import org.robolectric.annotation.GraphicsMode
     instrumentedPackages = ["com.tunisianprayertimes.ui", "com.tunisianprayertimes.adhkar"])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdhkarReaderWindowTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     private val eveningCard get() = compose.onNodeWithTag("adhkar_hero_evening")
     private val counter get() = compose.onNodeWithTag("adhkar_count")

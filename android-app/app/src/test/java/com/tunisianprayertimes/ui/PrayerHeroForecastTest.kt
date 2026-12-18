@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Intent
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -46,7 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w412dp-h900dp-mdpi", application = Application::class)
 class PrayerHeroForecastTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val context: Application get() = ApplicationProvider.getApplicationContext()
     private val originalZone = TimeZone.getDefault()
     private val phoneZone = ZoneId.of("America/New_York")

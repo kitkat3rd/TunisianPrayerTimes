@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.hardware.Sensor
 import android.hardware.SensorManager
@@ -67,7 +68,7 @@ import org.robolectric.shadows.ShadowSystemClock
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w320dp-h670dp-xhdpi", application = Application::class)
 class QiblaMapPanelTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private val sensors get() = shadowOf(app.getSystemService(SensorManager::class.java))
     private val game = ShadowSensor.newInstance(Sensor.TYPE_GAME_ROTATION_VECTOR)

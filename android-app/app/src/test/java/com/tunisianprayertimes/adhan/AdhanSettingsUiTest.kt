@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.adhan
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Application
 import android.app.NotificationChannel
@@ -35,7 +36,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdhanSettingsUiTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     private lateinit var context: Context
     private lateinit var controller: ActivityController<AdhanSettingsActivity>

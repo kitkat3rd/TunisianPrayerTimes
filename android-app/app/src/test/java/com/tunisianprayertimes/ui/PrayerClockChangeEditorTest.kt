@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -41,7 +42,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "ar-rTN-w412dp-h900dp-mdpi", application = Application::class)
 class PrayerClockChangeEditorTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
     private val context: Application get() = ApplicationProvider.getApplicationContext()
     private val zone = ZoneId.of("America/New_York")
     // 01:50 EDT plus twenty elapsed minutes is 01:10 EST on the same calendar date.

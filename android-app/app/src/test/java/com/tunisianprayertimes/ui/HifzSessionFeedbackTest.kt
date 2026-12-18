@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -22,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-xhdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HifzSessionFeedbackTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     @Test fun anOrdinaryNoticeIsInlineDismissibleAndHasNoRetry() {
         var notice by mutableStateOf<String?>("لا توجد أسئلة مستحقة الآن.")

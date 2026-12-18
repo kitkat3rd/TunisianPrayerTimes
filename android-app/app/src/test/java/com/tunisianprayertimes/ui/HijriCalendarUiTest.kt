@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
@@ -79,7 +80,7 @@ import java.util.TimeZone
 @Config(sdk = [26, 35], qualifiers = "ar-rTN-w320dp-h640dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HijriCalendarUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     private lateinit var officialDates: OfficialDateTestStore
     private val lifecycleOwner = object : LifecycleOwner {

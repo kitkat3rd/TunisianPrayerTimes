@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.access
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.provider.Settings
 import androidx.activity.compose.setContent
@@ -28,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FeatureAccessNoticeTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     @Test fun sharedAccessHasOneRepairActionAndOnlyOpensSettingsOnExplicitTap() {
         val controller = Robolectric.buildActivity(AppCompatActivity::class.java)

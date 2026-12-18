@@ -1,5 +1,6 @@
 package com.tunisianprayertimes
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Intent
 import android.os.Bundle
@@ -31,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MainActivityMosqueUpgradeTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
     private val app: Application get() = ApplicationProvider.getApplicationContext()
 
     @Before fun seedUpgrade() {

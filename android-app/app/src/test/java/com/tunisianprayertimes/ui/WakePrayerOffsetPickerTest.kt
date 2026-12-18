@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -56,7 +57,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-xxhdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WakePrayerOffsetPickerTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     private val context: Application get() = ApplicationProvider.getApplicationContext()
     private val fajr get() = context.getString(R.string.prayer_fajr)

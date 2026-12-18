@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
@@ -77,7 +78,7 @@ class OnboardingAlarmShadow : ShadowAlarmManager() {
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-xhdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MosqueSettingsScreenTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private lateinit var controller: ActivityController<MosqueSettingsActivity>

@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
@@ -32,7 +33,7 @@ import org.robolectric.annotation.Config
 class QuranRepeatSheetTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     // Three short chapters over two pages; the second page starts inside chapter 2.
     private val catalog = QuranCatalog(

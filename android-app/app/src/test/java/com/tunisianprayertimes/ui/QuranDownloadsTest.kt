@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -59,7 +60,7 @@ import java.io.File
 @Config(sdk = [35], qualifiers = "ar-rTN-w360dp-h800dp-mdpi", application = Application::class)
 class QuranDownloadsTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createComposeRule(effectContext = StandardTestDispatcher())
 
     private class FakeSource : QuranPackSource {
         override val states = MutableStateFlow<Map<String, QuranPackState>>(emptyMap())

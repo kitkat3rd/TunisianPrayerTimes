@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.access
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
@@ -32,7 +33,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 @Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MainEntryAccessTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
 
     @Test fun alarmsTabOpensWithCallFeedbackWarningAndSameTabClearsItAfterSettings() {
         val app = ApplicationProvider.getApplicationContext<Application>()
