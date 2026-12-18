@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.worship
 
+import com.tunisianprayertimes.pendingIntent
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
@@ -46,10 +47,10 @@ class WorshipReminderTest {
     }
 
     private fun alarms(reminder: WorshipReminder = duha) = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
-        .filter { shadowOf(it.operation).savedIntent.let { intent ->
+        .filter { shadowOf(it.pendingIntent).savedIntent.let { intent ->
             intent.component?.className == WorshipReminderReceiver::class.java.name && intent.action == reminder.channelId
         } }
-        .map { Instant.ofEpochMilli(it.triggerAtTime) }
+        .map { Instant.ofEpochMilli(it.triggerAtMs) }
 
     @Test fun dailyDeliveryOpensWorshipOnceAndRearmsTheFollowingDaysWindow() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)

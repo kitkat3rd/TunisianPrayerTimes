@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.AlarmManager
 import android.app.Application
 import android.app.PendingIntent
@@ -63,8 +64,8 @@ class MosqueReleaseDeadlineTest : MosqueGraceFixture() {
         context.getSharedPreferences("mosque_presence", Context.MODE_PRIVATE).edit()
             .putLong("deadline_elapsed", first).commit()
         fun pending() = alarms.scheduledAlarms.single {
-            shadowOf(it.operation).savedIntent.action == MosqueControlReceiver.DEADLINE
-        }.triggerAtTime
+            shadowOf(it.pendingIntent).savedIntent.action == MosqueControlReceiver.DEADLINE
+        }.triggerAtMs
         assertTrue(MosqueSilenceMonitor.armDeadline(context, first))
         assertEquals(first, pending())
         assertTrue(MosqueSilenceMonitor.armDeadline(context, later))

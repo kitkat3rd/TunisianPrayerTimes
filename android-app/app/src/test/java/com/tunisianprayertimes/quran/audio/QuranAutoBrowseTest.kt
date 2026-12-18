@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION") // Android Auto uses the AndroidX legacy media browse protocol, as QuranAutoBrowse does.
 package com.tunisianprayertimes.quran.audio
 
 import android.app.Application

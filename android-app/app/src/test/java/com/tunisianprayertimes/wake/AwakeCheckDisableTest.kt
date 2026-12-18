@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.wake
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
@@ -99,7 +100,7 @@ class AwakeCheckDisableTest {
         val alarm = PrayerWakeConfig(id = "disabled-parent", prayer = Prayer.FAJR, enabled = true)
         repository.saveWakeConfig(alarm)
         scheduleAwakeCheck(wakeMainEventId(alarm.id))
-        val deliveredIntent = Intent(Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().operation).savedIntent)
+        val deliveredIntent = Intent(Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().pendingIntent).savedIntent)
         repository.saveWakeConfig(alarm.copy(enabled = false))
 
         context.deliverWakeBroadcast(AwakeCheckReceiver(), deliveredIntent)
@@ -112,7 +113,7 @@ class AwakeCheckDisableTest {
         val alarm = PrayerWakeConfig(id = "deleted-parent", prayer = Prayer.FAJR, enabled = true)
         repository.saveWakeConfig(alarm)
         scheduleAwakeCheck(wakeMainEventId(alarm.id))
-        val deliveredIntent = Intent(Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().operation).savedIntent)
+        val deliveredIntent = Intent(Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().pendingIntent).savedIntent)
         repository.deleteWakeAlarm(alarm.id)
 
         context.deliverWakeBroadcast(AwakeCheckReceiver(), deliveredIntent)
@@ -125,7 +126,7 @@ class AwakeCheckDisableTest {
     fun missingParentCancelsItsMatchingAwakeCheckWithoutStartingService() = runBlocking {
         val eventId = wakeMainEventId("missing-parent")
         scheduleAwakeCheck(eventId)
-        val deliveredIntent = Intent(Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().operation).savedIntent)
+        val deliveredIntent = Intent(Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().pendingIntent).savedIntent)
 
         context.deliverWakeBroadcast(AwakeCheckReceiver(), deliveredIntent)
 
@@ -147,7 +148,7 @@ class AwakeCheckDisableTest {
         )
         repository.saveWakeConfig(alarm)
         scheduleAwakeCheck(wakeMainEventId(alarm.id))
-        val deliveredIntent = Intent(Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().operation).savedIntent)
+        val deliveredIntent = Intent(Shadows.shadowOf(shadowAlarmManager.scheduledAlarms.single().pendingIntent).savedIntent)
         // The expiry cleanup waits for the check, so the Alarms tab can still show it and Stop can end it.
         WakeAlarmScheduler.scheduleAll(context)
         assertNotNull(repository.getWakeAlarm(alarm.id))
@@ -172,6 +173,6 @@ class AwakeCheckDisableTest {
     }
 
     private fun scheduledEventIds(): Set<String?> = shadowAlarmManager.scheduledAlarms.mapTo(linkedSetOf()) { alarm ->
-        Shadows.shadowOf(alarm.operation).savedIntent.getStringExtra(EXTRA_EVENT_ID)
+        Shadows.shadowOf(alarm.pendingIntent).savedIntent.getStringExtra(EXTRA_EVENT_ID)
     }
 }

@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.wake
 
+import com.tunisianprayertimes.pendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,7 +11,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 import java.util.concurrent.TimeUnit
 
 internal fun ShadowAlarmManager.awakeCheckAlarms() = scheduledAlarms.filter {
-    it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == AwakeCheckReceiver::class.java.name
+    it.pendingIntent?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == AwakeCheckReceiver::class.java.name
 }
 
 internal fun Context.deliverWakeBroadcast(receiver: BroadcastReceiver, intent: Intent) {

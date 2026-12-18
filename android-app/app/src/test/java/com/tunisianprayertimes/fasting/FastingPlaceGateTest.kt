@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.fasting
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
@@ -49,7 +50,7 @@ class FastingPlaceGateTest {
     @Test fun restoredReminderIsHeldUntilTheSuggestionIsConfirmed() {
         context.getSharedPreferences("fasting_reminder", Context.MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
         val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
-        fun hasReminder() = alarms.scheduledAlarms.any { shadowOf(it.operation).savedIntent.data?.scheme == "fasting" }
+        fun hasReminder() = alarms.scheduledAlarms.any { shadowOf(it.pendingIntent).savedIntent.data?.scheme == "fasting" }
 
         FastingReminder.refresh(context, now)
         assertTrue(FastingReminder.isEnabled(context))

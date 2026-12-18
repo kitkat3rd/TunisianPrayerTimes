@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.wake
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
@@ -247,7 +248,7 @@ class WakeOneOffLifecycleTest {
         WakeAlarmScheduler.runningOccurrence(context, parent, emptyList())
 
     private fun scheduledWakeIntents(): Map<String, Intent> = alarms.scheduledAlarms
-        .map { Shadows.shadowOf(it.operation).savedIntent }
+        .map { Shadows.shadowOf(it.pendingIntent).savedIntent }
         .filter { it.component?.className == WakeAlarmReceiver::class.java.name }
         .associateBy { requireNotNull(it.action) }
 

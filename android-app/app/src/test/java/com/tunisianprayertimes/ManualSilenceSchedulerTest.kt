@@ -57,7 +57,7 @@ class ManualSilenceSchedulerTest {
     }
 
     private fun manualSilenceAlarms() = shadowAlarmManager.scheduledAlarms.filter { alarm ->
-        val intent = alarm.operation?.let { Shadows.shadowOf(it).savedIntent }
+        val intent = alarm.pendingIntent?.let { Shadows.shadowOf(it).savedIntent }
         intent != null && intent.component?.className == SilenceReceiver::class.java.name &&
             intent.action == ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE
     }
@@ -68,7 +68,7 @@ class ManualSilenceSchedulerTest {
 
         assertTrue(endsAtMillis > System.currentTimeMillis())
         assertEquals(endsAtMillis, PrefsManager.getManualSilenceEndsAtMillis(context))
-        assertEquals(endsAtMillis, manualSilenceAlarms().single().triggerAtTime)
+        assertEquals(endsAtMillis, manualSilenceAlarms().single().triggerAtMs)
     }
 
     @Test
@@ -85,7 +85,7 @@ class ManualSilenceSchedulerTest {
         assertEquals(ManualSilenceMode.UNTIL_PRAYER, PrefsManager.getManualSilenceMode(context))
         assertEquals(oldDeadline, PrefsManager.getManualSilenceEndsAtMillis(context))
         assertTrue(manualSilenceAlarms().isNotEmpty())
-        assertTrue(manualSilenceAlarms().all { it.triggerAtTime == oldDeadline })
+        assertTrue(manualSilenceAlarms().all { it.triggerAtMs == oldDeadline })
         assertTrue(PrefsManager.consumeCallReceivedDuringSilence(context))
     }
 
@@ -110,7 +110,7 @@ class ManualSilenceSchedulerTest {
     fun lateBroadcastCannotEndAnExtendedOrIndefiniteSessionOrConsumeItsMissedCall() {
         ManualSilenceScheduler.start(context, ManualSilenceMode.DURATION, durationMinutes = 10)
         val oldBroadcasts = manualSilenceAlarms()
-            .mapNotNull { it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent } }
+            .mapNotNull { it.pendingIntent?.let { operation -> Shadows.shadowOf(operation).savedIntent } }
         assertTrue(oldBroadcasts.isNotEmpty())
         val newDeadline = ManualSilenceScheduler.start(context, ManualSilenceMode.DURATION, durationMinutes = 60)
         PrefsManager.markCallReceivedDuringSilence(context)
@@ -138,7 +138,7 @@ class ManualSilenceSchedulerTest {
         val exact = scheduled.single { it.windowLengthMs == 0L }
 
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
-        alarmManager.cancel(requireNotNull(exact.operation)) // Android removes exact alarms when access is revoked.
+        alarmManager.cancel(requireNotNull(exact.pendingIntent)) // Android removes exact alarms when access is revoked.
         assertEquals(end, manualSilenceAlarms().single().triggerAtMs)
         ManualSilenceScheduler.restoreTimer(context)
         assertEquals(end, PrefsManager.getManualSilenceEndsAtMillis(context))

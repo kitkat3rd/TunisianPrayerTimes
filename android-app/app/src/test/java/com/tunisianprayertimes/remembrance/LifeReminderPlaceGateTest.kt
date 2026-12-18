@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.remembrance
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.AlarmManager
 import android.app.Application
 import android.app.NotificationManager
@@ -36,7 +37,7 @@ class LifeReminderPlaceGateTest {
     }
 
     private fun hasDaylightAlarm() = shadowOf(app.getSystemService(AlarmManager::class.java))
-        .scheduledAlarms.any { shadowOf(it.operation).savedIntent.data?.scheme == "remembrance" }
+        .scheduledAlarms.any { shadowOf(it.pendingIntent).savedIntent.data?.scheme == "remembrance" }
 
     @Test fun unconfirmedCityAllowsReadingAndTurningOffButCannotStartDaylightReminders() {
         browse()

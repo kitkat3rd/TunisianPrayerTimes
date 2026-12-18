@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.wake
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.AlarmManager
 import android.app.Application
 import android.app.NotificationManager
@@ -297,12 +298,12 @@ class WakeAlarmDisableTest {
         WakeAlarmScheduler.scheduleAllInternal(context, now, configs.toList())
 
     private fun hasWakeAlarms(): Boolean = alarms.scheduledAlarms.any {
-        val receiver = it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className }
+        val receiver = it.pendingIntent?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className }
         receiver == WakeAlarmReceiver::class.java.name || receiver == WakeAlarmRepairReceiver::class.java.name
     }
 
     private fun scheduledWakeIntents(): Map<String, Intent> = alarms.scheduledAlarms
-        .map { Shadows.shadowOf(it.operation).savedIntent }
+        .map { Shadows.shadowOf(it.pendingIntent).savedIntent }
         .filter { it.component?.className == WakeAlarmReceiver::class.java.name }
         .associateBy { requireNotNull(it.action) }
 

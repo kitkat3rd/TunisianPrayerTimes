@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Intent
@@ -42,28 +43,28 @@ class MosqueGraceContinuityTest : MosqueGraceFixture() {
         SilenceScheduler.scheduleAll(context)
         val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
         fun alarm(action: String, time: Long) = alarms.scheduledAlarms.single {
-            shadowOf(it.operation).savedIntent.action == action && it.triggerAtTime == time
+            shadowOf(it.pendingIntent).savedIntent.action == action && it.triggerAtMs == time
         }
         fun deliver(intent: Intent) = SilenceReceiver().onReceive(context, Intent(intent))
         val observe = alarm(SilenceScheduler.ACTION_MOSQUE_OBSERVE, early)
-        deliver(shadowOf(observe.operation).savedIntent)
+        deliver(shadowOf(observe.pendingIntent).savedIntent)
         assertNull(AdaptiveMosqueMonitor.reconcile(context))
         assertFalse(requested())
         val retryAction = SilenceScheduler.ACTION_MOSQUE_OBSERVE_RETRY
         val retry = alarm(retryAction, early)
         assertEquals(early, requireNotNull(retry.alarmClockInfo).triggerTime)
-        val retryIntent = Intent(shadowOf(retry.operation).savedIntent)
+        val retryIntent = Intent(shadowOf(retry.pendingIntent).savedIntent)
 
         // Even a second early delivery cannot recursively schedule another alarm.
-        context.getSystemService(AlarmManager::class.java).cancel(requireNotNull(retry.operation))
+        context.getSystemService(AlarmManager::class.java).cancel(requireNotNull(retry.pendingIntent))
         deliver(retryIntent)
-        assertFalse(alarms.scheduledAlarms.any { shadowOf(it.operation).savedIntent.action == retryAction })
+        assertFalse(alarms.scheduledAlarms.any { shadowOf(it.pendingIntent).savedIntent.action == retryAction })
         assertNull(AdaptiveMosqueMonitor.reconcile(context))
 
-        deliver(shadowOf(observe.operation).savedIntent)
+        deliver(shadowOf(observe.pendingIntent).savedIntent)
         wall = Instant.ofEpochMilli(early + 1)
         SilenceScheduler.scheduleAll(context)
-        deliver(shadowOf(alarm(retryAction, early).operation).savedIntent)
+        deliver(shadowOf(alarm(retryAction, early).pendingIntent).savedIntent)
         val firstVisit = requireNotNull(AdaptiveMosqueMonitor.reconcile(context)).token
         assertTrue(SilenceCoordinator.switchMode(context, AutomaticSilenceMode.TIME_ONLY))
         assertTrue(SilenceCoordinator.switchMode(context, AutomaticSilenceMode.TIME_AND_MOSQUE))
@@ -75,7 +76,7 @@ class MosqueGraceContinuityTest : MosqueGraceFixture() {
         val start = window.start.toEpochMilli()
         val startOffset = Duration.between(window.end, window.start).seconds
         at(startOffset)
-        deliver(shadowOf(alarm("com.tunisianprayertimes.ACTION_SILENCE", start).operation).savedIntent)
+        deliver(shadowOf(alarm("com.tunisianprayertimes.ACTION_SILENCE", start).pendingIntent).savedIntent)
         fix(startOffset + 1, inside = false)
         assertFalse(requested())
         fix(startOffset + 5)
@@ -154,11 +155,11 @@ class MosqueGraceContinuityTest : MosqueGraceFixture() {
         val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
         val startAction = "com.tunisianprayertimes.ACTION_SILENCE"
         val startAlarm = alarms.scheduledAlarms.single {
-            it.triggerAtTime == window.start.toEpochMilli() && shadowOf(it.operation).savedIntent.action == startAction
+            it.triggerAtMs == window.start.toEpochMilli() && shadowOf(it.pendingIntent).savedIntent.action == startAction
         }
         val startOffset = Duration.between(window.end, window.start).seconds
         at(startOffset)
-        SilenceReceiver().onReceive(context, Intent(shadowOf(startAlarm.operation).savedIntent))
+        SilenceReceiver().onReceive(context, Intent(shadowOf(startAlarm.pendingIntent).savedIntent))
         val originalPlan = requireNotNull(plan())
         assertTrue(originalPlan.highAccuracy)
         assertFalse(requested())

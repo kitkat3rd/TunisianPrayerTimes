@@ -57,7 +57,7 @@ class EidSilenceConsentTest {
 
     private fun actions(day: LocalDate): Set<String> =
         shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.mapNotNull { alarm ->
-            val intent = shadowOf(alarm.operation).savedIntent
+            val intent = shadowOf(alarm.pendingIntent).savedIntent
             intent.action?.takeIf {
                 intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER) == Prayer.AID_FITR.name &&
                     SilenceScheduler.prayerDayOf(intent) == day

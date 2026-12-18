@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import com.tunisianprayertimes.pendingIntent
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
@@ -118,9 +119,9 @@ class MosqueObservationInterruptionTest : MosqueGraceFixture() {
         val restored = requireNotNull(AdaptiveMosqueMonitor.reconcile(context))
         assertNotEquals(token, restored.token)
         val alarm = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.single {
-            shadowOf(it.operation).savedIntent.action == MosqueControlReceiver.RECHECK
+            shadowOf(it.pendingIntent).savedIntent.action == MosqueControlReceiver.RECHECK
         }
-        assertTrue(alarm.triggerAtTime in SystemClock.elapsedRealtime()..SystemClock.elapsedRealtime() + 1_000L)
+        assertTrue(alarm.triggerAtMs in SystemClock.elapsedRealtime()..SystemClock.elapsedRealtime() + 1_000L)
         assertTrue(requested())
     }
 

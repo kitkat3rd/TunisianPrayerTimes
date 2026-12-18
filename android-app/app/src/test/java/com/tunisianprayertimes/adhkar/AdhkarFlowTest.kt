@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.adhkar
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.Application
 import android.app.AlarmManager
 import android.app.Notification
@@ -1507,17 +1508,17 @@ class AdhkarFlowTest {
         DhikrReminderScheduler.refresh(context, rearm = true, nowMillis = window.startMillis - 1)
         val alarmManager = context.getSystemService(AlarmManager::class.java)
         val alarms = Shadows.shadowOf(alarmManager).scheduledAlarms
-        val exact = alarms.single { Shadows.shadowOf(it.operation).savedIntent.data.toString().contains("/v3/") }
-        val backup = alarms.single { Shadows.shadowOf(it.operation).savedIntent.data.toString().contains("/v3-backup/") }
-        assertEquals(window.startMillis, exact.triggerAtTime)
-        assertEquals(window.startMillis, backup.triggerAtTime)
+        val exact = alarms.single { Shadows.shadowOf(it.pendingIntent).savedIntent.data.toString().contains("/v3/") }
+        val backup = alarms.single { Shadows.shadowOf(it.pendingIntent).savedIntent.data.toString().contains("/v3-backup/") }
+        assertEquals(window.startMillis, exact.triggerAtMs)
+        assertEquals(window.startMillis, backup.triggerAtMs)
 
         // Model the platform canceling exact alarms when access is revoked.
-        alarmManager.cancel(requireNotNull(exact.operation))
+        alarmManager.cancel(requireNotNull(exact.pendingIntent))
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
-        DhikrReminderScheduler.receive(context, Shadows.shadowOf(backup.operation).savedIntent, window.startMillis)
+        DhikrReminderScheduler.receive(context, Shadows.shadowOf(backup.pendingIntent).savedIntent, window.startMillis)
         assertEquals(1, context.getSystemService(NotificationManager::class.java).activeNotifications.size)
-        val oldEvent = JSONObject(Shadows.shadowOf(backup.operation).savedIntent.getStringExtra("event")!!)
+        val oldEvent = JSONObject(Shadows.shadowOf(backup.pendingIntent).savedIntent.getStringExtra("event")!!)
         assertTrue(context.getSharedPreferences("adhkar_schedule_v2", 0).contains("done:" + oldEvent.getString("eventId")))
     }
 

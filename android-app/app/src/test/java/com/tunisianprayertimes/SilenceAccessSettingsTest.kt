@@ -2,11 +2,13 @@ package com.tunisianprayertimes
 
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
-import android.content.pm.ResolveInfo
+import android.content.pm.PackageInfo
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -24,19 +26,23 @@ class SilenceAccessSettingsTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         assertNull(SilenceAccessSettings.backgroundAutostartPage(app))
         val page = Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter")
-        val info = ActivityInfo().apply {
-            packageName = "com.miui.securitycenter"
-            name = "com.miui.permcenter.autostart.AutoStartManagementActivity"
-            exported = true
-            applicationInfo = ApplicationInfo().apply {
-                packageName = "com.miui.securitycenter"
-                flags = ApplicationInfo.FLAG_SYSTEM
-            }
+        val component = ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
+        val packages = shadowOf(app.packageManager)
+        val system = ApplicationInfo().apply {
+            packageName = component.packageName
+            flags = ApplicationInfo.FLAG_SYSTEM
         }
-        shadowOf(app.packageManager).addResolveInfoForIntent(page, ResolveInfo().apply {
-            activityInfo = info
-            isDefault = true
+        packages.installPackage(PackageInfo().apply {
+            packageName = component.packageName
+            applicationInfo = system
         })
+        packages.addOrUpdateActivity(ActivityInfo().apply {
+            packageName = component.packageName
+            name = component.className
+            exported = true
+            applicationInfo = system
+        })
+        packages.addIntentFilterForActivity(component, IntentFilter(page.action).apply { addCategory(Intent.CATEGORY_DEFAULT) })
         val resolved = requireNotNull(SilenceAccessSettings.backgroundAutostartPage(app))
         assertEquals(page.action, resolved.action)
         assertEquals(page.`package`, resolved.`package`)

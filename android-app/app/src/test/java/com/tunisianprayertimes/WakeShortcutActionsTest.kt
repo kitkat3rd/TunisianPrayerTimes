@@ -55,7 +55,7 @@ class WakeShortcutActionsTest {
 
     private fun scheduledRing(config: PrayerWakeConfig) =
         shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.single {
-            val intent = shadowOf(it.operation).savedIntent
+            val intent = shadowOf(it.pendingIntent).savedIntent
             intent.component?.className == WakeAlarmReceiver::class.java.name && intent.action == wakeMainEventId(config.id)
         }
 
@@ -67,7 +67,7 @@ class WakeShortcutActionsTest {
         assertEquals(Prayer.FAJR, config.prayer)
         assertEquals(WakeRepeatMode.ONCE, config.repeatMode)
         assertEquals(-10, config.mainAlarm.prayerOffset.minutes)
-        assertEquals(fajr.at.minusSeconds(600).toEpochMilli(), scheduledRing(config).triggerAtTime)
+        assertEquals(fajr.at.minusSeconds(600).toEpochMilli(), scheduledRing(config).triggerAtMs)
     }
 
     @Test fun fridayUsesTheResolvedJumuaTimeAndName() = runBlocking {
@@ -77,8 +77,8 @@ class WakeShortcutActionsTest {
         val config = repository.getCurrentStore().alarms.single()
         val ring = scheduledRing(config)
         assertTrue(message.contains(context.getString(R.string.prayer_jomoaa)))
-        assertEquals(jumua.at.minusSeconds(600).toEpochMilli(), ring.triggerAtTime)
-        assertEquals(Prayer.JOMOAA, shadowOf(ring.operation).savedIntent.toWakeTriggerPayload()?.effectivePrayer)
+        assertEquals(jumua.at.minusSeconds(600).toEpochMilli(), ring.triggerAtMs)
+        assertEquals(Prayer.JOMOAA, shadowOf(ring.pendingIntent).savedIntent.toWakeTriggerPayload()?.effectivePrayer)
     }
 
     @Test fun atOrAfterTheTenMinuteMarkDoesNotScheduleForAnotherPrayer() = runBlocking {
@@ -103,7 +103,7 @@ class WakeShortcutActionsTest {
         assertEquals(WakeRepeatMode.ONCE, nap.repeatMode)
         assertEquals(WakeMainAlarmMode.FROM_NOW, nap.mainAlarm.mode)
         assertFalse(nap.playback.awakeCheckEnabled)
-        assertEquals(secondTap.plusSeconds(20 * 60L).toEpochMilli(), scheduledRing(nap).triggerAtTime)
+        assertEquals(secondTap.plusSeconds(20 * 60L).toEpochMilli(), scheduledRing(nap).triggerAtMs)
     }
 
     @Test fun missingPermissionLeavesNapPendingWithoutSavingOrLaunchingSettingsAutomatically() = runBlocking {

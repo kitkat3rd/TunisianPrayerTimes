@@ -94,7 +94,7 @@ class SilenceVerifyWorkerTest {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val shadowAM: ShadowAlarmManager = Shadows.shadowOf(alarmManager)
         fun silenceAlarms() = shadowAM.scheduledAlarms.filter {
-            it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
+            it.pendingIntent?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
         }
         val alarmsBefore = silenceAlarms()
 

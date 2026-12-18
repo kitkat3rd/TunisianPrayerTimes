@@ -1,6 +1,7 @@
 package com.tunisianprayertimes.ui
 
 import android.app.Application
+import androidx.activity.ComponentDialog
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.SnackbarHostState
@@ -106,7 +107,7 @@ class LongDialogLayoutTest {
 
             period.performClick()
             nextDay.performScrollTo().assertIsOff().performClick()
-            compose.runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
+            compose.runOnIdle { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
             done.assertDoesNotExist()
 
             period.performClick()

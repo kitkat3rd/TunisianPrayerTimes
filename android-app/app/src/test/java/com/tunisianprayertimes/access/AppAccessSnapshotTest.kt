@@ -92,9 +92,12 @@ class AppAccessSnapshotTest {
             shadowOf(app).denyPermissions(background)
             assertTrue(R.string.mosque_needs_background in readAppAccess(app).silenceIssues.orEmpty())
             assertNull(shadowOf(app).nextStartedService)
-            val locations = shadowOf(app.getSystemService(LocationManager::class.java))
-            assertTrue(locations.locationUpdateListeners.isEmpty())
-            assertTrue(locations.locationUpdatePendingIntents.isEmpty())
+            val manager = app.getSystemService(LocationManager::class.java)
+            val locations = shadowOf(manager)
+            // Every provider, the fused one too: no listener or PendingIntent asked any of them for updates.
+            for (provider in (manager.allProviders + LocationManager.FUSED_PROVIDER).distinct()) {
+                assertTrue(provider, locations.getLocationRequests(provider).isEmpty())
+            }
         } finally {
             independent.set(oldValue)
         }

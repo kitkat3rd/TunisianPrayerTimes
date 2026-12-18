@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.adhan
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.Application
 import android.app.AlarmManager
 import android.content.Context
@@ -33,7 +34,7 @@ class AdhanSettingsTest {
         settings.edit().putBoolean("enabled_FAJR", true).commit()
         PrefsManager.initializeFirstRun(context)
         val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
-        fun hasAdhan() = alarms.scheduledAlarms.any { shadowOf(it.operation).savedIntent.action == AdhanScheduler.ACTION_ADHAN }
+        fun hasAdhan() = alarms.scheduledAlarms.any { shadowOf(it.pendingIntent).savedIntent.action == AdhanScheduler.ACTION_ADHAN }
         val now = Instant.parse("2026-11-26T00:00:00Z")
         AdhanScheduler.refresh(context, now)
         assertFalse(hasAdhan())
@@ -59,7 +60,7 @@ class AdhanSettingsTest {
         val now = Instant.parse("2026-11-26T00:00:00Z")
         AdhanScheduler.refresh(context, now)
         val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
-        val actions = alarms.scheduledAlarms.map { shadowOf(it.operation).savedIntent.action }
+        val actions = alarms.scheduledAlarms.map { shadowOf(it.pendingIntent).savedIntent.action }
         val expected = actions.count { it == AdhanScheduler.ACTION_ADHAN }
         assertTrue(expected > 0)
         assertTrue(AdhanScheduler.ACTION_ADHAN_SOON in actions)

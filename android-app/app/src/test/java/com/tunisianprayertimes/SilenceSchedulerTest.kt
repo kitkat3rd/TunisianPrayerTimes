@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 
 private fun ShadowAlarmManager.silenceAlarms() = scheduledAlarms.filter {
-    it.operation?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
+    it.pendingIntent?.let { operation -> Shadows.shadowOf(operation).savedIntent.component?.className } == SilenceReceiver::class.java.name
 }
 
 @RunWith(RobolectricTestRunner::class)

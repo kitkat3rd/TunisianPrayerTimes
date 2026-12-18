@@ -69,21 +69,21 @@ class SilenceArmingSnapshotTest {
             SilenceScheduler.scheduleAllInternal(context, run)
             val stamp = run.toInstant().atZone(ZoneId.of("Africa/Tunis")).toLocalDateTime()
             alarms.scheduledAlarms.mapNotNull { alarm ->
-                val intent = Shadows.shadowOf(alarm.operation).savedIntent
+                val intent = Shadows.shadowOf(alarm.pendingIntent).savedIntent
                 val action = intent.action?.substringAfterLast('.') ?: return@mapNotNull null
                 if (action != "ACTION_SILENCE" && action != "ACTION_UNSILENCE") return@mapNotNull null
                 val prayer = intent.getStringExtra("extra_prayer")
-                "run $stamp\t${action.removePrefix("ACTION_")}\t$prayer\t${java.time.Instant.ofEpochMilli(alarm.triggerAtTime)}"
+                "run $stamp\t${action.removePrefix("ACTION_")}\t$prayer\t${java.time.Instant.ofEpochMilli(alarm.triggerAtMs)}"
             }.sorted().forEach(lines::add)
         }
         return lines
     }
 
     private fun check(scenario: String, lines: List<String>) {
-        System.getenv("SILENCE_SNAPSHOT_OUT")?.let { out -> File(out, "$scenario.tsv").apply { parentFile.mkdirs() }.writeText(lines.joinToString("\n", postfix = "\n")) }
+        System.getenv("SILENCE_SNAPSHOT_OUT")?.let { out -> File(out, "$scenario.tsv").apply { parentFile?.mkdirs() }.writeText(lines.joinToString("\n", postfix = "\n")) }
         val file = File("src/test/resources/silence-snapshots/$scenario.tsv")
         if (System.getenv("SILENCE_SNAPSHOT_RECORD") == "1") {
-            file.parentFile.mkdirs()
+            file.parentFile?.mkdirs()
             file.writeText(lines.joinToString("\n", postfix = "\n"))
             return
         }

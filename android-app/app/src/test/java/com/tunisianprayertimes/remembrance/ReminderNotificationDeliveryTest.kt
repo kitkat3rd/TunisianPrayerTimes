@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.remembrance
 
+import com.tunisianprayertimes.pendingIntent
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
@@ -82,8 +83,8 @@ class ReminderNotificationDeliveryTest {
         assertFalse(lifePrefs.contains("posted_day"))
         assertTrue(notifications.activeNotifications.isEmpty())
         val planned = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
-            .filter { shadowOf(it.operation).savedIntent.data?.scheme == "remembrance" }
-        assertTrue(planned.all { it.triggerAtTime > moment.at.toEpochMilli() })
+            .filter { shadowOf(it.pendingIntent).savedIntent.data?.scheme == "remembrance" }
+        assertTrue(planned.all { it.triggerAtMs > moment.at.toEpochMilli() })
 
         // Robolectric exposes the channel stored by the OS, so this models the user's change in Settings.
         notifications.getNotificationChannel(DeathReminder.CHANNEL_ID).importance = NotificationManager.IMPORTANCE_LOW
@@ -136,7 +137,7 @@ class ReminderNotificationDeliveryTest {
 
         assertTrue(FastingReminder.setSuhoor(app, eve, now))
         val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
-        assertTrue(alarms.scheduledAlarms.any { it.triggerAtTime == ring.toEpochMilli() })
+        assertTrue(alarms.scheduledAlarms.any { it.triggerAtMs == ring.toEpochMilli() })
         assertTrue(notifications.activeNotifications.isEmpty())
         assertFalse(FastingReminder.setSuhoor(app, FastingReminder.eve(app, eve.fastDay.plusDays(4)), now))
         assertEquals(ring, FastingReminder.scheduledSuhoor(app, now)?.ringsAt)

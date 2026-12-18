@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.mosque
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Intent
@@ -56,7 +57,7 @@ class MosqueSilenceWindowEditTest : MosqueGraceFixture() {
         assertNull(alarm("com.tunisianprayertimes.ACTION_SILENCE"))
         assertNull(alarm(SilenceScheduler.ACTION_MOSQUE_OBSERVE))
         assertNull(alarm(MosqueControlReceiver.RECHECK_EDIT))
-        assertEquals(clockTime(14, 21).toEpochMilli(), alarm("com.tunisianprayertimes.ACTION_UNSILENCE")?.triggerAtTime)
+        assertEquals(clockTime(14, 21).toEpochMilli(), alarm("com.tunisianprayertimes.ACTION_UNSILENCE")?.triggerAtMs)
         assertServiceStart()
 
         window = requireNotNull(SilenceScheduler.windowOf(context, prayer, friday))
@@ -77,10 +78,10 @@ class MosqueSilenceWindowEditTest : MosqueGraceFixture() {
         assertNull(shadowOf(context).nextStartedService)
         assertNull(alarm(MosqueControlReceiver.RECHECK_EDIT))
         val start = requireNotNull(alarm("com.tunisianprayertimes.ACTION_SILENCE"))
-        assertEquals(clockTime(13, 0).toEpochMilli(), start.triggerAtTime)
+        assertEquals(clockTime(13, 0).toEpochMilli(), start.triggerAtMs)
 
         advanceTo(clockTime(13, 0))
-        SilenceReceiver().onReceive(context, Intent(shadowOf(start.operation).savedIntent))
+        SilenceReceiver().onReceive(context, Intent(shadowOf(start.pendingIntent).savedIntent))
         assertServiceStart()
     }
 
@@ -164,11 +165,11 @@ class MosqueSilenceWindowEditTest : MosqueGraceFixture() {
 
     private fun alarm(action: String) =
         shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.singleOrNull { alarm ->
-            alarm.operation?.let { shadowOf(it).savedIntent.action } == action
+            alarm.pendingIntent?.let { shadowOf(it).savedIntent.action } == action
         }
 
     private fun deliverEditRecheck() {
-        val pending = requireNotNull(alarm(MosqueControlReceiver.RECHECK_EDIT)?.operation)
+        val pending = requireNotNull(alarm(MosqueControlReceiver.RECHECK_EDIT)?.pendingIntent)
         advanceTo(wall.plusSeconds(1))
         MosqueControlReceiver().onReceive(context, Intent(shadowOf(pending).savedIntent))
     }

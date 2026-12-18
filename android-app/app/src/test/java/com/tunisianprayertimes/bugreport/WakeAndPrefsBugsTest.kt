@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.bugreport
 
+import com.tunisianprayertimes.pendingIntent
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
@@ -117,7 +118,7 @@ class WakeAndPrefsBugsTest {
         repository.deleteWakeAlarm(alarm.id)
 
         val awakeChecks = context.shadowAlarms().scheduledAlarms.filter { scheduled ->
-            Shadows.shadowOf(scheduled.operation).savedIntent.component?.className == AwakeCheckReceiver::class.java.name
+            Shadows.shadowOf(scheduled.pendingIntent).savedIntent.component?.className == AwakeCheckReceiver::class.java.name
         }
         assertTrue("No awake check may remain for a deleted alarm", awakeChecks.isEmpty())
     }

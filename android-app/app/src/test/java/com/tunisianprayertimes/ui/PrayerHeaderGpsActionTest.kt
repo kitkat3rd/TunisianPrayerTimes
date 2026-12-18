@@ -38,14 +38,14 @@ class PrayerHeaderGpsActionTest {
     private var manual = 0
     private var settingsRequest = -1
     private val registry = object : ActivityResultRegistry() {
-        override fun <I, O> onLaunch(code: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
             if (contract is ActivityResultContracts.RequestMultiplePermissions) {
-                dispatchResult(code, mapOf(Manifest.permission.ACCESS_FINE_LOCATION to false, Manifest.permission.ACCESS_COARSE_LOCATION to false))
+                dispatchResult(requestCode, mapOf(Manifest.permission.ACCESS_FINE_LOCATION to false, Manifest.permission.ACCESS_COARSE_LOCATION to false))
             } else {
                 val intent = input as Intent
                 assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
                 assertEquals(app.packageName, intent.data?.schemeSpecificPart)
-                settingsRequest = code
+                settingsRequest = requestCode
             }
         }
     }

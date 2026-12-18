@@ -41,7 +41,7 @@ class BackgroundLocationGateTest {
     }
 
     private fun prePrayerChecks() = alarms.scheduledAlarms.count {
-        shadowOf(it.operation).savedIntent.action == "com.tunisianprayertimes.ACTION_DELEGATION_CHECK"
+        shadowOf(it.pendingIntent).savedIntent.action == "com.tunisianprayertimes.ACTION_DELEGATION_CHECK"
     }
 
     @Test

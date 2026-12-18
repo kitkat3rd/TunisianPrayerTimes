@@ -87,17 +87,17 @@ class MosqueArrivalPermissionTest {
         var settingsRequest = -1
         val launches = mutableListOf<String>()
         val registry = object : ActivityResultRegistry() {
-            override fun <I, O> onLaunch(code: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
                 when (contract) {
                     is ActivityResultContracts.RequestMultiplePermissions -> {
                         assertEquals(setOf(coarse, fine), (input as Array<*>).toSet())
                         launches += "permission"
-                        dispatchResult(code, mapOf(coarse to true, fine to false))
+                        dispatchResult(requestCode, mapOf(coarse to true, fine to false))
                     }
                     is ActivityResultContracts.StartActivityForResult -> {
                         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, (input as Intent).action)
                         assertEquals(app.packageName, input.data?.schemeSpecificPart)
-                        settingsRequest = code
+                        settingsRequest = requestCode
                         launches += "settings"
                     }
                 }

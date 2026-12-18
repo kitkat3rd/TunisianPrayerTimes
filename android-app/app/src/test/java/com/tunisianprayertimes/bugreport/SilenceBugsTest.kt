@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.bugreport
 
+import com.tunisianprayertimes.pendingIntent
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -55,10 +56,10 @@ class SilenceBugsTest {
         BootReceiver().refreshSchedules(context)
 
         val manualEnd = context.shadowAlarms().scheduledAlarms.firstOrNull { alarm ->
-            Shadows.shadowOf(alarm.operation).savedIntent.action == ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE
+            Shadows.shadowOf(alarm.pendingIntent).savedIntent.action == ManualSilenceScheduler.ACTION_MANUAL_UNSILENCE
         }
         assertNotNull("The boot path must re-arm the manual silence end alarm", manualEnd)
-        assertEquals(endsAt, manualEnd!!.triggerAtTime)
+        assertEquals(endsAt, manualEnd!!.triggerAtMs)
     }
 
     /** H1: a manual silence whose end passed during the reboot must be ended by the boot path. */
@@ -164,7 +165,7 @@ class SilenceBugsTest {
             PrefsManager.isAutoSilenceActive(context))
         val oneAm = calendarAt(2026, Calendar.OCTOBER, 15, 1, 0).timeInMillis
         assertTrue("The 01:00 end alarm must still be scheduled",
-            context.shadowAlarms().scheduledAlarms.any { it.triggerAtTime == oneAm })
+            context.shadowAlarms().scheduledAlarms.any { it.triggerAtMs == oneAm })
     }
 
     /** L28: the end-of-window fallback overrides the user's own ringer mode. */

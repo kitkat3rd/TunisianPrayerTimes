@@ -60,8 +60,8 @@ class ActivePrayerDatesTest {
 
     private fun endAlarmIsArmed(w: SilenceWindow): Boolean =
         shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.any {
-            val intent = shadowOf(it.operation).savedIntent
-            it.triggerAtTime == w.end.toEpochMilli() &&
+            val intent = shadowOf(it.pendingIntent).savedIntent
+            it.triggerAtMs == w.end.toEpochMilli() &&
                 intent.action == "com.tunisianprayertimes.ACTION_UNSILENCE" &&
                 SilenceScheduler.prayerDayOf(intent) == w.prayerDay &&
                 intent.getStringExtra(SilenceScheduler.EXTRA_PRAYER) == w.prayer.name

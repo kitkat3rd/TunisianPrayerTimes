@@ -260,13 +260,13 @@ class HifzReminderEligibilityTest {
             assertTrue(HifzReminder.postedIds(app).isEmpty())
             assertEquals(-1L, checkAskedDay(app, check.id))
             assertEquals(0, HifzReminder.controlState(app, at).alertsToday)
-            assertTrue(alarms.scheduledAlarms.single().triggerAtTime > at)
+            assertTrue(alarms.scheduledAlarms.single().triggerAtMs > at)
         } finally {
             notifications.setNotificationsEnabled(true)
         }
         val allowedAt = at + 30 * 60_000L
         refreshAt(app, allowedAt)
-        assertEquals(allowedAt, alarms.scheduledAlarms.single().triggerAtTime)
+        assertEquals(allowedAt, alarms.scheduledAlarms.single().triggerAtMs)
         HifzReminder.deliver(app, day, slot, allowedAt)
         assertEquals(setOf(check.id), HifzReminder.postedIds(app))
         assertEquals(day, checkAskedDay(app, check.id))
@@ -302,7 +302,7 @@ class HifzReminderEligibilityTest {
         assertEquals(-1L, checkAskedDay(app, check.id))
         assertEquals(0, HifzReminder.controlState(app, expired).alertsToday)
         val alarms = Shadows.shadowOf(app.getSystemService(AlarmManager::class.java))
-        assertEquals(localClock(day + 1L, slot.minute), alarms.scheduledAlarms.single().triggerAtTime)
+        assertEquals(localClock(day + 1L, slot.minute), alarms.scheduledAlarms.single().triggerAtMs)
     }
 
     @Test
@@ -315,14 +315,14 @@ class HifzReminderEligibilityTest {
             HifzReminder.deliverSnoozed(app, due)
             assertTrue(HifzReminder.postedIds(app).isEmpty())
             assertTrue(HifzReminder.controlState(app, due).snoozedUntil != null)
-            assertTrue(alarms.scheduledAlarms.single().triggerAtTime > due)
+            assertTrue(alarms.scheduledAlarms.single().triggerAtMs > due)
         } finally {
             notifications.setNotificationsEnabled(true)
         }
         val allowedAt = due + 30 * 60_000L
         val countBefore = HifzReminder.controlState(app, allowedAt).alertsToday
         refreshAt(app, allowedAt)
-        assertEquals(allowedAt, alarms.scheduledAlarms.single().triggerAtTime)
+        assertEquals(allowedAt, alarms.scheduledAlarms.single().triggerAtMs)
         HifzReminder.deliverSnoozed(app, allowedAt)
         HifzReminder.deliverSnoozed(app, allowedAt + 1L)
         assertEquals(setOf(10L), HifzReminder.postedIds(app))
@@ -401,7 +401,7 @@ class HifzReminderEligibilityTest {
         val prefs = app.getSharedPreferences("quran_hifz", Context.MODE_PRIVATE)
         assertEquals("$day|at620|${at(620)}", prefs.getString("armed", null))
         val alarms = Shadows.shadowOf(app.getSystemService(AlarmManager::class.java))
-        assertEquals(at(660), alarms.scheduledAlarms.single().triggerAtTime)
+        assertEquals(at(660), alarms.scheduledAlarms.single().triggerAtMs)
         HifzReminder.deliver(app, day, HifzWhen.At(620), at(660))
         assertEquals(2, HifzReminder.controlState(app, at(660)).alertsToday)
         assertEquals("$day|at800|${at(800)}", prefs.getString("armed", null))
@@ -499,7 +499,7 @@ class HifzReminderEligibilityTest {
 
         assertTrue(HifzReminder.postedIds(app).isEmpty())
         assertEquals("${day + 1}|at420|${at(day + 1, 420)}", prefs.getString("armed", null))
-        assertEquals(at(day + 1, 420), Shadows.shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.single().triggerAtTime)
+        assertEquals(at(day + 1, 420), Shadows.shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.single().triggerAtMs)
     }
 
     @Test

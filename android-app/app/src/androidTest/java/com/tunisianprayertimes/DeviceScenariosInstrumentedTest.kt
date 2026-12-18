@@ -4,7 +4,6 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
-import android.location.Criteria
 import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
@@ -538,7 +537,8 @@ class DeviceScenariosInstrumentedTest {
                     lm.addTestProvider(provider, ProviderProperties.Builder().setAccuracy(ProviderProperties.ACCURACY_FINE).build())
                 } else {
                     @Suppress("DEPRECATION")
-                    lm.addTestProvider(provider, false, false, false, false, true, true, true, Criteria.POWER_LOW, Criteria.ACCURACY_FINE)
+                    lm.addTestProvider(provider, false, false, false, false, true, true, true,
+                        android.location.Criteria.POWER_LOW, android.location.Criteria.ACCURACY_FINE)
                 }
                 lm.setTestProviderEnabled(provider, true)
                 lm.setTestProviderLocation(provider, Location(provider).apply {
