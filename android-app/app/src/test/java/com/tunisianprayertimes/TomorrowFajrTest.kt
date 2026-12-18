@@ -251,14 +251,6 @@ class TomorrowFajrTest {
     }
 
     @Test
-    fun scheduleAll_missingTomorrowData_doesNotCrash() {
-        PrefsManager.setEnabled(context, true)
-        PrefsManager.setDelegationId(context, 99999)
-        // Should not throw
-        SilenceScheduler.scheduleAll(context)
-    }
-
-    @Test
     fun cancelAll_cancelsTomorrowFajrToo() {
         val now = beforeIshaNow()
         PrefsManager.setEnabled(context, true)

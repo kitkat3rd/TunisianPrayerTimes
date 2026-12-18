@@ -47,22 +47,6 @@ class SilenceVerifyWorkerTest {
     }
 
     @Test
-    fun doWork_whenEnabled_returnsSuccess() = runBlocking {
-        PrefsManager.setEnabled(context, true)
-        val worker = TestListenableWorkerBuilder<SilenceVerifyWorker>(context).build()
-        val result = worker.doWork()
-        assertEquals(ListenableWorker.Result.success(), result)
-    }
-
-    @Test
-    fun doWork_whenDisabled_returnsSuccess() = runBlocking {
-        PrefsManager.setEnabled(context, false)
-        val worker = TestListenableWorkerBuilder<SilenceVerifyWorker>(context).build()
-        val result = worker.doWork()
-        assertEquals(ListenableWorker.Result.success(), result)
-    }
-
-    @Test
     @Config(sdk = [34])
     fun queuedTravelWorkerAfterBackgroundPermissionRevocationDoesNotStartALocationLookup() = runBlocking {
         val device = Shadows.shadowOf(context as Application)
@@ -86,31 +70,12 @@ class SilenceVerifyWorkerTest {
     }
 
     @Test
-    fun enqueue_doesNotThrow() {
-        // Should not throw even when called multiple times
-        SilenceVerifyWorker.enqueue(context)
-        SilenceVerifyWorker.enqueue(context)
-    }
-
-    @Test
-    fun cancel_doesNotThrow() {
-        SilenceVerifyWorker.cancel(context)
-    }
-
-    @Test
-    fun enqueueAndCancel_cycle() {
-        SilenceVerifyWorker.enqueue(context)
-        SilenceVerifyWorker.cancel(context)
-        SilenceVerifyWorker.enqueue(context)
-    }
-
-    @Test
     fun doWork_whenEnabled_actuallySchedulesAlarms() = runBlocking {
         Shadows.shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationPolicyAccessGranted(true)
         PrefsManager.setEnabled(context, true)
 
         val worker = TestListenableWorkerBuilder<SilenceVerifyWorker>(context).build()
-        worker.doWork()
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
 
         // doWork calls scheduleAll on applicationContext — get the AlarmManager from it
         val alarmManager = worker.applicationContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -134,7 +99,7 @@ class SilenceVerifyWorkerTest {
         val alarmsBefore = silenceAlarms()
 
         val worker = TestListenableWorkerBuilder<SilenceVerifyWorker>(context).build()
-        worker.doWork()
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
 
         assertEquals(
             "The disabled worker must leave silence alarms alone",

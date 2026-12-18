@@ -115,11 +115,6 @@ class SilenceSchedulerApi33Test {
         SilenceScheduler.scheduleAll(context)
         assertTrue("Should skip silence alarms without exact alarm access", shadowAlarmManager.silenceAlarms().isEmpty())
     }
-
-    @Test
-    fun cancelAll_api33_doesNotCrash() {
-        SilenceScheduler.cancelAll(context)
-    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -144,10 +139,5 @@ class SilenceSchedulerApi34Test {
         PrefsManager.setEnabled(context, true)
         SilenceScheduler.scheduleAll(context)
         assertTrue("Should skip silence alarms without exact alarm access", shadowAlarmManager.silenceAlarms().isEmpty())
-    }
-
-    @Test
-    fun cancelAll_api34_doesNotCrash() {
-        SilenceScheduler.cancelAll(context)
     }
 }

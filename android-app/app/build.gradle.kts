@@ -175,9 +175,12 @@ android {
             // phone's clock, so the phone is in Tunisia unless a test sets another zone (CI runs in UTC).
             // One Robolectric sandbox per SDK level (26 to 35) outgrows Gradle's default 512 MB: the suite stopped
             // with an OutOfMemoryError before its last classes, already at 03647f2fc.
+            // Three JVMs run the test classes side by side (fewer on a machine with fewer cores): CI's runner has
+            // four cores and 16 GB, and each JVM takes up to the heap below.
             all {
                 it.systemProperty("user.timezone", "Africa/Tunis")
                 it.maxHeapSize = "2g"
+                it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
             }
         }
     }

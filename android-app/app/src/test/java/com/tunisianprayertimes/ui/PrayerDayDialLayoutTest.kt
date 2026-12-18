@@ -17,6 +17,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.stream.Collectors
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -44,13 +45,75 @@ class PrayerDayDialLayoutTest {
     /** Android's font sizes, from the default to the largest (Android 14 and later reach 2.0). */
     private val fontScales = listOf(1.0f, 1.15f, 1.3f, 1.5f, 1.8f, 2.0f)
 
+    /**
+     * What the four checks over every place, day, width and font size found. Each dial is laid out once for all
+     * four, and the places are laid out side by side, one thread each: the engine's cached season of a place is
+     * not safe to share between threads, so a place's days stay on one thread.
+     */
+    private class Sweep {
+        val collisions = mutableListOf<String>()
+        val offDial = mutableListOf<String>()
+        var moonDays = 0
+        var noMoon = 0
+        val wordless = mutableListOf<String>()
+        val crowded = mutableListOf<String>()
+        var usualDays = 0
+
+        fun add(other: Sweep) {
+            collisions += other.collisions
+            offDial += other.offDial
+            moonDays += other.moonDays
+            noMoon += other.noMoon
+            wordless += other.wordless
+            crowded += other.crowded
+            usualDays += other.usualDays
+        }
+    }
+
+    private fun sweepDay(place: Place, date: LocalDate): Sweep {
+        val found = Sweep()
+        val data = cardData(place, date) ?: return found
+        for (fontScale in fontScales) for (width in widths) {
+            val dial = layoutDayDial(data, width, sizes(fontScale))
+            val where = "${place.name} $date ${width.roundToInt()}dp x$fontScale"
+            found.collisions += collisions(dial, where)
+
+            if (fontScale <= 1.3f && dial.panelHeight != DAY_DIAL_HEIGHT) found.offDial += "$where: panel ${dial.panelHeight} dp"
+            val allOnDial = fontScale <= 1.3f || (fontScale <= 1.5f && width >= 312f) || (fontScale <= 1.8f && width >= 363f)
+            if (allOnDial && dial.crowdedTexts.isNotEmpty()) found.offDial += "$where: ${dial.crowdedTexts} under the dial"
+
+            if (fontScale == 1.15f) {
+                found.moonDays++
+                if (dial.moon == null) found.noMoon++
+            }
+
+            if (fontScale <= 1.15f && width >= 312f && !place.name.startsWith("London")) {
+                found.usualDays++
+                if (dial.dayWord == null || dial.nightWord == null) found.wordless += where
+                val shown = dial.alarms.filter { it.showsLabel }.flatMap { it.labelAlarms }.map { it.id }.toSet()
+                val missing = dial.alarms.flatMap { it.alarms }.filter { it.id !in shown }
+                if (missing.size > 1) found.crowded += "$where: ${missing.size} times left out (${missing.joinToString { it.time }})"
+            }
+        }
+        return found
+    }
+
+    private fun sweepAll(): Sweep {
+        val all = Sweep()
+        places.parallelStream()
+            .map { place -> Sweep().also { found -> days.forEach { date -> found.add(sweepDay(place, date)) } } }
+            .collect(Collectors.toList())
+            .forEach(all::add)
+        return all
+    }
+
+    private companion object {
+        val sweep: Sweep by lazy { PrayerDayDialLayoutTest().sweepAll() }
+    }
+
     @Test
     fun textsAndDrawingsNeverCollide() {
-        val problems = mutableListOf<String>()
-        for (fontScale in fontScales) for (width in widths) for (place in places) for (date in days) {
-            val data = cardData(place, date) ?: continue
-            problems += collisions(layoutDayDial(data, width, sizes(fontScale)), "${place.name} $date ${width.roundToInt()}dp x$fontScale")
-        }
+        val problems = sweep.collisions
         assertTrue(problems.take(30).joinToString("\n") + "\n(${problems.size} in all)\n" + summary(problems), problems.isEmpty())
     }
 
@@ -61,15 +124,7 @@ class PrayerDayDialLayoutTest {
      */
     @Test
     fun everyNameStaysOnTheDialUntilTheLargestSizes() {
-        val problems = mutableListOf<String>()
-        for (fontScale in fontScales) for (width in widths) for (place in places) for (date in days) {
-            val data = cardData(place, date) ?: continue
-            val dial = layoutDayDial(data, width, sizes(fontScale))
-            val where = "${place.name} $date ${width.roundToInt()}dp x$fontScale"
-            if (fontScale <= 1.3f && dial.panelHeight != DAY_DIAL_HEIGHT) problems += "$where: panel ${dial.panelHeight} dp"
-            val allOnDial = fontScale <= 1.3f || (fontScale <= 1.5f && width >= 312f) || (fontScale <= 1.8f && width >= 363f)
-            if (allOnDial && dial.crowdedTexts.isNotEmpty()) problems += "$where: ${dial.crowdedTexts} under the dial"
-        }
+        val problems = sweep.offDial
         assertTrue(problems.take(20).joinToString("\n") + "\n(${problems.size} in all)", problems.isEmpty())
     }
 
@@ -92,19 +147,7 @@ class PrayerDayDialLayoutTest {
      */
     @Test
     fun onUsualPhonesAlmostEveryAlarmTimeIsShown() {
-        val crowded = mutableListOf<String>()
-        val wordless = mutableListOf<String>()
-        var count = 0
-        for (fontScale in listOf(1.0f, 1.15f)) for (width in listOf(312f, 363f)) for (place in places.filterNot { it.name.startsWith("London") }) for (date in days) {
-            val data = cardData(place, date) ?: continue
-            val dial = layoutDayDial(data, width, sizes(fontScale))
-            val where = "${place.name} $date ${width.roundToInt()}dp x$fontScale"
-            count++
-            if (dial.dayWord == null || dial.nightWord == null) wordless += where
-            val shown = dial.alarms.filter { it.showsLabel }.flatMap { it.labelAlarms }.map { it.id }.toSet()
-            val missing = dial.alarms.flatMap { it.alarms }.filter { it.id !in shown }
-            if (missing.size > 1) crowded += "$where: ${missing.size} times left out (${missing.joinToString { it.time }})"
-        }
+        val (wordless, crowded, count) = Triple(sweep.wordless, sweep.crowded, sweep.usualDays)
         assertTrue("big words left out:\n" + wordless.take(10).joinToString("\n"), wordless.isEmpty())
         assertTrue("${crowded.size} of $count days:\n" + crowded.take(10).joinToString("\n"), crowded.size * 100 <= count)
     }
@@ -127,14 +170,7 @@ class PrayerDayDialLayoutTest {
 
     @Test
     fun theCrescentFindsASpotOnAlmostEveryDay() {
-        var days = 0
-        var noMoon = 0
-        for (width in widths) for (place in places) for (date in this.days) {
-            val data = cardData(place, date) ?: continue
-            val layout = layoutDayDial(data, width, sizes(1.15f))
-            days++
-            if (layout.moon == null) noMoon++
-        }
+        val (days, noMoon) = sweep.moonDays to sweep.noMoon
         assertTrue("no crescent on $noMoon of $days days", noMoon * 20 <= days)
 
         val winter = requireNotNull(cardData(places[0], LocalDate.of(2027, 12, 21))).copy(timelineAlarms = emptyList())

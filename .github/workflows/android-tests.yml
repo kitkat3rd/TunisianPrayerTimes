@@ -191,6 +191,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Built before the emulator starts: compiling beside a running emulator took about 7 minutes instead of 4.
+      - name: Build the app and its instrumented tests
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

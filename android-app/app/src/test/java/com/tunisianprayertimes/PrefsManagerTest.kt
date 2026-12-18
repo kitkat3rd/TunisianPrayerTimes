@@ -11,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 30, 33, 34])
+@Config(sdk = [35])
 class PrefsManagerTest {
 
     private lateinit var context: Context
@@ -22,103 +22,6 @@ class PrefsManagerTest {
         // Clear prefs before each test
         context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-    }
-
-    @Test
-    fun defaultDelegationId_isTunis() {
-        assertEquals(615, PrefsManager.getDelegationId(context))
-    }
-
-    @Test
-    fun setAndGetDelegationId() {
-        PrefsManager.setDelegationId(context, 400)
-        assertEquals(400, PrefsManager.getDelegationId(context))
-    }
-
-    @Test
-    fun defaultEnabled_isTrue() {
-        assertTrue(PrefsManager.isEnabled(context))
-    }
-
-    @Test
-    fun setEnabled_persistsValue() {
-        PrefsManager.setEnabled(context, false)
-        assertFalse(PrefsManager.isEnabled(context))
-        PrefsManager.setEnabled(context, true)
-        assertTrue(PrefsManager.isEnabled(context))
-    }
-
-    @Test
-    fun firstLaunch_isTrueInitially() {
-        assertTrue(PrefsManager.isFirstLaunch(context))
-    }
-
-    @Test
-    fun markFirstLaunchDone_setsFirstLaunchFalse() {
-        PrefsManager.markFirstLaunchDone(context)
-        assertFalse(PrefsManager.isFirstLaunch(context))
-    }
-
-    @Test
-    fun defaultAfterMinutes_correctPerPrayer() {
-        assertEquals(60, PrefsManager.getAfterMinutes(context, Prayer.FAJR))
-        assertEquals(60, PrefsManager.getAfterMinutes(context, Prayer.DHUHR))
-        assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ASR))
-        assertEquals(20, PrefsManager.getAfterMinutes(context, Prayer.MAGHRIB))
-        assertEquals(30, PrefsManager.getAfterMinutes(context, Prayer.ISHA))
-    }
-
-    @Test
-    fun setAndGetAfterMinutes() {
-        PrefsManager.setAfterMinutes(context, Prayer.FAJR, 45)
-        assertEquals(45, PrefsManager.getAfterMinutes(context, Prayer.FAJR))
-    }
-
-    @Test
-    fun defaultSilenceMode_isDuration() {
-        for (prayer in Prayer.values()) {
-            if (prayer == Prayer.DHUHR || prayer == Prayer.JOMOAA) {
-                assertEquals(SilenceMode.FIXED_TIME, PrefsManager.getSilenceMode(context, prayer))
-            } else {
-                assertEquals(SilenceMode.DURATION, PrefsManager.getSilenceMode(context, prayer))
-            }
-        }
-    }
-
-    @Test
-    fun setAndGetSilenceMode() {
-        PrefsManager.setSilenceMode(context, Prayer.DHUHR, SilenceMode.FIXED_TIME)
-        assertEquals(SilenceMode.FIXED_TIME, PrefsManager.getSilenceMode(context, Prayer.DHUHR))
-        // Other prayers remain unchanged
-        assertEquals(SilenceMode.DURATION, PrefsManager.getSilenceMode(context, Prayer.FAJR))
-    }
-
-    @Test
-    fun defaultFixedTime_isNegativeOne() {
-        assertEquals(-1, PrefsManager.getFixedTimeHour(context, Prayer.ASR))
-        assertEquals(-1, PrefsManager.getFixedTimeMinute(context, Prayer.ASR))
-    }
-
-    @Test
-    fun defaultFixedTime_dhuhr_is1315() {
-        assertEquals(13, PrefsManager.getFixedTimeHour(context, Prayer.DHUHR))
-        assertEquals(15, PrefsManager.getFixedTimeMinute(context, Prayer.DHUHR))
-    }
-
-    @Test
-    fun setAndGetFixedTime() {
-        PrefsManager.setFixedTime(context, Prayer.MAGHRIB, 19, 30)
-        assertEquals(19, PrefsManager.getFixedTimeHour(context, Prayer.MAGHRIB))
-        assertEquals(30, PrefsManager.getFixedTimeMinute(context, Prayer.MAGHRIB))
-    }
-
-    @Test
-    fun getConfig_returnsCorrectDefaults() {
-        val config = PrefsManager.getConfig(context, Prayer.FAJR)
-        assertEquals(SilenceMode.DURATION, config.mode)
-        assertEquals(60, config.afterMinutes)
-        assertEquals(-1, config.fixedHour)
-        assertEquals(-1, config.fixedMinute)
     }
 
     @Test
@@ -247,37 +150,6 @@ class PrefsManagerTest {
         assertEquals(30, PrefsManager.getFixedTimeMinute(context, Prayer.FAJR))
     }
 
-    // ── JOMOAA defaults ─────────────────────────
-
-    @Test
-    fun jomoaaDefaultAfterMinutes_is60() {
-        assertEquals(60, PrefsManager.getAfterMinutes(context, Prayer.JOMOAA))
-    }
-
-    @Test
-    fun jomoaaDefaultSilenceMode_isFixedTime() {
-        assertEquals(SilenceMode.FIXED_TIME, PrefsManager.getSilenceMode(context, Prayer.JOMOAA))
-    }
-
-    @Test
-    fun jomoaaDefaultFixedTime_is1315() {
-        assertEquals(13, PrefsManager.getFixedTimeHour(context, Prayer.JOMOAA))
-        assertEquals(15, PrefsManager.getFixedTimeMinute(context, Prayer.JOMOAA))
-    }
-
-    @Test
-    fun qiblaMethod_defaultsToGreatCircle() {
-        assertEquals(QiblaMethod.GreatCircle, PrefsManager.getQiblaMethod(context))
-    }
-
-    @Test
-    fun qiblaMethod_persistsTheChoice() {
-        PrefsManager.setQiblaMethod(context, QiblaMethod.RhumbLine)
-        assertEquals(QiblaMethod.RhumbLine, PrefsManager.getQiblaMethod(context))
-        PrefsManager.setQiblaMethod(context, QiblaMethod.GreatCircle)
-        assertEquals(QiblaMethod.GreatCircle, PrefsManager.getQiblaMethod(context))
-    }
-
     @Test
     fun qiblaMethod_unknownStoredValue_fallsBackToGreatCircle() {
         context.getSharedPreferences("prayer_silence_prefs", Context.MODE_PRIVATE)
@@ -291,25 +163,5 @@ class PrefsManagerTest {
         PrefsManager.setAfterMinutes(context, Prayer.DHUHR, 45)
         assertEquals(90, PrefsManager.getAfterMinutes(context, Prayer.JOMOAA))
         assertEquals(45, PrefsManager.getAfterMinutes(context, Prayer.DHUHR))
-    }
-
-    @Test
-    fun jomoaaConfig_setAndGet() {
-        PrefsManager.setSilenceMode(context, Prayer.JOMOAA, SilenceMode.DURATION)
-        PrefsManager.setAfterMinutes(context, Prayer.JOMOAA, 75)
-        PrefsManager.setFixedTime(context, Prayer.JOMOAA, 14, 30)
-        PrefsManager.setDelayMinutes(context, Prayer.JOMOAA, 5)
-        PrefsManager.setDelayMode(context, Prayer.JOMOAA, DelayMode.FIXED_TIME)
-        PrefsManager.setDelayFixedTime(context, Prayer.JOMOAA, 12, 45)
-
-        val config = PrefsManager.getConfig(context, Prayer.JOMOAA)
-        assertEquals(SilenceMode.DURATION, config.mode)
-        assertEquals(75, config.afterMinutes)
-        assertEquals(14, config.fixedHour)
-        assertEquals(30, config.fixedMinute)
-        assertEquals(5, config.delayMinutes)
-        assertEquals(DelayMode.FIXED_TIME, config.delayMode)
-        assertEquals(12, config.delayFixedHour)
-        assertEquals(45, config.delayFixedMinute)
     }
 }

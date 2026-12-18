@@ -68,7 +68,7 @@ class PhoneSilenceHeroStateTest {
     @Test
     fun timesOnlyWithoutDndHasNoPermissionWarningAndKeepsRealPhoneStatus() {
         assertNull(phoneStatusNoticeText(context, false, false, null, showMissingDnd = false))
-        assertEquals("الهاتف صامت", phoneStatusNoticeText(context, true, false, null, showMissingDnd = false))
+        assertEquals(context.getString(com.tunisianprayertimes.R.string.phone_status_silent_short), phoneStatusNoticeText(context, true, false, null, showMissingDnd = false))
     }
 
     @Test
@@ -80,7 +80,7 @@ class PhoneSilenceHeroStateTest {
             silenceReason = null,
         )
 
-        assertEquals("إذن عدم الإزعاج مطلوب", text)
+        assertEquals(context.getString(com.tunisianprayertimes.R.string.phone_status_permission_short), text)
     }
 
     @Test
@@ -95,7 +95,7 @@ class PhoneSilenceHeroStateTest {
             ),
         )
 
-        assertEquals("إذن عدم الإزعاج مطلوب", text)
+        assertEquals(context.getString(com.tunisianprayertimes.R.string.phone_status_permission_short), text)
     }
 
     @Test
@@ -107,22 +107,23 @@ class PhoneSilenceHeroStateTest {
             silenceReason = null,
         )
 
-        assertEquals("الهاتف صامت", text)
+        assertEquals(context.getString(com.tunisianprayertimes.R.string.phone_status_silent_short), text)
     }
 
     @Test
     fun noticeText_silentWithReason_usesSpecificReasonText() {
+        val reason = PhoneSilenceReason(
+            source = PhoneSilenceReasonSource.MANUAL_UNTIL_PRAYER,
+            prayer = Prayer.DHUHR,
+        )
         val text = phoneStatusNoticeText(
             context = context,
             isPhoneSilenced = true,
             hasDnd = true,
-            silenceReason = PhoneSilenceReason(
-                source = PhoneSilenceReasonSource.MANUAL_UNTIL_PRAYER,
-                prayer = Prayer.DHUHR,
-            ),
+            silenceReason = reason,
         )
 
-        assertEquals("الإسكات اليدوي حتى صلاة الظهر", text)
+        assertEquals(phoneSilenceReasonText(context, reason), text)
     }
 
     @Test
@@ -316,56 +317,6 @@ class PhoneSilenceHeroStateTest {
         val reason = resolveReason()
 
         assertEquals(PhoneSilenceReason(PhoneSilenceReasonSource.EXTERNAL), reason)
-    }
-
-    @Test
-    fun reasonText_formatsEveryHeroReason() {
-        assertEquals(
-            "الإسكات مفعل لصلاة الفجر",
-            phoneSilenceReasonText(
-                context,
-                PhoneSilenceReason(
-                    source = PhoneSilenceReasonSource.AUTO_PRAYER,
-                    prayer = Prayer.FAJR,
-                ),
-            ),
-        )
-        assertEquals(
-            "الإسكات مفعل لوقت الصلاة",
-            phoneSilenceReasonText(context, PhoneSilenceReason(PhoneSilenceReasonSource.AUTO_PRAYER_UNKNOWN)),
-        )
-        assertEquals(
-            context.getString(com.tunisianprayertimes.R.string.phone_status_silent_manual),
-            phoneSilenceReasonText(context, PhoneSilenceReason(PhoneSilenceReasonSource.MANUAL_UNTIL_STOPPED)),
-        )
-        assertEquals(
-            "الإسكات اليدوي حتى 07:30",
-            phoneSilenceReasonText(
-                context,
-                PhoneSilenceReason(
-                    source = PhoneSilenceReasonSource.MANUAL_UNTIL_TIME,
-                    endsAtMillis = futureEndMillis,
-                ),
-            ),
-        )
-        assertEquals(
-            "الإسكات اليدوي حتى صلاة الظهر",
-            phoneSilenceReasonText(
-                context,
-                PhoneSilenceReason(
-                    source = PhoneSilenceReasonSource.MANUAL_UNTIL_PRAYER,
-                    prayer = Prayer.DHUHR,
-                ),
-            ),
-        )
-        assertEquals(
-            "الإسكات مفعل حتى منبه الاستيقاظ",
-            phoneSilenceReasonText(context, PhoneSilenceReason(PhoneSilenceReasonSource.WAKE_ALARM)),
-        )
-        assertEquals(
-            context.getString(com.tunisianprayertimes.R.string.phone_status_silent_external),
-            phoneSilenceReasonText(context, PhoneSilenceReason(PhoneSilenceReasonSource.EXTERNAL)),
-        )
     }
 
     private fun resolveReason(

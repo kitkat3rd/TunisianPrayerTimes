@@ -8,6 +8,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import com.google.android.play.core.assetpacks.AssetPackManagerFactory
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,8 +32,21 @@ import java.util.concurrent.ConcurrentHashMap
  * or from the quran-cdn Worker.
  */
 object QuranAssets {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    @Volatile private var source: QuranPackSource? = null
+    /**
+     * The packs' background work: their states, transfers and clean-ups. A failure in it ends that piece of work
+     * and is logged, instead of escaping as an uncaught exception that stops the app.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+        Log.e(TAG, "Quran pack work failed", error)
+    })
+
+    /**
+     * The source and the application it reads with (its WorkManager, its files). A phone has one application a
+     * process; Robolectric makes one a test and closes the previous one's databases, so a source is never handed
+     * to another application.
+     */
+    private class OwnedSource(val application: Context, val source: QuranPackSource)
+    @Volatile private var owned: OwnedSource? = null
     private val bundledFolders = ConcurrentHashMap<String, Set<String>>()
 
     /** Null when this build bundles every Quran file. IO thread. */
@@ -41,8 +55,11 @@ object QuranAssets {
     /** Null when this build bundles every Quran file. IO thread, the first time. */
     fun source(context: Context): QuranPackSource? {
         val layout = layout(context) ?: return null
-        return source ?: synchronized(this) {
-            source ?: createSource(context.applicationContext, layout).also { source = it }
+        val application = context.applicationContext
+        owned?.takeIf { it.application === application }?.let { return it.source }
+        return synchronized(this) {
+            owned?.takeIf { it.application === application }?.source
+                ?: createSource(application, layout).also { owned = OwnedSource(application, it) }
         }
     }
 

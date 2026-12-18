@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.location.Location
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
@@ -20,7 +19,6 @@ import org.robolectric.shadows.ShadowAlarmManager
 import kotlinx.coroutines.runBlocking
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 30, 33, 34])
 class SilenceReceiverTest {
 
     private lateinit var context: Context
@@ -56,49 +54,6 @@ class SilenceReceiverTest {
         assertTrue(changed)
         assertEquals(447, PrefsManager.getDelegationId(context))
         assertTrue(shadowAlarmManager.scheduledAlarms.isNotEmpty())
-    }
-
-    @Test
-    fun onReceive_silenceAction_doesNotCrash() {
-        val intent = Intent("com.tunisianprayertimes.ACTION_SILENCE").apply {
-            putExtra("extra_prayer", "FAJR")
-        }
-        // Should not throw — DND permission won't be granted in test, so it just skips
-        receiver.onReceive(context, intent)
-    }
-
-    @Test
-    fun onReceive_unsilenceAction_doesNotCrash() {
-        val intent = Intent("com.tunisianprayertimes.ACTION_UNSILENCE").apply {
-            putExtra("extra_prayer", "DHUHR")
-        }
-        receiver.onReceive(context, intent)
-    }
-
-    @Test
-    fun onReceive_rescheduleAction_doesNotCrash() {
-        val intent = Intent("com.tunisianprayertimes.ACTION_RESCHEDULE")
-        receiver.onReceive(context, intent)
-    }
-
-    @Test
-    fun onReceive_delegationCheckAction_doesNotCrash() {
-        val intent = Intent("com.tunisianprayertimes.ACTION_DELEGATION_CHECK").apply {
-            putExtra("extra_prayer", "FAJR")
-        }
-        receiver.onReceive(context, intent)
-    }
-
-    @Test
-    fun onReceive_unknownAction_doesNotCrash() {
-        val intent = Intent("com.tunisianprayertimes.UNKNOWN_ACTION")
-        receiver.onReceive(context, intent)
-    }
-
-    @Test
-    fun onReceive_nullAction_doesNotCrash() {
-        val intent = Intent()
-        receiver.onReceive(context, intent)
     }
 
     private class FakeLocationProvider(

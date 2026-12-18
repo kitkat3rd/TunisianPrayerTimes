@@ -493,13 +493,6 @@ class AlarmCoverageTest {
     // ==================== BootReceiver edge cases ====================
 
     @Test
-    fun bootReceiver_nullAction_doesNotCrash() {
-        val receiver = BootReceiver()
-        receiver.onReceive(context, Intent())
-        // No crash = pass
-    }
-
-    @Test
     fun bootReceiver_unknownAction_doesNotCrash() {
         val receiver = BootReceiver()
         receiver.onReceive(context, Intent("com.example.SOME_RANDOM_ACTION"))

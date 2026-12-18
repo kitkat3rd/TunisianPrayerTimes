@@ -19,7 +19,7 @@ class WakeScheduleDayTextTest {
     @Test
     fun allDaysSummaryUsesEveryDayText() {
         assertEquals(
-            "كل يوم",
+            context.getString(com.tunisianprayertimes.R.string.wake_schedule_days_every_day),
             formatWakeScheduleDaysSummary(context, ALL_WAKE_SCHEDULE_DAYS),
         )
     }
