@@ -407,8 +407,10 @@ class HifzSessionCoordinatorTest {
         install(point())
         val coordinator = coordinator()
         assertTrue(coordinator.startDaily())
-        val save = coordinator.persistAsync()
-        save.cancel()
+        // The write waits on the coordinator's lock, held here, so the save is still under way when it is cancelled:
+        // a write that finished at once (withContext's fast path) left nothing to cancel, and the test failed at random.
+        val lock = HifzSessionCoordinator::class.java.getDeclaredField("persistenceLock").apply { isAccessible = true }.get(coordinator)!!
+        val save = synchronized(lock) { coordinator.persistAsync().also { it.cancel() } }
         await { save.isCompleted }
         assertTrue(save.isCancelled)
         assertNull(coordinator.error)
