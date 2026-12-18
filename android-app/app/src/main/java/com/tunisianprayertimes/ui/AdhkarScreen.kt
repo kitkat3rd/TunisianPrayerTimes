@@ -1380,7 +1380,7 @@ private fun DhikrReminderRow(activity: AppCompatActivity, state: DhikrState, rul
                 collectionEmpty -> "المجموعة فارغة · إضافة ذكر"
                 occurrence?.status == DhikrOccurrenceStatus.SKIPPED -> when {
                     rule.extraIntervals.isNotEmpty() -> multiIntervalSkippedStatus
-                    running || window == null -> "تم تخطّي الفترة الحالية"
+                    running -> "تم تخطّي الفترة الحالية"
                     else -> "تم تخطّي فترة " + formatDhikrWindow(window)
                 }
                 occurrence?.status == DhikrOccurrenceStatus.DONE -> "تم إنجاز هذا التذكير"
