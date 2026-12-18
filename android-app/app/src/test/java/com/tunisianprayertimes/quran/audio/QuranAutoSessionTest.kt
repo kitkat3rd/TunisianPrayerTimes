@@ -12,6 +12,7 @@ import android.os.Binder
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.tunisianprayertimes.R
+import com.tunisianprayertimes.quran.hifz.HifzSessions
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
@@ -42,6 +43,9 @@ class QuranAutoSessionTest {
         }
         // The places saved here were heard: their recordings are on the phone, unless a test says otherwise.
         QuranAudioController.recordingOnDevice = { _, _ -> true }
+        // The review sessions belong to the process: one an earlier test left in the car made this service show the
+        // review's title instead of the surah's. A test that needs the car attaches it.
+        HifzSessions.get(context).leaveCar()
     }
 
     @After fun restoreTheRecordingsOnThePhone() { QuranAudioController.recordingOnDevice = recordingOnDevice }
