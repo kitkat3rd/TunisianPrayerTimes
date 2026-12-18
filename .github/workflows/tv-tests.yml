@@ -68,7 +68,8 @@ jobs:
       # Gradle's downloads, restored from the newest earlier run when the build files change: setup-java's own cache
       # restores only an exact match, and a cold start can be refused by Maven Central (429 Too Many Requests).
       - name: Restore Gradle's downloads
-        uses: actions/cache@v5
+        id: gradle-cache
+        uses: actions/cache/restore@v5
         with:
           path: |
             ~/.gradle/caches
@@ -76,7 +77,6 @@ jobs:
           key: gradle-tv-${{ hashFiles('tv-app/**/*.gradle.kts', 'tv-app/gradle/wrapper/gradle-wrapper.properties', 'multiplatform/**/*.gradle.kts', 'build-logic/**/*.gradle.kts') }}
           restore-keys: |
             gradle-tv-
-            setup-java-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -123,6 +123,16 @@ jobs:
         run: |
           for script in $(grep -o 'src="[^"]*\.js"' index.html | cut -d'"' -f2); do test -f "$script"; done
           for script in *.js views/*.js; do node --check "$script"; done
+
+      # Saved even when a test failed: the next run then starts from it instead of downloading everything again.
+      - name: Save Gradle's downloads
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Upload test results
         if: always()

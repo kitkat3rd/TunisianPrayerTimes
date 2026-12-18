@@ -62,7 +62,8 @@ jobs:
       # Gradle's downloads, restored from the newest earlier run when the build files change: setup-java's own cache
       # restores only an exact match, and a cold start can be refused by Maven Central (429 Too Many Requests).
       - name: Restore Gradle's downloads
-        uses: actions/cache@v5
+        id: gradle-cache
+        uses: actions/cache/restore@v5
         with:
           path: |
             ~/.gradle/caches
@@ -70,13 +71,22 @@ jobs:
           key: gradle-shared-${{ hashFiles('multiplatform/**/*.gradle.kts', 'multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             gradle-shared-
-            setup-java-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
       - name: Run shared tests (commonTest on JVM)
         run: ./gradlew :shared:javaTest
+
+      # Saved even when a test failed: the next run then starts from it instead of downloading everything again.
+      - name: Save Gradle's downloads
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Set up Python
         if: ${{ !inputs.jvm-only }}
