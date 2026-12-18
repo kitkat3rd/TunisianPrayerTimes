@@ -110,9 +110,11 @@ TV Tests, builds the Play AAB (kept as an artifact) and the self-updating GitHub
 the release `tv-v<versionName>`. It does not mark that release as "latest", so "latest" always points to the
 phone app.
 
-The GitHub APK must be signed with the certificate pinned in `tv-app/release-certificate.sha256`. That file
-does not exist yet. The first TV release stops and prints the certificate's SHA-256, which must then be
-committed to that file.
+The GitHub APK must be signed with the certificate pinned in `tv-app/release-certificate.sha256`. The TV app
+signs with the phone app's signing secrets, so the file holds the SHA-256 of that certificate
+(`CN=Tunisian Prayer Times, OU=Mobile, O=TunisianPrayerTimes, L=Tunis, ST=Tunis, C=TN`), read from the
+phone's `v2.143` APK on 18 Dec 2026. A TV build signed with another certificate stops the release: every
+installed GitHub build would refuse it.
 
 ## One-time setup (repository owner)
 
