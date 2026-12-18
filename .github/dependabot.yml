@@ -10,11 +10,6 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
-    ignore:
-      # gradle/actions v6 makes its caching a proprietary component with its own terms of use
-      # (https://blog.gradle.org/github-actions-for-gradle-v6): moving to it is the owner's decision.
-      - dependency-name: gradle/actions
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: gradle
     directories:

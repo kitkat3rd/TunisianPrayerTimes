@@ -153,7 +153,8 @@ These steps need the owner's accounts. The workflows work without them, with the
   production channel and the next version code.
 - **Pinned actions.** Every action is pinned to a full commit SHA, so a moved tag cannot change what runs.
   Dependabot proposes updates (`.github/dependabot.yml`).
-- **`gradle/actions` stays on v5.** v6 makes its caching a proprietary component with its own terms of use.
-  Moving to v6 is the owner's decision, so Dependabot does not propose it.
+- **`gradle/actions` on v6 (owner, 18 Dec 2026).** v6 makes its caching a proprietary component
+  (`gradle-actions-caching`) with its own terms of use. The owner accepted Gradle's Terms of Use for it
+  (https://gradle.com/legal/terms-of-use/). The workflows use v6, and Dependabot proposes its updates.
 - **Least privilege.** Workflows default to read-only access. Only the job that publishes the release can
   write to the repository, and that job builds nothing.
