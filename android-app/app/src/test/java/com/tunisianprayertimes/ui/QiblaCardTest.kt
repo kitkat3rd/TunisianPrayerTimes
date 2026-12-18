@@ -1,5 +1,6 @@
 package com.tunisianprayertimes.ui
 
+import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Application
 import android.content.Intent
 import android.telephony.TelephonyManager
@@ -37,7 +38,7 @@ import java.util.TimeZone
 class QiblaCardTest {
 
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = createAndroidComposeRule<ComponentActivity>(StandardTestDispatcher())
 
     private val context: Application
         get() = ApplicationProvider.getApplicationContext()
