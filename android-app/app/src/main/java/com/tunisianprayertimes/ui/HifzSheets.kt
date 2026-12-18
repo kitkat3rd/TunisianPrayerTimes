@@ -1518,7 +1518,7 @@ private fun HifzFixGateBox(catalog: QuranCatalog, opened: HifzPoint, gate: HifzF
 
 /** A recorded date and, when known, the local time; old records without timestamps never invent midnight. */
 internal fun hifzHistoryWhen(check: HifzCheck, zone: ZoneId = ZoneId.systemDefault()): String {
-    val date = runCatching { LocalDate.ofEpochDay(check.day).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale("ar", "TN"))) }
+    val date = runCatching { LocalDate.ofEpochDay(check.day).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("ar-TN"))) }
         .getOrElse { check.day.toString() }
     val time = check.at.takeIf { it > 0L }?.let { at ->
         runCatching { Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)) }.getOrNull()

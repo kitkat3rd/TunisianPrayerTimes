@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.update
 internal enum class LauncherIcon(
     private val alias: String,
     private val browserService: Class<out QuranAutoBrowserService>,
-    @DrawableRes val foreground: Int,
-    @StringRes val label: Int,
+    @param:DrawableRes val foreground: Int,
+    @param:StringRes val label: Int,
 ) {
     Teal(
         "LauncherTeal", QuranAutoBrowserService::class.java,

@@ -7,8 +7,8 @@ internal enum class AccessAction {
 }
 
 internal data class FeatureAccessIssue(
-    @StringRes val feature: Int,
-    @StringRes val message: Int,
+    @param:StringRes val feature: Int,
+    @param:StringRes val message: Int,
     val action: AccessAction,
     val channelId: String? = null,
 )

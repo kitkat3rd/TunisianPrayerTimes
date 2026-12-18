@@ -10,6 +10,7 @@ import com.tunisianprayertimes.silence.SilenceRule
 import com.tunisianprayertimes.silence.SilenceStart
 
 /** An editor undo restores the stored rule, including endpoints that follow the day's default. */
+@ConsistentCopyVisibility
 internal data class SavedPrayerSilence private constructor(
     private val config: PrayerSilenceConfig,
     private val rule: SilenceRule,

@@ -132,7 +132,8 @@ object CitySearch {
 
     /** The Arabic name of a country (6.8): the app's table for the Arab members, ICU in Arabic for the others. */
     fun countryName(countryCode: String): String =
-        ARAB_NAMES[countryCode.uppercase()] ?: Locale("", countryCode.uppercase()).getDisplayCountry(Locale("ar")).ifBlank { countryCode }
+        ARAB_NAMES[countryCode.uppercase()] ?: Locale.forLanguageTag("und-" + countryCode.uppercase())
+            .getDisplayCountry(Locale.forLanguageTag("ar")).ifBlank { countryCode }
 
     /** With an empty query: one group per country, Arabic names in alphabetical order, each with its 50 largest cities. */
     fun countryGroups(rows: List<PlaceCatalogue.Row>, perCountry: Int = 50): List<Pair<String, List<PlaceCatalogue.Row>>> =
