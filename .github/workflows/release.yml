@@ -284,10 +284,16 @@ jobs:
           # Each tool's whole output is kept, matched without a pipe, and shown if the match fails: under bash -e a
           # failed grep in a pipe would stop the step without a word (it did, 18 Dec 2026).
           first_match() { grep -m1 -E "$1" <<< "$2" || true; }
+          # "Signer #1" in build-tools 36.0; a newer apksigner may name a signer by its SDK range
+          # ("Signer (minSdkVersion=...)"). The first signer's certificate is the key's either way.
           apk_signer() {
-            local out
-            out=$("$tools/apksigner" verify --print-certs "$1")
-            first_match '^Signer #1 certificate SHA-256 digest: ' "$out" | sed -E 's/.*digest: //'
+            local out digest
+            out=$("$tools/apksigner" verify --print-certs "$1" 2>&1) || true
+            digest=$(first_match '^Signer[^:]* certificate SHA-256 digest: ' "$out" | sed -E 's/.*digest: //')
+            if [ -z "$digest" ]; then
+              echo "apksigner $(basename "$tools") on $1 printed: ${out:0:1500}" >&2
+            fi
+            echo "$digest"
           }
 
           badging=$("$tools/aapt2" dump badging "$apk")
