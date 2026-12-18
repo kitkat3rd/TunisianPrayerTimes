@@ -432,7 +432,7 @@ class DhikrRepository(context: Context) {
             val rule = occurrence?.let { current -> old.reminders.firstOrNull {
                 it.id == current.ruleId && it.enabled && it.revision == current.revision
             } }
-            val activeWindow = if (rule == null || occurrence == null) null else
+            val activeWindow = if (rule == null) null else
                 runCatching { LocalDate.parse(occurrence.date) }.getOrNull()
                     ?.let { DhikrReminderScheduler.resolveWindows(app, rule, it) }
                     ?.firstOrNull { it.progressKey == occurrence.id && now in it.startMillis until it.endMillis }
