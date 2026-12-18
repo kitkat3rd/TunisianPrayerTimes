@@ -1,0 +1,6 @@
+# How GitHub lists the changes in a release's generated notes (the Release workflow asks for them).
+changelog:
+  exclude:
+    authors:
+      - dependabot
+      - dependabot[bot]

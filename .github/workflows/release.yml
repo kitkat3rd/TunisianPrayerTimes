@@ -1,28 +1,59 @@
 name: Release
 
-# The phone app's release, built and signed here from main, never on a developer's computer.
-# Run it by hand: Actions > Release > Run workflow (see RELEASING.md). It
-#   1. checks the version against the published releases;
+# The phone app's release, built and signed here from main, never on a developer's computer (RELEASING.md).
+# Two channels, one build each, so that every report the app sends names the channel its user is on:
+# - beta: by itself when a push or merge to main changes what goes into the app. The Play Store's beta testers
+#   receive it, and GitHub publishes it as a pre-release.
+# - production: by hand (Actions > Release > Run workflow, channel "production"). It waits in Play's production
+#   track as a draft until a person starts the rollout, and becomes GitHub's latest release.
+# Each run
+#   1. picks the next version (or checks the one asked for) against the published releases;
 #   2. runs the whole of Android Tests on the same commit;
 #   3. builds the signed APK and the signed Play bundle (AAB) with the Quran packs, and checks both;
-#   4. uploads the AAB to Google Play's internal track when the PLAY_SERVICE_ACCOUNT_JSON secret is set,
-#      and attaches it to the run in any case, for a person to upload in the Play Console;
-#   5. publishes the APK, its R8 mapping and their checksums as the GitHub release v<versionName>,
-#      with a build provenance attestation.
-# A pull request that changes this file runs step 3 and its checks as a dry run: the same build, signed
-# with a throwaway key, published nowhere.
+#   4. uploads the AAB to Google Play when the PLAY_SERVICE_ACCOUNT_JSON secret is set, and attaches it to the
+#      run in any case;
+#   5. tags the commit v<versionName> and publishes the APK, its R8 mapping and their checksums as a GitHub
+#      release, with notes generated from the changes since the last one and a build provenance attestation.
+# A commit message with [skip release] releases nothing. A pull request that changes this file runs step 3
+# and its checks as a dry run: the same build, signed with a throwaway key, published nowhere.
 on:
+  push:
+    branches: [main]
+    # What goes into the app (the inputs release.sh compared with the last tag); its tests and notes do not.
+    paths:
+      - "android-app/**"
+      - "multiplatform/shared/**"
+      - "multiplatform/gradle/**"
+      - "multiplatform/*.gradle.kts"
+      - "multiplatform/gradle.properties"
+      - "build-logic/**"
+      - "data/**"
+      - "config/islamic-dates-public.pem"
+      - "scripts/quran_assets.py"
+      - "scripts/quran_tafsir/packaging.py"
+      - "scripts/quran-data/tafsir-stage.json"
+      - "scripts/quran-data/tafsir-catalog.json"
+      - "!android-app/app/src/test/**"
+      - "!android-app/app/src/androidTest/**"
+      - "!multiplatform/shared/src/*Test/**"
+      - "!build-logic/tests/**"
+      - "!**/*.md"
   workflow_dispatch:
     inputs:
+      channel:
+        description: "beta: Play beta testers and a GitHub pre-release. production: a Play production draft and the latest GitHub release"
+        type: choice
+        options: [beta, production]
+        default: beta
       versionName:
-        description: "Version name, for example 2.147 (the tag is v<versionName>)"
-        required: true
+        description: "Version name, for example 3.0; leave empty for the next one (2.146 > 2.147)"
+        required: false
       versionCode:
         description: "Version code; leave empty for one above the last release's (Play refuses a repeat)"
         required: false
       notes:
-        description: "What changed, in English"
-        required: true
+        description: "Notes in English, shown above the generated list of changes (optional)"
+        required: false
   pull_request:
     branches: [main]
     paths:
@@ -34,7 +65,8 @@ permissions:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
-# One release at a time, never cancelled; a newer push cancels a pull request's dry run.
+# One release at a time, never cancelled. While one runs, only the newest push waits: it replaces an older
+# waiting one, and its release holds both changes. A newer push cancels a pull request's dry run.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('release-dry-run-{0}', github.ref) || 'release' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -42,11 +74,16 @@ concurrency:
 jobs:
   check:
     name: Branch and version
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip release]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      version-name: ${{ steps.version.outputs.name }}
       version-code: ${{ steps.version.outputs.code }}
+      # A push releases to beta; production is only ever chosen by hand.
+      channel: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'beta' }}
     steps:
       # main is where every change passed review and CI; another branch may hold anything.
       - name: Release from main only
@@ -59,10 +96,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # Play refuses a version code it has seen, and an installed APK refuses an older one: the code must be above
-      # every published release's (in its APK's name) and the build file's. Each request is read into a variable
-      # on its own, so a failed one stops the release under bash -e instead of passing with an empty answer.
-      - name: Check the version
+      # The name goes up from the highest of the published tags and the build file's (2.146 > 2.147); a name asked
+      # for must be above it. Play refuses a version code it has seen and an installed APK refuses an older one: the
+      # code must be above every published release's (in its APK's name) and the build file's. Each request is read
+      # into a variable on its own, so a failed one stops the release under bash -e instead of passing empty.
+      - name: Pick the version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,7 +108,8 @@ jobs:
           VERSION_CODE: ${{ inputs.versionCode }}
           NOTES: ${{ inputs.notes }}
         run: |
-          if [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+          name_pattern='^[0-9]+\.[0-9]+(\.[0-9]+)?$'
+          if [[ -n "$VERSION_NAME" && ! "$VERSION_NAME" =~ $name_pattern ]]; then
             echo "::error::versionName must look like 2.147"; exit 1
           fi
           if [[ -n "$VERSION_CODE" && ! "$VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]; then
@@ -79,27 +118,40 @@ jobs:
           if [[ "$NOTES" =~ [^[:ascii:]] ]]; then
             echo "::error::Write the notes in English (ASCII)"; exit 1
           fi
-          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION_NAME" --jq '.[].ref')
-          if grep -qxF "refs/tags/v$VERSION_NAME" <<< "$tags"; then
-            echo "::error::The tag v$VERSION_NAME already exists: choose a new version name"; exit 1
+          build_file=android-app/app/build.gradle.kts
+          built_name=$(sed -nE 's/.*gradleProperty\("appVersionName"\).*getOrElse\("([^"]+)"\).*/\1/p' "$build_file")
+          built_code=$(sed -nE 's/.*gradleProperty\("appVersionCode"\).*getOrElse\(([0-9]+)\).*/\1/p' "$build_file")
+          test -n "$built_name" && test -n "$built_code"
+
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref | sub("^refs/tags/v"; "")')
+          last=$( (grep -E "$name_pattern" <<< "$tags" || true; echo "$built_name") | sort -V | tail -1)
+          if [ -z "$VERSION_NAME" ]; then
+            major=${last%%.*}
+            rest=${last#*.}
+            VERSION_NAME="$major.$(( ${rest%%.*} + 1 ))"
+          elif [ "$VERSION_NAME" = "$last" ] || [ "$(printf '%s\n' "$last" "$VERSION_NAME" | sort -V | tail -1)" != "$VERSION_NAME" ]; then
+            echo "::error::versionName $VERSION_NAME must be above $last"; exit 1
           fi
+          if grep -qxF "$VERSION_NAME" <<< "$tags"; then
+            echo "::error::The tag v$VERSION_NAME already exists"; exit 1
+          fi
+
           assets=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.tag_name | startswith("v")) | .assets[].name')
           released=$(sed -nE 's/^TunisianPrayerTimes-[0-9.]+-([0-9]+)\.apk$/\1/p' <<< "$assets" | sort -n | tail -1)
-          in_build=$(sed -nE 's/.*gradleProperty\("appVersionCode"\).*getOrElse\(([0-9]+)\).*/\1/p' android-app/app/build.gradle.kts)
-          test -n "$in_build"
-          highest=$(printf '%s\n' "${released:-0}" "$in_build" | sort -n | tail -1)
+          highest=$(printf '%s\n' "${released:-0}" "$built_code" | sort -n | tail -1)
           code=${VERSION_CODE:-$((highest + 1))}
           if (( code <= highest )); then
             echo "::error::versionCode $code must be above $highest, the highest released or built"; exit 1
           fi
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "Releasing v$VERSION_NAME, version code $code" >> "$GITHUB_STEP_SUMMARY"
+          echo "Releasing v$VERSION_NAME, version code $code (after $last)" >> "$GITHUB_STEP_SUMMARY"
 
   tests:
     name: Android Tests
     needs: check
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/android-tests.yml
 
   build:
@@ -110,13 +162,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # Its protection rules and secrets (RELEASING.md) apply to releases, not to dry runs.
-    environment: ${{ github.event_name == 'workflow_dispatch' && 'release' || '' }}
+    environment: ${{ github.event_name != 'pull_request' && 'release' || '' }}
     defaults:
       run:
         working-directory: android-app
     env:
-      VERSION_NAME: ${{ inputs.versionName }}
+      VERSION_NAME: ${{ needs.check.outputs.version-name }}
       VERSION_CODE: ${{ needs.check.outputs.version-code }}
+      # A dry run builds what a push releases.
+      CHANNEL: ${{ needs.check.outputs.channel || 'beta' }}
 
     steps:
       # No token left on disk while third-party build code runs next to the signing key.
@@ -157,13 +211,13 @@ jobs:
       # signs exactly as a release does without the real key. Never written to the log, removed below.
       - name: Prepare the signing key
         env:
-          KEYSTORE_BASE64: ${{ github.event_name == 'workflow_dispatch' && secrets.KEYSTORE_BASE64 || '' }}
-          KEYSTORE_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && secrets.KEYSTORE_PASSWORD || '' }}
-          KEY_ALIAS: ${{ github.event_name == 'workflow_dispatch' && secrets.KEY_ALIAS || '' }}
-          KEY_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && secrets.KEY_PASSWORD || '' }}
+          KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.KEY_ALIAS || '' }}
+          KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.KEY_PASSWORD || '' }}
         run: |
           keystore="$RUNNER_TEMP/release.jks"
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
               echo "::error::The signing secrets are missing (RELEASING.md)"; exit 1
             fi
@@ -185,14 +239,19 @@ jobs:
 
       # Signing the bundle reads its packs into memory: with gradle.properties' 4 GB heap it ran out of memory and
       # stalled (18 Dec 2026); 10 GB signs it in minutes. Kotlin compiles in the same JVM, so no second daemon
-      # competes for the runner's 16 GB. lintVitalRelease runs with assembleRelease.
+      # competes for the runner's 16 GB. lintVitalRelease runs with assembleRelease. mosquePlayBeta names the
+      # channel in every report the app sends (the reports dashboard shows beta and production apart).
       - name: Build the signed APK and AAB
         run: |
           version=()
           if [ -n "$VERSION_CODE" ]; then
             version=("-PappVersionCode=$VERSION_CODE" "-PappVersionName=$VERSION_NAME")
           fi
-          ./gradlew assembleRelease bundleRelease --no-daemon "${version[@]}" \
+          beta=false
+          if [ "$CHANNEL" = "beta" ]; then
+            beta=true
+          fi
+          ./gradlew assembleRelease bundleRelease --no-daemon "${version[@]}" "-PmosquePlayBeta=$beta" \
             -Pkotlin.compiler.execution.strategy=in-process \
             "-Dorg.gradle.jvmargs=-Xmx10g -XX:+HeapDumpOnOutOfMemoryError"
           df -h /
@@ -222,27 +281,52 @@ jobs:
           tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           apk=app/build/outputs/apk/release/app-release.apk
           aab=app/build/outputs/bundle/release/app-release.aab
-          # Whole outputs are read before they are cut: under pipefail, head closing a pipe early fails the step.
+          # Each tool's whole output is kept, matched without a pipe, and shown if the match fails: under bash -e a
+          # failed grep in a pipe would stop the step without a word (it did, 18 Dec 2026).
+          first_match() { grep -m1 -E "$1" <<< "$2" || true; }
+          apk_signer() {
+            local out
+            out=$("$tools/apksigner" verify --print-certs "$1")
+            first_match '^Signer #1 certificate SHA-256 digest: ' "$out" | sed -E 's/.*digest: //'
+          }
+
           badging=$("$tools/aapt2" dump badging "$apk")
-          package=$(grep -m1 '^package:' <<< "$badging")
+          package=$(first_match '^package:' "$badging")
           code=$(sed -nE "s/.* versionCode='([0-9]+)'.*/\1/p" <<< "$package")
           name=$(sed -nE "s/.* versionName='([^']+)'.*/\1/p" <<< "$package")
+          if [ -z "$code" ] || [ -z "$name" ]; then
+            echo "::error::aapt2 shows no version for the APK: ${package:-${badging:0:300}}"; exit 1
+          fi
           if [ -n "$VERSION_CODE" ] && { [ "$code" != "$VERSION_CODE" ] || [ "$name" != "$VERSION_NAME" ]; }; then
             echo "::error::The APK is $name ($code), not $VERSION_NAME ($VERSION_CODE)"; exit 1
           fi
-          apk_cert=$("$tools/apksigner" verify --print-certs "$apk" |
-            sed -nE 's/^Signer #1 certificate SHA-256 digest: ([0-9a-f]+)$/\1/p')
-          aab_certs=$(keytool -printcert -jarfile "$aab")
-          aab_cert=$(grep -m1 -E '^[[:space:]]*SHA256: ' <<< "$aab_certs" | sed -E 's/.*SHA256: //' | tr -d ': ' | tr 'A-F' 'a-f')
-          test -n "$apk_cert"
-          if [ "$apk_cert" != "$aab_cert" ]; then
-            echo "::error::The APK ($apk_cert) and the AAB (${aab_cert:-unsigned}) are signed differently"; exit 1
+
+          apk_cert=$(apk_signer "$apk")
+          if [ -z "$apk_cert" ]; then
+            echo "::error::apksigner shows no certificate for the APK"; exit 1
           fi
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+
+          # The AAB is signed as a JAR: its signature block is read alone (keytool -jarfile reads all 3.6 GB and
+          # printed no certificate).
+          entries=$(unzip -Z1 "$aab")
+          block=$(first_match '^META-INF/[^/]+\.(RSA|EC|DSA)$' "$entries")
+          if [ -z "$block" ]; then
+            echo "::error::The AAB has no JAR signature block. Its META-INF: $(grep '^META-INF/' <<< "$entries" | tr '\n' ' ')"
+            exit 1
+          fi
+          unzip -p "$aab" "$block" > "$RUNNER_TEMP/aab-signature"
+          aab_certs=$(keytool -printcert -file "$RUNNER_TEMP/aab-signature")
+          aab_cert=$(first_match '^[[:space:]]*SHA256: ' "$aab_certs" | sed -E 's/.*SHA256: //' | tr -d ': ' | tr 'A-F' 'a-f')
+          if [ "$apk_cert" != "$aab_cert" ]; then
+            echo "::error::The APK ($apk_cert) and the AAB (${aab_cert:-no certificate in $block}) are signed differently"
+            exit 1
+          fi
+
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
             gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/previous"
-            previous_cert=$("$tools/apksigner" verify --print-certs "$RUNNER_TEMP"/previous/*.apk |
-              sed -nE 's/^Signer #1 certificate SHA-256 digest: ([0-9a-f]+)$/\1/p')
+            previous_apks=("$RUNNER_TEMP"/previous/*.apk)
+            previous_cert=$(apk_signer "${previous_apks[0]}")
             if [ "$apk_cert" != "$previous_cert" ]; then
               echo "::error::Signed with $apk_cert, not $previous_cert like $previous: no installed copy would take this update"
               exit 1
@@ -272,13 +356,13 @@ jobs:
         with:
           name: release-files
           path: ${{ runner.temp }}/release/
-          retention-days: ${{ github.event_name == 'workflow_dispatch' && 90 || 3 }}
+          retention-days: ${{ github.event_name != 'pull_request' && 90 || 3 }}
           if-no-files-found: error
 
       # The AAB of a release, kept for a person to upload in the Play Console (or for the record).
       # A dry run's is signed with a throwaway key and is not kept.
       - name: Upload the AAB
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: play-bundle
@@ -289,7 +373,7 @@ jobs:
 
       - name: Is the Google Play upload set up
         id: play
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
@@ -299,8 +383,10 @@ jobs:
             echo "No PLAY_SERVICE_ACCOUNT_JSON secret: upload the play-bundle artifact in the Play Console (RELEASING.md)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # Internal testing first; a person promotes the release to production in the Play Console.
-      - name: Upload the AAB to Google Play (internal testing)
+      # beta: the testers who joined from the Play Store (open testing, the API's "beta" track; the repository
+      # variable PLAY_BETA_TRACK names another testing track). production: a draft, which reaches users only
+      # when a person starts its rollout in the Play Console.
+      - name: Upload the AAB to Google Play (${{ env.CHANNEL }})
         if: steps.play.outputs.upload == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
@@ -308,14 +394,14 @@ jobs:
           packageName: com.tunisianprayertimes
           releaseFiles: ${{ runner.temp }}/bundle/*.aab
           releaseName: ${{ steps.built.outputs.name }} (${{ steps.built.outputs.code }})
-          track: internal
-          status: completed
+          track: ${{ env.CHANNEL == 'production' && 'production' || vars.PLAY_BETA_TRACK || 'beta' }}
+          status: ${{ env.CHANNEL == 'production' && 'draft' || 'completed' }}
           mappingFile: android-app/app/build/outputs/mapping/release/mapping.txt
 
   publish:
     name: GitHub release
     needs: [check, build]
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -335,21 +421,45 @@ jobs:
         with:
           subject-path: release/*.apk
 
+      # The notes: any given by hand, then GitHub's list of the pull requests and contributors since the previous
+      # release (.github/release.yml leaves out dependency updates), then how to install. A beta lists what changed
+      # since the last phone release of any kind; production, since the last production release, which is GitHub's
+      # "latest" (betas are pre-releases and TV releases are never latest).
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_NAME: ${{ needs.check.outputs.version-name }}
+          CHANNEL: ${{ needs.check.outputs.channel }}
           NOTES: ${{ inputs.notes }}
         run: |
           apk=$(cd release && ls -- *.apk)
+          if [ "$CHANNEL" = "production" ]; then
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+            kind=(--latest)
+            title="Tunisian Prayer Times $VERSION_NAME"
+          else
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+              --jq '[.[] | select((.draft | not) and (.tag_name | test("^v[0-9]")))][0].tag_name')
+            kind=(--prerelease --latest=false)
+            title="Tunisian Prayer Times $VERSION_NAME (beta)"
+          fi
+          changes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=v$VERSION_NAME" \
+            -f "target_commitish=$GITHUB_SHA" -f "previous_tag_name=$previous" --jq '.body')
           {
-            echo "$NOTES"
+            if [ -n "$NOTES" ]; then
+              echo "$NOTES"
+              echo
+            fi
+            echo "$changes"
             echo
             echo "## Install"
             echo
+            if [ "$CHANNEL" != "production" ]; then
+              echo "A beta: Google Play's beta testers receive it first."
+            fi
             echo "Download \`$apk\` and open it on your Android phone (Android 8 or later)."
             echo "\`SHA256SUMS\` lists the files' checksums; \`gh attestation verify $apk --repo $GITHUB_REPOSITORY\`"
             echo "shows that this repository's Release workflow built it."
           } > "$RUNNER_TEMP/notes.md"
           gh release create "v$VERSION_NAME" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Tunisian Prayer Times $VERSION_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+            --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${kind[@]}"
