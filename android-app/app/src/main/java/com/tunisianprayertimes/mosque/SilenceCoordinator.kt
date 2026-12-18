@@ -35,6 +35,13 @@ object SilenceCoordinator {
     private fun component(context: Context) = ComponentName(context, MosqueSettingsActivity::class.java)
     private fun key(owner: SilenceOwner, suffix: String) = "${owner.name}:$suffix"
 
+    private fun matchesRuleCondition(uri: Uri?, prefix: String): Boolean {
+        val address = uri?.toString() ?: return false
+        if (!address.startsWith(prefix)) return false
+        val token = address.removePrefix(prefix)
+        return runCatching { UUID.fromString(token).toString() == token }.getOrDefault(false)
+    }
+
     /** Explicit setup only. Background callbacks never create, enable or replace a rule. */
     fun enrollOrRepair(context: Context): Boolean = synchronized(serial) {
         if (Build.VERSION.SDK_INT < 29) return@synchronized false
@@ -50,38 +57,45 @@ object SilenceCoordinator {
         }
         try {
             val state = prefs(context)
+            val settingsActivity = component(context)
+            val installedRules by lazy { nm.automaticZenRules }
             for (owner in SilenceOwner.entries) {
-                var uri = state.getString(key(owner, "uri"), null)?.let(Uri::parse)
-                if (uri == null) {
-                    uri = Uri.parse("condition://${context.packageName}/silence/${owner.name}/${UUID.randomUUID()}")
-                    check(state.edit().putString(key(owner, "uri"), uri.toString()).commit())
-                }
-                val known = state.getString(key(owner, "id"), null)
-                val current = known?.let { nm.getAutomaticZenRule(it) }
-                var id = known
-                if (current == null || current.conditionId != uri || current.configurationActivity != component(context)) {
-                    // Recover an interrupted add from the pre-journaled exact URI; never enumerate/remove
-                    // someone else's rule or adopt a package rule based on its display name.
-                    id = nm.automaticZenRules.entries.firstOrNull {
-                        it.value.conditionId == uri && it.value.configurationActivity == component(context)
-                    }?.key
-                    if (id == null) {
+                val uriKey = key(owner, "uri")
+                val idKey = key(owner, "id")
+                val prefix = "condition://${context.packageName}/silence/${owner.name}/"
+                var uri = state.getString(uriKey, null)?.let(Uri::parse)
+                var id = state.getString(idKey, null)
+                val current = id?.let { nm.getAutomaticZenRule(it) }
+                if (uri == null || current == null || current.conditionId != uri || current.configurationActivity != settingsActivity) {
+                    // The mode can survive a data reset. Its condition identifies it even after a rename.
+                    val candidates = installedRules.entries.filter { (_, rule) ->
+                        rule.configurationActivity == settingsActivity && matchesRuleCondition(rule.conditionId, prefix)
+                    }
+                    val recovered = candidates.singleOrNull { it.value.conditionId == uri } ?: candidates.singleOrNull()
+                    check(recovered != null || candidates.isEmpty())
+                    if (recovered != null) {
+                        id = recovered.key
+                        uri = requireNotNull(recovered.value.conditionId)
+                    } else {
+                        val newUri = uri ?: Uri.parse("$prefix${UUID.randomUUID()}")
+                        check(state.edit().putString(uriKey, newUri.toString()).commit())
                         val rule = if (Build.VERSION.SDK_INT >= 35) {
-                            AutomaticZenRule.Builder(context.getString(owner.title), uri)
-                                .setConfigurationActivity(component(context))
+                            AutomaticZenRule.Builder(context.getString(owner.title), newUri)
+                                .setConfigurationActivity(settingsActivity)
                                 .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
                                 .setManualInvocationAllowed(false).setEnabled(true).build()
-                        } else AutomaticZenRule(context.getString(owner.title), null, component(context), uri,
+                        } else AutomaticZenRule(context.getString(owner.title), null, settingsActivity, newUri,
                             null, NotificationManager.INTERRUPTION_FILTER_NONE, true)
                         id = nm.addAutomaticZenRule(rule)
+                        uri = newUri
                     }
-                    check(state.edit().putString(key(owner, "id"), id).commit())
+                    check(state.edit().putString(uriKey, uri.toString()).putString(idKey, id).commit())
                 }
                 // Repair is an explicit user action, but does not turn a disabled system rule on.
                 val actual = nm.getAutomaticZenRule(requireNotNull(id)) ?: error("RULE_MISSING")
                 check(actual.isEnabled && actual.interruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE)
                 state.edit().putBoolean(key(owner, "desired"), false).putBoolean(key(owner, "blocked"), false).commit()
-                nm.setAutomaticZenRuleState(id, Condition(uri, context.getString(owner.title), Condition.STATE_FALSE))
+                nm.setAutomaticZenRuleState(id, Condition(requireNotNull(uri), context.getString(owner.title), Condition.STATE_FALSE))
             }
             check(MosqueSilenceSettings.enroll(context))
             true
