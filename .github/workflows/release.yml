@@ -178,6 +178,57 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before the long build: the service account signs in, opens an edit of the app and deletes it, which changes
+      # nothing on Google Play. It fails on a malformed key, a disabled account or API, or an account without access
+      # to the app, and lists the app's tracks. The key stays in this step: it is signed from memory, never written.
+      # Where the secret is not visible (a dry run once it lives in the release environment), the check is skipped.
+      - name: Google Play access
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PACKAGE: com.tunisianprayertimes
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "No PLAY_SERVICE_ACCOUNT_JSON secret visible to this run: Google Play access not checked."
+            exit 0
+          fi
+          account=$PLAY_SERVICE_ACCOUNT_JSON
+          if ! jq -e '.type == "service_account" and (.client_email | length > 0) and (.private_key | length > 0)' \
+              <<< "$account" > /dev/null; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not a service account's JSON key"; exit 1
+          fi
+          email=$(jq -r '.client_email' <<< "$account")
+          echo "Service account: $email"
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now=$(date +%s)
+          header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+          claims=$(jq -cn --arg iss "$email" --argjson iat "$now" '{iss: $iss, iat: $iat, exp: ($iat + 600),
+            scope: "https://www.googleapis.com/auth/androidpublisher", aud: "https://oauth2.googleapis.com/token"}' | b64url)
+          signature=$(printf '%s.%s' "$header" "$claims" |
+            openssl dgst -sha256 -sign <(jq -r '.private_key' <<< "$account") | b64url)
+
+          # Each answer's body is shown when it fails: Google says what is wrong (no permission, API disabled).
+          call() {
+            local response status
+            response=$(curl -sS -w '\n%{http_code}' "$@")
+            status=${response##*$'\n'}
+            response=${response%$'\n'*}
+            if [[ "$status" != 2* ]]; then
+              echo "::error::HTTP $status from ${*: -1}: $(jq -c '.error // .' <<< "$response" 2> /dev/null || echo "$response")" >&2
+              return 1
+            fi
+            printf '%s' "$response"
+          }
+          token=$(call https://oauth2.googleapis.com/token \
+            --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer \
+            --data-urlencode "assertion=$header.$claims.$signature" | jq -r '.access_token')
+          echo "::add-mask::$token"
+          api="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PACKAGE/edits"
+          edit=$(call -X POST -H "Authorization: Bearer $token" -H 'Content-Length: 0' "$api" | jq -r '.id')
+          tracks=$(call -H "Authorization: Bearer $token" "$api/$edit/tracks" | jq -r '[.tracks[]?.track] | join(", ")')
+          call -X DELETE -H "Authorization: Bearer $token" "$api/$edit" > /dev/null
+          echo "Google Play access works for $PACKAGE. Tracks: $tracks"
+          echo "Google Play: $email can release $PACKAGE (tracks: $tracks)" >> "$GITHUB_STEP_SUMMARY"
+
       # The bundle needs about 15 GB of disk (the 3.6 GB of Quran packs staged, packaged and written as the AAB);
       # the runner had 86 GB free (18 Dec 2026). The steps below print the free space as they go.
       - name: Set up JDK 21
