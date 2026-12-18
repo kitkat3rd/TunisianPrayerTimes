@@ -34,19 +34,13 @@ import java.util.concurrent.ConcurrentHashMap
 object QuranAssets {
     /**
      * The packs' background work: their states, transfers and clean-ups. A failure in it ends that piece of work
-     * and is logged, instead of escaping as an uncaught exception that stops the app.
+     * and is logged, instead of escaping as an uncaught exception that stops the app. (Under Robolectric, a read
+     * that ends after its test closed WorkManager's database used to fail the next test this way.)
      */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
         Log.e(TAG, "Quran pack work failed", error)
     })
-
-    /**
-     * The source and the application it reads with (its WorkManager, its files). A phone has one application a
-     * process; Robolectric makes one a test and closes the previous one's databases, so a source is never handed
-     * to another application.
-     */
-    private class OwnedSource(val application: Context, val source: QuranPackSource)
-    @Volatile private var owned: OwnedSource? = null
+    @Volatile private var source: QuranPackSource? = null
     private val bundledFolders = ConcurrentHashMap<String, Set<String>>()
 
     /** Null when this build bundles every Quran file. IO thread. */
@@ -55,11 +49,8 @@ object QuranAssets {
     /** Null when this build bundles every Quran file. IO thread, the first time. */
     fun source(context: Context): QuranPackSource? {
         val layout = layout(context) ?: return null
-        val application = context.applicationContext
-        owned?.takeIf { it.application === application }?.let { return it.source }
-        return synchronized(this) {
-            owned?.takeIf { it.application === application }?.source
-                ?: createSource(application, layout).also { owned = OwnedSource(application, it) }
+        return source ?: synchronized(this) {
+            source ?: createSource(context.applicationContext, layout).also { source = it }
         }
     }
 

@@ -212,9 +212,11 @@ class QuranExcerptPreviewTest {
         showCard(path = "quran/pages/not-installed.webp")
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("quran_excerpt", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         // Looking up a missing page starts the pack queries. Finish their first read before
-        // Robolectric closes WorkManager's database underneath the next reader test.
+        // Robolectric closes WorkManager's database underneath the next reader test. The source is
+        // the process's: one an earlier test made reads that test's closed database and never
+        // answers, and then there is nothing to finish.
         QuranAssets.source(ApplicationProvider.getApplicationContext<Application>())?.let { source ->
-            compose.waitUntil(15_000) { source.states.value.isNotEmpty() }
+            runCatching { compose.waitUntil(15_000) { source.states.value.isNotEmpty() } }
         }
         compose.waitForIdle()
         assertTrue(refs[1] in exposed)
