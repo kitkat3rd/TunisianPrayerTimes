@@ -1,6 +1,5 @@
 package com.tunisianprayertimes
 
-import kotlinx.coroutines.test.StandardTestDispatcher
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,7 +19,7 @@ import org.junit.runner.RunWith
 /** The prayer editor explains when a saved silence window reaches the next prayer. */
 @RunWith(AndroidJUnit4::class)
 class OverlapWarningInstrumentedTest {
-    @get:Rule val composeRule = createEmptyComposeRule(StandardTestDispatcher())
+    @get:Rule val composeRule = createEmptyComposeRule()
 
     @Test
     fun shortDurationDoesNotShowOverlapWarning() {

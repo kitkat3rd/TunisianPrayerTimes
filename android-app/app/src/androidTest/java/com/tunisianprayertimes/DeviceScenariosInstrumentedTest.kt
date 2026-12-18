@@ -1,6 +1,5 @@
 package com.tunisianprayertimes
 
-import kotlinx.coroutines.test.StandardTestDispatcher
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
@@ -79,7 +78,7 @@ class DeviceScenariosInstrumentedTest {
     private val phase: String? = InstrumentationRegistry.getArguments().getString("phase")
 
     @get:Rule
-    val compose = createEmptyComposeRule(StandardTestDispatcher())
+    val compose = createEmptyComposeRule()
 
     @Before
     fun setUp() {

@@ -1,6 +1,5 @@
 package com.tunisianprayertimes
 
-import kotlinx.coroutines.test.StandardTestDispatcher
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -45,7 +44,7 @@ class MainActivityInstrumentedTest {
         }
     }
 
-    private val composeRule = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
+    private val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(prefsRule).around(composeRule)

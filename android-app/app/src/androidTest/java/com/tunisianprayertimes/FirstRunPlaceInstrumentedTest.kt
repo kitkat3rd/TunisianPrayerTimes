@@ -1,6 +1,5 @@
 package com.tunisianprayertimes
 
-import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.app.Activity
 import android.app.Instrumentation
@@ -52,7 +51,7 @@ private annotation class CityPickerLink
 @RunWith(AndroidJUnit4::class)
 class FirstRunPlaceInstrumentedTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
-    private val compose = createEmptyComposeRule(StandardTestDispatcher())
+    private val compose = createEmptyComposeRule()
     private lateinit var scenario: ActivityScenario<MainActivity>
     private val fix = CompletableDeferred<Location?>()
     private val locationReads = AtomicInteger()

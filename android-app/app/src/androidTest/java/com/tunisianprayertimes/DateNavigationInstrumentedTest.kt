@@ -1,6 +1,5 @@
 package com.tunisianprayertimes
 
-import kotlinx.coroutines.test.StandardTestDispatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -46,7 +45,7 @@ class DateNavigationInstrumentedTest {
         }
     }
 
-    private val composeRule = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
+    private val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(firstLaunchRule).around(composeRule)

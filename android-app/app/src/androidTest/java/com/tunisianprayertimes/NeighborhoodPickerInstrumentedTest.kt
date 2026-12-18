@@ -1,6 +1,5 @@
 package com.tunisianprayertimes
 
-import kotlinx.coroutines.test.StandardTestDispatcher
 import android.Manifest
 import android.content.Context
 import android.location.Location
@@ -59,7 +58,7 @@ class NeighborhoodPickerInstrumentedTest {
             }
         }
     }
-    private val compose = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
+    private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val rules: RuleChain = RuleChain.outerRule(prepare)
         .around(GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         .around(compose)

@@ -1,6 +1,5 @@
 package com.tunisianprayertimes
 
-import kotlinx.coroutines.test.StandardTestDispatcher
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -39,7 +38,7 @@ import org.junit.runner.RunWith
 /** Real MediaSession callbacks against temporary points; the user's notebook and preferences are restored. */
 @RunWith(AndroidJUnit4::class)
 class QuranAutoReviewInstrumentedTest {
-    @get:Rule val compose = createEmptyComposeRule(StandardTestDispatcher())
+    @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val core get() = HifzSessions.get(context)

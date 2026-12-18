@@ -457,7 +457,8 @@ class QuranAutoSessionTest {
             // The same request again fails the same way: the car is not left waiting for it.
             val job = QuranPlaybackService::class.java.getDeclaredField("autoSearchJob").apply { isAccessible = true }
             invoke(service, "playAutoMedia", QuranAutoBrowse.surahMediaId("hosary-qaloun", 2))
-            assertEquals(PlaybackState.STATE_CONNECTING, playbackState(session)!!.state)
+            // Connecting while the request runs, or already its error when it ran out at once.
+            assertTrue(playbackState(session)!!.state in setOf(PlaybackState.STATE_CONNECTING, PlaybackState.STATE_ERROR))
             await { job.get(service) == null }
             assertEquals(PlaybackState.STATE_ERROR, playbackState(session)!!.state)
         } finally { lifecycle.destroy() }
