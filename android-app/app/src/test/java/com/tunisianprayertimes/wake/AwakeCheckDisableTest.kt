@@ -11,6 +11,7 @@ import com.tunisianprayertimes.platform.SharedAndroid
 import com.tunisianprayertimes.platform.SilenceController
 import com.tunisianprayertimes.platform.TimerScheduler
 import com.tunisianprayertimes.Prayer
+import com.tunisianprayertimes.PrefsManager
 import com.tunisianprayertimes.PrayerWakeConfig
 import com.tunisianprayertimes.PrayerWakeSubAlarm
 import com.tunisianprayertimes.WakeMainAlarmConfig
@@ -43,6 +44,9 @@ class AwakeCheckDisableTest {
         SharedAndroid.init(context)
         SilenceController.init(context)
         TimerScheduler.init(context)
+        // These checks are due minutes from the real clock: with prayer-time silence on (the default), one due in a
+        // prayer's window is dropped before it starts, and the test failed around Dhuhr (CI, 18 Dec 2026).
+        PrefsManager.setEnabled(context, false)
         repository = PrayerWakeRepository(context)
         repository.clearAllWakeConfigs()
         shadowAlarmManager = Shadows.shadowOf(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
