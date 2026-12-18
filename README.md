@@ -1,5 +1,9 @@
 # 🕌 Tunisian Prayer Times
 
+[![Android Tests](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/android-tests.yml/badge.svg?branch=main)](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/android-tests.yml)
+[![Shared JVM Tests](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/shared-jvm-tests.yml/badge.svg?branch=main)](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/shared-jvm-tests.yml)
+[![TV Tests](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/tv-tests.yml/badge.svg?branch=main)](https://github.com/kitkat3rd/TunisianPrayerTimes/actions/workflows/tv-tests.yml)
+
 Fetches daily prayer times for **every delegation in Tunisia** from the [Institut National de la Météorologie](https://www.meteo.tn), stores them as CSV files compatible with [mawaqit.net](https://mawaqit.net), and serves them through a static web app and an Android app. Also includes a Qaloon Quran recitation recognition pipeline.
 
 🔗 **Live site:** hosted on GitHub Pages (`docs/`)
@@ -49,9 +53,8 @@ Fetches daily prayer times for **every delegation in Tunisia** from the [Institu
 ├── qaloon-app/           # Qaloon recitation Android app (Kotlin + C++ Whisper)
 ├── worker/               # Cloudflare Worker — mawaqit proxy + contributions API
 ├── quran-cdn/            # Cloudflare Worker — serves the Quran media packs from R2
-├── .github/workflows/    # CI/CD (ingest, release, android-tests, shared-jvm-tests)
-├── release.sh            # Local release: bump version, build, tag, publish
-└── fix.sh                # RTL/LTR layout fixer for Android XML layouts
+├── .github/workflows/    # CI/CD: tests, the phone and TV releases, Pages, data jobs (see below)
+└── RELEASING.md          # How a release is built, checked and published
 ```
 
 ---
@@ -96,13 +99,15 @@ YEAR=2026 CONCURRENCY=3 DELAY_MS=500 bun src/index.ts
 
 ### Android App
 
-Requires Android SDK and JDK 17+.
+Requires the Android SDK and JDK 21 (CI uses Temurin 21).
 
 ```bash
 cd android-app
-./gradlew assembleRelease    # Build APK
-./gradlew bundleRelease      # Build AAB for Play Store (stage the Quran packs first, see below)
+./gradlew assembleDebug                              # Debug APK
+./gradlew assembleRelease -PunsignedRelease=true     # Release APK (R8), unsigned
 ```
+
+Signed releases are built by the Release workflow, not on a developer's computer: see [RELEASING.md](RELEASING.md).
 
 #### Quran pages and recitations
 
@@ -125,8 +130,8 @@ cd android-app
 ./test-asset-packs.sh                   # install with locally served packs (bundletool --local-testing)
 ```
 
-`assembleRelease` builds the APK without any pack. The AAB is too large for GitHub Releases, so
-`release.sh` builds it locally and you upload it to the Play Console yourself.
+`assembleRelease` builds the APK without any pack. The Release workflow stages the packs from the
+CDN and builds both: the APK for GitHub Releases and the AAB for Google Play.
 
 To add a reciter, follow [docs/adding-a-quran-reciter.md](docs/adding-a-quran-reciter.md).
 
@@ -188,16 +193,20 @@ See [worker/README.md](worker/README.md) for deployment instructions.
 
 ## CI/CD
 
-GitHub Actions workflows include the following.
-
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ingest.yml` | Jan 1 yearly + manual | Fetch prayer data for the new year, commit CSVs |
-| `release.yml` | Push to `main` with a `v…` commit message | Build the Android APK and publish it to GitHub Releases |
-| `android-tests.yml` | Push / PR | Unit tests (Robolectric) + instrumented tests on emulator (API 26/30/33/34) |
-| `shared-jvm-tests.yml` | Push / PR | Shared Kotlin tests and prayer formula reference checks |
+| `android-tests.yml` | Push to `main`, pull request | Unit tests (Robolectric), the release build (R8, lint), instrumented tests on emulators (API 26, 34) |
+| `shared-jvm-tests.yml` | Push to `main`, pull request | Shared Kotlin tests and prayer formula reference checks |
+| `tv-tests.yml` | Push to `main`, pull request | TV app build, unit tests and Play policy checks |
+| `islamic-date-tests.yml` | Push, pull request | Ramadan and Eid date publisher and monitor tests |
+| `release.yml` | Manual, from `main` | Phone release: tests, signed APK + AAB, Google Play, GitHub release ([RELEASING.md](RELEASING.md)) |
+| `tv-release.yml` | Manual, from `main` | TV release: tests, signed AAB + self-updating APK |
+| `pages.yml` | Push to `main` | GitHub Pages with the signed Islamic date records |
+| `check-islamic-dates.yml`, `publish-islamic-date.yml`, `notify-islamic-date-health.yml` | Schedule, manual | Ramadan and Eid date checks, publication and alerts |
+| `ingest.yml` | 1 January, manual | Fetch the new year's prayer data and commit the CSVs |
+| `workflow-lint.yml` | Push to `main`, pull request | actionlint on every workflow |
 
-Releases are created with `./release.sh "description"`. The script bumps the version, builds the Play bundle locally, tags, and pushes. CI then publishes the APK.
+Every action is pinned to a full commit SHA; Dependabot (`.github/dependabot.yml`) proposes updates.
 
 ---
 

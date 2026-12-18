@@ -1,10 +1,12 @@
 name: Android Tests
 
+# Also run by Release before it builds (workflow_call), so a release passes the same checks.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [main]
-    paths:
+    paths: &android-test-paths
       - "android-app/**"
       - "multiplatform/shared/**"
       - "multiplatform/*.gradle.kts"
@@ -13,27 +15,20 @@ on:
       - "data/official-islamic-dates/**"
       - "test-data/**"
       - "build-logic/**"
-      - "release.sh"
       - ".github/workflows/android-tests.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "android-app/**"
-      - "multiplatform/shared/**"
-      - "multiplatform/*.gradle.kts"
-      - "multiplatform/gradle/**"
-      - "data/prayer-formula/**"
-      - "data/official-islamic-dates/**"
-      - "test-data/**"
-      - "build-logic/**"
-      - "release.sh"
-      - ".github/workflows/android-tests.yml"
+    paths: *android-test-paths
+
+permissions:
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# github.workflow is the caller's name when Release runs these checks: a push never cancels a release's.
 concurrency:
-  group: android-tests-${{ github.ref }}
+  group: android-tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -46,42 +41,33 @@ jobs:
   unit-tests:
     name: Unit Tests (Robolectric)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: android-app
 
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Check when a phone release needs a Play bundle
-        run: python3 ../build-logic/tests/test_phone_release.py
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          java-version: "17"
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: "21"
           distribution: "temurin"
 
-      # Gradle's downloads. When the build files change, the newest earlier cache is restored: setup-java's own cache
-      # restores only an exact match, and a cold start fetched every dependency at once until Maven Central answered
-      # 429 Too Many Requests.
-      - name: Restore Gradle's downloads
-        id: gradle-cache
-        uses: actions/cache/restore@v5
+      # Gradle's downloads, restored from this job's newest earlier run even when the build files changed: a cold
+      # start fetched every dependency at once until Maven Central answered 429 Too Many Requests. Pull requests
+      # write their own cache too; the action also checks the Gradle wrappers' checksums.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-android-unit-${{ hashFiles('android-app/**/*.gradle.kts', 'android-app/gradle/wrapper/gradle-wrapper.properties', 'multiplatform/**/*.gradle.kts', 'build-logic/**/*.gradle.kts') }}
-          restore-keys: |
-            gradle-android-unit-
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+          cache-read-only: false
 
       - name: Restore cached Robolectric runtimes
         id: robolectric-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/robolectric-sdks
           key: robolectric-sdks-${{ hashFiles('.github/workflows/android-tests.yml') }}
@@ -143,7 +129,7 @@ jobs:
 
       - name: Cache verified Robolectric runtimes
         if: steps.robolectric-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/robolectric-sdks
           key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
@@ -166,22 +152,50 @@ jobs:
 
           timeout --kill-after=30s 18m ./gradlew --no-daemon --init-script "$init_script" testDebugUnitTest
 
-      # Saved even when a test failed: the next run then starts from it instead of downloading everything again.
-      - name: Save Gradle's downloads
-        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: unit-test-results
           path: android-app/app/build/reports/tests/
+          retention-days: 14
+
+  # The release APK, unsigned: R8 must keep what the app needs and lintVitalRelease must pass, on every change
+  # rather than on release day. The Play bundle's Quran packs are left to the Release workflow.
+  release-build:
+    name: Release build (R8, lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-app
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: false
+
+      - name: Build the release APK
+        run: ./gradlew --no-daemon assembleRelease -PunsignedRelease=true
+
+      - name: Upload the lint report
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-lint-report
+          path: android-app/app/build/reports/lint-results-release*
+          retention-days: 14
 
   instrumented-tests:
     name: Instrumented Tests (API ${{ matrix.api-level }})
@@ -202,28 +216,20 @@ jobs:
             arch: x86_64
 
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          java-version: "17"
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: "21"
           distribution: "temurin"
 
-      # Gradle's downloads, restored from the newest earlier run when the build files change (see unit-tests).
-      - name: Restore Gradle's downloads
-        id: gradle-cache
-        uses: actions/cache/restore@v5
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-android-device-${{ hashFiles('android-app/**/*.gradle.kts', 'android-app/gradle/wrapper/gradle-wrapper.properties', 'multiplatform/**/*.gradle.kts', 'build-logic/**/*.gradle.kts') }}
-          restore-keys: |
-            gradle-android-device-
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+          cache-read-only: false
 
       # Built before the emulator starts: compiling beside a running emulator took about 7 minutes instead of 4.
       - name: Build the app and its instrumented tests
@@ -236,7 +242,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Run instrumented tests
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}
           target: ${{ matrix.target }}
@@ -247,19 +253,10 @@ jobs:
           working-directory: android-app
           script: ./gradlew connectedCheck
 
-      # Saved even when a test failed: the next run then starts from it instead of downloading everything again.
-      - name: Save Gradle's downloads
-        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: instrumented-test-results-api-${{ matrix.api-level }}
           path: android-app/app/build/reports/androidTests/
+          retention-days: 14

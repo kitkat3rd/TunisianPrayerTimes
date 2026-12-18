@@ -39,6 +39,10 @@ plugins {
     id("tunisianprayertimes.quran-assets")
 }
 
+// The Release workflow versions each release (-PappVersionCode, -PappVersionName); a local build keeps these.
+val appVersionCode = providers.gradleProperty("appVersionCode").map(String::toInt).getOrElse(157)
+val appVersionName = providers.gradleProperty("appVersionName").getOrElse("2.146")
+
 // A release is production unless the Play beta artifact was explicitly requested.
 val mosqueBeta = providers.gradleProperty("mosquePlayBeta").map(String::toBooleanStrict).orElse(false)
 val reportOrigin = providers.gradleProperty("mosqueReportsOrigin").orElse("https://mosque-silencing-reports.pages.dev").get().trimEnd('/')
@@ -91,8 +95,8 @@ configure<ApplicationExtension> {
         buildConfigField("String", "MOSQUE_CATALOG_VERSION", "\"" + catalogueDigest + "\"")
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 157
-        versionName = "2.146"
+        versionCode = appVersionCode
+        versionName = appVersionName
         
         androidResources {
             localeFilters += "ar"
