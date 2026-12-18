@@ -119,11 +119,14 @@ class QuranAutoSessionTest {
             assertEquals(listOf("AUTO_FAVORITE", "AUTO_NEXT_RECITER", "AUTO_PLAYBACK_MODE"),
                 playbackState(session)!!.customActions.map { it.action.substringAfterLast('.') })
             // The car library is read when the car connects. Until then the reciter button keeps its place, and a press
-            // waits for it; once read, the button shows whether another recording of this surah is on the phone.
+            // waits for it; once read, the button shows whether another recording of this surah is on the phone. The
+            // read can be done already, when the pack states it needs are at hand.
             fun reciterButton() = playbackState(session)!!.customActions[1]
-            assertEquals(context.getString(R.string.quran_auto_change_reciter), reciterButton().name.toString())
-            assertEquals(R.drawable.ic_quran_auto_reciter, reciterButton().icon)
             val autoLibrary = QuranPlaybackService::class.java.getDeclaredField("autoLibrary").apply { isAccessible = true }
+            if (autoLibrary.get(service) == null) {
+                assertEquals(context.getString(R.string.quran_auto_change_reciter), reciterButton().name.toString())
+                assertEquals(R.drawable.ic_quran_auto_reciter, reciterButton().icon)
+            }
             await { autoLibrary.get(service) != null }
             val other = (autoLibrary.get(service) as QuranAutoLibrary).otherReciters(QuranAutoBrowse.Selection("ayoub-qaloun", 67))
             assertEquals(if (other.isEmpty()) R.drawable.ic_quran_auto_reciter_off else R.drawable.ic_quran_auto_reciter,

@@ -10,6 +10,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tunisianprayertimes.adhkar.*
 import java.time.LocalDate
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -67,13 +68,16 @@ class AdhkarReaderInstrumentedTest {
         try {
             val repo = DhikrRepository(context)
             val now = System.currentTimeMillis()
-            // This deep-link test does not set up a confirmed prayer location.
+            // This deep-link test does not set up a confirmed prayer location. Saving lines today's occurrence up
+            // with the reminder's own period, so that period holds the present: a fixed 08:00-09:00 failed every
+            // morning before 08:00, with the counter not yet open.
+            val minute = LocalTime.now().let { it.hour * 60 + it.minute }
             val rule = DhikrReminder(
                 id = "adhkar-ui-verification",
                 dhikrId = DhikrCatalog.SALAWAT_ID,
                 targetCount = 100,
-                start = DhikrTime(minuteOfDay = 480),
-                end = DhikrTime(minuteOfDay = 540),
+                start = DhikrTime(minuteOfDay = (minute - 1).coerceAtLeast(0)),
+                end = DhikrTime(minuteOfDay = (minute + 60).coerceAtMost(24 * 60 - 1)),
             )
             repo.save(rule, now)
             val savedRule = repo.state.value.reminders.single { it.id == rule.id }
