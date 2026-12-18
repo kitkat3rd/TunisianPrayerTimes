@@ -390,13 +390,13 @@ internal fun QuranExpandedPlayer(
                 val drill = playback.playlist
                 PlayerSetting(
                     title = if (drill == null) "التكرار" else null,
-                    value = if (drill != null) quranPlaylistStopLabel(drill.title) else repeatLabel ?: "غير مفعّل",
-                    modifier = Modifier.weight(1f).fillMaxHeight().testTag("quran_player_repeat"),
+                    value = if (drill != null) quranPlaylistStopLabel(drill.title) else repeatLabel ?: "متوقّف",
+                    modifier = Modifier.weight(1.16f).fillMaxHeight().testTag("quran_player_repeat"),
                     selected = drill == null && repeatLabel != null,
                     onClick = actions::repeat,
                 )
                 val speed = drill?.speed ?: listening.speed
-                PlayerTile("السرعة", quranSpeedLabel(speed), enabled = drill == null, Modifier.weight(1f).testTag("quran_player_speed")) { close ->
+                PlayerTile("السرعة", quranSpeedLabel(speed), enabled = drill == null, Modifier.weight(0.94f).testTag("quran_player_speed")) { close ->
                     QuranSpeeds.forEach { v ->
                         DropdownMenuItem(
                             text = { Text(quranSpeedLabel(v), fontWeight = if (v == listening.speed) FontWeight.Bold else FontWeight.Normal) },
@@ -486,7 +486,7 @@ private fun PlayerSetting(
         border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) AppAccent else AppBorder),
         modifier = modifier.heightIn(min = 48.dp),
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
             if (title != null) Text(title, fontSize = 11.sp, color = TextMuted, autoSize = WholeWords(11.sp))
             val arrow = if (enabled && title != null) "${com.tunisianprayertimes.quran.hifz.HifzReminder.NB}▾" else ""
             Text("$value$arrow", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) AppStrongAccent else TextMuted, autoSize = WholeWords(14.sp))
