@@ -199,7 +199,7 @@ See [worker/README.md](worker/README.md) for deployment instructions.
 | `shared-jvm-tests.yml` | Push to `main`, pull request | Shared Kotlin tests and prayer formula reference checks |
 | `tv-tests.yml` | Push to `main`, pull request | TV app build, unit tests and Play policy checks |
 | `islamic-date-tests.yml` | Push, pull request | Ramadan and Eid date publisher and monitor tests |
-| `release.yml` | Android Tests passed on a push to `main` that changed the app since the last release (beta), manual (production) | Phone release: version, tests, signed APK + AAB, tag, Google Play, GitHub release ([RELEASING.md](RELEASING.md)) |
+| `release.yml` | Android Tests passed on a push to `main` that changed the app since the last release, manual | Phone release: version, signed APK + AAB, tag, Google Play beta track, GitHub release ([RELEASING.md](RELEASING.md)) |
 | `tv-release.yml` | Manual, from `main` | TV release: tests, signed AAB + self-updating APK |
 | `pages.yml` | Push to `main` | GitHub Pages with the signed Islamic date records |
 | `check-islamic-dates.yml`, `publish-islamic-date.yml`, `notify-islamic-date-health.yml` | Schedule, manual | Ramadan and Eid date checks, publication and alerts |
