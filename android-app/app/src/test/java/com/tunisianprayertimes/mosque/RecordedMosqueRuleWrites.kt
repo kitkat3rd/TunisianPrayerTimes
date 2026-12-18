@@ -11,9 +11,11 @@ import org.robolectric.shadows.ShadowNotificationManager
 class RecordedMosqueRuleWrites : ShadowNotificationManager() {
     val states = mutableListOf<Boolean>()
 
+    // Robolectric 4.18 has its own setAutomaticZenRuleState, which needs notification policy access and keeps only
+    // the last state. This one records every write and does nothing else, as it did under 4.14.
     @Implementation(minSdk = 29)
     @Suppress("UNUSED_PARAMETER")
-    protected fun setAutomaticZenRuleState(id: String, condition: Condition) {
+    override fun setAutomaticZenRuleState(id: String, condition: Condition) {
         if ("/silence/MOSQUE/" in condition.id.toString()) states += condition.state == Condition.STATE_TRUE
     }
 }
