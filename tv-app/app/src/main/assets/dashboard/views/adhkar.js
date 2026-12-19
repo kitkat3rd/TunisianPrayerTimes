@@ -21,7 +21,7 @@
   var TICKER_MIN_SLIDE_MILLIS = 12000;
   var SECTIONS = [
     { key: "afterSalah", title: "أذكار بعد الصلاة", category: "SALAH",
-      hint: "تظهر على الشاشة بعد كل صلاة مفروضة، بهذا الترتيب." },
+      hint: "تظهر على التلفاز بعد كل صلاة مفروضة، بهذا الترتيب." },
     { key: "ticker", title: "شريط الأذكار", category: null,
       hint: "تمرّ في الشريط تحت مواقيت الصلاة بهذا الترتيب، ويُقرأ كل نص مرة في كل دورة." }
   ];
@@ -71,7 +71,7 @@
   }
 
   function indexLibrary(data) {
-    if (!data || !data.lists || !Array.isArray(data.entries)) throw new Error("ردّ غير متوقَّع من الشاشة");
+    if (!data || !data.lists || !Array.isArray(data.entries)) throw new Error("ردّ غير متوقَّع من التلفاز");
     function ids(list) { return Array.isArray(list) ? list.filter(function (id) { return typeof id === "string"; }) : []; }
     var entries = data.entries.filter(function (entry) { return entry && typeof entry.id === "string"; });
     var byId = Object.create(null);
@@ -881,7 +881,7 @@
         return node;
       }
     };
-    var apply = el("button", { type: "button", class: "primary", text: "معاينة وتطبيق على الشاشة", on: { click: function () {
+    var apply = el("button", { type: "button", class: "primary", text: "معاينة وتطبيق على التلفاز", on: { click: function () {
       var adhkar = collect(ctx);
       if (!adhkar) return;
       apply.disabled = true;

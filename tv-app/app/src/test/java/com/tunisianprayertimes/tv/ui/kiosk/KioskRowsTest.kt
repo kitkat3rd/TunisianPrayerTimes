@@ -62,6 +62,17 @@ class KioskRowsTest {
     }
 
     @Test
+    fun fireTvStartupAndSleepUseGenericLabelsInDefaultSettings() {
+        val television = report(AutoStartTier.LEGACY, fireTv = true, quickStartAvailable = true)
+            .copy(fireTvSleepMillis = 20 * 60_000L, canWriteSecureSettings = true)
+        val rows = healthRows(television, technical = false)
+        val brand = Regex("Fire (TV|OS)|Amazon")
+        assertTrue(rows.first().text.startsWith("يبدأ التطبيق تلقائيًا"))
+        assertTrue(rows.any { it.fix == "اختر «إيقاف السكون التلقائي» على التلفاز" })
+        assertFalse(rows.any { brand.containsMatchIn(it.text) || brand.containsMatchIn(it.fix.orEmpty()) })
+    }
+
+    @Test
     fun thePlayBuildGivesOnlyTheOverlayCommandAndNeverMentionsQuickStartOn() {
         val fireTv = healthRows(report(AutoStartTier.NONE, fireTv = true, quickStartAvailable = false)).first()
         assertEquals("adb shell appops set app.tv SYSTEM_ALERT_WINDOW allow", fireTv.command)

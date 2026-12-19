@@ -1,5 +1,7 @@
 package com.tunisianprayertimes.tv.update
 
+import java.io.File
+
 /** Where the app's own updates stand, for the settings, the kiosk page and the dashboard. */
 data class UpdateStatus(
     /** False in the Play build: Google Play updates it. */
@@ -18,6 +20,7 @@ data class UpdateStatus(
  */
 interface AppUpdater {
     val status: UpdateStatus
+    val acceptsUpdateFile: Boolean get() = false
 
     /**
      * Called about every half hour: checks for an update when one is due and the TV is [online],
@@ -37,6 +40,8 @@ interface AppUpdater {
      * screen or close. Returns what happens (Arabic).
      */
     suspend fun installNow(): String
+
+    suspend fun installUpdateFile(file: File): String = status.message
 }
 
 /** The Play build: updated by Google Play. */

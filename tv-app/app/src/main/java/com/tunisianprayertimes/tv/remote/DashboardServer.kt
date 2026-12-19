@@ -7,6 +7,7 @@ import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -18,6 +19,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import javax.net.ServerSocketFactory
+import javax.net.ssl.SSLServerSocket
 import kotlin.concurrent.thread
 
 /** The request line and headers, read before anything else, so a request is judged before its body is read. [remote]: the client's address. */
@@ -50,6 +53,7 @@ class HttpResponse(val status: Int, val contentType: String, val body: ByteArray
 /** Whether a request may go on, and how large a body it may send; decided from its head alone. */
 sealed interface Admission {
     data class Accept(val maxBody: Int) : Admission
+    data class ReceiveFile(val maxBody: Int, val directory: File, val received: (File) -> HttpResponse) : Admission
     data class Reject(val response: HttpResponse) : Admission
 }
 
@@ -63,8 +67,10 @@ sealed interface Admission {
 class DashboardServer(
     private val admit: (RequestHead) -> Admission,
     private val handle: (HttpRequest) -> HttpResponse,
+    private val sockets: ServerSocketFactory = ServerSocketFactory.getDefault(),
 ) {
     private val slots = Semaphore(MAX_CONNECTIONS)
+    private val fileSlot = Semaphore(1)
     private val clients: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
 
     /** Cuts a connection that outlives its total time limit: a phone gone mid-transfer would block a write for many minutes. */
@@ -73,9 +79,23 @@ class DashboardServer(
     @Volatile private var closed = false
 
     /** Listens on [preferredPort], or any free port; returns the port. */
-    fun start(preferredPort: Int = 8080): Int {
-        val server = runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(preferredPort)) } }
-            .getOrElse { ServerSocket(0) }
+    fun start(preferredPort: Int = 8080, address: InetAddress? = null): Int {
+        fun bind(port: Int): ServerSocket {
+            val socket = sockets.createServerSocket()
+            return try {
+                if (socket is SSLServerSocket) {
+                    socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
+                }
+                socket.reuseAddress = true
+                socket.bind(InetSocketAddress(address, port))
+                socket
+            } catch (e: Exception) {
+                socket.close()
+                throw e
+            }
+        }
+        check(!closed && socket == null)
+        val server = if (preferredPort == 0) bind(0) else runCatching { bind(preferredPort) }.getOrElse { bind(0) }
         socket = server
         thread(name = "dashboard", isDaemon = true) {
             while (!server.isClosed) {
@@ -131,6 +151,11 @@ class DashboardServer(
                 if (closed) return@runCatching
                 val response = when (val admission = admit(head)) {
                     is Admission.Reject -> admission.response
+                    is Admission.ReceiveFile -> {
+                        cut?.cancel(false)
+                        cut = cutAfter(it, FILE_DEADLINE_MILLIS + HANDLER_DEADLINE_MILLIS)
+                        receiveFile(admission, stream, head.contentLength) ?: return@runCatching
+                    }
                     is Admission.Accept -> {
                         if (head.contentLength !in 0..admission.maxBody) {
                             HttpResponse.json(413, """{"error":"الطلب كبير جدًا"}""")
@@ -139,7 +164,7 @@ class DashboardServer(
                                 ?: return@runCatching
                             if (closed) return@runCatching
                             runCatching { handle(HttpRequest(head.method, head.path, head.query, body, head.headers)) }
-                                .getOrElse { HttpResponse.json(500, """{"error":"خطأ في الشاشة"}""") }
+                                .getOrElse { HttpResponse.json(500, """{"error":"خطأ في التلفاز"}""") }
                         }
                     }
                 }
@@ -149,6 +174,36 @@ class DashboardServer(
             }
         }
         cut?.cancel(false)
+    }
+
+    private fun receiveFile(admission: Admission.ReceiveFile, input: InputStream, length: Int): HttpResponse? {
+        if (length !in 1..admission.maxBody) return HttpResponse.json(413, """{"error":"حجم ملف التطبيق غير صالح"}""")
+        if (!fileSlot.tryAcquire()) return HttpResponse.json(503, """{"error":"هناك ملف يُنقل إلى التلفاز الآن"}""")
+        try {
+            val file = File.createTempFile("companion-update-", ".apk", admission.directory)
+            try {
+                val deadline = deadlineIn(FILE_DEADLINE_MILLIS)
+                val buffer = ByteArray(64 * 1024)
+                file.outputStream().use { output ->
+                    var remaining = length
+                    while (remaining > 0) {
+                        if (closed || System.nanoTime() > deadline) return null
+                        val read = input.read(buffer, 0, minOf(remaining, buffer.size))
+                        if (read < 0) return null
+                        output.write(buffer, 0, read)
+                        remaining -= read
+                    }
+                }
+                if (closed) return null
+                return admission.received(file)
+            } finally {
+                file.delete()
+            }
+        } catch (_: java.io.IOException) {
+            return HttpResponse.json(500, """{"error":"تعذّر استلام ملف تحديث التلفاز"}""")
+        } finally {
+            fileSlot.release()
+        }
     }
 
     private fun cutAfter(client: Socket, millis: Long): ScheduledFuture<*>? =
@@ -167,6 +222,7 @@ class DashboardServer(
     }
 
     companion object {
+        private const val FILE_DEADLINE_MILLIS = 5 * 60_000L
         private const val MAX_HEADER_BYTES = 8 * 1024
         const val MAX_BODY_BYTES = 16 * 1024 * 1024
         const val MAX_CONNECTIONS = 6
@@ -181,7 +237,7 @@ class DashboardServer(
         private const val WRITE_BASE_MILLIS = 15_000L
         private const val WRITE_MIN_BYTES_PER_SECOND = 32 * 1024L
 
-        const val BUSY_JSON = """{"error":"الشاشة مشغولة، أعد المحاولة","busy":true}"""
+        const val BUSY_JSON = """{"error":"التلفاز مشغول، أعد المحاولة","busy":true}"""
 
         fun writeDeadlineMillis(bytes: Long): Long = WRITE_BASE_MILLIS + bytes * 1000 / WRITE_MIN_BYTES_PER_SECOND
 
@@ -256,7 +312,7 @@ class DashboardServer(
 
         private fun writeResponse(output: OutputStream, response: HttpResponse, length: Long, writeBody: (OutputStream) -> Unit) {
             val reason = when (response.status) {
-                200 -> "OK"; 400 -> "Bad Request"; 403 -> "Forbidden"; 404 -> "Not Found"; 413 -> "Payload Too Large"; 503 -> "Service Unavailable"; else -> "Error"
+                200 -> "OK"; 400 -> "Bad Request"; 403 -> "Forbidden"; 404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; 502 -> "Bad Gateway"; 503 -> "Service Unavailable"; else -> "Error"
             }
             val head = "HTTP/1.0 ${response.status} $reason\r\n" +
                 "Content-Type: ${response.contentType}\r\n" +

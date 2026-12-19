@@ -251,11 +251,15 @@ object KioskController {
      * screen, through the HOME intent: the system keeps home activities in their own task, and an
      * explicit start would add a second display beside it.
      */
-    fun bringToFront(context: Context): Boolean = start(
-        context,
-        if (isDefaultHome(context) && !isFireTv(context)) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(context.packageName)
-        else Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-    )
+    fun bringToFront(context: Context, fromBoot: Boolean = false): Boolean {
+        val intent = if (isDefaultHome(context) && !isFireTv(context)) {
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(context.packageName)
+        } else {
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        }
+        if (fromBoot) AutomaticDisplay.mark(intent)
+        return start(context, intent)
+    }
 
     /** Starts the display again in [delayMillis], after this process dies (crash, restart). */
     fun scheduleRestart(context: Context, delayMillis: Long) {

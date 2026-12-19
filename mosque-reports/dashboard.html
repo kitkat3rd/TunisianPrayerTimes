@@ -1753,6 +1753,7 @@
       const kindNames = {
         feedback: 'Feedback',
         missing: 'Missing mosque',
+        mosque_location: 'Mosque Screen location',
         boundary: 'Outline correction',
         privacy: 'Privacy question',
       };
@@ -3810,7 +3811,9 @@
               ['Listed mosque', f.catalogue_id && [mosqueNames[f.catalogue_id], f.catalogue_id].filter(Boolean).join(' · ')],
               ['Reason', mapReasonNames[f.reason] || f.reason],
               ['Shape', shapeNames[f.shape] || f.shape],
-              ['Place', pt[1].toFixed(5) + ', ' + pt[0].toFixed(5)],
+              t.kind === 'mosque_location'
+                ? ['Phone GPS (latitude, longitude)', pt[1] + ', ' + pt[0]]
+                : ['Place', pt[1].toFixed(5) + ', ' + pt[0].toFixed(5)],
             ]) {
               if (!value) continue;
               const text = element('dd', value);
@@ -3818,15 +3821,16 @@
               facts.append(element('dt', label), text);
             }
             a.append(facts);
-            // The reported place is a public building, so the reviewer may look at it on a public map.
-            const look = element('a', 'Look at this place on OpenStreetMap ↗');
-            look.href = 'https://www.openstreetmap.org/?mlat=' + pt[1].toFixed(5) + '&mlon=' + pt[0].toFixed(5)
-              + '#map=19/' + pt[1].toFixed(5) + '/' + pt[0].toFixed(5);
-            look.target = '_blank';
-            look.rel = 'noopener noreferrer';
-            look.referrerPolicy = 'no-referrer';
-            look.className = 'outside-link';
-            a.append(look);
+            if (t.kind !== 'mosque_location') {
+              const look = element('a', 'Look at this place on OpenStreetMap ↗');
+              look.href = 'https://www.openstreetmap.org/?mlat=' + pt[1].toFixed(5) + '&mlon=' + pt[0].toFixed(5)
+                + '#map=19/' + pt[1].toFixed(5) + '/' + pt[0].toFixed(5);
+              look.target = '_blank';
+              look.rel = 'noopener noreferrer';
+              look.referrerPolicy = 'no-referrer';
+              look.className = 'outside-link';
+              a.append(look);
+            }
             const prior = catalogue.find((x) => x.id === f.catalogue_id);
             const around = catalogue.filter((x) => {
               const p = x.id !== f.catalogue_id && x.geometry && x.properties?.coordinate;

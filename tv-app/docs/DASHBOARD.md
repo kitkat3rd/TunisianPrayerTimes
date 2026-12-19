@@ -1,5 +1,10 @@
 # Mosque TV dashboard
 
+The [Mosque Screen Android companion](../../mosque-admin/README.md) uses the editor and API described
+here over a separate local TLS listener. Each phone is approved on the TV. The companion pins the TV
+certificate from its pairing QR and uses an individual credential. Phones can be removed from
+«الهواتف المرتبطة». The browser session flow below is still available from «فتح جلسة في المتصفح».
+
 The TV serves a small management site on the local network (the mosque's Wi-Fi, or a phone's
 hotspot the TV joins). No internet is needed. An admin starts a session from the TV
 (Settings → الإدارة من الهاتف), scans the QR code, and manages the screen from a phone or laptop.

@@ -8,6 +8,8 @@ var Dashboard = (function () {
   "use strict";
 
   var token = new URLSearchParams(location.search).get("t") || "";
+  var companion = new URLSearchParams(location.search).get("companion") === "1" && location.hostname === "127.0.0.1";
+  var companionSetup = companion && new URLSearchParams(location.search).get("setup") === "1";
   var views = [];
   var state = null;
   var settings = {};
@@ -59,6 +61,10 @@ var Dashboard = (function () {
       options.headers = { "Content-Type": contentType || "text/plain; charset=utf-8" };
     }
     return fetch(url(path), options).then(function (response) {
+      if (companion && response.status === 502) {
+        setLink(false);
+        throw new Error("تعذّر الاتصال بالتلفاز: تأكّد أن الهاتف على الشبكة نفسها");
+      }
       // The TV answered, whatever it said: it is reachable.
       lastAnswer = Date.now();
       if (!sessionClosed) setLink(true);
@@ -86,14 +92,14 @@ var Dashboard = (function () {
         throw new Error("closed");
       }
       setLink(false);
-      throw new Error("تعذّر الاتصال بالشاشة: تأكّد أن الهاتف على الشبكة نفسها");
+      throw new Error("تعذّر الاتصال بالتلفاز: تأكّد أن الهاتف على الشبكة نفسها");
     });
   }
 
   /** Whether the TV has ended the session by now: idle for too long, or past its cap. */
   function sessionEnded() {
     var at = Date.now();
-    return lastAnswer > 0 && (at - lastAnswer > SESSION_IDLE || (sessionEndsAt > 0 && at >= sessionEndsAt));
+    return !companion && lastAnswer > 0 && (at - lastAnswer > SESSION_IDLE || (sessionEndsAt > 0 && at >= sessionEndsAt));
   }
 
   var api = {
@@ -128,11 +134,13 @@ var Dashboard = (function () {
     return node;
   }
 
-  /**
-   * A number that ticks (a clock, a countdown) in cells of one width, so the line never shifts as its
-   * digits change: Readex Pro's figures are proportional and the font has no tabular feature. Always
-   * left to right; screen readers read the plain text, not the cells.
-   */
+  function fieldInfo(label, content) {
+    return el("details", { class: "field-info" },
+      el("summary", { text: "ⓘ", attrs: { "aria-label": label } }),
+      el("p", { class: "hint" }, content));
+  }
+
+  /** A time or countdown, always read left to right. */
   function digits(text, className) {
     var node = el("span", { class: "digits" + (className ? " " + className : ""), attrs: { dir: "ltr" } });
     setDigits(node, text);
@@ -141,17 +149,7 @@ var Dashboard = (function () {
 
   function setDigits(node, text) {
     text = String(text === undefined || text === null ? "" : text);
-    if (node.getAttribute("data-text") === text) return;
-    node.setAttribute("data-text", text);
-    node.textContent = "";
-    if (!text) return;
-    var cells = el("span", { attrs: { "aria-hidden": "true" } });
-    for (var i = 0; i < text.length; i++) {
-      var c = text.charAt(i);
-      cells.appendChild(el("span", { class: c >= "0" && c <= "9" ? "d" : null, text: c }));
-    }
-    node.appendChild(el("span", { class: "sr", text: text }));
-    node.appendChild(cells);
+    if (node.textContent !== text) node.textContent = text;
   }
 
   var MONTHS = ["جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان", "جويلية", "أوت", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -178,7 +176,7 @@ var Dashboard = (function () {
     link = next;
     document.getElementById("link").className = "link " + (next === true ? "on" : "off");
     document.getElementById("link-text").textContent =
-      next === true ? "متصل بالشاشة" : next === "closed" ? "الجلسة مغلقة" : "غير متصل";
+      next === true ? "متصل بالتلفاز" : next === "closed" ? "الجلسة مغلقة" : "غير متصل";
   }
 
   var toastTimer = null;
@@ -199,7 +197,7 @@ var Dashboard = (function () {
     paintNotice();
     view.appendChild(el("div", { class: "card level-BAD", attrs: { role: "alert" } },
       el("h2", { text: message }),
-      el("p", { class: "muted", text: "ابدأ جلسة جديدة من إعدادات الشاشة (الإدارة من الهاتف) وامسح الرمز من جديد." }),
+      el("p", { class: "muted", text: "ابدأ جلسة جديدة من إعدادات التلفاز (لوحة الإدارة من الهاتف) وامسح الرمز من جديد." }),
       hasEdits() && draftsStored
         ? el("p", { class: "muted", text: "التعديلات التي لم تُطبَّق محفوظة في هذا الهاتف: تعرض الصفحة الجديدة استعادتها." })
         : null));
@@ -211,7 +209,7 @@ var Dashboard = (function () {
   function applyText(text, view) {
     return api.post("/api/apply", text).then(function (done) {
       if (done && done.ok) {
-        toast("طُبّقت الإعدادات على الشاشة", "ok");
+        toast("طُبّقت الإعدادات على التلفاز", "ok");
         // What the section kept unapplied is on the TV now.
         keepDraft(view, null);
         reloadFor(view);
@@ -231,7 +229,7 @@ var Dashboard = (function () {
       result = result || {};
       var dialog = document.getElementById("preview");
       var canApply = !!(result.ok && result.lines && result.lines.length);
-      var title = result.ok ? "ما سيتغيّر على الشاشة" : "لم تُطبَّق: صحّح ما يلي";
+      var title = result.ok ? "ما سيتغيّر على التلفاز" : "لم تُطبَّق: صحّح ما يلي";
       var lines = result.lines && result.lines.length ? result.lines : [result.ok ? "لا تغيير: هذه هي الإعدادات الحالية" : "تعذّرت قراءة الإعدادات"];
       if (typeof dialog.showModal !== "function") {
         // An old browser without <dialog>: its own boxes instead.
@@ -312,7 +310,7 @@ var Dashboard = (function () {
         : null;
       var left = state.session ? state.session.remainingMillis : null;
       if (typeof left === "number" && isFinite(left)) sessionEndsAt = receivedAt + left;
-      document.getElementById("mosque-name").textContent = (state.mosque && state.mosque.name) || "شاشة المسجد";
+      document.getElementById("mosque-name").textContent = (state.mosque && state.mosque.name) || "تلفاز المسجد";
       document.getElementById("mosque-place").textContent = (state.mosque && state.mosque.delegationName) || "";
       // Which screen this is is known now: offer the edits an earlier page kept for it.
       if (!draftsChecked) {
@@ -346,6 +344,7 @@ var Dashboard = (function () {
   function settingsCopy() { return JSON.parse(JSON.stringify(settings)); }
 
   var context = {
+    setup: companionSetup,
     get state() { return state; },
     /** True once the TV refused the token (the session ended): views stop showing their own errors. */
     get sessionClosed() { return sessionClosed; },
@@ -356,6 +355,7 @@ var Dashboard = (function () {
     PRAYERS: PRAYERS,
     api: api,
     el: el,
+    fieldInfo: fieldInfo,
     digits: digits,
     setDigits: setDigits,
     longDate: longDate,
@@ -537,7 +537,7 @@ var Dashboard = (function () {
     }
     if (endingSoon && !sessionClosed) {
       var minutes = Math.max(1, Math.ceil((sessionEndsAt - Date.now()) / 60000));
-      notice.appendChild(el("p", { text: "تنتهي هذه الجلسة بعد نحو " + minutes + " د (ساعتان على الأكثر لكل جلسة): طبّق تعديلاتك قبل ذلك، ثم ابدأ جلسة جديدة من إعدادات الشاشة إن احتجت." }));
+      notice.appendChild(el("p", { text: "تنتهي هذه الجلسة بعد نحو " + minutes + " د (ساعتان على الأكثر لكل جلسة): طبّق تعديلاتك قبل ذلك، ثم ابدأ جلسة جديدة من إعدادات التلفاز إن احتجت." }));
     }
     notice.hidden = !notice.firstChild;
   }
@@ -566,6 +566,7 @@ var Dashboard = (function () {
    * to the section before rather than leaving the page.
    */
   function show(id, push) {
+    if (companionSetup) id = "mosque";
     var next = views.filter(function (v) { return v.id === id; })[0] || views[0];
     wanted = next;
     if (location.hash !== "#" + next.id) {
@@ -577,15 +578,24 @@ var Dashboard = (function () {
     // and only once it arrived: until then the previous section stays as it is.
     var ticket = ++navigation;
     loadState().then(function (fresh) {
-      if (!fresh || ticket !== navigation) return;
+      if (ticket !== navigation) return;
+      if (!fresh) {
+        if (current) document.getElementById("section-select").value = current.id;
+        return;
+      }
+      var changed = current !== next;
       current = next;
       render();
+      if (changed) window.scrollTo(0, 0);
     });
   }
 
   function render() {
     if (!current || !state || sessionClosed) return;
     var tabs = document.getElementById("tabs");
+    var picker = document.getElementById("section-select");
+    picker.value = current.id;
+    picker.hidden = false;
     var root = document.getElementById("view");
     // Whether the redraw takes away the control that has focus (a tab or a field of the section).
     var before = document.activeElement;
@@ -598,7 +608,7 @@ var Dashboard = (function () {
         on: { click: function () { show(view.id, true); } }
       }));
     });
-    revealTab(tabs);
+    if (tabs.offsetWidth > 0) revealTab(tabs);
     root.textContent = "";
     tickers = [];
     drawnFields = null;
@@ -609,13 +619,13 @@ var Dashboard = (function () {
       root.appendChild(el("div", { class: "card level-BAD", attrs: { role: "alert" } },
         "تعذّر عرض هذا القسم: ", el("bdi", { text: String((error && error.message) || error) })));
     }
-    // Redrawing removed the focused control: focus the current tab, so keyboards and screen readers
+    // Redrawing removed the focused control: focus the current section's navigation, so keyboards and screen readers
     // keep their place (without scrolling the page back up). Nothing had focus (the first load): none.
     var active = document.activeElement;
     if (hadFocus && (!active || active === document.body)) {
-      var tab = tabs.querySelector('[aria-current="page"]');
-      if (tab) {
-        try { tab.focus({ preventScroll: true }); } catch (e) { tab.focus(); }
+      var control = picker.offsetWidth > 0 ? picker : tabs.querySelector('[aria-current="page"]');
+      if (control) {
+        try { control.focus({ preventScroll: true }); } catch (e) { control.focus(); }
       }
     }
   }
@@ -654,9 +664,16 @@ var Dashboard = (function () {
 
   function start() {
     if (!token) {
-      showClosed("افتح هذه الصفحة من رمز QR الظاهر على شاشة المسجد");
+      showClosed("افتح هذه الصفحة من رمز QR الظاهر على التلفاز");
       return;
     }
+    if (companion) document.body.classList.add("companion");
+    if (companionSetup) document.body.classList.add("companion-setup");
+    var picker = document.getElementById("section-select");
+    views.forEach(function (view) {
+      picker.appendChild(el("option", { value: view.id, text: view.title }));
+    });
+    picker.addEventListener("change", function () { show(picker.value, true); });
     // A browser without <dialog> would show its content in the page: previews use its own boxes instead.
     var dialog = document.getElementById("preview");
     if (typeof dialog.showModal !== "function") dialog.hidden = true;

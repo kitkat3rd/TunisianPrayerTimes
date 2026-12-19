@@ -416,6 +416,7 @@ fun <T> ChoiceGrid(
     modifier: Modifier = Modifier,
     columns: Int = 4,
     focusFirst: T? = null,
+    requestFocus: Boolean = true,
 ) {
     val start = choices.indexOf(focusFirst).coerceAtLeast(0)
     Column(
@@ -429,7 +430,7 @@ fun <T> ChoiceGrid(
                     FocusableListItem(
                         text = label(choice),
                         onClick = { onChoose(choice) },
-                        modifier = Modifier.weight(1f).initialFocus(rowIndex * columns + column == start),
+                        modifier = Modifier.weight(1f).initialFocus(requestFocus && rowIndex * columns + column == start),
                     )
                 }
                 // The last row keeps the others' column widths.

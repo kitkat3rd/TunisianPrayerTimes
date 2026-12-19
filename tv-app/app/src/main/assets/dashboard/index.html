@@ -5,14 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#EFECE4">
-<title>إدارة شاشة المسجد</title>
+<meta name="theme-color" content="#F2F5FA">
+<title>إدارة تلفاز المسجد</title>
+<script>
+  if (location.hostname === "127.0.0.1") {
+    var fontScale = Number(new URLSearchParams(location.search).get("fontScale"));
+    if (Number.isFinite(fontScale) && fontScale > 0) {
+      document.documentElement.style.fontSize = (fontScale * 100) + "%";
+      document.documentElement.classList.toggle("large-text", fontScale >= 1.5);
+    }
+  }
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <div class="who">
-    <div id="mosque-name" class="mosque-name">شاشة المسجد</div>
+    <div id="mosque-name" class="mosque-name">تلفاز المسجد</div>
     <div class="link-line">
       <span id="link" class="link"><span class="dot" aria-hidden="true"></span><span id="link-text">جارٍ الاتصال…</span></span>
       <span id="mosque-place"></span>
@@ -20,14 +29,19 @@
   </div>
   <div id="clock" class="clock digits" dir="ltr"></div>
 </header>
-<nav id="tabs" class="tabs" aria-label="الأقسام"></nav>
+<div class="navigation">
+  <div class="section-picker">
+    <select id="section-select" aria-label="الأقسام" hidden></select>
+  </div>
+  <nav id="tabs" class="tabs" aria-label="الأقسام"></nav>
+</div>
 <div id="notice" class="notice" role="status" hidden></div>
 <main id="view" class="view">
   <p class="muted">جارٍ التحميل…</p>
 </main>
 <div id="toast" class="toast" role="status"></div>
 <dialog id="preview" class="dialog" aria-labelledby="preview-title">
-  <h2 id="preview-title">ما سيتغيّر على الشاشة</h2>
+  <h2 id="preview-title" tabindex="-1" autofocus>ما سيتغيّر على التلفاز</h2>
   <ul id="preview-lines" class="lines"></ul>
   <div class="row">
     <button id="preview-apply" type="button" class="primary">تطبيق</button>

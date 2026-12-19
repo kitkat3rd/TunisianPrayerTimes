@@ -199,6 +199,36 @@ test('a map correction links a published slash-delimited listing and a missing p
   }
 });
 
+test('a Mosque Screen proposal keeps the exact setup GPS point private and deduplicates retries', async t => {
+  const call = service(t);
+  const proposal = {
+    id: crypto.randomUUID(), kind: 'mosque_location',
+    fields: {
+      public_name: 'مسجد النموذج',
+      geometry: { type: 'Point', coordinates: [9.095123456, 36.480987654] },
+    },
+  };
+  for (const fields of [
+    { public_name: ' ' }, { public_ref: 'osm/node/1' }, { geometry: null },
+    { geometry: { type: 'Point', coordinates: [9.1, 91] } },
+    { geometry: { type: 'Point', coordinates: [9.1, 36.5, 5] } },
+    { geometry: { type: 'MultiPoint', coordinates: [[9.1, 36.5], [9.2, 36.6]] } },
+    { route: [[10, 36], [10.1, 36]] }, { phone_id: 'fixture' },
+  ]) {
+    assert.equal((await call('/v1/tickets', { ...proposal, fields: { ...proposal.fields, ...fields } }, receipt)).status, 400);
+  }
+  assert.equal((await call('/v1/tickets', proposal, receipt)).status, 201);
+  assert.equal((await call('/v1/tickets', proposal, receipt)).status, 201);
+  const inbox = await call('/admin/inbox?kind=mosque_location', undefined, reviewerKey);
+  assert.equal((await inbox.json()).total, 1);
+  const detail = '/admin/inbox/' + proposal.id;
+  assert.equal((await call(detail)).status, 403);
+  assert.deepEqual((await (await call(detail, undefined, reviewerKey)).json()).payload, proposal.fields);
+  assert.equal((await call('/v1/tickets/' + proposal.id, undefined, receipt, 'DELETE')).status, 200);
+  const after = await call('/admin/inbox?kind=mosque_location', undefined, reviewerKey);
+  assert.equal((await after.json()).total, 0);
+});
+
 test('field receipts accept independent labeled stages, reject contradictory and missing outcomes', async t => {
   const call = service(t);
   for (const answer of ['inside', 'passed']) {

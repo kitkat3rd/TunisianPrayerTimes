@@ -114,15 +114,18 @@ class GithubUpdater(
         }
     }
 
-    /**
-     * Installs [file] through the same checks and installer as a downloaded update (package name,
-     * higher version, same signature). Only the debug build's test receiver calls it.
-     */
-    internal fun installLocal(file: File): String {
+    override val acceptsUpdateFile: Boolean get() = true
+
+    override suspend fun installUpdateFile(file: File): String = mutex.withLock {
+        withContext(Dispatchers.IO) { installLocal(file, automatic = false) }
+    }
+
+    /** A local APK goes through the same checks and installer as a downloaded update. */
+    internal fun installLocal(file: File, automatic: Boolean = true): String {
         val archive = archiveInfo(file) ?: return "ليس ملف تطبيق صالحًا"
         val candidate = ReleaseAsset(archive.versionName.orEmpty(), PackageInfoCompat.getLongVersionCode(archive).toInt(), "local", file.length(), null)
         verify(file, candidate)?.let { return it.reason }
-        install(file, candidate, automatic = true)
+        install(file, candidate, automatic)
         return message
     }
 

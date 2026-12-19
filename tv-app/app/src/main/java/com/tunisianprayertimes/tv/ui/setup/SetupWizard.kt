@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -96,6 +97,7 @@ fun SetupWizard(
     gouvernorats: List<Gouvernorat>,
     today: LocalDate,
     loadPrayerTimes: suspend (Int, LocalDate) -> DayPrayerTimes?,
+    onPhoneSetup: (() -> Unit)? = null,
     onUsbSetup: (() -> Unit)? = null,
     onComplete: (
         gouvernoratId: Int,
@@ -130,6 +132,7 @@ fun SetupWizard(
             0 -> WelcomeStep(
                 gouvernorats = gouvernorats,
                 selected = selectedGouvernorat,
+                onPhoneSetup = onPhoneSetup,
                 onSelect = { g ->
                     gouvernoratId = g.id
                     step = 1
@@ -208,6 +211,7 @@ fun SetupWizard(
 private fun WelcomeStep(
     gouvernorats: List<Gouvernorat>,
     selected: Gouvernorat?,
+    onPhoneSetup: (() -> Unit)?,
     onSelect: (Gouvernorat) -> Unit,
     onUsbSetup: (() -> Unit)?,
 ) {
@@ -215,7 +219,10 @@ private fun WelcomeStep(
         Text(DisplayTexts.BASMALA.mushafText, style = midadStyle(20.sp, color = Midad.Verse, family = Mushaf, lineHeight = 1.4f))
         Text(TvStrings.APP_NAME, style = midadStyle(30.sp, FontWeight.SemiBold, family = Kufi, lineHeight = 1.25f))
         MedallionRule(width = 260.dp, modifier = Modifier.padding(vertical = 6.dp))
-        Text(TvStrings.SETUP_WELCOME_SUB, style = midadStyle(15.sp, color = Midad.Muted))
+        if (onPhoneSetup != null) {
+            FocusableListItem("الإعداد من الهاتف", onPhoneSetup,
+                Modifier.widthIn(max = 300.dp).initialFocus(selected == null), centred = true)
+        }
         Row(
             Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -234,6 +241,7 @@ private fun WelcomeStep(
             label = { it.nomAr },
             onChoose = onSelect,
             focusFirst = selected,
+            requestFocus = onPhoneSetup == null || selected != null,
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
     }

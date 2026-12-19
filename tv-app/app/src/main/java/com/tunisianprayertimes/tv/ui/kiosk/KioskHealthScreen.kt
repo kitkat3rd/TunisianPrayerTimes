@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -76,7 +78,12 @@ data class HealthRow(val level: HealthLevel, val text: String, val fix: String? 
 
 /** The page's rows, in Arabic; everything works without a network. */
 /** [quickStartSettling]: quick start was switched on a moment ago and the system is still binding it. */
-fun healthRows(report: KioskReport, zone: ZoneId = TunisTime.ZONE, quickStartSettling: Boolean = false): List<HealthRow> {
+fun healthRows(
+    report: KioskReport,
+    zone: ZoneId = TunisTime.ZONE,
+    quickStartSettling: Boolean = false,
+    technical: Boolean = true,
+): List<HealthRow> {
     val pkg = report.packageName
     val rows = mutableListOf<HealthRow>()
     val fireTv = report.autoStart.fireTv
@@ -108,20 +115,23 @@ fun healthRows(report: KioskReport, zone: ZoneId = TunisTime.ZONE, quickStartSet
         )
         AutoStartTier.LEGACY -> HealthRow(
             HealthLevel.GOOD,
-            if (fireTv) "Fire OS 7: يبدأ التطبيق وحده بعد التشغيل، بعد ظهور شاشة Amazon الرئيسية بقليل"
-            else "أندرويد 8 أو 9: يبدأ التطبيق وحده بعد التشغيل",
+            if (fireTv) "يبدأ التطبيق تلقائيًا بعد ظهور الشاشة الرئيسية بقليل"
+            else "يبدأ التطبيق تلقائيًا بعد التشغيل",
         )
         AutoStartTier.NONE -> if (fireTv) HealthRow(
             HealthLevel.BAD,
-            "على هذا الـ Fire TV لا يبدأ التطبيق وحده بعد التشغيل حتى يُمنح إذنًا مرة واحدة من حاسوب",
-            fix = "في Fire TV: الإعدادات ← My Fire TV‏ ← Developer options‏ ← ADB debugging (تظهر بالضغط 7 مرات على اسم الجهاز في About)، " +
+            if (technical) "يحتاج التطبيق إلى إذن ليبدأ تلقائيًا بعد التشغيل"
+            else "بعد انقطاع الكهرباء، قد تحتاج إلى فتح التطبيق يدويًا",
+            fix = if (!technical) "افتح «تجهيز التشغيل التلقائي» في تطبيق تلفاز المسجد على الهاتف"
+            else "في Fire TV: الإعدادات ← My Fire TV‏ ← Developer options‏ ← ADB debugging (تظهر بالضغط 7 مرات على اسم الجهاز في About)، " +
                 if (report.quickStartAvailable) "ثم من حاسوب على الشبكة نفسها نفّذ الأمرين، ثم اضغط «تفعيل البدء السريع» على التلفاز"
                 else "ثم من حاسوب على الشبكة نفسها نفّذ الأمر. نسخة GitHub من التطبيق هي المعدّة لـ Fire TV (البدء السريع فيها)",
             command = adbSetup,
         ) else HealthRow(
             HealthLevel.BAD,
             "لا يستطيع التطبيق البدء وحده بعد إعادة تشغيل الجهاز",
-            fix = "امنح إذن «الظهور فوق التطبيقات» أو اجعل التطبيق الشاشة الرئيسية",
+            fix = if (technical) "امنح إذن «الظهور فوق التطبيقات» أو اجعل التطبيق الشاشة الرئيسية"
+            else "افتح «تجهيز التشغيل التلقائي» في تطبيق تلفاز المسجد على الهاتف",
             command = "adb shell appops set $pkg SYSTEM_ALERT_WINDOW allow",
         )
     }
@@ -135,19 +145,21 @@ fun healthRows(report: KioskReport, zone: ZoneId = TunisTime.ZONE, quickStartSet
         } else {
             HealthRow(
                 HealthLevel.INFO, "البدء السريع غير مفعّل: فعّله لتظهر الشاشة أسرع بعد التشغيل وتعود عند الضغط على زر الرئيسية",
-                fix = "امنح الإذن مرة واحدة من حاسوب، ثم اضغط «تفعيل البدء السريع» على التلفاز",
+                fix = if (technical) "امنح الإذن مرة واحدة من حاسوب، ثم اضغط «تفعيل البدء السريع» على التلفاز"
+                else "افتح «تجهيز التشغيل التلقائي» في تطبيق تلفاز المسجد على الهاتف",
                 command = "adb shell pm grant $pkg android.permission.WRITE_SECURE_SETTINGS",
             )
         }
     }
     report.fireTvSleepMillis?.takeIf { it > 0 }?.let { sleep ->
+        val duration = TvStrings.minutes((sleep / 60_000).toInt(), genitive = true)
         rows += HealthRow(
-            HealthLevel.WARNING, "ينام Fire TV بعد ${TvStrings.minutes((sleep / 60_000).toInt(), genitive = true)} دون ضغط زر إن لم تكن الشاشة ظاهرة",
-            fix = if (report.canWriteSecureSettings) "اضغط «إيقاف نوم Fire TV» على التلفاز" else null,
+            HealthLevel.WARNING, "يدخل التلفاز في السكون بعد $duration دون ضغط زر إذا لم تظهر شاشة الأوقات",
+            fix = if (report.canWriteSecureSettings) "اختر «${TvStrings.FIRE_TV_SLEEP_OFF}» على التلفاز" else null,
             command = "adb shell settings put secure ${KioskAccessibility.FIRE_TV_SLEEP} 0",
         )
     }
-    if (fireTv) {
+    if (fireTv && technical) {
         rows += HealthRow(HealthLevel.INFO, "في Fire TV أوقف «Still Watching» (Settings‏ ← Preferences‏ ← Data Monitoring) لكيلا ينام بعد 4 ساعات")
         rows += HealthRow(
             HealthLevel.INFO,
@@ -167,7 +179,8 @@ fun healthRows(report: KioskReport, zone: ZoneId = TunisTime.ZONE, quickStartSet
         // Many TV boxes never show the Home chooser: adb then sets it (the Home role on Android 10+).
         rows += HealthRow(
             HealthLevel.WARNING, "وضع الشاشة الرئيسية مفعّل لكن التطبيق لم يُختر شاشةً رئيسية",
-            fix = "اختر التطبيق في نافذة اختيار الشاشة الرئيسية، وإن لم تظهر فنفّذ الأمر من حاسوب",
+            fix = if (technical) "اختر التطبيق في نافذة اختيار الشاشة الرئيسية، وإن لم تظهر فنفّذ الأمر من حاسوب"
+            else "اختر التطبيق في نافذة اختيار الشاشة الرئيسية",
             command = "adb shell cmd package set-home-activity $pkg/${KioskController.HOME_ALIAS}",
         )
     }
@@ -182,7 +195,7 @@ fun healthRows(report: KioskReport, zone: ZoneId = TunisTime.ZONE, quickStartSet
         )
         PowerLevel.UNKNOWN -> HealthRow(HealthLevel.INFO, "توفير الطاقة: تعذّرت القراءة على هذا الجهاز")
     }
-    rows += when (report.power.stayAwake) {
+    if (technical) rows += when (report.power.stayAwake) {
         PowerLevel.OK -> HealthRow(HealthLevel.GOOD, "«البقاء متيقظًا» مفعّل")
         PowerLevel.WARNING -> HealthRow(
             HealthLevel.WARNING, "«البقاء متيقظًا» غير مفعّل (خيارات المطوّر)",
@@ -196,7 +209,7 @@ fun healthRows(report: KioskReport, zone: ZoneId = TunisTime.ZONE, quickStartSet
             ?.takeIf { timing -> BootTiming.bootOf(timing) != null && BootTiming.bootOf(timing) == BootTiming.bootOf(it.detail) }
             ?.let(BootTiming::screenSeconds)
             ?.let { s -> " بعد ${TvStrings.seconds(s.roundToInt(), genitive = true)}" }.orEmpty()
-        rows += if (it.type == KioskEvent.AUTOSTART_OK) HealthRow(HealthLevel.GOOD, "آخر تشغيل للجهاز: ظهرت الشاشة وحدها$seconds (${rowTime(it.atMillis, zone)})")
+        rows += if (it.type == KioskEvent.AUTOSTART_OK) HealthRow(HealthLevel.GOOD, "آخر تشغيل للجهاز: ظهرت الشاشة$seconds (${rowTime(it.atMillis, zone)})")
         // With nothing granted the tier row above already says what to run; otherwise something else was in the way.
         else HealthRow(
             HealthLevel.BAD, "آخر تشغيل للجهاز: لم تظهر الشاشة وحدها (${rowTime(it.atMillis, zone)})",
@@ -213,7 +226,7 @@ fun healthRows(report: KioskReport, zone: ZoneId = TunisTime.ZONE, quickStartSet
     }
     if (report.safeMode) rows += HealthRow(HealthLevel.BAD, "الوضع الآمن: توقّف التطبيق عدة مرات، فعُطّلت الخلفيات والإعلانات مؤقتًا")
     rows += HealthRow(HealthLevel.INFO, "مدة التشغيل: ${TvStrings.hoursAndMinutes(report.uptimeMillis / 60_000)} · الإصدار ${report.versionName}")
-    return rows
+    return if (technical) rows else rows.map { it.copy(command = null, fix = if (it.fixLtr) null else it.fix) }
 }
 
 /**
@@ -289,7 +302,7 @@ fun HealthDot(level: HealthLevel, modifier: Modifier = Modifier, size: Dp = 10.d
 }
 
 /** The kiosk page's actions. Each keeps its identity while its label changes (quick start on or off). */
-internal enum class KioskAction { GRANT_OVERLAY, QUICK_START, FIRE_TV_SLEEP, HOME_MODE, ALLOW_UPDATES, INSTALL_UPDATE, LEAVE_DEVICE_OWNER, BACK }
+internal enum class KioskAction { GRANT_OVERLAY, QUICK_START, FIRE_TV_SLEEP, HOME_MODE, ALLOW_UPDATES, INSTALL_UPDATE, LEAVE_DEVICE_OWNER, DETAILS, BACK }
 
 /**
  * The action that had the focus has left the list (the overlay permission granted, Fire TV's sleep
@@ -333,7 +346,10 @@ fun KioskHealthScreen(
     /** Device-owner boxes: gives the mode up, so the app can be uninstalled or the other build installed. */
     onLeaveDeviceOwner: (() -> Unit)? = null,
 ) {
-    val rows = remember(report, extraRows, quickStartSettling) { healthRows(report, quickStartSettling = quickStartSettling) + extraRows }
+    var technical by remember { mutableStateOf(false) }
+    val rows = remember(report, extraRows, quickStartSettling, technical) {
+        healthRows(report, quickStartSettling = quickStartSettling, technical = technical) + extraRows
+    }
     // Cannot be undone without a factory reset: the first press only asks for a second.
     var leaveArmed by remember { mutableStateOf(false) }
     val actions = listOfNotNull(
@@ -352,6 +368,7 @@ fun KioskHealthScreen(
                 if (leaveArmed) leave() else leaveArmed = true
             }
         },
+        ActionItem(KioskAction.DETAILS, if (technical) "إخفاء التفاصيل الفنية" else "التفاصيل الفنية") { technical = !technical },
         ActionItem(KioskAction.BACK, TvStrings.BACK, onBack),
     )
     val ids = actions.map { it.id }
@@ -371,7 +388,7 @@ fun KioskHealthScreen(
     }
     val eventColumns = rememberEventColumns()
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.width(300.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(TvStrings.SETTINGS_KIOSK, style = midadStyle(26.sp, FontWeight.SemiBold))
             Text(healthSummary(rows), style = midadStyle(14.sp, color = Midad.Muted), modifier = Modifier.padding(bottom = 9.dp))
             actions.forEach { action ->
@@ -399,14 +416,14 @@ fun KioskHealthScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items(rows) { row -> HealthRowItem(row) }
-            item {
+            if (technical) item {
                 Text(
                     TvStrings.KIOSK_EVENTS,
                     style = midadStyle(17.sp, FontWeight.SemiBold),
                     modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                 )
             }
-            items(report.events) { event -> EventLine(event, eventColumns) }
+            if (technical) items(report.events) { event -> EventLine(event, eventColumns) }
         }
     }
 }

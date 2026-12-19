@@ -18,12 +18,12 @@
   };
   // What the wall shows instead of the timetable while no prayer holds it (flow.screen).
   var SCREENS = {
-    NIGHT: "شاشة الليل الخافتة",
+    NIGHT: "العرض الليلي الخافت",
     EID: "صباح العيد",
     ANNOUNCEMENTS: "الإعلانات",
     // These come before the prayer's own screens: the TV reports them in any phase.
     SETTINGS: "صفحة الإعدادات، لا أوقات الصلاة. للعودة: زر الرجوع في جهاز التحكم، أو تُغلق وحدها بعد 3 دقائق دون ضغط زر",
-    CLOCK: "سؤال عن ساعة الشاشة",
+    CLOCK: "سؤال عن ساعة التلفاز",
     USB_OFFER: "عرض ملف مفتاح USB"
   };
   var OVER_THE_PRAYER = { SETTINGS: true, CLOCK: true, USB_OFFER: true };
@@ -37,7 +37,7 @@
   // How the TV's time was confirmed (clock.source).
   var SOURCES = {
     NETWORK: "مصدر الوقت: الإنترنت",
-    ADMIN: "مصدر الوقت: تأكيد المشرف على الشاشة",
+    ADMIN: "مصدر الوقت: تأكيد المشرف على التلفاز",
     PHONE: "مصدر الوقت: هاتف المشرف",
     ZONE: "مصدر الوقت: ساعة الجهاز، ومنطقته الزمنية على توقيت تونس"
   };
@@ -139,7 +139,7 @@
     var shows = screen ? SCREENS[screen] : eid && phase === "IQAMAH_COUNTDOWN" ? "انتظار صلاة العيد" : PHASES[phase];
     var sub = [];
     var until = phase !== "IDLE" && !screen ? shortTime(flow.until) : "";
-    sub.push(until ? ["الشاشة: " + shows + " حتى ", { time: until }] : ["الشاشة: " + shows]);
+    sub.push(until ? ["التلفاز: " + shows + " حتى ", { time: until }] : ["التلفاز: " + shows]);
 
     if (BEFORE_IQAMAH[phase]) {
       // The adhan screen and the dua after it end before the iqamah: their countdown is to the iqamah of today's list.
@@ -179,7 +179,7 @@
     var sub = el("p", { class: "now-sub" });
     var banner = state.today && state.today.banner;
     var card = el("section", { class: "card now", attrs: { "aria-labelledby": "now-title" } },
-      el("h2", { id: "now-title", text: "على الشاشة الآن" }),
+      el("h2", { id: "now-title", text: "على التلفاز الآن" }),
       el("div", { class: "now-main" }, label, count),
       sub,
       banner ? el("p", { class: "now-sub", text: banner }) : null);
@@ -213,22 +213,28 @@
       return card;
     }
     var rows = [];
-    var body = el("tbody");
+    var body = el("tbody", { attrs: { role: "rowgroup" } });
+    function timeCell(label, value) {
+      return el("td", { class: "time", attrs: { role: "cell" } },
+        el("span", { class: "time-label", text: label, attrs: { "aria-hidden": "true" } }),
+        value ? ctx.digits(value) : "—");
+    }
     prayers.forEach(function (prayer) {
       var mark = el("span");
-      var tr = el("tr", null,
-        el("td", null, prayer.name || prayer.id || "", mark),
-        el("td", { class: "time" }, prayer.adhan ? ctx.digits(prayer.adhan) : "—"),
-        el("td", { class: "time" }, prayer.iqamah ? ctx.digits(prayer.iqamah) : "—"));
+      var tr = el("tr", { attrs: { role: "row" } },
+        el("td", { class: "prayer-name", attrs: { role: "cell" } }, prayer.name || prayer.id || "", mark),
+        timeCell("الأذان", prayer.adhan),
+        timeCell("الإقامة", prayer.iqamah));
       rows.push({ prayer: prayer, tr: tr, mark: mark });
       body.appendChild(tr);
     });
-    card.appendChild(el("table", { class: "times" },
-      el("thead", null, el("tr", null,
-        el("th", { text: "الصلاة", attrs: { scope: "col" } }),
-        el("th", { class: "time", text: "الأذان", attrs: { scope: "col" } }),
-        el("th", { class: "time", text: "الإقامة", attrs: { scope: "col" } }))),
-      body));
+    card.appendChild(el("div", { class: "times-layout" },
+      el("table", { class: "times", attrs: { role: "table" } },
+        el("thead", { attrs: { role: "rowgroup" } }, el("tr", { attrs: { role: "row" } },
+          el("th", { text: "الصلاة", attrs: { scope: "col", role: "columnheader" } }),
+          el("th", { class: "time", text: "الأذان", attrs: { scope: "col", role: "columnheader" } }),
+          el("th", { class: "time", text: "الإقامة", attrs: { scope: "col", role: "columnheader" } }))),
+        body)));
     if (today.sunrise) card.appendChild(el("p", { class: "muted" }, "الشروق ", ltr(el, today.sunrise)));
     if (state.formula && state.formula.official === false) card.appendChild(el("p", { class: "muted" }, "المواقيت محسوبة بقيم مخصّصة · ", el("a", { href: "#formula", class: "go", text: "حساب المواقيت" })));
 
@@ -259,8 +265,8 @@
   /** The clock warning of a TV that says only whether its clock is plausible; an alert only when `announce`. */
   function plainClockCard(el, announce) {
     return el("section", { class: "card level-BAD", attrs: { role: announce ? "alert" : false } },
-      el("h2", { text: "ساعة الشاشة غير صحيحة" }),
-      el("p", { class: "muted", text: "قد تكون أوقات الصلاة المعروضة خاطئة. اضبط تاريخ الشاشة وساعتها من إعدادات التلفاز." }));
+      el("h2", { text: "ساعة التلفاز غير صحيحة" }),
+      el("p", { class: "muted", text: "قد تكون أوقات الصلاة المعروضة خاطئة. اضبط تاريخ التلفاز وساعته من إعدادات التلفاز." }));
   }
 
   /**
@@ -335,14 +341,16 @@
     var differs = compared === "ahead" || compared === "behind";
     var level = implausible ? " level-BAD" : differs || !verified ? " level-WARNING" : "";
     var card = el("section", { class: "card" + level, attrs: { role: announce ? "alert" : false } },
-      el("h2", { text: implausible ? "ساعة الشاشة غير صحيحة" : verified ? "ساعة الشاشة مؤكَّدة" : "ساعة الشاشة غير مؤكَّدة" }),
-      el("p", { class: "muted", text: implausible ? "لا تعرض الشاشة أوقات الصلاة حتى يُضبط وقتها."
+      el("h2", { text: implausible ? "ساعة التلفاز غير صحيحة" : verified ? "ساعة التلفاز مؤكَّدة" : "ساعة التلفاز غير مؤكَّدة" }),
+      el("p", { class: "muted", text: implausible ? "لا يعرض التلفاز أوقات الصلاة حتى يُضبط وقته."
         : verified ? (SOURCES[clock.source] || "")
         : "لم يُؤكَّد وقتها بعد: قارِنه بساعة هاتفك." }));
     if (check) {
       var tv = ctx.digits("");
       var phone = ctx.digits("");
-      card.appendChild(el("p", null, "على الشاشة ", tv, " · في هاتفك ", phone));
+      card.appendChild(el("dl", { class: "clock-readings" },
+        el("div", null, el("dt", { text: "على التلفاز" }), el("dd", null, tv)),
+        el("div", null, el("dt", { text: "في هاتفك" }), el("dd", null, phone))));
       // Both in Tunisia's time: the phone's is the TV's less their difference, whatever the phone's own zone.
       var update = function (now) {
         ctx.setDigits(tv, hm(now));
@@ -362,10 +370,10 @@
     if (differs) {
       // The network is a good clock too: the phone's may be the wrong one.
       if (verified && clock.source === "NETWORK") {
-        card.appendChild(el("p", { class: "muted small", text: "أكّد الإنترنت وقت الشاشة: تحقّق من ساعة هاتفك قبل أن تضبطها عليها." }));
+        card.appendChild(el("p", { class: "muted small", text: "أكّد الإنترنت وقت التلفاز. تحقّق من ساعة هاتفك قبل ضبط ساعة التلفاز." }));
       }
       card.appendChild(el("div", { class: "row" },
-        clockButton(ctx, "اضبط الشاشة على وقت هاتفي", function () { return { epochMillis: Date.now() }; })));
+        clockButton(ctx, "اضبط ساعة التلفاز على وقت هاتفي", function () { return { epochMillis: Date.now() }; })));
     } else if (compared === "same" && !verified) {
       card.appendChild(el("div", { class: "row" }, clockButton(ctx, "الوقت صحيح", function () { return { confirm: true }; })));
     }
@@ -398,7 +406,7 @@
           row.fix ? el("div", { class: row.fixLtr ? "muted small ltr" : "muted small", text: row.fix }) : null,
           row.command ? el("div", null, el("code", { class: "ltr", text: row.command })) : null)));
     });
-    return el("section", { class: "card" }, el("h2", { text: "حالة الشاشة" }), list);
+    return el("section", { class: "card" }, el("h2", { text: "حالة التلفاز" }), list);
   }
 
   function appCard(el, ctx, state) {

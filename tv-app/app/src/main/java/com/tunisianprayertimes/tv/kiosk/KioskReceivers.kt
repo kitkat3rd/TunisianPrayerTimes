@@ -56,7 +56,7 @@ private fun refront(context: Context, store: KioskStore, now: Long, why: String)
     val autoStart = KioskController.autoStart(context)
     val away = store.state.adminAwayUntil
     if (!MainActivity.inFront && autoStart.canBringToFront && PrefsManager(context).isSetupDone && (away == null || now >= away)) {
-        val started = KioskController.bringToFront(context)
+        val started = KioskController.bringToFront(context, fromBoot = why == "boot")
         store.eventLog.append(KioskEvent.WATCHDOG_REFRONT, "$why ${autoStart.tier} started=$started")
     }
 }

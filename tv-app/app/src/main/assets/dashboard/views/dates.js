@@ -6,7 +6,7 @@
 (function () {
   "use strict";
 
-  var SOURCES = { MANUAL: "يدوي", OFFICIAL: "رسمي", ESTIMATE: "تقديري" };
+  var SOURCES = { MANUAL: "يدوي", OFFICIAL: "رسمي", ESTIMATE: "بانتظار الإعلان الرسمي" };
   var ISO = /^\d{4}-\d{2}-\d{2}$/;
   var KEYS = ["ramadanStart", "eidFitr", "eidAdha"];
 
@@ -90,7 +90,7 @@
       ? data.events.filter(function (event) { return event && KEYS.indexOf(event.id) >= 0; })
       : [];
     if (!data || !data.hijriYear || !events.length) {
-      root.appendChild(el("div", { class: "card level-INFO", text: "لا تتوفّر تواريخ رمضان والعيد على الشاشة الآن." }));
+      root.appendChild(el("div", { class: "card level-INFO", text: "لا تتوفّر تواريخ رمضان والعيد على التلفاز الآن." }));
       return;
     }
 

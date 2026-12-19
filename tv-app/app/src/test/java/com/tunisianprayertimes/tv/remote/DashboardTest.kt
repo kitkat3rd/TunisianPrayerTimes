@@ -12,6 +12,10 @@ import com.tunisianprayertimes.tv.data.TestData
 import com.tunisianprayertimes.tv.ui.TvStrings
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.Socket
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import java.time.LocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -78,6 +82,42 @@ class DashboardTest {
         routes.serve(HttpRequest(method, path, query, body.toByteArray()))
 
     private fun json(response: HttpResponse) = Json.parseToJsonElement(response.text) as JsonObject
+
+    @Test
+    fun streamedFilesAreHandledOnlyWhenCompleteAndTheTempFileIsRemoved() {
+        val directory = Files.createTempDirectory("dashboard-upload").toFile()
+        val handled = AtomicInteger()
+        val server = DashboardServer(
+            admit = {
+                Admission.ReceiveFile(5, directory) { file ->
+                    handled.incrementAndGet()
+                    HttpResponse.text(200, file.readText())
+                }
+            },
+            handle = { error("A streamed request went through the in-memory route") },
+        )
+        val address = InetAddress.getByName("127.0.0.1")
+        val port = server.start(0, address)
+        fun upload(declared: Int, bytes: String): String = Socket(address, port).use { client ->
+            client.soTimeout = 2_500
+            client.getOutputStream().write(
+                "POST /file HTTP/1.0\r\nContent-Length: $declared\r\n\r\n$bytes".encodeToByteArray(),
+            )
+            client.shutdownOutput()
+            client.getInputStream().bufferedReader().readText()
+        }
+        try {
+            assertTrue(upload(6, "abcdef").startsWith("HTTP/1.0 413"))
+            assertEquals("", upload(5, "abcd"))
+            assertEquals(0, handled.get())
+            assertTrue(upload(5, "valid").endsWith("\r\n\r\nvalid"))
+            assertEquals(1, handled.get())
+            assertTrue(directory.list().orEmpty().isEmpty())
+        } finally {
+            server.stop()
+            directory.delete()
+        }
+    }
 
     @Test
     fun thePageIsPublicButOnlyItsOwnFiles() {

@@ -130,7 +130,7 @@
     var el = ctx.el;
     var display = (ctx.settings && ctx.settings.display) || {};
     card.appendChild(el("h2", { text: "الإعلانات المكتوبة" }));
-    card.appendChild(el("p", { class: "hint", text: "تظهر على الشاشة بين حين وآخر. اترك التاريخين فارغين ليبقى الإعلان دائماً." }));
+    card.appendChild(el("p", { class: "hint", text: "تظهر على التلفاز بين حين وآخر. اترك التاريخين فارغين ليبقى الإعلان دائماً." }));
     if (display.announcements === false) {
       card.appendChild(el("p", { class: "muted", text: "عرض الإعلانات متوقف حالياً في إعدادات العرض." }));
     }
@@ -192,7 +192,7 @@
         el("div", { class: "row" },
           el("span", { class: "muted small grow" }, el("bdi", { text: file.name, attrs: { dir: "ltr" } })),
           el("button", { class: "danger", type: "button", text: "حذف", attrs: { "aria-label": "حذف الإعلان «" + file.name + "»" }, on: { click: function () {
-            if (!confirm("حذف الإعلان «" + file.name + "» من الشاشة؟")) return;
+            if (!confirm("حذف الإعلان «" + file.name + "» من التلفاز؟")) return;
             ctx.api.post("/api/image/delete?kind=announcements&name=" + encodeName(file.name)).then(function (result) {
               if (result && result.ok === false) ctx.toast(result.error || "تعذّر حذف الإعلان", "error");
               else ctx.toast("حُذف الإعلان", "ok");
@@ -307,7 +307,7 @@
     // Said before sending anything: the TV would refuse the extra ones only after receiving them.
     if (onTv.length + files.length > MAX_IMAGES) {
       var room = Math.max(0, MAX_IMAGES - onTv.length);
-      ctx.toast("الصور " + MAX_IMAGES + " على الأكثر وعلى الشاشة " + onTv.length + ": " +
+      ctx.toast("الصور " + MAX_IMAGES + " على الأكثر وعلى التلفاز " + onTv.length + ": " +
         (room ? "اختر " + room + " على الأكثر، أو احذف بعض الصور أولًا" : "احذف بعض الصور أولًا"), "error");
       input.value = "";
       return;
@@ -346,7 +346,7 @@
       status.textContent = "";
       input.disabled = false;
       if (errors.length > 1) ctx.toast(errors.join(" · "), "error");
-      else if (!errors.length && sent) ctx.toast("رُفعت الصور إلى الشاشة: " + sent, "ok");
+      else if (!errors.length && sent) ctx.toast("رُفعت الصور إلى التلفاز: " + sent, "ok");
       ctx.reload();
     });
   }
@@ -363,7 +363,7 @@
           el("div", { class: "ltr", text: image.name }),
           el("div", { class: "tabular ltr", text: formatSize(image.size) })),
         el("button", { class: "danger", type: "button", text: "حذف", attrs: { "aria-label": "حذف الصورة «" + image.name + "»" }, on: { click: function () {
-          if (!confirm("حذف الصورة «" + image.name + "» من الشاشة؟")) return;
+          if (!confirm("حذف الصورة «" + image.name + "» من التلفاز؟")) return;
           ctx.api.post("/api/image/delete" + query).then(function (result) {
             if (result && result.ok === false) ctx.toast(result.error || "تعذّر حذف الصورة", "error");
             else ctx.toast("حُذفت الصورة", "ok");
@@ -384,7 +384,7 @@
     });
     return el("section", { class: "card" },
       el("h2", { text: spec.title }),
-      el("p", { class: "hint", text: "الصور: " + images.length + " من " + MAX_IMAGES + " على الأكثر · JPEG أو PNG أو WebP، حتى 15 ميغابايت للصورة. تُصغَّر الصورة الأكبر من مقاس الشاشة على الهاتف قبل إرسالها." }),
+      el("p", { class: "hint", text: "الصور: " + images.length + " من " + MAX_IMAGES + " على الأكثر · JPEG أو PNG أو WebP، حتى 15 ميغابايت للصورة. تُصغَّر الصورة الأكبر من دقّة عرض التلفاز على الهاتف قبل إرسالها." }),
       display[spec.display] === false ? el("p", { class: "muted", text: "عرض هذه الصور متوقف حالياً في إعدادات العرض." }) : null,
       images.length
         ? el("div", { class: "gallery" }, images.map(function (image) { return figure(ctx, spec.kind, image); }))

@@ -378,6 +378,14 @@ export function ticket(data, publicIds) {
   fields(data, ['id', 'kind', 'fields']);
   check(uuid(data.id));
   const f = data.fields;
+  if (data.kind === 'mosque_location') {
+    fields(f, ['public_name', 'geometry']);
+    check(typeof f.public_name === 'string' && f.public_name === f.public_name.trim() &&
+      f.public_name.length >= 2 && f.public_name.length <= 60 && !/[\x00-\x1f\x7f-\x9f]/.test(f.public_name));
+    fields(f.geometry, ['type', 'coordinates']);
+    check(f.geometry.type === 'Point' && point(f.geometry.coordinates), 'Invalid GPS coordinates');
+    return data;
+  }
   if (data.kind === 'walk') {
     fields(f, ['prayer','started','day','channel','device_model','build','android_api_level','points','heard','events','boundaries',
       'selection', 'detector', 'catalogue_id', 'boundary_revision', 'entry_sector', 'exit_sector',

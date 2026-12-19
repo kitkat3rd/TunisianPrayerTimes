@@ -20,6 +20,8 @@ Counts use `POST /v1/metrics` and walks use `POST /v1/walks`. Before a phone sen
 
 ## Mosque catalogue and detector review
 
+In **Review inbox**, filter submission type to **Mosque Screen location** to see the mosque name and phone GPS point shared by the installer during TV setup. Coordinates are stored as a GeoJSON point in longitude, latitude order. Reviewers can compare the point with nearby catalogue entries and export the proposal.
+
 | Reviewer question | Evidence to inspect | How to interpret it |
 |---|---|---|
 | Which public mosque boundaries need inspection? | Group entries and exits by public catalogue ID, geometry revision, detector version and compass sector. Check the position and accuracy bands. Compare an incident with a successful approach in the same sector when available. | A compass sector describes the side of the outline and may cover several doors. GPS uncertainty can explain an apparent crossing. Repeated observations can come from the same phone. The observed counts support prioritization and cannot establish the true building footprint. |

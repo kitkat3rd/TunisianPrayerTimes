@@ -1,21 +1,15 @@
 # Releasing
 
-Releases are built, signed and published by GitHub Actions from `main`. Nothing is built or signed on a
-developer's computer, and no commit is made for a version bump.
+GitHub Actions builds and signs releases from `main` and publishes APKs to GitHub Releases. For every app,
+upload the signed AAB and manage testing and production rollouts manually in Play Console.
 
 ## The phone app
 
-### Build once; Play beta first, GitHub at once
+### Build once, then upload to Play Console
 
-Every release is built once, and every place gets that same file, byte for byte.
-
-| Step | Google Play | GitHub |
-|---|---|---|
-| 1. The Release workflow builds it (by itself, or by hand) | The beta testers who joined from the Play Store get it | The latest release, at once |
-| 2. You press **Promote** on it in the Play Console | Production users get the same file | (no change) |
-
-On Google Play a release becomes official at step 2, when you promote it. On GitHub there is no beta step: the
-release is the latest one as soon as it is built (owner, 18 Dec 2026).
+The Release workflow publishes the APK as the latest GitHub release and keeps the signed AAB as the
+`play-bundle` artifact for 30 days. Download and extract that artifact from the workflow run. In Play Console,
+open `com.tunisianprayertimes` and upload the AAB to the testing track your testers use.
 
 Every release is built with the `production` report channel, the beta testers' copies included: a promoted
 file cannot change its label. The reports dashboard's `beta` filter therefore shows only local builds made
@@ -23,8 +17,7 @@ with `android-app/build-aab.sh --beta`.
 
 ### Automatic releases
 
-Every push or merge to `main` that changes what goes into the app is released, once its tests pass. It needs
-no action:
+Every push or merge to `main` that changes what goes into the app starts a GitHub release once its tests pass.
 
 1. Android Tests runs on the push (unit, release build, both emulators). If a test fails, nothing is
    released. When it passes, the Release workflow starts for the tested commit. The tests run once for each
@@ -35,15 +28,10 @@ no action:
 4. It stages the Quran packs from the CDN and builds the signed APK and the signed AAB.
 5. It checks that the AAB's book pack matches the catalog byte for byte, that the APK carries the new
    version, and that the APK, the AAB and the last release share one signing certificate.
-6. It uploads the AAB to Google Play's open testing track (the API's `beta` track), if Play access is set up
-   (below). If your testers are in a closed test instead, set the repository variable `PLAY_BETA_TRACK` to
-   that track's name (`alpha` for the default closed test).
+6. It attaches the signed AAB to the workflow run.
 7. It tags the commit `v<versionName>` and publishes the GitHub release, marked latest: the APK, its R8
    mapping, `SHA256SUMS` and a build provenance attestation. The notes list the pull requests merged since the
    last release.
-
-If Play access is not set up, the run keeps the AAB as its `play-bundle` artifact for 30 days. Download it
-from the run's page and upload it in the Play Console.
 
 **What counts as a change to the app:** a file that changed between the last phone release's tag and the
 tested commit, in `android-app/`, the shared module and its build files, `build-logic/`, `data/`, the
@@ -63,8 +51,7 @@ release holds both changes.
 ### Releases by hand
 
 **Actions → Release → Run workflow**, on `main`. Use it to choose the version (a jump to `3.0`, say), to add
-notes, or to release again at once after a failure. It runs the same steps as an automatic release, and on
-Google Play the result also goes to the beta testers first. Every field is optional:
+notes, or to release again at once after a failure. It runs the same steps as an automatic release.
 
 - **versionName**: must be above the last one. Empty: the next one.
 - **versionCode**: empty: one above the highest published code.
@@ -72,9 +59,8 @@ Google Play the result also goes to the beta testers first. Every field is optio
 
 ### Promote to production on Google Play
 
-In the Play Console, open the release in the beta track (open testing) and press **Promote release** →
-**Production**, then start the rollout (all users, or a staged rollout). Nothing else is needed: the GitHub
-release is already the latest.
+In Play Console, open the tested release in its testing track and press **Promote release** →
+**Production**, then start the rollout.
 
 ### Version numbers
 
@@ -83,8 +69,8 @@ release is already the latest.
 - `versionCode` must go up with every upload, or Google Play refuses the upload. The workflow keeps it above
   the default in `build.gradle.kts` and above every published release's code, which is part of the APK's file
   name (`TunisianPrayerTimes-<versionName>-<versionCode>.apk`).
-- Uploads made outside this workflow are not counted. If Google Play already has a higher code, run the
-  release by hand with a higher **versionCode**.
+- If Google Play already has a code at or above the built bundle's code, run Release by hand with a
+  **versionCode** higher than the one in Google Play.
 - A local build uses the defaults in `build.gradle.kts` (`appVersionCode`, `appVersionName`). The workflow
   sets the release's version with `-PappVersionCode` and `-PappVersionName`.
 
@@ -110,10 +96,21 @@ locally served packs. Neither publishes anything.
 
 ## The TV app
 
-**Actions → TV Release → Run workflow**, on `main`, with a version name and a version code. The workflow runs
-TV Tests, builds the Play AAB (kept as an artifact) and the self-updating GitHub APK, and publishes the APK as
-the release `tv-v<versionName>`. It does not mark that release as "latest", so "latest" always points to the
-phone app.
+A TV or Mosque Admin push to `main` runs **TV Tests**. After it passes, **TV Release** signs the tested
+commit, attaches the TV and Mosque Admin AABs to the run, and publishes the signed TV APK as
+`tv-v<versionName>`. The repository's latest release remains the phone app. Installed GitHub editions of
+the TV app can install the published release automatically.
+
+Download and extract the signed AABs from the **TV Release** run. Upload each AAB to its testing track in
+Play Console, then promote the tested build to production there.
+
+| Workflow artifact | Play Console app |
+|---|---|
+| `tv-aab-<versionName>` | `com.tunisianprayertimes.tv` (Android TV form factor) |
+| `mosque-admin-aab-<versionName>` | `com.tunisianprayertimes.mosqueadmin` |
+
+For an explicit TV version, use **Actions → TV Release → Run workflow** on `main`. Choose a code higher
+than any TV or Mosque Admin bundle already uploaded to Play. The next automatic run continues from that code.
 
 The GitHub APK must be signed with the certificate pinned in `tv-app/release-certificate.sha256`. The TV app
 signs with the phone app's signing secrets, so the file holds the SHA-256 of that certificate
@@ -125,17 +122,13 @@ installed GitHub build would refuse it.
 
 These steps need the owner's accounts. The workflows work without them, with the limits noted.
 
-1. **Google Play upload.** In Google Cloud, create a service account and download its JSON key. In the Play
-   Console, under Users and permissions, invite the service account and give it permission to release to
-   testing tracks for this app (the workflow uploads to the beta track; you promote in the Play Console
-   yourself). Add the JSON as the secret `PLAY_SERVICE_ACCOUNT_JSON`. Without it, upload the `play-bundle`
-   artifact by hand. In the Play Console, the open testing track must be set up (its testers join from the
-   Play Store).
+1. **Google Play setup.** Set up each app's testing track in Play Console and give the people who will
+   publish releases access to the relevant apps.
 2. **The `release` environment.** The build jobs of Release and TV Release run in the environment `release`,
    which GitHub creates on the first release. Under Settings → Environments → release, limit deployments to
    `main`. Do not add a required reviewer: it would stop every automatic release until you approve it. Then
-   move the signing secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and
-   `PLAY_SERVICE_ACCOUNT_JSON` into the environment, so that only a release run can read them.
+   move the signing secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) into the
+   environment, so that only a release run can read them.
 3. **Protect `main`.** Add a branch ruleset that requires a pull request and blocks force pushes and
    deletion. Do not make the test workflows required checks yet: they run only when their paths change, and
    a required check that never runs blocks the pull request.
@@ -144,16 +137,13 @@ These steps need the owner's accounts. The workflows work without them, with the
 
 - **Built in CI, not on a laptop.** Every release comes from a clean checkout of a tested commit, with the
   same tools each time, and anyone can check where an APK was built from its attestation.
-- **Every app change on `main` is released (owner, 18 Dec 2026).** `main` only moves when work is merged,
-  and each of its commits since June 2026 was a release. Releasing on merge removes the manual steps; the
-  tests decide whether a commit ships, and the person decides in the Play Console when it reaches users.
-  Only `main` releases; the TV app is still released by hand, because its GitHub builds install themselves
-  on the boxes the same night.
+- **GitHub releases on merge.** Passing tests trigger GitHub releases for app changes on `main`. The
+  workflows attach the signed Play bundles to the run.
 - **The tests start the release (18 Dec 2026).** Release used to start on the push and run Android Tests
   again, so each push to `main` was tested twice. Now Android Tests tests each push once, and Release starts
   when it passes. A run by hand still runs the tests itself.
-- **Beta testers first (owner, 18 Dec 2026).** Every release goes to the testers who joined from the Play
-  Store. Only a person, in the Play Console, sends it to production.
+- **Manual Play releases.** Upload each app's bundle to its testing track in Play Console and promote that
+  bundle to production after testing.
 - **Build once, promote the same file (owner, 18 Dec 2026).** Production users get the file the beta testers
   ran, byte for byte: the usual Play practice. The cost: the app writes its report channel at build time
   (`-PmosquePlayBeta`), so every release carries the `production` channel, and the reports dashboard no longer

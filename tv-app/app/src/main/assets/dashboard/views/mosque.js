@@ -181,8 +181,8 @@
     };
     var weather = checkbox(el, "mosque-weather", "عرض الطقس عند الاتصال بالإنترنت", initial.weather,
       weatherNow.text ? "الطقس الآن: " + weatherNow.text + (weatherNow.updated ? " (" + weatherNow.updated + ")" : "") + " · Open-Meteo.com" : null);
-    var nightScreen = checkbox(el, "mosque-night", "شاشة الليل الخافتة", initial.nightScreen,
-      "ليلًا بين العشاء والفجر: الساعة وموعد الفجر فقط على أرضية سوداء، تتنقّل كل بضع دقائق حفاظًا على الشاشة.");
+    var nightScreen = checkbox(el, "mosque-night", "العرض الليلي الخافت", initial.nightScreen,
+      "ليلًا بين العشاء والفجر: الساعة وموعد الفجر فقط على أرضية سوداء، تتنقّل كل بضع دقائق للحدّ من احتراق البكسلات.");
     var backgrounds = checkbox(el, "mosque-backgrounds", "صور الخلفية", initial.backgrounds);
     var announcements = checkbox(el, "mosque-announcements", "الإعلانات", initial.announcements);
     var slideInput = numberInput(el, SLIDE, initial.slideSeconds);
@@ -206,6 +206,10 @@
       }
 
       // The place is sent only when the admin picked another one; a list that did not load keeps it.
+      if (ctx.setup && !delegSelect.value) {
+        ctx.toast("اختر الولاية ثم المعتمدية", "error");
+        return;
+      }
       if (places && places.length && placeStart &&
           (gouvSelect.value !== placeStart.gouvernorat || delegSelect.value !== placeStart.delegation)) {
         if (!delegSelect.value) errors.push("اختر الولاية ثم المعتمدية");
@@ -244,8 +248,9 @@
       }
 
       saveButton.disabled = true;
-      ctx.submit(partial).then(function () {
+      ctx.submit(partial).then(function (applied) {
         saveButton.disabled = false;
+        if (ctx.setup && applied) window.location.assign("/setup-done");
       }, function (error) {
         saveButton.disabled = false;
         ctx.toast(error.message, "error");
@@ -254,17 +259,26 @@
     saveButton.addEventListener("click", save);
 
     // ------------------------------------------------ layout
-    root.appendChild(el("section", { class: "card" },
-      el("h2", { text: "المسجد" }),
-      field(el, "mosque-name-input", "اسم المسجد", nameInput, "يظهر أعلى الشاشة، " + NAME_MAX + " حرفًا على الأكثر.")));
+    var nameField = field(el, "mosque-name-input", ctx.setup ? "اسم المسجد (اختياري)" : "اسم المسجد", nameInput,
+      ctx.setup ? null : "يظهر أعلى العرض، " + NAME_MAX + " حرفًا على الأكثر.");
 
-    root.appendChild(el("section", { class: "card" },
-      el("h2", { text: "المكان" }),
+    var placeCard = el("section", { class: "card" },
+      el("h2", { text: "موقع المسجد" }),
       el("div", { class: "row" },
         field(el, "mosque-gouvernorat", "الولاية", gouvSelect),
         field(el, "mosque-delegation", "المعتمدية", delegSelect)),
-      el("div", { class: "hint", text: "تنبيه: تغيير المكان يغيّر مواقيت الصلاة على الشاشة، والطقس يتبع المكان نفسه." }),
-      placeNote));
+      ctx.setup ? null : el("div", { class: "hint", text: "تنبيه: تغيير المكان يغيّر مواقيت الصلاة على التلفاز، والطقس يتبع المكان نفسه." }),
+      placeNote,
+      ctx.setup ? nameField : null);
+
+    if (ctx.setup) {
+      root.appendChild(placeCard);
+      root.appendChild(el("p", { class: "muted", text: "ستُعرض أوقات إقامة افتراضية حتى يضبطها المسجد." }));
+      root.appendChild(el("div", { class: "actions" }, saveButton));
+      return;
+    }
+    root.appendChild(el("section", { class: "card" }, el("h2", { text: "المسجد" }), nameField));
+    root.appendChild(placeCard);
 
     root.appendChild(el("section", { class: "card" },
       el("h2", { text: "العرض" }),

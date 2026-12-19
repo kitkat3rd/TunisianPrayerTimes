@@ -17,9 +17,9 @@
   var ADJUST_KEYS = ["fajr", null, "dhuhr", "asr", "maghrib", "isha"];
   /** The page's colours (style.css) for SVG attributes, which cannot read its custom properties everywhere. */
   var C = {
-    page: "#EFECE4", surface: "#FAF8F3", line: "#E0DBD0", ink: "#0E1B2A", muted: "#3C4856", blue: "#0B5E9E",
-    blueSoft: "#DCE8F2", turquoise: "#08627A", turquoiseSoft: "#D7ECEE", warning: "#7D560A", warningSoft: "#F2E9D6",
-    idle: "#9A9384", gold: "#D9B45C", night: "#0E1B2A", nightText: "#EAF0F1", dusk: "#3D6F86"
+    surface: "#FFFFFF", line: "#DCE4EF", ink: "#15263D", muted: "#475A70", blue: "#1455B8",
+    blueSoft: "#E8F0FF", turquoise: "#08627A", turquoiseSoft: "#D7ECEE", warning: "#7D560A", warningSoft: "#F2E9D6",
+    idle: "#9A9384", gold: "#B47720", night: "#10233D", nightText: "#EAF0F1", dusk: "#3D6F86"
   };
   // What stays from one drawing to the next (after an apply, back from another tab): the day shown and the time picked.
   var shown = { year: null, doy: null, pick: 3 };
@@ -312,10 +312,7 @@
 
     // ------------------------------------------------ heading
     var banner = el("div", { class: "caution", attrs: { role: "status" } });
-    root.appendChild(el("div", { class: "intro" },
-      el("h2", { class: "page", text: "كيف تُحسب المواقيت" }),
-      el("p", { class: "muted", text: "تحسب الشاشة المواقيت بنفسها، دون إنترنت، بطريقة المعهد الوطني للرصد الجوي، لموقع مسجدك. كل وقت هو لحظة تبلغ فيها الشمس ارتفاعًا معيّنًا في السماء." }),
-      banner));
+    root.appendChild(banner);
     updates.push(function (model) {
       banner.hidden = model.official;
       if (model.official) return;
@@ -334,7 +331,11 @@
         el("a", { href: "#mosque", class: "go", text: "الذهاب إلى «المسجد»" })));
     } else {
       root.appendChild(el("section", { class: "card" },
-        el("div", { class: "head" }, el("h2", { text: "الموقع" }), toMosque),
+        el("div", { class: "head" },
+          el("div", { class: "field-help" }, el("h2", { text: "الموقع" }),
+            ctx.fieldInfo("كيف تُحسب المواقيت",
+              "يحسب التلفاز المواقيت لمعتمدية المسجد بطريقة المعهد الوطني للرصد الجوي وإحداثياته. يعتمد الحساب على ارتفاع الشمس ويعمل دون إنترنت.")),
+          toMosque),
         el("p", null, "المعتمدية: ", el("strong", { text: location.delegationName || "—" }),
           " · الولاية: ", el("strong", { text: location.gouvernoratName || "—" })),
         el("div", { class: "tiles" },
@@ -405,8 +406,9 @@
       var dipName = el("span");
       var fact = function (name, value) { return el("div", { class: "fact" }, el("span", null, name), el("strong", null, value)); };
       root.appendChild(el("section", { class: "card chart-card" },
-        chartTitle,
-        el("p", { class: "hint", text: "المنحنى الذهبي: الشمس ساعةً بساعة، فوق الأفق نهارًا وتحته ليلًا. عند كل نقطة يدخل وقت. الدوائر المنقّطة: الأوقات الرسمية حين تختلف." }),
+        el("div", { class: "field-help" }, chartTitle,
+          ctx.fieldInfo("عن منحنى الشمس",
+            "يرسم الخط الذهبي ارتفاع الشمس. الدوائر المملوءة تحدّد أوقات الصلاة، والفارغة تبيّن الأوقات الرسمية عند اختلافها.")),
         chart,
         el("div", { class: "tiles" }, tile("الزوال", noonTile), tile("أعلى ارتفاع", peakTile), tile("طول النهار", lengthTile)),
         el("details", { class: "more" },
@@ -575,7 +577,7 @@
         svg("path", { d: "M8 11V7a4 4 0 0 1 8 0v4" })),
       el("div", { text: "القيم الرسمية للمعهد: الفجر والعشاء " + degrees(18, 1) + "، ظلّ العصر مثل واحد، الظهر بعد الزوال بـ 7 د، المغرب بعد الغروب بـ 2 د، مع حساب ارتفاع المسجد." }));
     var customFields = el("div", { class: "custom" },
-      el("div", { class: "caution", text: "المواقيت الرسمية في تونس هي مواقيت المعهد الوطني للرصد الجوي، وعليها يعتمد المصلّون. كل تغيير هنا يجعل شاشة المسجد تختلف عنها." }),
+      el("div", { class: "caution", text: "المواقيت الرسمية في تونس هي مواقيت المعهد الوطني للرصد الجوي، وعليها يعتمد المصلّون. كل تغيير هنا يجعل مواقيت التلفاز تختلف عنها." }),
       valueGrid,
       el("fieldset", { class: "choices" }, el("legend", { text: "ظلّ العصر" }), shadowChoices.map(function (c) { return c.node; })),
       el("div", null,
@@ -653,7 +655,7 @@
     updates.push(function (model) {
       var tvOfficial = F.isOfficial(tv);
       customState.textContent = (!model.custom ? "مقفل على القيم الرسمية" : model.official ? "مفعّل، ولم تتغيّر قيمة بعد" : "مفعّل: قيم مخصّصة") +
-        " · على الشاشة الآن: " + (tvOfficial ? "المواقيت الرسمية" : "قيم مخصّصة");
+        " · على التلفاز الآن: " + (tvOfficial ? "المواقيت الرسمية" : "قيم مخصّصة");
       locked.hidden = model.custom;
       customFields.hidden = !model.custom;
       // Under each value: the official one with its unit (which the field has no room for), or what

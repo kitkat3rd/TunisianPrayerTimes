@@ -283,7 +283,7 @@ object MainScreenModel {
 
 /** The banner's title and detail, for the dashboard. */
 internal fun dayBannerLines(banner: DayBanner, now: LocalDateTime): Pair<String, String?> = when (banner) {
-    is DayBanner.Ramadan -> TvStrings.estimatedDayLabel(TvStrings.RAMADAN_BANNER, banner.estimated) to banner.countdown?.let { countdown ->
+    is DayBanner.Ramadan -> TvStrings.RAMADAN_BANNER to banner.countdown?.let { countdown ->
         val label = when (countdown.kind) {
             FastCountdown.Kind.SUHOOR_ENDS -> TvStrings.IMSAK_COUNTDOWN
             FastCountdown.Kind.IFTAR -> TvStrings.IFTAR_COUNTDOWN
@@ -293,7 +293,7 @@ internal fun dayBannerLines(banner: DayBanner, now: LocalDateTime): Pair<String,
     is DayBanner.Eid -> "${TvStrings.EID_MUBARAK} · ${TvStrings.prayerName(banner.prayer)}" to banner.prayerAt?.let {
         "${TvStrings.EID_PRAYER_AT} ${String.format(Locale.ROOT, "%02d:%02d", it.hour, it.minute)}"
     }
-    is DayBanner.Arafah -> TvStrings.estimatedDayLabel(TvStrings.ARAFAH, banner.estimated) to null
+    is DayBanner.Arafah -> TvStrings.ARAFAH to null
 }
 
 /** Whole minutes left, rounded up, as "2س 5د". */

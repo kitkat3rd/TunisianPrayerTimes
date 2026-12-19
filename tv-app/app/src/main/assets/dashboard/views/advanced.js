@@ -53,9 +53,10 @@
         }
       });
 
+      var inCompanion = new URLSearchParams(location.search).get("companion") === "1" && location.hostname === "127.0.0.1";
       var save = el("button", {
         text: "تنزيل الملف",
-        attrs: { type: "button" },
+        attrs: { type: "button", hidden: inCompanion },
         on: {
           click: function () {
             try {
@@ -80,11 +81,12 @@
       // The TV reads the key's file only in its own folder, under this exact name (a browser saving
       // it again may call it «mosque-tv (1).json»).
       var packageName = state.app && typeof state.app.packageName === "string" ? state.app.packageName : "";
-      var where = el("div", { class: "hint" },
-        "على مفتاح USB يوضع الملف في المجلد ",
+      var usbInfo = ctx.fieldInfo("عن ملف الإعدادات على مفتاح USB", [
+        "ضع الملف على مفتاح USB في المجلد ",
         el("span", { class: "ltr", attrs: { dir: "ltr" }, text: "Android/data/" + (packageName || "…") + "/files/" }),
         " باسم ", el("span", { class: "ltr", attrs: { dir: "ltr" }, text: "mosque-tv.json" }),
-        " تمامًا، لا في جذر المفتاح. أسهل طريقة: ضع المفتاح في الشاشة، فتكتب عليه ملف إعداداتها في هذا المكان إن لم يكن عليه ملف.");
+        ". عند إدخال مفتاح فارغ، يحفظ التلفاز نسخة من إعداداته في هذا المجلد."
+      ]);
 
       var undo = null;
       if (state.canUndo) {
@@ -111,17 +113,15 @@
       }
 
       root.appendChild(el("section", { class: "card" },
-        el("h2", { text: "ملف الإعدادات" }),
-        el("p", { class: "muted", text: "هذا هو ملف mosque-tv.json نفسه الذي يُنسخ على مفتاح USB. عدّله بحذر: تعرض الشاشة ما سيتغيّر أو الأخطاء قبل أي تطبيق." }),
+        el("div", { class: "field-help" }, el("h2", { text: "ملف الإعدادات" }), usbInfo),
         el("label", { text: "نص الملف", attrs: { "for": "settings-text" } }),
         area,
-        el("div", { class: "row" }, apply, save, reset),
-        where));
+        el("div", { class: "row" }, apply, save, reset)));
 
       if (undo) {
         root.appendChild(el("section", { class: "card level-WARNING" },
           el("h2", { text: "التراجع" }),
-          el("p", { class: "muted", text: "يعيد الإعدادات كما كانت قبل آخر تغيير، بعد أن تعرض الشاشة ما سيتغيّر." }),
+          el("p", { class: "muted", text: "يعيد الإعدادات كما كانت قبل آخر تغيير، بعد أن يعرض التلفاز ما سيتغيّر." }),
           el("div", { class: "row" }, undo)));
       }
     }

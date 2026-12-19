@@ -1,16 +1,13 @@
 name: Release
 
 # The phone app's release, built and signed here from main, never on a developer's computer (RELEASING.md).
-# One build per release, and Play's production users get the file the beta testers ran (owner, 18 Dec 2026): it
-# runs by itself when Android Tests passed on a push or merge to main and what goes into the app changed since the
-# last release (or by hand, to choose the version). The Play Store's beta testers receive it, and GitHub publishes
-# it at once as its latest release. A person promotes it to production in the Play Console; nothing is built again.
+# Runs after Android Tests pass on a push to main that changes the app, or by hand to choose the version.
+# GitHub publishes the APK as its latest release. A person uploads the signed AAB and promotes it in Play Console.
 # Each run
 #   1. picks the next version (or checks the one asked for) against the published releases;
 #   2. by hand, runs the whole of Android Tests on the same commit (after a push, it starts once they passed);
 #   3. builds the signed APK and the signed Play bundle (AAB) with the Quran packs, and checks both;
-#   4. uploads the AAB to Google Play when the PLAY_SERVICE_ACCOUNT_JSON secret is set, and attaches it to the
-#      run in any case;
+#   4. attaches the AAB to the run for manual upload in Play Console;
 #   5. tags the commit v<versionName> and publishes the APK, its R8 mapping and their checksums as a GitHub
 #      release, with notes generated from the changes since the last one and a build provenance attestation.
 # A commit message with [skip release] releases nothing. A pull request that changes this file runs step 3
@@ -101,8 +98,8 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      # After tests, no path filter decides: the tested commit is compared with the last phone release (beta or
-      # production) on what goes into the app (the inputs release.sh compared with the last tag; tests and notes
+      # After tests, no path filter decides: the tested commit is compared with the last phone GitHub release
+      # on what goes into the app (the inputs release.sh compared with the last tag; tests and notes
       # do not count). So the next push tries a failed release again. A run by hand always releases.
       # git diff-tree compares trees and reads no file contents; git diff read them in a partial clone (a test of
       # 18 Dec 2026).
@@ -251,28 +248,6 @@ jobs:
         with:
           ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
-
-      # Before the long build: the service account signs in, opens an edit of the app and deletes it, which changes
-      # nothing on Google Play. It fails on a malformed key, a disabled account or API, or an account without access
-      # to the app, and lists the app's tracks. The key stays in this step: it is signed from memory, never written.
-      # Where the secret is not visible (a dry run once it lives in the release environment), the check is skipped.
-      - name: Google Play access
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PACKAGE: com.tunisianprayertimes
-        run: |
-          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "No PLAY_SERVICE_ACCOUNT_JSON secret visible to this run: Google Play access not checked."
-            exit 0
-          fi
-          source "$GITHUB_WORKSPACE/.github/scripts/google-play.sh"
-          play_sign_in
-          echo "Service account: $PLAY_EMAIL"
-          edit=$(play_edit_open "$PACKAGE")
-          tracks=$(play_edit_get "$PACKAGE" "$edit" tracks | jq -r '[.tracks[]?.track] | join(", ")')
-          play_edit_delete "$PACKAGE" "$edit"
-          echo "Google Play access works for $PACKAGE. Tracks: $tracks"
-          echo "Google Play: $PLAY_EMAIL can release $PACKAGE (tracks: $tracks)" >> "$GITHUB_STEP_SUMMARY"
 
       # The bundle needs about 15 GB of disk (the 3.6 GB of Quran packs staged, packaged and written as the AAB);
       # the runner had 86 GB free (18 Dec 2026). The steps below print the free space as they go.
@@ -458,9 +433,9 @@ jobs:
           retention-days: ${{ github.event_name != 'pull_request' && 90 || 3 }}
           if-no-files-found: error
 
-      # The AAB of a release, kept for a person to upload in the Play Console (or for the record).
+      # Keep the signed AAB for manual upload in Play Console.
       # A dry run's is signed with a throwaway key and is not kept.
-      - name: Upload the AAB
+      - name: Attach the Play AAB to the run
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -469,33 +444,6 @@ jobs:
           retention-days: 30
           compression-level: 0
           if-no-files-found: error
-
-      - name: Is the Google Play upload set up
-        id: play
-        if: github.event_name != 'pull_request'
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "upload=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No PLAY_SERVICE_ACCOUNT_JSON secret: upload the play-bundle artifact in the Play Console (RELEASING.md)" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      # The testers who joined from the Play Store (open testing, the API's "beta" track; the repository variable
-      # PLAY_BETA_TRACK names another testing track). A person promotes this same release to production in the
-      # Play Console.
-      - name: Upload the AAB to Google Play (beta)
-        if: steps.play.outputs.upload == 'true'
-        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.tunisianprayertimes
-          releaseFiles: ${{ runner.temp }}/bundle/*.aab
-          releaseName: ${{ steps.built.outputs.name }} (${{ steps.built.outputs.code }})
-          track: ${{ vars.PLAY_BETA_TRACK || 'beta' }}
-          status: completed
-          mappingFile: android-app/app/build/outputs/mapping/release/mapping.txt
 
   publish:
     name: GitHub release
@@ -533,8 +481,11 @@ jobs:
         run: |
           apk=$(cd release && ls -- *.apk)
           previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
-          changes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=v$VERSION_NAME" \
-            -f "target_commitish=$RELEASE_SHA" -f "previous_tag_name=$previous" --jq '.body')
+          if ! changes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=v$VERSION_NAME" \
+            -f "target_commitish=$RELEASE_SHA" -f "previous_tag_name=$previous" --jq '.body'); then
+            echo "::warning::Could not generate release notes from $previous. Publishing with a link to the release commit."
+            changes="Built from [${RELEASE_SHA:0:12}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${RELEASE_SHA})."
+          fi
           {
             if [ -n "$NOTES" ]; then
               echo "$NOTES"

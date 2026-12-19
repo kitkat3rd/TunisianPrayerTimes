@@ -1,0 +1,5 @@
+<!-- The player's «الإيقاف التلقائي»: a timer, drawn with the strokes of the 5-second icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5.1,13.6A6.9,6.9 0,1 0,18.9 13.6A6.9,6.9 0,1 0,5.1 13.6Z" />
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,13.6V9.6M9.6,3.2H14.4M17.4,7.6L18.7,6.3" />
+</vector>

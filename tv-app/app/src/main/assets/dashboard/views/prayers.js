@@ -156,8 +156,9 @@
       // ---- the usual iqamah and duration
       var rows = [];
       var usual = el("section", { class: "card" },
-        el("h2", { text: "الإقامة ومدة الصلاة" }),
-        el("p", { class: "hint", text: "الإقامة: دقائق بعد الأذان (بعد الشروق للعيدين) أو وقت ثابت. مدة الصلاة: مدة الشاشة السوداء. الدقائق من 1 إلى 90." }));
+        el("div", { class: "field-help" },
+          el("h2", { text: "الإقامة ومدة الصلاة" }),
+          ctx.fieldInfo("عن مدة الصلاة", "مدة الصلاة هي مدة العرض باللون الأسود بعد الإقامة، ويمكن ضبطها بين دقيقة و90 دقيقة.")));
 
       // ---- how long the adhan screen lasts: an iqamah set sooner waits for its end
       var adhanInput = el("input", {
@@ -168,15 +169,17 @@
         var text = String(adhanInput.value || "").trim();
         var n = /^\d+$/.test(text) ? Number(text) : NaN;
         if (isNaN(n) || n < 1 || n > 5) {
-          errors.push("مدة شاشة الأذان: عدد دقائق من 1 إلى 5");
+          errors.push("مدة عرض الأذان: عدد دقائق من 1 إلى 5");
           return undefined;
         }
         return n;
       });
       usual.appendChild(el("div", { class: "list-item" },
-        el("label", { text: "مدة شاشة الأذان بالدقائق", attrs: { for: adhanInput.id } }),
-        adhanInput,
-        el("p", { class: "hint", text: "تعرض الشاشة ما يقوله السامع مع المؤذّن طوال هذه المدة، ثم تعرض الدعاء بعد الأذان لمدة دقيقة. في صلاة الجمعة، تُعرض شاشة الدعاء إذا كان خيارها مفعّلًا. إذا كان موعد الإقامة المضبوط يسبق انتهاء عرض شاشة الأذان وشاشة الدعاء إن كانت مفعّلة، يُؤخَّر موعد الإقامة المعروض حتى ينتهي عرضهما، ثم تظهر شاشة الصلاة السوداء." })));
+        el("label", { text: "مدة عرض الأذان بالدقائق", attrs: { for: adhanInput.id } }),
+        el("div", { class: "field-help" }, adhanInput,
+          ctx.fieldInfo("عن مدة عرض الأذان",
+            "يعرض التلفاز ما يقوله السامع مع المؤذّن طوال هذه المدة، ثم تعرض الدعاء لمدة دقيقة. في صلاة الجمعة، يُعرض الدعاء إذا كان خيارُه مفعّلًا.")),
+        el("p", { class: "hint", text: "قد يتأخر موعد الإقامة المعروض حتى ينتهي عرض الأذان والدعاء." })));
       ctx.PRAYERS.forEach(function (prayer) {
         var current = prayers[prayer.key] || {};
         var id = "prayer-" + prayer.key;
@@ -189,7 +192,6 @@
             el("strong", { text: prayer.name }),
             now ? el("span", { class: "muted small" }, "اليوم: الأذان ", el("span", { class: "ltr tabular", text: now.adhan || "—" }),
               " · الإقامة ", el("span", { class: "ltr tabular", text: now.iqamah || "—" })) : null),
-          prayer.eid ? el("div", { class: "muted small", text: "بعد الشروق" }) : null,
           fieldsRow(el, iqamah, id + "-kind", "الإقامة", duration, "المدة بالدقائق")));
         rows.push({
           prayer: prayer,
@@ -204,7 +206,7 @@
       function held(key) { return !(prayers[key] && prayers[key].held === false); }
       var heldRows = [
         { keys: ["jumua"], id: "held-jumua", text: "تقام صلاة الجمعة في هذا المسجد",
-          hint: "إن لم تُقم يبقى الظهر يوم الجمعة، دون شاشة الخطبة." },
+          hint: "إن لم تُقم يبقى الظهر يوم الجمعة، دون عرض الخطبة." },
         { keys: ["eidFitr", "eidAdha"], id: "held-eid", text: "تقام صلاة العيد في هذا المسجد",
           hint: "إن لم تُقم لا يُعرض وقتها ولا عدّها التنازلي، وتبقى تهنئة العيد." }
       ].map(function (row) {
@@ -243,11 +245,11 @@
         heldRows.map(function (row) { return row.node; }),
         el("div", { class: "list-item" },
           el("label", { class: "check", attrs: { for: duaCheck.id } }, duaCheck, "الدعاء بعد الأذان قبل الخطبة"),
-          el("p", { class: "hint", text: "تُعرض شاشة الدعاء لمدة دقيقة بعد شاشة الأذان، ثم تبدأ شاشة الخطبة أو العدّ التنازلي الذي يسبقها. عند تعطيل هذا الخيار، تبدأ شاشة الخطبة أو العدّ التنازلي فور انتهاء شاشة الأذان." })),
+          el("p", { class: "hint", text: "يُعرض الدعاء لمدة دقيقة بعد عرض الأذان، ثم تُعرض الخطبة أو العدّ التنازلي الذي يسبقها. عند تعطيل هذا الخيار، يبدأ عرض الخطبة أو العدّ التنازلي فور انتهاء عرض الأذان." })),
         el("div", { class: "list-item" },
           el("label", { text: "مدة خطبة الجمعة بالدقائق", attrs: { for: khutbaInput.id } }),
           khutbaInput,
-          el("p", { class: "hint", text: "شاشة الخطبة الهادئة بهذه المدة قبل الإقامة، وقبلها العدّ التنازلي. 0: من الأذان إلى الإقامة." }))));
+          el("p", { class: "hint", text: "تُعرض الخطبة بهذه المدة قبل الإقامة، ويسبقها العدّ التنازلي. 0: من الأذان إلى الإقامة." }))));
 
       // ---- what changes in Ramadan
       var ramadanRows = [];

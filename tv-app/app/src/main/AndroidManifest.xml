@@ -38,6 +38,7 @@
         </intent>
         <!-- The other build (Play or GitHub): installed beside this one, the two fight over the screen -->
         <package android:name="${otherBuild}" />
+        <package android:name="com.android.vending" />
     </queries>
 
     <!-- No backup, and no transfer to a new device: the clock guard's correction and confirmation belong

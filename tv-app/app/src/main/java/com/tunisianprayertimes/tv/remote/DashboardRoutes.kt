@@ -79,7 +79,11 @@ sealed interface ImageUpload {
  * (SystemClock.elapsedRealtime): the wall clock can be corrected during a session, from this very page,
  * and would end the session at once or stretch it past its limit.
  */
-class DashboardRoutes(private val token: String, private val backend: DashboardBackend, private val now: () -> Long = System::currentTimeMillis) {
+class DashboardRoutes(
+    private val token: String,
+    private val backend: DashboardBackend,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
 
     /** Wrong tokens by remote address, and until when (on [now]'s clock) that address is refused. */
     private class Strikes(var count: Int = 0, var lockedUntil: Long = Long.MIN_VALUE)
@@ -104,9 +108,7 @@ class DashboardRoutes(private val token: String, private val backend: DashboardB
 
     /** Judges a request from its head: the token for /api calls, and how large a body each route takes. */
     fun admit(head: RequestHead): Admission {
-        if (!head.path.startsWith("/api/")) {
-            return if (head.method == "GET") Admission.Accept(0) else Admission.Reject(error(404, "غير موجود"))
-        }
+        if (!head.path.startsWith("/api/")) return admitTrusted(head)
         synchronized(this) {
             if (now() < (strikes[head.remote]?.lockedUntil ?: Long.MIN_VALUE)) {
                 return Admission.Reject(error(403, "محاولات خاطئة كثيرة من هذا الجهاز: أعد فتح الرابط بعد دقيقة"))
@@ -114,13 +116,21 @@ class DashboardRoutes(private val token: String, private val backend: DashboardB
             if (!sameToken(head.query["t"].orEmpty())) {
                 // An old page left open asks for its images with the previous session's token: not an attack.
                 if (!(head.method == "GET" && head.path == "/api/image")) strike(head.remote)
-                return Admission.Reject(error(403, "افتح الرابط من رمز QR الظاهر على شاشة المسجد"))
+                return Admission.Reject(error(403, "افتح الرابط من رمز QR الظاهر على التلفاز"))
             }
         }
         // The TV stops the server once it sees the session over, but not while the app is in the
         // background (Wi-Fi settings, Home): the token stops working on time all the same.
         if (isOver()) return Admission.Reject(error(403, SESSION_OVER))
         lastUsedAt = now()
+        return admitTrusted(head)
+    }
+
+    /** The companion authenticates each request on its own TLS listener. */
+    internal fun admitTrusted(head: RequestHead): Admission {
+        if (!head.path.startsWith("/api/")) {
+            return if (head.method == "GET") Admission.Accept(0) else Admission.Reject(error(404, "غير موجود"))
+        }
         val maxBody = when (head.method to head.path) {
             "POST" to "/api/image" -> MAX_IMAGE_BYTES
             "POST" to "/api/preview", "POST" to "/api/apply" -> MosqueSettingsFile.MAX_CHARS * 4
@@ -142,14 +152,18 @@ class DashboardRoutes(private val token: String, private val backend: DashboardB
     /** Handles an admitted request (see [admit]); the token is checked again in case it was not. */
     fun handle(request: HttpRequest): HttpResponse {
         if (!request.path.startsWith("/api/")) return page(request)
-        if (!sameToken(request.query["t"].orEmpty())) return error(403, "افتح الرابط من رمز QR الظاهر على شاشة المسجد")
-        return api(request)
+        if (!sameToken(request.query["t"].orEmpty())) return error(403, "افتح الرابط من رمز QR الظاهر على التلفاز")
+        return api(request, browserSession = true)
     }
+
+    internal fun handleTrusted(request: HttpRequest): HttpResponse =
+        if (request.path.startsWith("/api/")) api(request, browserSession = false) else page(request)
 
     /** For tests and simple callers: admits then handles one whole request. */
     fun serve(request: HttpRequest): HttpResponse =
         when (val admission = admit(RequestHead(request.method, request.path, request.query, request.headers))) {
             is Admission.Reject -> admission.response
+            is Admission.ReceiveFile -> error(404, "غير موجود")
             is Admission.Accept -> if (request.body.size > admission.maxBody) error(413, "الطلب كبير جدًا") else handle(request)
         }
 
@@ -170,8 +184,8 @@ class DashboardRoutes(private val token: String, private val backend: DashboardB
         return HttpResponse(200, type, bytes)
     }
 
-    private fun api(request: HttpRequest): HttpResponse = when (request.method to request.path) {
-        "GET" to "/api/state" -> HttpResponse.json(200, withSession(backend.stateJson()))
+    private fun api(request: HttpRequest, browserSession: Boolean) = when (request.method to request.path) {
+        "GET" to "/api/state" -> HttpResponse.json(200, backend.stateJson().let { if (browserSession) withSession(it) else it })
         "GET" to "/api/places" -> HttpResponse.json(200, backend.placesJson())
         "GET" to "/api/adhkar" -> HttpResponse.json(200, AdhkarLibrary.json)
         "POST" to "/api/preview" -> checked(request) { result -> lines(result is ParseResult.Success, backend.describe(result)) }

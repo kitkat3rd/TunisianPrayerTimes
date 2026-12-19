@@ -89,6 +89,8 @@ import com.tunisianprayertimes.tv.remote.DashboardScreen
 import com.tunisianprayertimes.tv.remote.DashboardLive
 import com.tunisianprayertimes.tv.remote.DashboardRoutes
 import com.tunisianprayertimes.tv.remote.DashboardServer
+import com.tunisianprayertimes.tv.remote.CompanionHost
+import com.tunisianprayertimes.tv.remote.CompanionProtocol
 import com.tunisianprayertimes.tv.remote.runPosted
 import com.tunisianprayertimes.tv.ui.kiosk.HealthLevel
 import com.tunisianprayertimes.tv.ui.kiosk.HealthRow
@@ -103,6 +105,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import com.tunisianprayertimes.tv.ui.remote.PhoneAdminScreen
 import com.tunisianprayertimes.tv.ui.remote.PhoneAdminSession
+import com.tunisianprayertimes.tv.ui.remote.CompanionPairScreen
+import com.tunisianprayertimes.tv.ui.remote.CompanionPhoneMenu
 import com.tunisianprayertimes.tv.ui.usb.SettingsChangeLines
 import com.tunisianprayertimes.tv.usb.UsbMedia
 import com.tunisianprayertimes.tv.usb.UsbMediaFound
@@ -119,6 +123,7 @@ import com.tunisianprayertimes.tv.usb.UsbSettingsInbox
 import com.tunisianprayertimes.tv.usb.UsbVolumes
 import com.tunisianprayertimes.tv.kiosk.AdminAway
 import com.tunisianprayertimes.tv.kiosk.AdminEntryDetector
+import com.tunisianprayertimes.tv.kiosk.AutomaticDisplay
 import com.tunisianprayertimes.tv.kiosk.BootId
 import com.tunisianprayertimes.tv.kiosk.BootTiming
 import com.tunisianprayertimes.tv.kiosk.ClockChange
@@ -146,11 +151,14 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class MainActivity : ComponentActivity() {
 
@@ -160,6 +168,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var mediaManager: LocalMediaManager
 
     internal val kiosk: KioskStore get() = (application as TvApplication).kiosk
+    internal val automaticDisplay by lazy { AutomaticDisplay(this) }
+    internal var displayFocused by mutableStateOf(false)
+        private set
 
     /** Three crashes in a few minutes: plain theme, no custom backgrounds or announcements. */
     internal var safeMode by mutableStateOf(false)
@@ -281,6 +292,7 @@ class MainActivity : ComponentActivity() {
         if (!countedInFront) frontCount++
         countedInFront = true
         val now = SystemClock.elapsedRealtime()
+        automaticDisplay.resumed(intent, KioskController.isDefaultHome(this))
         // The display is back, so the admin is back from the system: the away window ends here, and the
         // app is pinned again (lock task, device-owner boxes only).
         kiosk.update { it.copy(resumedAt = now, adminAwayUntil = null) }
@@ -315,6 +327,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        displayFocused = hasFocus
         // Also after the keyboard of the mosque-name field closes.
         if (hasFocus) hideSystemBars()
     }
@@ -411,7 +424,7 @@ private fun TvApp(
     val scope = rememberCoroutineScope()
     // Kept when the system recreates the activity (a change of output mode, a low-memory box back from a system page).
     var currentScreen by rememberSaveable { mutableStateOf(if (prefs.isSetupDone) Screen.Display else Screen.Setup) }
-    // The settings' first page: the kiosk page after onboarding, the phone's from the clock page.
+    // A settings page can also be opened directly, for example to fix the clock with a phone.
     var settingsStart by remember { mutableStateOf(SettingsPage.Menu) }
     LaunchedEffect(currentScreen) { if (currentScreen != Screen.Settings) settingsStart = SettingsPage.Menu }
     // Each opening of settings keeps its own saved page: the one saved as a full reset recreates the
@@ -741,6 +754,21 @@ private fun TvApp(
 
     // What the screen shows, for the dashboard (read from its threads).
     val dashboardLive = remember { AtomicReference<DashboardLive?>(null) }
+    val companion = remember { CompanionHost(context.applicationContext) }
+    var linkedPhones by remember { mutableStateOf(companion.pairings.phones()) }
+    var pairingVisible by remember { mutableStateOf(false) }
+    var setupWithPhone by rememberSaveable { mutableStateOf(false) }
+    var companionEndpoint by remember { mutableStateOf<CompanionHost.Endpoint?>(null) }
+    var companionStartFailed by remember { mutableStateOf(false) }
+    var companionRetry by remember { mutableIntStateOf(0) }
+    // Changes originating on the phone and TV can both change the approved phone list.
+    LaunchedEffect(companion) {
+        while (true) {
+            linkedPhones = companion.pairings.phones()
+            delay(2_000)
+        }
+    }
+    DisposableEffect(companion) { onDispose { companion.close() } }
 
     var phoneServer by remember { mutableStateOf<DashboardServer?>(null) }
     var phoneRoutes by remember { mutableStateOf<DashboardRoutes?>(null) }
@@ -900,7 +928,8 @@ private fun TvApp(
     SideEffect {
         // An offer left waiting for the admin (a key left in) holds nothing: the night restart shows it again.
         val usbOffered = (usbFound != null || usbMedia != null) && !usbWaiting
-        adminHere.set(adminPresent() || currentScreen != Screen.Display || phoneSession != null || usbOffered || usbCopying)
+        adminHere.set(adminPresent() || currentScreen != Screen.Display || phoneSession != null ||
+            companion.recentlyUsed() || usbOffered || usbCopying)
     }
     fun openSettings(start: SettingsPage = SettingsPage.Menu) {
         settingsStart = start
@@ -1057,6 +1086,14 @@ private fun TvApp(
     // A key's offer on the wall (or over the settings): what the dialogs below show.
     // Today's iqamahs the wall moved from their setting: on the TV's kiosk page and the phone's.
     val movedIqamahs = remember(events, today) { movedIqamahRows(events, today) }
+    val boardReady = currentScreen == Screen.Display && todayTimes != null &&
+        todayTimesFor == (delegationId to formula) && reading.trust != ClockTrust.IMPLAUSIBLE && !askingClock
+    LaunchedEffect(boardReady, activity.displayFocused, activity.resumes) {
+        if (boardReady && activity.displayFocused && activity.isResumed) {
+            withFrameNanos { }
+            if (activity.displayFocused && activity.isResumed) activity.automaticDisplay.displayed()
+        }
+    }
     val usbOfferOnWall = (usbFound != null && usbPreview != null || usbMedia != null) && (!usbWaiting || currentScreen == Screen.Settings)
     SideEffect {
         // A new delegation or formula recomputes today's times off the main thread: until they
@@ -1090,6 +1127,125 @@ private fun TvApp(
         ))
     }
 
+    val playUpdateIntent = remember {
+        if (context.packageName == "com.tunisianprayertimes.tv") {
+            sequenceOf(CompanionProtocol.PLAY_LISTING, CompanionProtocol.PLAY_MARKET_LINK)
+                .map { Intent(Intent.ACTION_VIEW, Uri.parse(it)).setPackage(CompanionProtocol.PLAY_PACKAGE) }
+                .firstOrNull { it.resolveActivity(context.packageManager) != null }
+        } else null
+    }
+    val dashboardBackend = remember(inbox, gouvernorats) {
+        DashboardBackendImpl(
+            context = context,
+            prefs = prefs,
+            inbox = inbox,
+            media = mediaManager,
+            gouvernorats = gouvernorats,
+            undoFile = snapshotFile,
+            updater = updater,
+            flavor = BuildConfig.FLAVOR,
+            live = dashboardLive::get,
+            kioskRows = {
+                healthRows(KioskReport.collect(context, activity.kiosk, activity.safeMode, android.os.Process.getStartElapsedRealtime()), technical = false) +
+                    clockSnapshot.get()?.rows().orEmpty() + updateRows(updater.status, context.packageName) +
+                    dashboardLive.get()?.let { EstimatedDates.pending(it.now.toLocalDate(), prefs).map { notice -> notice.healthRow } }.orEmpty() +
+                    dashboardLive.get()?.movedIqamahs.orEmpty()
+            },
+            onSettingsChanged = {
+                settingsVersion++
+                canUndoImport = snapshotFile.isFile
+                if (!prefs.isSetupDone && gouvernorats.findDelegation(prefs.delegationId) != null) {
+                    prefs.isSetupDone = true
+                    setupWithPhone = false
+                    if (currentScreen == Screen.Setup) currentScreen = Screen.Display
+                }
+            },
+            settingsWanted = { settingsVersion },
+            onMediaChanged = { mediaVersion++ },
+            clock = dashboardClock,
+            prayerTimes = { PrayerDataLoader.prayerTimes(context.applicationContext) },
+            openPlayUpdate = playUpdateIntent?.let { intent ->
+                {
+                    val notice = AtomicReference<String?>(null)
+                    val opened = runPosted(activity::runOnUiThread, 2_500L) {
+                        val refusal = installRefusal
+                            ?: if (!activity.isResumed) "افتح تطبيق الأوقات على التلفاز ثم أعد المحاولة." else null
+                        if (refusal != null) {
+                            notice.set(refusal)
+                            false
+                        } else {
+                            awayForAdmin(activity, ADMIN_SYSTEM_SETTINGS_AWAY, wallNow, prayerAhead)
+                            activity.startActivity(intent)
+                            true
+                        }
+                    }
+                    if (opened == true) "اختر «تحديث» في Google Play على التلفاز."
+                    else notice.get() ?: "تعذّر فتح Google Play على التلفاز."
+                }
+            },
+        )
+    }
+    val serveCompanion = pairingVisible || linkedPhones.isNotEmpty()
+    LaunchedEffect(serveCompanion, dashboardBackend, companionRetry) {
+        companionStartFailed = false
+        if (!serveCompanion) {
+            companionEndpoint = null
+            withContext(Dispatchers.IO) { companion.stop() }
+        } else {
+            try {
+                companionEndpoint = withContext(Dispatchers.IO) {
+                    companion.start(dashboardBackend, dashboardBackend::installUpdateFile.takeIf { updater.acceptsUpdateFile }) {
+                        val auto = KioskController.autoStart(context)
+                        buildJsonObject {
+                            put("name", prefs.mosqueName.ifBlank { prefs.delegationName }.ifBlank { "تلفاز المسجد" })
+                            put("configured", prefs.isSetupDone)
+                            put("boot", activity.automaticDisplay.bootId)
+                            put("automaticStartup", activity.automaticDisplay.verified)
+                            put("canStart", auto.canBringToFront)
+                        }.toString()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "companion listener", e)
+                companionEndpoint = null
+                companionStartFailed = true
+            }
+        }
+    }
+    var companionAddress by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(serveCompanion, activity.resumes, linkChanges) {
+        if (serveCompanion) companionAddress = withContext(Dispatchers.IO) {
+            activeAddress(context)?.takeIf(CompanionProtocol::isPrivateIpv4) ?: DashboardServer.localAddresses().firstOrNull()
+        }
+    }
+    val openWifiSettings: (() -> Unit)? = Intent(Settings.ACTION_WIFI_SETTINGS)
+        .takeIf { it.resolveActivity(context.packageManager) != null }
+        ?.let { intent ->
+            {
+                awayForAdmin(activity, ADMIN_SYSTEM_SETTINGS_AWAY, wallNow, prayerAhead)
+                runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                Unit
+            }
+        }
+    val pairPhone: @Composable (() -> Unit) -> Unit = { back ->
+        DisposableEffect(companion) {
+            pairingVisible = true
+            onDispose { pairingVisible = false }
+        }
+        CompanionPairScreen(
+            pairings = companion.pairings,
+            codeFor = { secret -> companionEndpoint?.invitation(companionAddress, secret) },
+            serverReady = companionEndpoint != null,
+            hostError = companionStartFailed,
+            onRetry = { companionRetry++ },
+            onOpenWifi = openWifiSettings,
+            onPhonesChanged = { linkedPhones = companion.pairings.phones() },
+            onBack = back,
+        )
+    }
+
     // A slow drift against burn-in on panels that show the same layout all day.
     val (shiftX, shiftY) = PixelShift.offsetAt(now.toLocalDate().toEpochDay() * 24 * 60 + now.hour * 60 + now.minute)
     Box(
@@ -1116,18 +1272,20 @@ private fun TvApp(
                         if (inbox.apply(found)) {
                             prefs.isSetupDone = true
                             settingsVersion++
-                            openSettings(SettingsPage.Kiosk)
+                            currentScreen = Screen.Display
                         }
                     },
                     // Back to the wizard; the file is offered again after it, as any key's.
                     onDismiss = { usbFound = null },
                 )
             }
+            currentScreen == Screen.Setup && setupWithPhone -> pairPhone { setupWithPhone = false }
             currentScreen == Screen.Setup -> {
                 SetupWizard(
                     gouvernorats = gouvernorats,
                     today = today,
                     loadPrayerTimes = { id, date -> loadDay(prayerRepo, id, date, formula) },
+                    onPhoneSetup = { setupWithPhone = true },
                     onUsbSetup = usbSetup?.let { found ->
                         {
                             usbFoundIsUndo = false
@@ -1146,7 +1304,7 @@ private fun TvApp(
                         delegationName = delegation.nomAr
                         mosqueName = mName
                         iqamahConfigs = prefs.iqamahConfigs()
-                        openSettings(SettingsPage.Kiosk)
+                        currentScreen = Screen.Display
                     }
                 )
             }
@@ -1314,57 +1472,43 @@ private fun TvApp(
                     },
                     onThemeChanged = onThemeChanged,
                     phonePage = { back ->
-                        PhoneAdminScreen(
-                            session = phoneSession,
-                            onStart = {
-                                stopPhone()
-                                val token = DashboardRoutes.newToken()
-                                val backend = DashboardBackendImpl(
-                                    context = context,
-                                    prefs = prefs,
-                                    inbox = inbox,
-                                    media = mediaManager,
-                                    gouvernorats = gouvernorats,
-                                    undoFile = snapshotFile,
-                                    updater = updater,
-                                    flavor = BuildConfig.FLAVOR,
-                                    live = dashboardLive::get,
-                                    kioskRows = {
-                                        healthRows(KioskReport.collect(context, activity.kiosk, activity.safeMode, android.os.Process.getStartElapsedRealtime())) +
-                                            clockSnapshot.get()?.rows().orEmpty() + updateRows(updater.status, context.packageName) +
-                                            dashboardLive.get()?.let { EstimatedDates.pending(it.now.toLocalDate(), prefs).map { notice -> notice.healthRow } }.orEmpty() +
-                                            dashboardLive.get()?.movedIqamahs.orEmpty()
+                        var pairing by remember { mutableStateOf(false) }
+                        var browser by remember { mutableStateOf(false) }
+                        when {
+                            pairing -> pairPhone { pairing = false }
+                            browser -> {
+                                androidx.activity.compose.BackHandler { browser = false }
+                                PhoneAdminScreen(
+                                    session = phoneSession,
+                                    onStart = {
+                                        stopPhone()
+                                        val token = DashboardRoutes.newToken()
+                                        val routes = DashboardRoutes(token, dashboardBackend, SystemClock::elapsedRealtime)
+                                        val server = DashboardServer(routes::admit, routes::handle)
+                                        val port = runCatching { server.start() }.getOrNull()
+                                        if (port != null) {
+                                            phoneServer = server
+                                            phoneRoutes = routes
+                                            phoneToken = token
+                                            phoneSession = PhoneAdminSession.of(port, token, activeAddress(context), DashboardServer.localAddresses())
+                                        } else server.stop()
                                     },
-                                    onSettingsChanged = {
-                                        settingsVersion++
-                                        canUndoImport = snapshotFile.isFile
-                                    },
-                                    settingsWanted = { settingsVersion },
-                                    onMediaChanged = { mediaVersion++ },
-                                    clock = dashboardClock,
-                                    prayerTimes = { PrayerDataLoader.prayerTimes(context.applicationContext) },
+                                    onStop = ::stopPhone,
+                                    onBack = { browser = false },
+                                    onOpenWifiSettings = openWifiSettings,
                                 )
-                                val routes = DashboardRoutes(token, backend, SystemClock::elapsedRealtime)
-                                val server = DashboardServer(routes::admit, routes::handle)
-                                val port = runCatching { server.start() }.getOrNull()
-                                if (port != null) {
-                                    phoneServer = server
-                                    phoneRoutes = routes
-                                    phoneToken = token
-                                    phoneSession = PhoneAdminSession.of(port, token, activeAddress(context), DashboardServer.localAddresses())
-                                }
-                            },
-                            onStop = ::stopPhone,
-                            onBack = back,
-                            onOpenWifiSettings = Intent(Settings.ACTION_WIFI_SETTINGS)
-                                .takeIf { it.resolveActivity(context.packageManager) != null }
-                                ?.let { intent ->
-                                    {
-                                        awayForAdmin(activity, ADMIN_SYSTEM_SETTINGS_AWAY, wallNow, prayerAhead)
-                                        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                    }
+                            }
+                            else -> CompanionPhoneMenu(
+                                phones = linkedPhones,
+                                onPair = { pairing = true },
+                                onBrowser = { browser = true },
+                                onRevoke = { hash ->
+                                    companion.pairings.revoke(hash)
+                                    linkedPhones = companion.pairings.phones()
                                 },
-                        )
+                                onBack = back,
+                            )
+                        }
                     },
                     kioskPage = { back ->
                         var refresh by remember { mutableIntStateOf(0) }
@@ -1484,6 +1628,8 @@ private fun TvApp(
                     onResetAll = {
                         // The previous mosque's images, notices and phone session go with its settings.
                         stopPhone()
+                        companion.pairings.revokeAll()
+                        companion.stop()
                         mediaManager.clearAll()
                         prefs.resetAll()
                         ManualIslamicDateOverrides.all().keys.forEach(ManualIslamicDateOverrides::clear)
@@ -1510,7 +1656,7 @@ private fun TvApp(
                     // Typing goes to the keyboard, not through the activity's keys: it still counts as being at the remote.
                     onTyping = { lastKeyAt = SystemClock.elapsedRealtime() },
                     kioskPreview = {
-                        healthRows(KioskReport.collect(context, activity.kiosk, activity.safeMode, android.os.Process.getStartElapsedRealtime())) +
+                        healthRows(KioskReport.collect(context, activity.kiosk, activity.safeMode, android.os.Process.getStartElapsedRealtime()), technical = false) +
                             clockSnapshot.get()?.rows().orEmpty() + updateRows(updater.status, context.packageName) +
                             dateNotices.map { it.healthRow } + movedIqamahs
                     },

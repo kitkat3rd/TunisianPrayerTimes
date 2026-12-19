@@ -62,7 +62,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * What the wall shows instead of the timetable, for the phone's «على الشاشة الآن», in the order the
+ * What the wall shows instead of the timetable, for the phone's «على التلفاز الآن», in the order the
  * display decides it: the clock page, the prayer's own screens, the clock question, a key's offer, the
  * settings (with the session's code on the phone page), the adhkar after the prayer, then the idle
  * wall's announcements, night and Eid screens. Null for the timetable, and for the prayer and its
@@ -344,6 +344,7 @@ class DashboardBackendImpl(
      * leave, for its preview. Without it the page has no place and the preview no new times.
      */
     private val prayerTimes: (() -> InmPrayerTimes)? = null,
+    private val openPlayUpdate: (() -> String)? = null,
 ) : DashboardBackend {
 
     private val updates = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -410,6 +411,8 @@ class DashboardBackendImpl(
                 put("available", status.available)
                 put("status", status.message)
                 put("needsPermission", status.needsPermission)
+                put("canOpenPlay", openPlayUpdate != null)
+                put("acceptsUpdateFile", updater.acceptsUpdateFile)
             }
             putJsonObject("weather") {
                 put("enabled", prefs.weatherEnabled)
@@ -561,9 +564,12 @@ class DashboardBackendImpl(
 
     /** A check and a download can take minutes: the answer waits a little, then says it goes on (the state tells the rest). */
     override fun update(): String {
+        openPlayUpdate?.let { return it() }
         val install = updates.async { updater.installNow() }
         return runBlocking { withTimeoutOrNull(UPDATE_WAIT_MILLIS) { install.await() } } ?: TvStrings.PHONE_UPDATE_CONTINUES
     }
+
+    fun installUpdateFile(file: File): String = runBlocking { updater.installUpdateFile(file) }
 
     override fun setClock(epochMillis: Long): ClockAnswer =
         clock?.let { runCatching { it.set(epochMillis) }.getOrDefault(ClockAnswer.UNAVAILABLE) } ?: ClockAnswer.UNAVAILABLE

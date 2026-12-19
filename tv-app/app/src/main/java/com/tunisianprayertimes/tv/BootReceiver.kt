@@ -45,7 +45,7 @@ class BootReceiver : BroadcastReceiver() {
             store.packageReplacedAt = SystemClock.elapsedRealtime()
         }
         KioskController.armWatchdog(context)
-        if (autoStart.tier != AutoStartTier.HOME) KioskController.bringToFront(context)
+        if (autoStart.tier != AutoStartTier.HOME) KioskController.bringToFront(context, fromBoot = action != Intent.ACTION_MY_PACKAGE_REPLACED)
     }
 
     private companion object {

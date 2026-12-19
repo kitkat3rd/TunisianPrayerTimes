@@ -7,26 +7,24 @@ on:
   workflow_call:
   push:
     branches: [main]
-    paths:
+    paths: &tv-test-paths
       - "tv-app/**"
       - "multiplatform/shared/**"
       - "multiplatform/*.gradle.kts"
       - "multiplatform/gradle/**"
+      - "multiplatform/gradle.properties"
       - "build-logic/**"
+      - "config/islamic-dates-public.pem"
       - "data/prayer-formula/**"
       - "data/official-islamic-dates/**"
+      - "mosque-admin/**"
+      - "scripts/*lunar*.py"
+      - "scripts/*islamic_date*.py"
       - ".github/workflows/tv-tests.yml"
+      - ".github/workflows/tv-release.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "tv-app/**"
-      - "multiplatform/shared/**"
-      - "multiplatform/*.gradle.kts"
-      - "multiplatform/gradle/**"
-      - "build-logic/**"
-      - "data/prayer-formula/**"
-      - "data/official-islamic-dates/**"
-      - ".github/workflows/tv-tests.yml"
+    paths: *tv-test-paths
 
 permissions:
   contents: read
@@ -81,6 +79,31 @@ jobs:
       - name: Build and run unit tests
         run: ./gradlew :app:assembleDebug :app:testPlayDebugUnitTest :app:testGithubDebugUnitTest
 
+      - name: Build Mosque Admin with the TV debug certificate
+        working-directory: mosque-admin
+        run: |
+          tv_apk=../tv-app/app/build/outputs/apk/github/debug/app-github-debug.apk
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          signer=$("$apksigner" verify --print-certs "$tv_apk")
+          pin=$(sed -nE 's/^.*Signer.* certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' <<< "$signer" | head -1)
+          test -n "$pin"
+
+          rm -f local.properties
+          bash ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:bundleRelease \
+            "-PtvTestCertificate=$pin" -PunsignedRelease=true
+
+          mkdir -p "$RUNNER_TEMP/mosque-rehearsal"
+          cp "$tv_apk" "$RUNNER_TEMP/mosque-rehearsal/TunisianPrayerTimesTV-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/mosque-rehearsal/MosqueAdmin-debug.apk"
+
+      - name: Upload the paired rehearsal APKs
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mosque-rehearsal-apks
+          path: ${{ runner.temp }}/mosque-rehearsal/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
       # The release is minified: an unsigned build shows that R8 keeps what the app needs. lintVital runs
       # with it, and fails on a call newer than Android 8 (NewApi is fatal in app/build.gradle.kts).
       - name: Minified release builds
@@ -122,4 +145,59 @@ jobs:
         with:
           name: tv-unit-test-results
           path: tv-app/app/build/reports/tests/
+          retention-days: 14
+
+  instrumented-tests:
+    name: Android TV date rehearsal (API 34)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
+
+      - name: Build the isolated date rehearsal
+        run: |
+          openssl ecparam -name prime256v1 -genkey -noout -out "$RUNNER_TEMP/tv-date-private.pem"
+          openssl pkey -in "$RUNNER_TEMP/tv-date-private.pem" -pubout -out "$RUNNER_TEMP/tv-date-public.pem"
+          python3 -B scripts/rehearse_lunar_dates.py --output "$RUNNER_TEMP/tv-date-feed" \
+            --test-private-key "$RUNNER_TEMP/tv-date-private.pem" --test-public-key "$RUNNER_TEMP/tv-date-public.pem"
+          rm -f "$RUNNER_TEMP/tv-date-private.pem"
+          cd tv-app
+          rm -f local.properties
+          ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest \
+            -PunsignedRelease=true -PrehearseIslamicDates=true \
+            "-PislamicDateRehearsalPublicKey=$RUNNER_TEMP/tv-date-public.pem"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the on-device rehearsal
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tv-app/run-date-rehearsal.sh
+
+      - name: Upload rehearsal logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: tv-date-rehearsal-logs
+          path: ${{ runner.temp }}/tv-date-logs/
           retention-days: 14

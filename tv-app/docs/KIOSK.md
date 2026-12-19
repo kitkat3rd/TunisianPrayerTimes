@@ -95,7 +95,7 @@ adb shell appops set com.tunisianprayertimes.tv.github REQUEST_INSTALL_PACKAGES 
 adb connect <fire-tv-ip>:5555
 adb shell pm grant com.tunisianprayertimes.tv.github android.permission.WRITE_SECURE_SETTINGS
 adb shell appops set com.tunisianprayertimes.tv.github SYSTEM_ALERT_WINDOW allow
-# then kiosk page → "تفعيل البدء السريع" (the same button turns it off) and "إيقاف نوم Fire TV".
+# then kiosk page → "تفعيل البدء السريع" (the same button turns it off) and "إيقاف السكون التلقائي".
 # The button adds the service to the box's list; the direct command below REPLACES that list, so only use it when
 # 'adb shell settings get secure enabled_accessibility_services' prints null (or append after a ':'):
 adb shell settings put secure enabled_accessibility_services com.tunisianprayertimes.tv.github/com.tunisianprayertimes.tv.kiosk.KioskAccessibilityService

@@ -438,6 +438,8 @@ internal fun DockSkip(
     onHold: (Long?) -> Unit,
     modifier: Modifier = Modifier,
     size: androidx.compose.ui.unit.Dp = 48.dp,
+    /** The arrow itself: larger in the full player, where it stands beside the 5-second buttons. */
+    iconSize: androidx.compose.ui.unit.Dp = 24.dp,
 ) {
     val currentClick by rememberUpdatedState(onClick)
     val currentSkip by rememberUpdatedState(onSkipBy)
@@ -488,7 +490,7 @@ internal fun DockSkip(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = if (enabled) AppStrongAccent else TextMuted.copy(alpha = 0.4f))
+        Icon(painterResource(icon), null, Modifier.size(iconSize), tint = if (enabled) AppStrongAccent else TextMuted.copy(alpha = 0.4f))
     }
 }
 

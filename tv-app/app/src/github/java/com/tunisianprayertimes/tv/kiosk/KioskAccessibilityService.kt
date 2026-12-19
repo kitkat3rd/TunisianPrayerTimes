@@ -141,7 +141,8 @@ class KioskAccessibilityService : AccessibilityService() {
             Log.w(TAG, "not starting ($reason) now: a start was just made, or too many lately")
             return false
         }
-        val started = KioskController.bringToFront(this)
+        val started = KioskController.bringToFront(this, fromBoot = reason == "boot" ||
+            (reason.startsWith("home ") && SystemClock.elapsedRealtime() < SCREENS_WINDOW_MILLIS))
         Log.i(TAG, "start ($reason) started=$started")
         store.eventLog.append(KioskEvent.WATCHDOG_REFRONT, "quick-start $reason started=$started")
         return true

@@ -255,8 +255,8 @@ class MainScreenModelTest {
         assertEquals(TvStrings.POSSIBLE_TARAWIH, state.tiles.single { it.prayer == Prayer.ISHA }.note)
         assertEquals("الإقامة 18:27", state.hero?.detail)
         val hijri = HijriCalendarDate(1448, 10, 1, true)
-        assertTrue(TvStrings.hijriDate(hijri).contains(TvStrings.SOURCE_ESTIMATE))
-        assertFalse(TvStrings.hijriDate(hijri.copy(isEstimated = false)).contains(TvStrings.SOURCE_ESTIMATE))
+        assertEquals("1 شوال 1448 هـ", TvStrings.hijriDate(hijri))
+        assertEquals(TvStrings.hijriDate(hijri), TvStrings.hijriDate(hijri.copy(isEstimated = false)))
     }
 
     @Test

@@ -64,7 +64,7 @@ object TvStrings {
     const val EID_ADHA = "عيد الأضحى"
     const val SOURCE_MANUAL = "يدوي"
     const val SOURCE_OFFICIAL = "رسمي"
-    const val SOURCE_ESTIMATE = "تقديري"
+    const val SOURCE_ESTIMATE = "بانتظار الإعلان الرسمي"
     const val ANNOUNCED_DATE = "التاريخ المعلن رسميًا"
     const val AUTOMATIC = "تلقائي"
 
@@ -72,8 +72,8 @@ object TvStrings {
     const val USE_MOSQUE_DATE = "اعتماد للمسجد"
     const val DISMISS_DATE_REMINDER = "إخفاء التذكير"
     const val MOSQUE_DATE_PRIORITY = "يبقى تاريخ المسجد معتمدًا بعد الإعلان الرسمي."
-    fun estimatedDateMark(event: String): String = "تاريخ $event تقديري · الإعدادات ← رمضان والعيد"
-    fun estimatedDateRow(event: String, date: String): String = "$event · $date · تقديري"
+    fun estimatedDateMark(event: String): String = "$event · $SOURCE_ESTIMATE"
+    fun estimatedDateRow(event: String, date: String): String = "$event · $date · $SOURCE_ESTIMATE"
     fun conflictingDateMark(event: String): String = "تاريخ $event في المسجد يختلف عن الإعلان الرسمي"
     fun mosqueDate(date: java.time.LocalDate): String = "تاريخ المسجد ${gregorianDate(date)}"
     const val DATE_SETTINGS_PATH = "الإعدادات ← رمضان والعيد"
@@ -275,7 +275,7 @@ object TvStrings {
     const val RAMADAN_BANNER = "رمضان كريم"
     const val IFTAR_COUNTDOWN = "الإفطار بعد"
     const val IMSAK_COUNTDOWN = "الإمساك بعد"
-    const val ESTIMATED_IMSAK_COUNTDOWN = "الإمساك التقديري بعد"
+    const val ESTIMATED_IMSAK_COUNTDOWN = "الإمساك إن اكتمل رمضان"
     const val EID_MUBARAK = "عيد مبارك"
     const val EID_PRAYER_AT = "صلاة العيد"
     const val ARAFAH = "يوم عرفة"
@@ -434,10 +434,7 @@ object TvStrings {
     const val THEN_TARAWIH = "ثم التراويح"
     const val POSSIBLE_TARAWIH = "التراويح محتملة"
 
-    fun estimatedDayLabel(label: String, estimated: Boolean): String =
-        if (estimated) "$label ($SOURCE_ESTIMATE)" else label
-
-    fun hijriDate(day: HijriCalendarDate): String = estimatedDayLabel(HijriLabels.dateLabel(day), day.isEstimated)
+    fun hijriDate(day: HijriCalendarDate): String = HijriLabels.dateLabel(day)
 
     // ── «أفق»: prayer flow screens (adhan, iqamah, khutba, adhkar, night, Eid) ──
 
@@ -555,7 +552,7 @@ object TvStrings {
     const val GRANT_OVERLAY = "منح إذن الظهور فوق التطبيقات"
     const val QUICK_START_ON = "تفعيل البدء السريع"
     const val QUICK_START_OFF = "إيقاف البدء السريع"
-    const val FIRE_TV_SLEEP_OFF = "إيقاف نوم Fire TV"
+    const val FIRE_TV_SLEEP_OFF = "إيقاف السكون التلقائي"
     const val HOME_MODE_ON = "جعل التطبيق الشاشة الرئيسية"
     const val HOME_MODE_OFF = "إيقاف وضع الشاشة الرئيسية"
     const val INSTALL_UPDATE = "تثبيت التحديث الآن"
