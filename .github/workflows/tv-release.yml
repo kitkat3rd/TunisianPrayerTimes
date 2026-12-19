@@ -1,7 +1,7 @@
 name: TV Release
 
 # A passing TV Tests run on a push to main signs the TV and Mosque Admin apps at the
-# tested commit, publishes the GitHub APK, and attaches the AABs for manual upload
+# tested commit, publishes both APKs, and attaches the AABs for manual upload
 # in Play Console. A manual run can publish a TV release with an explicit version.
 on:
   workflow_run:
@@ -230,7 +230,7 @@ jobs:
           path: tv-app/app/build/outputs/mapping/playRelease/mapping.txt
 
   build-admin:
-    name: Signed Mosque Admin AAB
+    name: Signed Mosque Admin AAB + APK
     needs: [check, tests]
     if: >-
       !cancelled() && needs.check.outputs.release == 'true' &&
@@ -259,7 +259,7 @@ jobs:
         with:
           cache-read-only: true
 
-      - name: Build the signed bundle
+      - name: Build the signed bundle and APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -279,7 +279,23 @@ jobs:
           } > keystore.properties
           rm -f local.properties
           unset KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD
-          bash ./gradlew :app:bundleRelease "-PappVersionCode=$VERSION_CODE" "-PappVersionName=$VERSION_NAME"
+          bash ./gradlew :app:bundleRelease :app:assembleRelease \
+            "-PappVersionCode=$VERSION_CODE" "-PappVersionName=$VERSION_NAME"
+
+      - name: Verify and name the signed Mosque Admin APK
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$apksigner" verify --print-certs "$apk"
+          mkdir -p ../release
+          cp "$apk" "../release/MosqueAdmin-github-${VERSION_NAME}-${VERSION_CODE}.apk"
+
+      - name: Upload the Mosque Admin GitHub APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mosque-admin-github-${{ env.VERSION_NAME }}
+          path: release/MosqueAdmin-github-${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}.apk
+          if-no-files-found: error
 
       - name: Attach the Mosque Admin Play AAB to the run
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -289,9 +305,9 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish the GitHub build
-    needs: [check, build]
-    if: "!cancelled() && needs.build.result == 'success'"
+    name: Publish both GitHub APKs
+    needs: [check, build, build-admin]
+    if: "!cancelled() && needs.build.result == 'success' && needs.build-admin.result == 'success'"
     runs-on: ubuntu-latest
     permissions:
       contents: write # the release, and nothing else runs in this job
@@ -300,6 +316,11 @@ jobs:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           name: tv-github-${{ needs.check.outputs.version-name }}
+          path: release
+
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: mosque-admin-github-${{ needs.check.outputs.version-name }}
           path: release
 
       - name: Publish the GitHub build as a release

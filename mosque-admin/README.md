@@ -9,7 +9,7 @@ A standalone Android app for mosque admins and volunteers to install and run the
 
 The two APKs for a rehearsal are the companion at `app/build/outputs/apk/debug/app-debug.apk` and the TV's GitHub debug build at `../tv-app/app/build/outputs/apk/github/debug/app-github-debug.apk`. To test transferring a debug TV APK from the phone, pass `-PtvTestCertificate=<TV debug certificate SHA-256 without colons>` when building the companion. This option is restricted to the companion's debug variant.
 
-The **TV Tests** workflow uploads both APKs together as **mosque-rehearsal-apks**, with the companion configured to accept that run's TV debug certificate. Use the two APKs from the same run. **TV Release** builds the signed Mosque Admin bundle for Google Play. [Release setup](../RELEASING.md#the-tv-app)
+The **TV Tests** workflow uploads both APKs together as **mosque-rehearsal-apks**, with the companion configured to accept that run's TV debug certificate. Use the two APKs from the same run. **TV Release** publishes the signed `MosqueAdmin-github-*.apk` alongside the TV APK and attaches the signed Mosque Admin bundle for Google Play to the workflow run. [Release setup](../RELEASING.md#the-tv-app)
 
 The app bundles an index of active mosques derived from the [OpenStreetMap inventory](../data/mosques/README.md). Run `python mosque-admin/update_mosque_catalogue.py` from the repository root to refresh it after updating that inventory. Data © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright).
 

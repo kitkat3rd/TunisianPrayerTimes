@@ -97,8 +97,9 @@ locally served packs. Neither publishes anything.
 ## The TV app
 
 A TV or Mosque Admin push to `main` runs **TV Tests**. After it passes, **TV Release** signs the tested
-commit, attaches the TV and Mosque Admin AABs to the run, and publishes the signed TV APK as
-`tv-v<versionName>`. The repository's latest release remains the phone app. Installed GitHub editions of
+commit, attaches the TV and Mosque Admin AABs to the run, and publishes both signed APKs in the same
+`tv-v<versionName>` GitHub release. Install `MosqueAdmin-github-<versionName>-<versionCode>.apk` on the
+admin's phone. The repository's latest release remains the phone app. Installed GitHub editions of
 the TV app can install the published release automatically.
 
 Download and extract the signed AABs from the **TV Release** run. Upload each AAB to its testing track in
@@ -112,7 +113,7 @@ Play Console, then promote the tested build to production there.
 For an explicit TV version, use **Actions → TV Release → Run workflow** on `main`. Choose a code higher
 than any TV or Mosque Admin bundle already uploaded to Play. The next automatic run continues from that code.
 
-The GitHub APK must be signed with the certificate pinned in `tv-app/release-certificate.sha256`. The TV app
+The TV GitHub APK must be signed with the certificate pinned in `tv-app/release-certificate.sha256`. The TV app
 signs with the phone app's signing secrets, so the file holds the SHA-256 of that certificate
 (`CN=Tunisian Prayer Times, OU=Mobile, O=TunisianPrayerTimes, L=Tunis, ST=Tunis, C=TN`), read from the
 phone's `v2.143` APK on 18 Dec 2026. A TV build signed with another certificate stops the release: every
