@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wake_access_confirm_place">اختر موقعك لجدولة المنبّهات المرتبطة بالصلاة</string>
+    <string name="wake_access_saved_needs_exact">حُفظ المنبّه. لن يرنّ حتى تمنح الإذن.</string>
+    <string name="wake_access_draft_needs_exact">لن يرنّ المنبّه حتى تمنح الإذن.</string>
+    <string name="wake_access_exact_action">السماح بالمنبّهات الدقيقة</string>
+    <string name="wake_access_notifications_action">تفعيل إشعارات المنبّه</string>
+    <string name="wake_access_full_screen_action">السماح بعرض المنبّه فوق شاشة القفل</string>
+    <string name="wake_access_ringing_channel_action">رفع أهمية إشعارات الرنين</string>
+    <string name="wake_access_awake_check_action">تفعيل إشعارات تأكيد الاستيقاظ</string>
+    <string name="wake_access_health_notifications">قد يرنّ المنبّه من دون ظهور أزرار إيقافه.</string>
+    <string name="wake_access_health_channel_quiet">قد لا تظهر شاشة المنبّه تلقائيًا.</string>
+    <string name="wake_access_health_awake_check">لن يظهر طلب تأكيد الاستيقاظ بعد الرنين.</string>
+    <string name="wake_access_health_lock_screen">قد يرنّ المنبّه من دون عرض شاشته فوق القفل.</string>
+</resources>

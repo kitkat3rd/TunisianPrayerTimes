@@ -1,0 +1,289 @@
+name: Android Tests
+
+# A pass on a push to main starts Release (its workflow_run trigger finds this workflow by its name: keep the
+# name). A Release run by hand runs these checks itself (workflow_call). The paths hold all that goes into the
+# phone app (Release compares the same list with the last release): a change that is not tested is not released.
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [main]
+    paths: &android-test-paths
+      - "android-app/**"
+      - "multiplatform/shared/**"
+      - "multiplatform/*.gradle.kts"
+      - "multiplatform/gradle/**"
+      - "multiplatform/gradle.properties"
+      - "data/**"
+      - "config/islamic-dates-public.pem"
+      - "scripts/quran_assets.py"
+      - "scripts/quran_tafsir/packaging.py"
+      - "scripts/quran-data/tafsir-stage.json"
+      - "scripts/quran-data/tafsir-catalog.json"
+      - "test-data/**"
+      - "build-logic/**"
+      - ".github/workflows/android-tests.yml"
+  pull_request:
+    branches: [main]
+    paths: *android-test-paths
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# github.workflow is the caller's name when Release runs these checks: a push never cancels a release's.
+concurrency:
+  group: android-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shared-tests:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/shared-jvm-tests.yml
+    with:
+      jvm-only: true
+
+  unit-tests:
+    name: Unit Tests (Robolectric)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-app
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      # Gradle's downloads, restored from this job's newest earlier run even when the build files changed: a cold
+      # start fetched every dependency at once until Maven Central answered 429 Too Many Requests. Pull requests
+      # write their own cache too; the action also checks the Gradle wrappers' checksums.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
+
+      - name: Restore cached Robolectric runtimes
+        id: robolectric-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/robolectric-sdks
+          key: robolectric-sdks-${{ hashFiles('.github/workflows/android-tests.yml') }}
+          restore-keys: robolectric-sdks-
+
+      - name: Prepare Robolectric Android runtimes
+        shell: bash
+        run: |
+          pinned_robolectric_version=4.18.1
+          robolectric_version=$(sed -nE 's/^[[:space:]]*testImplementation\("org\.robolectric:robolectric:([^"]+)"\).*$/\1/p' app/build.gradle.kts)
+          if [[ "$robolectric_version" != "$pinned_robolectric_version" ]]; then
+            echo "::error file=android-app/app/build.gradle.kts::Robolectric is ${robolectric_version:-undeclared}. Review the pinned SDK jars in .github/workflows/android-tests.yml for that version."
+            exit 1
+          fi
+
+          sdk_dir="$RUNNER_TEMP/robolectric-sdks"
+          mkdir -p "$sdk_dir"
+          repositories=(
+            https://repo.maven.apache.org/maven2
+            https://maven-central.storage-download.googleapis.com/maven2
+          )
+          curl_options=(--fail --silent --show-error --connect-timeout 10 --max-time 120)
+
+          verify_jar() {
+            printf '%s  %s\n' "$1" "$2" | sha512sum --check --status
+          }
+
+          # Robolectric 4.18.1 runtimes and their Maven Central SHA-512 digests (4.18 fixed a font-copy fault of 4.14.1
+          # that left a test JVM without native SQLite: 25 tests failed, 18 Dec 2026).
+          while read -r version checksum; do
+            jar="android-all-instrumented-$version.jar"
+            destination="$sdk_dir/$jar"
+            if [[ -f "$destination" ]] && verify_jar "$checksum" "$destination"; then
+              echo "Verified cached $jar"
+              continue
+            fi
+            artifact="org/robolectric/android-all-instrumented/$version/$jar"
+            for repository in "${repositories[@]}"; do
+              echo "Preparing $jar from $repository"
+              if curl "${curl_options[@]}" -o "$destination.part" "$repository/$artifact" &&
+                verify_jar "$checksum" "$destination.part"; then
+                mv "$destination.part" "$destination"
+                break
+              fi
+            done
+            if [[ ! -f "$destination" ]] || ! verify_jar "$checksum" "$destination"; then
+              echo "::error::Could not download and verify $jar from either Maven Central endpoint"
+              exit 1
+            fi
+            echo "Verified $jar"
+          done <<'SDK_JARS'
+          8.0.0_r4-robolectric-r1-i7 c55e2053f3ae35d617ce02b0ecd311c1f72fcd671eaff873fb203e106b2dc444b870677b71be546a062045fc0a473926bb1668bd43f9051176826aab3f732aab
+          9-robolectric-4913185-2-i7 24687b9ea919eb20f5e27e47274f2aa711e98eb332d4769d34044a3b4952a71393831d0a3f61ba726dc8fe220673a76138c11a0716f304999e5b029146fe88eb
+          11-robolectric-6757853-i7 686c3d5faf7772795fc28f356baf9a92dcd89dedc2f7a16720ce4eb8d7b5ee5932500c623c3028355cc13a14c855210bcba796180681a01b0a7f2a276eb5303d
+          12-robolectric-7732740-i7 1fe2738ae44f06ec77ddfd61a04ab80d6d070a7692724d983855157065b13d31a2dc98363846d7f6178e287b0a445a71adf4f6661e8443b21b4682b433ca5399
+          13-robolectric-9030017-i7 0ffcb15c867dcfd87e57b6eef601067de84d23db0e818f8ea8a6035745482a144e91eb65a7f532dd9614ce27eba67204b117b7185058c2aac074dcb26e62acc9
+          14-robolectric-10818077-i7 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
+          15-robolectric-14663667-2-i7 e2eaa7eb7ddc939e24b3d34205cb727469e979d4228a2b16a28436f8f62605a15991b701b202e5b3dfc36a6a9b4d19538d4f37a0b92275d9eccf380561df8145
+          SDK_JARS
+
+      - name: Cache verified Robolectric runtimes
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/robolectric-sdks
+          key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
+
+      - name: Run unit tests
+        timeout-minutes: 20
+        env:
+          # A configured dependency directory selects Robolectric's local resolver.
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric-sdks
+        run: |
+          init_script="$RUNNER_TEMP/robolectric-progress.gradle"
+          cat > "$init_script" <<'GRADLE'
+          allprojects {
+              tasks.withType(Test).configureEach {
+                  testLogging.events 'started', 'skipped', 'failed'
+                  testLogging.exceptionFormat 'full'
+              }
+          }
+          GRADLE
+
+          timeout --kill-after=30s 18m ./gradlew --no-daemon --init-script "$init_script" testDebugUnitTest
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: unit-test-results
+          path: android-app/app/build/reports/tests/
+          retention-days: 14
+
+  # The release APK, unsigned: R8 must keep what the app needs and lintVitalRelease must pass, on every change
+  # rather than on release day. The Play bundle's Quran packs are left to the Release workflow.
+  release-build:
+    name: Release build (R8, lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-app
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
+
+      - name: Build the release APK
+        run: ./gradlew --no-daemon assembleRelease -PunsignedRelease=true
+
+      - name: Upload the lint report
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-lint-report
+          path: android-app/app/build/reports/lint-results-release*
+          retention-days: 14
+
+  instrumented-tests:
+    name: Instrumented Tests (API ${{ matrix.api-level }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-app
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api-level: 26
+            target: default
+            arch: x86_64
+          - api-level: 34
+            target: google_apis
+            arch: x86_64
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
+
+      # Built before the emulator starts: compiling beside a running emulator took about 7 minutes instead of 4.
+      - name: Build the app and its instrumented tests
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The emulator action downloads the emulator and the system image once, with no retry. A
+      # corrupt download ("Error reading Zip content from a SeekableByteChannel") failed whole runs
+      # on both API levels. Install them here with retries; the action then finds them installed.
+      - name: Install the emulator and its system image
+        env:
+          IMAGE: system-images;android-${{ matrix.api-level }};${{ matrix.target }};${{ matrix.arch }}
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # yes ends with SIGPIPE once sdkmanager has read all it needs.
+          yes 2>/dev/null | "$sdkmanager" --licenses > /dev/null || true
+          for attempt in 1 2 3; do
+            if "$sdkmanager" --install emulator "$IMAGE" > /dev/null; then
+              exit 0
+            fi
+            echo "::warning::sdkmanager failed on attempt $attempt"
+            sleep 20
+          done
+          exit 1
+
+      - name: Run instrumented tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          working-directory: android-app
+          script: ./gradlew connectedCheck
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: instrumented-test-results-api-${{ matrix.api-level }}
+          path: android-app/app/build/reports/androidTests/
+          retention-days: 14

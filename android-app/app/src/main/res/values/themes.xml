@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.TunisianPrayerTimes" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/green_primary</item>
+        <item name="colorPrimaryDark">@color/green_primary_dark</item>
+        <item name="colorAccent">@color/gold</item>
+        <item name="android:windowBackground">@color/bg_cream</item>
+    </style>
+
+    <!-- Match the warm controls Android Auto derives from the illuminated Qur'an cover. -->
+    <style name="Theme.TunisianPrayerTimes.Auto">
+        <item name="colorAccent">@color/quran_auto_accent</item>
+        <item name="android:colorAccent">@color/quran_auto_accent</item>
+    </style>
+
+    <!-- A card drawn over whatever was on screen: the window itself is see-through. -->
+    <style name="Theme.TunisianPrayerTimes.Card">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
+    <style name="ThemeOverlay.TunisianPrayerTimes.BlueTimePicker" parent="ThemeOverlay.MaterialComponents.TimePicker">
+        <item name="colorPrimary">@color/blue_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+    </style>
+    <style name="ThemeOverlay.TunisianPrayerTimes.RoseTimePicker" parent="ThemeOverlay.MaterialComponents.TimePicker">
+        <item name="colorPrimary">@color/rose_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+    </style>
+    <style name="ThemeOverlay.TunisianPrayerTimes.LilacTimePicker" parent="ThemeOverlay.MaterialComponents.TimePicker">
+        <item name="colorPrimary">@color/lilac_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+    </style>
+</resources>

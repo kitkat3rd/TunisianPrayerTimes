@@ -1,0 +1,500 @@
+package com.tunisianprayertimes
+
+import java.time.LocalDate
+import java.time.chrono.HijrahDate
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Tests for RamadanOverrideChecker (Eid dates) and
+ * RamadanDetector integration with overrides.
+ *
+ * Reference algorithmic dates (Umm al-Qura):
+ *   1 Ramadan 1447  = 2026-02-18
+ *   1 Shawwal 1447  = 2026-03-20  (30-day Ramadan)
+ *   10 Dhul Hijja 1447 = 2026-05-27
+ *
+ *   1 Ramadan 1448  = 2027-02-08
+ *   1 Shawwal 1448  = 2027-03-09  (29-day Ramadan)
+ *   10 Dhul Hijja 1448 = 2027-05-16
+ */
+class RamadanOverrideTest {
+
+    private lateinit var testEnvironment: OfficialDateTestEnvironment
+
+    private fun setBundledDates(
+        hijriYear: Int,
+        ramadanStart: LocalDate?,
+        eidFitrDate: LocalDate?,
+        eidAdhaDate: LocalDate?,
+    ) {
+        testEnvironment.setBundle(
+            RamadanOverrideChecker.RamadanOverride(hijriYear, ramadanStart, eidFitrDate, eidAdhaDate),
+        )
+    }
+
+    @BeforeTest
+    fun setup() {
+        testEnvironment = OfficialDateTestEnvironment()
+        RamadanOverrideChecker.testDateOverride = LocalDate.of(2026, 2, 17)
+    }
+
+    @AfterTest
+    fun cleanup() {
+        testEnvironment.close()
+    }
+
+    // ---------------------------------------------------------------
+    // Eid al-Fitr date
+    // ---------------------------------------------------------------
+
+    @Test
+    fun eidFitr_withOverride_returnsOverrideDate() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 18),
+            eidFitrDate = LocalDate.of(2026, 3, 19),
+            eidAdhaDate = null,
+        )
+        assertEquals(LocalDate.of(2026, 3, 19), RamadanOverrideChecker.getEidFitrDate())
+    }
+
+    @Test
+    fun isEidFitr_withOverride_correctDate() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 18),
+            eidFitrDate = LocalDate.of(2026, 3, 19),
+            eidAdhaDate = null,
+        )
+        assertTrue(RamadanOverrideChecker.isEidFitr(LocalDate.of(2026, 3, 19)))
+        assertFalse(RamadanOverrideChecker.isEidFitr(LocalDate.of(2026, 3, 20)))
+        assertFalse(RamadanOverrideChecker.isEidFitr(LocalDate.of(2026, 3, 18)))
+    }
+
+    // ---------------------------------------------------------------
+    // Eid al-Adha dates
+    // ---------------------------------------------------------------
+
+    @Test
+    fun announcedFitrDoesNotShiftUnannouncedAdha() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = null,
+            eidFitrDate = LocalDate.of(2026, 3, 21),
+            eidAdhaDate = null,
+        )
+        assertTrue(RamadanOverrideChecker.isEidAdha(LocalDate.of(2026, 5, 27)))
+        assertFalse(RamadanOverrideChecker.isEidAdha(LocalDate.of(2026, 5, 28)))
+    }
+
+    @Test
+    fun eidAdha_explicitOverride_takesPrecedence() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 21),
+            eidAdhaDate = LocalDate.of(2026, 5, 29),
+        )
+        assertEquals(LocalDate.of(2026, 5, 29), RamadanOverrideChecker.getEidAdhaDate())
+    }
+
+    // ---------------------------------------------------------------
+    // RamadanDetector with ramadanStart override
+    // ---------------------------------------------------------------
+
+    @Test
+    fun ramadanDetector_overrideRamadanStart_delayedByOneDay() {
+        // Algorithmic Ramadan starts 2026-02-18; Ministry says 2026-02-19
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = null,
+            eidAdhaDate = null,
+        )
+        // 2026-02-18 = last Sha'ban (eve of Ramadan) — still in the Ramadan buffer zone
+        val hijri18Feb = HijrahDate.of(1447, 9, 1) // algorithmic 1 Ramadan = 2026-02-18
+        assertTrue(RamadanDetector.isRamadan(hijri18Feb),
+            "Eve of override Ramadan (last Sha'ban) should be in Ramadan buffer")
+
+        // 2026-02-17 is NOT Ramadan (two days before override start)
+        val hijri17Feb = HijrahDate.of(1447, 8, 29) // algorithmic 29 Sha'ban = 2026-02-17
+        assertFalse(RamadanDetector.isRamadan(hijri17Feb),
+            "Two days before override Ramadan should not be Ramadan")
+
+        // 2026-02-19 IS Ramadan (override start)
+        val hijri19Feb = HijrahDate.of(1447, 9, 2) // algorithmic 2 Ramadan = 2026-02-19
+        assertTrue(RamadanDetector.isRamadan(hijri19Feb),
+            "First day of override Ramadan should be detected")
+    }
+
+    @Test
+    fun ramadanDetector_overrideRamadanStart_earlyByOneDay() {
+        // Algorithmic Ramadan starts 2026-02-18; Ministry says 2026-02-17
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 17),
+            eidFitrDate = null,
+            eidAdhaDate = null,
+        )
+        // 2026-02-17 IS Ramadan (override says so, though algorithmic says Sha'ban 29)
+        val hijri17Feb = HijrahDate.of(1447, 8, 29) // algorithmic last day of Sha'ban
+        assertTrue(RamadanDetector.isRamadan(hijri17Feb),
+            "Override Ramadan start should be detected even on algorithmic Sha'ban")
+    }
+
+    // ---------------------------------------------------------------
+    // RamadanDetector with eidFitrDate override (Ramadan length)
+    // ---------------------------------------------------------------
+
+    @Test
+    fun ramadanDetector_29dayRamadan_overrideEidFitr() {
+        // Ramadan = 29 days: starts 2026-02-19, Eid = 2026-03-20.
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = null,
+        )
+        // 2026-03-19 = day 29 of the announced Ramadan.
+        val hijriMar19 = HijrahDate.from(LocalDate.of(2026, 3, 19))
+        assertTrue(RamadanDetector.isRamadan(hijriMar19),
+            "Last day of 29-day Ramadan should still be Ramadan")
+
+        // 2026-03-20 = Eid al-Fitr — included in the app's Ramadan buffer.
+        val hijriMar20 = HijrahDate.from(LocalDate.of(2026, 3, 20))
+        assertTrue(RamadanDetector.isRamadan(hijriMar20),
+            "Eid al-Fitr day should be in Ramadan buffer (firstShawwal)")
+
+        // 2026-03-21 = day after Eid — outside the buffer.
+        val hijriMar21 = HijrahDate.from(LocalDate.of(2026, 3, 21))
+        assertFalse(RamadanDetector.isRamadan(hijriMar21),
+            "Day after Eid should not be Ramadan")
+    }
+
+    @Test
+    fun ramadanDetector_30dayRamadan_overrideEidFitr() {
+        // Ramadan = 30 days: starts 2026-02-19, Eid = 2026-03-21
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 21),
+            eidAdhaDate = null,
+        )
+        // 2026-03-20 = day 30 of Ramadan (still Ramadan)
+        val hijriMar20 = HijrahDate.of(1447, 10, 1) // algo 1 Shawwal = 2026-03-20
+        assertTrue(RamadanDetector.isRamadan(hijriMar20),
+            "30th day of Ramadan should be detected when override says 30-day Ramadan")
+
+        // 2026-03-21 = Eid al-Fitr — in Ramadan buffer
+        val hijriMar21 = HijrahDate.of(1447, 10, 2) // algo 2 Shawwal = 2026-03-21
+        assertTrue(RamadanDetector.isRamadan(hijriMar21),
+            "Eid al-Fitr day should be in Ramadan buffer")
+
+        // 2026-03-22 = day after Eid — NOT Ramadan
+        val hijriMar22 = HijrahDate.of(1447, 10, 3) // algo 3 Shawwal = 2026-03-22
+        assertFalse(RamadanDetector.isRamadan(hijriMar22),
+            "Day after Eid should not be Ramadan")
+    }
+
+    @Test
+    fun ramadanDetector_noOverride_fallsBackToAlgorithmic() {
+        // No override set — pure algorithmic
+        val midRamadan = HijrahDate.of(1447, 9, 15)
+        assertTrue(RamadanDetector.isRamadan(midRamadan))
+
+        val muharram = HijrahDate.of(1447, 1, 15)
+        assertFalse(RamadanDetector.isRamadan(muharram))
+    }
+
+    @Test
+    fun official1447Override_endToEndRamadanAndBothEids() {
+        RamadanOverrideChecker.testDateOverride = LocalDate.of(2026, 5, 17)
+        val override = SignedIslamicDateRecord.parseBundled(
+            """
+            {
+              "hijriYear": 1447,
+              "ramadanStart": "2026-02-19",
+              "eidFitrDate": "2026-03-20",
+              "eidAdhaDate": "2026-05-27",
+              "lastUpdated": "2026-05-17T19:53:03Z"
+            }
+            """.trimIndent()
+        )!!.second
+        testEnvironment.setBundle(override)
+
+        assertEquals(LocalDate.of(2026, 2, 19), override.ramadanStart)
+        assertEquals(LocalDate.of(2026, 3, 20), RamadanOverrideChecker.getEidFitrDate())
+        assertEquals(LocalDate.of(2026, 5, 27), RamadanOverrideChecker.getEidAdhaDate())
+        assertTrue(RamadanOverrideChecker.isEidFitr(LocalDate.of(2026, 3, 20)))
+        assertTrue(RamadanOverrideChecker.isEidAdha(LocalDate.of(2026, 5, 27)))
+
+        assertTrue(RamadanDetector.isRamadan(HijrahDate.from(LocalDate.of(2026, 2, 18))))
+        assertTrue(RamadanDetector.isRamadan(HijrahDate.from(LocalDate.of(2026, 2, 19))))
+        assertTrue(RamadanDetector.isRamadan(HijrahDate.from(LocalDate.of(2026, 3, 19))))
+        assertTrue(RamadanDetector.isRamadan(HijrahDate.from(LocalDate.of(2026, 3, 20))))
+        assertFalse(RamadanDetector.isRamadan(HijrahDate.from(LocalDate.of(2026, 3, 21))))
+
+        assertTrue(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 18),
+            nowHour = 10, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ))
+        assertFalse(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 20),
+            nowHour = 12, nowMinute = 30, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ))
+        assertTrue(RamadanOverrideChecker.shouldShowEidAdhaPrayer(
+            date = LocalDate.of(2026, 5, 25),
+            nowHour = 10, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ))
+        assertFalse(RamadanOverrideChecker.shouldShowEidAdhaPrayer(
+            date = LocalDate.of(2026, 5, 27),
+            nowHour = 12, nowMinute = 30, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ))
+    }
+
+    @Test
+    fun eidDates_defaultToCurrentYearWhileHistoricalQueriesKeepTheirCorrections() {
+        RamadanOverrideChecker.testDateOverride = LocalDate.from(HijrahDate.of(1448, 8, 29))
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = LocalDate.of(2026, 5, 27),
+        )
+
+        assertEquals(LocalDate.from(HijrahDate.of(1448, 10, 1)), RamadanOverrideChecker.getEidFitrDate())
+        assertEquals(LocalDate.from(HijrahDate.of(1448, 12, 10)), RamadanOverrideChecker.getEidAdhaDate())
+        assertTrue(RamadanOverrideChecker.isEidFitr(LocalDate.of(2026, 3, 20)))
+        assertTrue(RamadanOverrideChecker.isEidAdha(LocalDate.of(2026, 5, 27)))
+    }
+
+    // ---------------------------------------------------------------
+    // JSON parsing
+    // ---------------------------------------------------------------
+
+    @Test
+    fun parseOverride_parsesJsonCorrectly() {
+        val override = SignedIslamicDateRecord.parseBundled(
+            """{"hijriYear":1447,"ramadanStart":"2026-02-19","eidFitrDate":"2026-03-20","eidAdhaDate":null}"""
+        )!!.second
+        assertEquals(1447, override.hijriYear)
+        assertEquals(LocalDate.of(2026, 2, 19), override.ramadanStart)
+        assertEquals(LocalDate.of(2026, 3, 20), override.eidFitrDate)
+        assertNull(override.eidAdhaDate)
+    }
+
+    @Test
+    fun override_nullDatesAreHandled() {
+        val override = RamadanOverrideChecker.RamadanOverride(
+            hijriYear = 1447,
+            ramadanStart = null,
+            eidFitrDate = null,
+            eidAdhaDate = null,
+        )
+        assertNull(override.ramadanStart)
+        assertNull(override.eidFitrDate)
+    }
+
+    // ---------------------------------------------------------------
+    // Edge cases
+    // ---------------------------------------------------------------
+
+    @Test
+    fun eidFitr_noOverride_fallsBackToAlgorithmic() {
+        assertEquals(LocalDate.of(2026, 3, 20), RamadanOverrideChecker.getEidFitrDate())
+    }
+
+    @Test
+    fun eidAdha_noOverride_fallsBackToAlgorithmic() {
+        assertEquals(LocalDate.of(2026, 5, 27), RamadanOverrideChecker.getEidAdhaDate())
+    }
+
+    @Test
+    fun ramadanDetector_overrideWithNullRamadanStart_fallsBackToAlgorithmic() {
+        // Override exists but ramadanStart is null → should fall back to algorithmic
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = null,
+            eidFitrDate = null,
+            eidAdhaDate = null,
+        )
+        // Mid-Ramadan should still be detected via algorithmic fallback
+        val midRamadan = HijrahDate.of(1447, 9, 15)
+        assertTrue(RamadanDetector.isRamadan(midRamadan))
+    }
+
+    @Test
+    fun ramadanDetector_overrideDifferentHijriYear_fallsBackToAlgorithmic() {
+        // Override is for year 1448 but we're checking a 1447 date → should fall back
+        setBundledDates(
+            hijriYear = 1448,
+            ramadanStart = LocalDate.of(2027, 2, 9),
+            eidFitrDate = null,
+            eidAdhaDate = null,
+        )
+        // 1447 Ramadan should use algorithmic detection, not the 1448 override
+        val ramadan1447 = HijrahDate.of(1447, 9, 15)
+        assertTrue(RamadanDetector.isRamadanByHijrahDate(ramadan1447))
+        // The override code path checks hijriYear match — should fall through
+        assertTrue(RamadanDetector.isRamadan(ramadan1447))
+    }
+
+    @Test
+    fun ramadanDetector_dayBeforeOverrideStart_isLastShaban() {
+        // Make sure the day before ramadanStart is correctly treated as lastShaban buffer
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 18), // same as algorithmic
+            eidFitrDate = null,
+            eidAdhaDate = null,
+        )
+        // 2026-02-17 = lastShaban (ramadanStart - 1)
+        val lastShaban = HijrahDate.of(1447, 8, 29) // = 2026-02-17
+        assertTrue(RamadanDetector.isRamadan(lastShaban),
+            "Day before override ramadanStart should be in Ramadan buffer (lastShaban)")
+
+        // 2026-02-16 = NOT in buffer
+        val tooEarly = HijrahDate.of(1447, 8, 28) // = 2026-02-16
+        assertFalse(RamadanDetector.isRamadan(tooEarly),
+            "Two days before override ramadanStart should not be in Ramadan buffer")
+    }
+
+    // ---------------------------------------------------------------
+    // Eid prayer visibility (2-day window + after-Dhuhr cutoff)
+    // ---------------------------------------------------------------
+
+    @Test
+    fun eidFitrVisibility_twoDaysBefore_shown() {
+        // Eid al-Fitr = 2026-03-20 → 2 days before = 2026-03-18
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = null,
+        )
+        assertTrue(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 18),
+            nowHour = 10, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ), "Should show Eid Fitr prayer 2 days before Eid")
+    }
+
+    @Test
+    fun eidFitrVisibility_threeDaysBefore_hidden() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = null,
+        )
+        assertFalse(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 17),
+            nowHour = 10, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ), "Should NOT show Eid Fitr prayer 3 days before Eid")
+    }
+
+    @Test
+    fun eidFitrVisibility_oneDayBefore_shown() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = null,
+        )
+        assertTrue(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 19),
+            nowHour = 10, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ), "Should show Eid Fitr prayer 1 day before Eid")
+    }
+
+    @Test
+    fun eidFitrVisibility_eidDayBeforeDhuhr_shown() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = null,
+        )
+        assertTrue(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 20),
+            nowHour = 11, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ), "Should show Eid Fitr prayer on Eid day before Dhuhr")
+    }
+
+    @Test
+    fun eidFitrVisibility_eidDayAfterDhuhr_hidden() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = null,
+        )
+        assertFalse(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 20),
+            nowHour = 12, nowMinute = 30, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ), "Should NOT show Eid Fitr prayer on Eid day at/after Dhuhr")
+    }
+
+    @Test
+    fun eidFitrVisibility_eidDayNotToday_alwaysShown() {
+        // Browsing to Eid date but it's not today → no Dhuhr cutoff
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = null,
+        )
+        assertTrue(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 20),
+            nowHour = 15, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = false
+        ), "Should show Eid Fitr prayer on Eid date when browsing (not today)")
+    }
+
+    @Test
+    fun eidFitrVisibility_dayAfterEid_hidden() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 20),
+            eidAdhaDate = null,
+        )
+        assertFalse(RamadanOverrideChecker.shouldShowEidFitrPrayer(
+            date = LocalDate.of(2026, 3, 21),
+            nowHour = 8, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ), "Should NOT show Eid Fitr prayer the day after Eid")
+    }
+
+    @Test
+    fun eidAdhaVisibility_twoDaysBefore_shown() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 21),
+            eidAdhaDate = null,
+        )
+        // Eid al-Adha is estimated for 27 May.
+        assertTrue(RamadanOverrideChecker.shouldShowEidAdhaPrayer(
+            date = LocalDate.of(2026, 5, 25),
+            nowHour = 10, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ), "Should show Eid Adha prayer 2 days before predicted date")
+    }
+
+    @Test
+    fun eidAdhaVisibility_eidDayAfterDhuhr_hidden() {
+        setBundledDates(
+            hijriYear = 1447,
+            ramadanStart = LocalDate.of(2026, 2, 19),
+            eidFitrDate = LocalDate.of(2026, 3, 21),
+            eidAdhaDate = null,
+        )
+        assertFalse(RamadanOverrideChecker.shouldShowEidAdhaPrayer(
+            date = LocalDate.of(2026, 5, 27),
+            nowHour = 13, nowMinute = 0, dhuhrHour = 12, dhuhrMinute = 30, isToday = true
+        ), "Should NOT show Eid Adha prayer on Eid day after Dhuhr")
+    }
+}

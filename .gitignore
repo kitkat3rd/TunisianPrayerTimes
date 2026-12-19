@@ -1,0 +1,272 @@
+# ── Node ────────────────────────────────────────────────────────────────
+node_modules/
+
+# ── Generated data folders ──────────────────────────────────────────────
+# Anchored on purpose: a bare "data" rule also hid Kotlin "data" packages.
+/scraper/data/
+/qaloon-model/data/
+mawaqit-csv
+/data/*
+!/data/prayer-formula/
+/data/prayer-formula/*
+!/data/prayer-formula/delegation_params.json
+!/data/official-islamic-dates/
+/data/official-islamic-dates/*
+!/data/official-islamic-dates/[0-9][0-9][0-9][0-9].json
+
+# ── Secrets and machine-local config ────────────────────────────────────
+.env.local
+.env.*.local
+*.jks
+*.keystore
+local.properties
+keystore.properties
+
+# ── Gradle / Kotlin build output ────────────────────────────────────────
+# Covers android-app, tv-app, multiplatform, qaloon-app and build-logic
+# (build-logic's build.gradle.kts, settings.gradle.kts and src/ stay tracked).
+# build/ is anchored to project roots and modules so a Kotlin package
+# named "build" can never be hidden.
+.gradle/
+.kotlin/
+/build/
+/*/build/
+/*/*/build/
+*.apk
+*.aab
+
+# Local-only archives (agent staging tars, source snapshots) never go through git.
+*.tar
+*.tar.gz
+*.tgz
+
+# Screen recordings (Play policy declaration videos) are far too large for git.
+*.mp4
+*.mov
+
+# Local Android UI hierarchy dumps.
+/android-app/view.xml
+/android-app/view[0-9]*.xml
+
+# Quran media ships through Play Asset Delivery and the quran-cdn Worker, never through git.
+# Only the small JSON indexes under assets/quran are committed.
+android-app/app/src/main/assets/quran/**/*.mp3
+android-app/app/src/main/assets/quran/pages/*
+!android-app/app/src/main/assets/quran/pages/pages.json
+android-app/app/src/main/assets/quran/book/
+android-app/quran-packs/*/src/
+android-app/quran-packs/*/build/
+android-app/quran-assets/build/
+
+# ── JVM crash and heap dumps ────────────────────────────────────────────
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
+
+# ── IDE, editor and OS files ────────────────────────────────────────────
+.idea/
+*.iml
+.metals/
+.bsp/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Python ──────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+
+# ── Local agent workspace folders ──────────────────────────────────────
+/.claude/
+/.codex-attachments/
+/.zcode/
+
+# ── Local working folder (locality-automation venv, transactions, device captures)
+/work/
+
+# ── Personal notes ──────────────────────────────────────────────────────
+/android-app/BUG_REVIEW.md
+/codex_image_usage_*.md
+/dhikr.txt
+
+# Launchers for the local locality automation (scripts/locality_automation, also local)
+/*.cmd
+
+# Local settings of the coding agents
+/.codexignore
+/.zcodeignore
+
+# Local task plans, handoffs, and review pages
+/ARABIC_REVIEW_????-??-??.html
+/HANDOFF_MUSHAF_2017_VALIDATION.md
+/HANDOFF_MUSHAF_FONTS.md
+/HANDOFF_MUSHAF_VECTOR_POC_????-??-??.md
+/HANDOFF_TUNISIA_POLYGONS.md
+/MUSHAF_BOOK_HOW_IT_IS_MADE_????-??-??.md
+/MUSHAF_BOOK_PLAN_????-??-??.md
+/MUSHAF_BOOK_RULES_????-??-??.md
+/MUSHAF_TEXT_FIRST_PLAN_????-??-??.md
+/MUSHAF_TEXT_FIRST_REPORT_????-??-??.md
+/MUSHAF_TRIAL_PROGRESS.md
+/MUSHAF_VECTOR_POC_????-??-??.md
+/MUSHAF_VECTOR_POC_CONTINUATION_????-??-??.md
+/MUSHAF_VECTOR_POC_PERFORMANCE_PLAN_????-??-??.md
+/MUSHAF_VECTOR_POC_PERFORMANCE_RESULTS_????-??-??.md
+/MUSHAF_WORK_SUMMARY_????-??-??.md
+/PLAN_MUSHAF_2017.md
+/RAMADAN_DETECTION_REVIEW_????-??-??.md
+/RAMADAN_DETECTION_REVIEW_ROUND2_????-??-??.md
+/REVIEW_MUSHAF_VECTOR_POC_????-??-??.md
+/VECTOR_BOOK_APP_PACK_????-??-??.md
+/VECTOR_BOOK_APP_PLAN_????-??-??.md
+/VECTOR_BOOK_APP_SPIKE_????-??-??.md
+/VECTOR_BOOK_APP_ZOOM_????-??-??.md
+/VECTOR_BOOK_MARK_FIX_????-??-??.md
+/advise-me-10.html
+/advise-me-365.html
+/advise-me-books-expanded.html
+/advise-me-riyad-research.html
+/advise-me-three-books-research.html
+/mosque-circles-explained.html
+/poc-review-2026-11-13/MUSHAF_POC_REVIEW_2026-11-13.md
+/review/telemetry-explained-2026-12-13.html
+
+/android-app/ADHKAR_ARABIC_REVIEW_????-??-??.html
+/android-app/ANDROID_AUTO_MURAJAA_PLAN_????-??-??.html
+/android-app/BUG_REPORT.md
+/android-app/BUG_REVIEW_????-??-??.md
+/android-app/DEATH_REMEMBRANCE_REVIEW_????-??-??.md
+/android-app/HADITH_SOURCES_REVIEW_????-??-??.html
+/android-app/HIFZ_REMINDER_STRATEGY_REVIEW_????-??-??.html
+/android-app/HIFZ_REVIEW_????-??-??.html
+/android-app/HIFZ_UX_REVIEW_????-??-??.md
+/android-app/HIFZ_WHY_CONFUSED_REVIEW_????-??-??.md
+/android-app/MOSQUE_ARRIVAL_DEPARTURE_REDESIGN_????-??-??.md
+/android-app/MOSQUE_CONTRIBUTION_USABILITY_????-??-??.html
+/android-app/MOSQUE_LOCATION_RELIABILITY_AND_FEEDBACK_PLAN_????-??-??.html
+/android-app/MOSQUE_SILENCING_ADAPTIVE_PLAN_????-??-??.html
+/android-app/MOSQUE_SILENCING_IMPLEMENTATION_????-??-??.md
+/android-app/MOSQUE_SILENCING_PLAN_????-??-??.md
+/android-app/MOSQUE_SILENCING_PLAN_CLAUDE_REVIEW.md
+/android-app/MOSQUE_SILENCING_ROBUSTNESS_????-??-??.html
+/android-app/MOSQUE_SILENCING_STAGE0_REPORT_????-??-??.md
+/android-app/ONBOARDING_REDESIGN_PLAN_????-??-??.html
+/android-app/OTHER_TABS_ARABIC_REVIEW_????-??-??.html
+/android-app/PERFORMANCE_REVIEW_????-??-??.md
+/android-app/QURAN_ARABIC_REVIEW_????-??-??.html
+/android-app/QURAN_TEXT_REVIEW_????-??-??.html
+
+# Design drafts and device captures
+/android-app/logo-proposals/
+/android-app/mockups/android-auto-quran.html
+/oneplus-????????-??????.png
+/pixel-6-????????-??????.png
+/00_feature_overview.png
+/01_date_navigation.png
+/02_recurrence_information.png
+/03_folded_prayer_row.png
+/04_timeline_and_markers.png
+/05_expanded_prayer_layout.png
+/06_independent_endpoint_controls.png
+/07_duration_and_rule_summary.png
+/08_relative_time_editor.png
+/09_fixed_time_editor.png
+/10_shared_settings_action.png
+/11_interaction_hint.png
+/12_friday_configuration.png
+
+# Local research exports and review renders
+/--help
+/imadas.csv
+/imadas_by_delegation.csv
+/MUSHAF_BOOK_????-??-??.html
+/MUSHAF_BOOK_DOUBTS_????-??-??.html
+/MUSHAF_FIX_SAMPLE_????-??-??.html
+/MUSHAF_INN_DOUBTS_????-??-??.html
+/MUSHAF_PLACEMENT_LINES_????-??-??.html
+/MUSHAF_PLACEMENT_LINES_????-??-??_phone.html
+/MUSHAF_BOOK_RULES_????-??-??.md.before_*
+/TEXT_VS_PRINT_UPRIGHT_ZERO_????-??-??.html
+/review/telemetry-review-2026-12-09.md
+
+# Neighborhood research workspace (evidence PDFs, review batches) is local only.
+/scripts/neighborhoods/
+
+/mosque-dataset/
+
+# Official prayer timetables and research downloads stay local (terms of use, see
+# docs/prayer-times-beyond-tunisia-plan.md, decision A7).
+/test-data-local/
+
+# Local scripts are ignored by default. Allow inputs to builds, releases, and shared tests.
+/scripts/*
+!/scripts/GenerateUmmAlQura.java
+!/scripts/lunar_*.py
+!/scripts/manual_lunar_date.py
+!/scripts/monitor_lunar_dates.py
+!/scripts/prepare_islamic_date_pr.py
+!/scripts/rehearse_lunar_dates.py
+!/scripts/sign_lunar_dates.py
+!/scripts/test_lunar*.py
+!/scripts/data/
+/scripts/data/*
+!/scripts/data/umm-al-qura.tsv
+!/scripts/prayer_formula/
+/scripts/prayer_formula/*
+!/scripts/prayer_formula/README.md
+!/scripts/prayer_formula/astronomy_fixtures.py
+!/scripts/prayer_formula/check_dashboard_formula.js
+!/scripts/prayer_formula/inm_prayer_times.py
+!/scripts/prayer_formula/prayer_engine_reference.py
+!/scripts/prayer_formula/test_prayer_engine_reference.py
+!/scripts/prayer_formula/vsop87_terms.py
+!/scripts/prayer_formula/vsop87d_earth_terms.tsv
+!/scripts/find-python.sh
+!/scripts/quran_assets.py
+!/scripts/test_quran_assets.py
+!/scripts/mosques/
+/scripts/mosques/*
+!/scripts/mosques/build_detection_index.py
+!/scripts/mosques/arabic-names.tsv
+!/scripts/mosques/algeria/
+!/scripts/generate-quran-auto-surah-art.py
+!/scripts/device_checks/
+/scripts/device_checks/*
+!/scripts/device_checks/mosque_routes.py
+!/scripts/device_checks/quran_repeat_playback.py
+!/scripts/device_checks/run_device_scenarios.py
+!/scripts/device_checks/mosque-qa.init.gradle
+!/scripts/device_checks/mosque-location-fixture/
+!/scripts/quran_tafsir/
+/scripts/quran_tafsir/*
+!/scripts/quran_tafsir/*.py
+!/scripts/quran_tafsir/tests/
+/scripts/quran_tafsir/tests/*
+!/scripts/quran_tafsir/tests/*.py
+!/scripts/quran-data/
+/scripts/quran-data/*
+!/scripts/quran-data/tafsir-stage.json
+!/scripts/quran-data/tafsir-catalog.json
+!/scripts/quran-data/tafsir-juzayy-reading-targets.json
+!/scripts/mushaf_text/
+/scripts/mushaf_text/*
+!/scripts/mushaf_text/mushaf_text.py
+!/scripts/mushaf_text/build_passages.py
+!/scripts/mushaf_text/build_explanation_quotes.py
+!/scripts/mushaf_text/advice_passages.tsv
+!/scripts/mushaf_text/explanation_quotes.json
+
+# Local documents are ignored by default.
+/docs/*
+
+# Tafsir texts are generated from private inputs into the variant build directory.
+/android-app/app/src/*/assets/quran/tafsir/
+
+native_listing_page
+
+# ── Mushaf research work folders stay local: gigabytes of data and outputs (pickles, renders). On 2026-11-13 a
+#    working-tree snapshot hashed 3.9 GB of them into .git/objects.
+/mushaf-vector-poc-backup-2026-11-12/
+/mushaf-scratch/
+/poc-review-2026-11-13/evidence/

@@ -1,0 +1,184 @@
+package com.tunisianprayertimes.quran.assets
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+class QuranPackLayoutTest {
+    private fun pack(name: String, kind: String, files: List<String>, surahs: IntRange? = null, key: String = "v1/packs/$name-0123456789ab.zip", delivery: String? = null) =
+        JSONObject().put("name", name).put("kind", kind).put("bytes", files.size * 10L)
+            .apply { if (delivery != null) put("delivery", delivery) }
+            .put("archive", JSONObject().put("key", key).put("bytes", files.size * 10L + 100).put("sha256", "a".repeat(64)))
+            .put("files", JSONArray(files.map { JSONObject().put("path", it).put("bytes", 10) }))
+            .apply { if (surahs != null) put("reciterId", "hosary-qaloun").put("surahs", JSONArray(listOf(surahs.first, surahs.last))) }
+
+    private fun layout(vararg packs: JSONObject, cdn: String = "https://cdn.example/") =
+        JSONObject().put("version", 1).put("cdn", cdn).put("packs", JSONArray(packs.toList())).toString()
+
+    private val sample = layout(
+        pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s", "quran/vector/pages/page_001.mvp3", "quran/vector/pages/page_002.mvp3")),
+        pack("quran_hosary_01", "audio", listOf("quran/audio/hosary/001.mp3"), 1..1),
+        pack("quran_hosary_02", "audio", listOf("quran/audio/hosary/002.mp3"), 2..2),
+        pack("quran_hosary_03", "audio", (3..5).map { "quran/audio/hosary/%03d.mp3".format(it) }, 3..5, delivery = "play"),
+        pack("quran_later_01", "audio", listOf("quran/audio/later/001.mp3"), 1..1, delivery = "cdn")
+            .put("reciterId", "later"),
+        cdn = "https://cdn.example",
+    )
+
+    private fun tafsir(id: String, file: String = "quran/tafsir/$id.db", delivery: String = "cdn"): JSONObject {
+        val name = "quran_tafsir_$id"
+        return pack(name, "tafsir", listOf(file), key = "v1/packs/$name-${"a".repeat(12)}.zip", delivery = delivery)
+            .apply { getJSONArray("files").getJSONObject(0).put("sha256", "b".repeat(64)) }
+    }
+
+    @Test
+    fun fiveBooksCanHaveBothPlayAndCdnDeliveryAndOlderCdnOnlyLayoutsStillResolve() {
+        val ids = listOf("muyassar", "mukhtasar", "gharib", "juzayy", "ashur")
+        for (delivery in listOf("cdn", "play")) {
+            val parsed = QuranPackLayout.parse(layout(*ids.map { tafsir(it, delivery = delivery) }.toTypedArray()))
+            assertEquals(ids, parsed.tafsirPacks.map { it.tafsirBookId })
+            assertEquals(if (delivery == "play") ids else emptyList(), parsed.playPacks().tafsirPacks.map { it.tafsirBookId })
+            for (id in ids) {
+                val book = requireNotNull(parsed.tafsir(id))
+                assertEquals(book, parsed.packOf(QuranPackLayout.tafsirAsset(id)))
+                assertEquals("https://cdn.example/${book.archive.key}", parsed.archiveUrl(book))
+            }
+            assertNull(parsed.tafsir("qurtubi"))
+        }
+        val legacy = QuranPackLayout.parse(layout(tafsir("ashur", delivery = "play")))
+        assertEquals(legacy.tafsir("ashur"), legacy.playPacks().tafsir("ashur"))
+    }
+
+    @Test
+    fun swappedTafsirFilesArchivesAndUnknownWorksAreRejected() {
+        val wrongArchive = tafsir("muyassar").apply {
+            getJSONObject("archive").put("key", "v1/packs/quran_tafsir_juzayy-${"a".repeat(12)}.zip")
+        }
+        val wrongHash = tafsir("mukhtasar").apply { getJSONObject("archive").put("sha256", "0".repeat(64)) }
+        val missingPin = tafsir("gharib").apply { getJSONArray("files").getJSONObject(0).remove("sha256") }
+        val invalid = listOf(tafsir("ashur", file = "quran/tafsir/juzayy.db"), tafsir("other"),
+            pack("quran_tafsir_ashur", "vector", listOf("quran/vector/pages/page_001.mvp3")),
+            pack("quran_other", "audio", listOf("quran/tafsir/ashur.db"), 1..1), wrongArchive, wrongHash, missingPin)
+        for (item in invalid) assertThrows(IllegalArgumentException::class.java) { QuranPackLayout.parse(layout(item)) }
+    }
+
+    @Test
+    fun filesAndChaptersFindTheirPacks() {
+        val layout = QuranPackLayout.parse(sample)
+        assertEquals("quran_vector", layout.vector?.name)
+        assertEquals("quran_hosary_03", layout.packOf("quran/audio/hosary/004.mp3")?.name)
+        assertNull(layout.packOf("quran/audio/hosary/006.mp3"))
+        assertEquals(listOf("quran_hosary_02", "quran_hosary_03"), layout.audioPacks("hosary-qaloun", 2..3).map { it.name })
+        assertEquals(listOf("quran_hosary_03"), layout.audioPacks("hosary-qaloun", 5..5).map { it.name })
+        assertTrue(layout.audioPacks("other-reciter", 1..114).isEmpty())
+        // The base URL always ends with a slash before the key is appended.
+        assertEquals("https://cdn.example/v1/packs/quran_hosary_01-0123456789ab.zip", layout.archiveUrl(layout.packs[1]))
+    }
+
+    @Test
+    fun packsSayWhetherGooglePlayCarriesThem() {
+        val layout = QuranPackLayout.parse(sample)
+        // Layouts from before the delivery field only had Play packs.
+        assertEquals(QuranPack.Delivery.Play, layout.packOf("quran/audio/hosary/001.mp3")?.delivery)
+        assertEquals(QuranPack.Delivery.Cdn, layout.packOf("quran/audio/later/001.mp3")?.delivery)
+        assertEquals(listOf("quran_vector", "quran_hosary_01", "quran_hosary_02", "quran_hosary_03"), layout.playPacks().packs.map { it.name })
+        assertThrows(IllegalStateException::class.java) {
+            QuranPackLayout.parse(layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s"), delivery = "sideload")))
+        }
+    }
+
+    @Test
+    fun theVectorBookCarriesItsDrawingsAndPlaces() {
+        val files = listOf("quran/vector/shared.mv3s", "quran/vector/highlights.bin", "quran/vector/headings.json", "quran/vector/pages/page_001.mvp3")
+        val layout = QuranPackLayout.parse(layout(pack("quran_vector", "vector", files), pack("quran_hosary_01", "audio", listOf("quran/audio/hosary/001.mp3"), 1..1)))
+        assertEquals("quran_vector", layout.vector?.name)
+        assertEquals("quran_vector", layout.packOf("quran/vector/pages/page_001.mvp3")?.name)
+        assertEquals(listOf("quran_vector", "quran_hosary_01"), layout.playPacks().packs.map { it.name })
+        // The scans and the book's type are gone: a layout naming them is not this app's.
+        for (kind in listOf("pages", "book")) assertThrows(IllegalStateException::class.java) {
+            QuranPackLayout.parse(layout(pack("quran_$kind", kind, listOf("quran/$kind/page_001"))))
+        }
+    }
+
+    @Test
+    fun layoutsThatCouldEscapeOrMislabelArePrevented() {
+        val traversal = layout(pack("quran_vector", "vector", listOf("quran/vector/../../shared_prefs/x.xml")))
+        val foreignKey = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s"), key = "../secret.zip"))
+        val audioWithoutChapters = layout(pack("quran_hosary_01", "audio", listOf("quran/audio/hosary/001.mp3")))
+        val duplicate = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s")),
+            pack("quran_vector", "vector", listOf("quran/vector/pages/page_001.mvp3")))
+        val plainHttpsless = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s")), cdn = "file:///sdcard/")
+        val vectorWithChapters = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s"), 1..1))
+        val vectorWithRecordings = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s", "quran/audio/hosary/001.mp3")))
+        // The vector book holds the Quran's pages alone: no scans of an appendix beside it.
+        val vectorWithScans = layout(pack("quran_vector", "vector", listOf("quran/vector/shared.mv3s", "quran/pages/page_604.webp")))
+        for (json in listOf(traversal, foreignKey, audioWithoutChapters, duplicate, plainHttpsless, vectorWithChapters, vectorWithRecordings, vectorWithScans)) {
+            assertThrows(IllegalArgumentException::class.java) { QuranPackLayout.parse(json) }
+        }
+    }
+
+    /** The committed layout agrees with the recitation timings and the page list the app reads. */
+    @Test
+    fun committedLayoutCoversEveryRecitationAndPageExactlyOnce() {
+        val packsJson = findRepoFile("android-app/app/src/main/assets/quran/packs.json")
+        assumeTrue("No Quran pack layout committed yet", packsJson != null)
+        val layout = QuranPackLayout.parse(packsJson!!.readText())
+        val recitations = requireNotNull(findRepoFile("android-app/app/src/main/assets/quran/audio")).listFiles().orEmpty()
+            .map { File(it, "timings.json") }.filter { it.isFile }
+        assertTrue("No recitation timings committed", recitations.isNotEmpty())
+        val pages = JSONObject(requireNotNull(findRepoFile("android-app/app/src/main/assets/quran/pages/pages.json")).readText())
+
+        for (file in recitations) {
+            val timings = JSONObject(file.readText())
+            val audio = layout.audioPacks(timings.getString("reciterId"))
+            assertEquals((1..114).toList(), audio.flatMap { it.surahs!!.toList() })
+            val surahs = timings.getJSONArray("surahs")
+            assertEquals(List(surahs.length()) { surahs.getJSONObject(it).getString("assetPath") }.sorted(),
+                audio.flatMap { pack -> pack.files.map { it.path } }.sorted())
+            assertEquals("A reciter comes from one place", 1, audio.map { it.delivery }.distinct().size)
+            if (audio.first().delivery == QuranPack.Delivery.Play) assertTrue(audio.size <= 9)
+        }
+        // The reader's pages: the vector book, a file for every page of pages.json.
+        val listed = pages.getJSONArray("pages")
+        val pagePaths = List(listed.length()) { "quran/pages/" + listed.getJSONObject(it).getString("file") }
+        val vector = requireNotNull(layout.vector) { "The vector book draws the pages" }
+        assertEquals("One pack draws the pages", 1, layout.packs.count { it.kind == QuranPack.Kind.Vector })
+        assertEquals(QuranPack.Delivery.Play, vector.delivery)
+        val paths = vector.files.map { it.path }
+        // Each page's file is named after its key in pages.json (quranVectorPagePath).
+        assertEquals(pagePaths.map { it.replace("quran/pages/", "quran/vector/pages/").substringBeforeLast('.') + ".mvp3" },
+            paths.filter { it.startsWith("quran/vector/pages/") })
+        for (file in listOf("shared.mv3s", "highlights.bin", "headings.json")) assertTrue("quran/vector/$file" in paths)
+
+        val fromPlay = layout.playPacks().packs
+        assertTrue("A bundle holds at most 100 asset packs", fromPlay.size <= 100)
+        assertTrue("Play carries at most ten reciters", fromPlay.mapNotNull { it.reciterId }.distinct().size <= 10)
+        layout.packs.forEach { pack ->
+            assertTrue("${pack.name} would need mobile-data consent", pack.archive.bytes < 200_000_000L)
+            assertEquals(pack.files.sumOf { it.bytes }, pack.bytes)
+            val module = findRepoFile("android-app/quran-packs/${pack.name}/build.gradle.kts")?.isFile == true
+            assertEquals("${pack.name} must be a module exactly when Play carries it", pack in fromPlay, module)
+        }
+        val manifest = requireNotNull(findRepoFile("android-app/quran-assets/manifest.tsv")).readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("pack\t") }
+            .map { it.split('\t').let { columns -> listOf(columns[0], columns[1], columns[2], columns[5]) } }
+        assertEquals(layout.packs.flatMap { pack -> pack.files.map { listOf(pack.name, it.path, it.bytes.toString(), pack.delivery.name.lowercase()) } }
+            .sortedBy { it[1] }, manifest.sortedBy { it[1] })
+    }
+
+    private fun findRepoFile(relativePath: String): File? {
+        var directory: File? = File(requireNotNull(System.getProperty("user.dir"))).absoluteFile
+        repeat(8) {
+            val candidate = File(directory ?: return null, relativePath)
+            if (candidate.exists()) return candidate
+            directory = directory?.parentFile
+        }
+        return null
+    }
+}

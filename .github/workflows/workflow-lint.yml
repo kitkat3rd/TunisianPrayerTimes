@@ -1,0 +1,48 @@
+name: Workflow Lint
+
+# actionlint checks every workflow: YAML, expressions, job and step references, action inputs, and (with the
+# runner's shellcheck) the shell scripts in run steps. A broken workflow fails here, not when it next runs.
+on:
+  push:
+    branches: [main]
+    paths: &workflow-paths
+      - ".github/**"
+  pull_request:
+    branches: [main]
+    paths: *workflow-paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # The release archive, checked against its published SHA-256 before it runs.
+      - name: Install actionlint
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+
+      # shellcheck's "info" level is style advice (ls rather than find on known file names, for instance);
+      # warnings and errors fail the check.
+      - name: Check the workflows
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: '"$RUNNER_TEMP/actionlint" -color'

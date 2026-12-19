@@ -1,0 +1,667 @@
+package com.tunisianprayertimes.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tunisianprayertimes.R
+import com.tunisianprayertimes.PrefsManager
+import com.tunisianprayertimes.quran.QuranCatalog
+import com.tunisianprayertimes.quran.QuranGoTo
+import com.tunisianprayertimes.quran.QuranVerseReference
+import com.tunisianprayertimes.quran.normalizeQuranSearch
+import com.tunisianprayertimes.quran.quranGoTo
+import com.tunisianprayertimes.quran.hifz.HifzPoint
+import com.tunisianprayertimes.quran.hifz.HifzReminder
+import com.tunisianprayertimes.quran.hifz.HifzReminderControlState
+import com.tunisianprayertimes.quran.hifz.HifzListenSettings
+import com.tunisianprayertimes.quran.hifz.HifzSettings
+import com.tunisianprayertimes.quran.hifz.dueToday
+import com.tunisianprayertimes.quran.hifz.answerVerses
+import com.tunisianprayertimes.quran.hifz.hifzListPlan
+import com.tunisianprayertimes.quran.hifz.notebookOrder
+import com.tunisianprayertimes.ui.theme.*
+import com.tunisianprayertimes.westernDigits
+
+/** What «المراجعة» can ask of the reader. */
+internal interface HifzHomeActions {
+    fun continueReview() = review()
+    /** The launcher's «سجّل موضعًا» opened its dialog: the request is done. */
+    fun recordShown()
+    fun review()
+    /** The day's review, starting with [point]: tapped in the notebook while its question waits. */
+    fun reviewFrom(point: HifzPoint)
+    /** «الاستماع إلى المواضع»: [points] heard as [settings] say; see [HifzListenSheet]. */
+    fun listen(points: List<HifzPoint>, settings: HifzListenSettings)
+    /**
+     * Opens [point]'s correction, behind the question it would answer when another point's waits; [order], the notebook's
+     * points as listed, goes on from it to the next.
+     */
+    fun open(point: HifzPoint, order: List<Long>)
+    /** «راجع هذه المواضع»: [order], the notebook's points as listed, asked one after another, in the one review. */
+    fun reviewList(order: List<Long>) {}
+    /** A row tapped whose question does not wait: its test first, then the rows after it ([order] starts with it). */
+    fun reviewListFrom(order: List<Long>) = reviewList(order)
+    fun record(verse: QuranVerseReference)
+    fun settings()
+    fun dismiss()
+}
+
+/**
+ * A change made from the notebook, said at its top with its undo: the reader's own snackbar would be under the sheet.
+ * [again]: «سجّل موضعًا آخر», after a record; [correction]: its «التصحيح».
+ */
+@Immutable
+internal data class HifzNotice(
+    val text: String,
+    val undo: (() -> Unit)?,
+    val again: (() -> Unit)? = null,
+    val correction: (() -> Unit)? = null,
+    /** What the undo is called: «إلغاء التسجيل» for a mistake recorded, a bare «تراجع» reading as «تُراجِع» here. */
+    val undoLabel: String = "تراجع",
+    /** Recording Undo is retired once any of its committed points changes again. */
+    val undoExpected: List<HifzPoint>? = null,
+)
+
+/**
+ * When the fresh points not asked now come, worked out off the main thread from their reminders: each row's line, and
+ * the hub's next ones of today.
+ */
+@Immutable
+internal data class HifzLaterTimes(
+    /** A fresh point's next question, by id, as its row says it: «نسألك عنها اليوم الساعة 15:35». */
+    val rows: Map<Long, String> = emptyMap(),
+    /** How many fresh points the first later reminder of today asks, and when: 3 to «اليوم الساعة 15:35». */
+    val laterToday: Pair<Int, String>? = null,
+)
+
+/**
+ * Where the notebook stood when a review started from it: its tab, search, surah filter and place in the list. Closing
+ * that review comes back to the notebook there, not to the mushaf (owner's plan, 16 November).
+ */
+@Immutable
+internal data class HifzNotebookPlace(val tab: Int, val query: String, val surah: Int?, val index: Int, val offset: Int) {
+    /** «tab,surah,index,offset|search»: kept across a process death with the review. */
+    fun encode(): String = listOf(tab, surah ?: -1, index, offset).joinToString(",") + "|" + query
+
+    companion object {
+        fun decode(value: String?): HifzNotebookPlace? {
+            val parts = value?.split('|', limit = 2)?.takeIf { it.size == 2 } ?: return null
+            val numbers = parts[0].split(',').map { it.toIntOrNull() ?: return null }
+            if (numbers.size != 4) return null
+            return HifzNotebookPlace(
+                numbers[0], parts[1], numbers[1].takeIf { it > 0 }, numbers[2].coerceAtLeast(0), numbers[3].coerceAtLeast(0),
+            )
+        }
+    }
+}
+
+/**
+ * «المراجعة»: the day's questions, which never give their answers before they are asked; the notebook of mistakes;
+ * recording a mistake made away from the mushaf; and listening to the points, on the road or at the gym, all but those
+ * whose question waits. A mistake is recorded, then asked, verse covered, until it holds.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun HifzHomeSheet(
+    catalog: QuranCatalog,
+    points: List<HifzPoint>,
+    settings: HifzSettings,
+    today: Long,
+    /** The time the points due are taken at; see [HifzPoint.isDue]. */
+    now: Long,
+    /** Opened from the launcher's «سجّل موضعًا»: ask for the verse at once. */
+    startRecording: Boolean = false,
+    notice: HifzNotice? = null,
+    onNoticeClosed: () -> Unit = {},
+    /** What plays, the reader's own recitation too, shown at the foot since the sheet hides the player. */
+    audio: HifzAudio? = null,
+    audioControls: HifzAudioControls? = null,
+    /** The points that may be asked now: a point whose verse was just looked at is not. */
+    eligibleDueIds: Set<Long>? = null,
+    /** When the fresh points not asked now come. */
+    later: HifzLaterTimes = HifzLaterTimes(),
+    actions: HifzHomeActions,
+    /**
+     * The daily review left unfinished can go on, taking in what fell due since it began: it asks everything due now, as
+     * a new one would; see [com.tunisianprayertimes.quran.hifz.HifzSessionCoordinator.dailyCanContinue].
+     */
+    continueDailyReview: Boolean = false,
+    /** The cards a list review left unfinished still asks, any day: «تابع المراجعة» goes on with it. */
+    continueListLeft: Int = 0,
+    sessionFeedback: @Composable () -> Unit = {},
+    /** A review started from the notebook has ended: the notebook opens again as it stood then. */
+    returnTo: HifzNotebookPlace? = null,
+    /** A review is about to start from here: where the notebook stands, or null from the hub. */
+    onLeaveForReview: (HifzNotebookPlace?) -> Unit = {},
+) {
+    /** Every point due now, by the priority the review takes them in. */
+    val eligible = remember(points, eligibleDueIds) { points.filter { eligibleDueIds == null || it.id in eligibleDueIds } }
+    val dueAll = remember(eligible, today, now) { eligible.dueToday(today, now) }
+    var howItWorks by rememberSaveable { mutableStateOf(false) }
+    var notebook by rememberSaveable { mutableStateOf(returnTo != null) }
+    val focus = LocalFocusManager.current
+    val homeScroll = rememberLazyListState()
+    val notebookScroll = rememberLazyListState(returnTo?.index ?: 0, returnTo?.offset ?: 0)
+    var tab by rememberSaveable { mutableIntStateOf(returnTo?.tab ?: 1) }
+    var query by rememberSaveable { mutableStateOf(returnTo?.query.orEmpty()) }
+    var surahFilter by rememberSaveable { mutableStateOf(returnTo?.surah) }
+    /** Opened again where a review left it: its place is kept, not taken back to the top. */
+    val keepPlace = remember { booleanArrayOf(returnTo != null) }
+    var away by rememberSaveable { mutableStateOf(false) }
+    /** The points «الاستماع إلى المواضع» was opened for: the whole notebook, or the notebook's list as filtered. */
+    var listenIds by rememberSaveable { mutableStateOf<LongArray?>(null) }
+    LaunchedEffect(startRecording) {
+        if (startRecording) {
+            away = true
+            actions.recordShown()
+        }
+    }
+    LaunchedEffect(notebook) {
+        if (notebook && !keepPlace[0]) notebookScroll.scrollToItem(0)
+        keepPlace[0] = false
+    }
+    // Saving returns here before the result arrives. Inserting the notice above the keyed first item keeps
+    // that item anchored, so explicitly bring the new confirmation and its Undo into view.
+    LaunchedEffect(notice, notebook) {
+        if (notice != null) (if (notebook) notebookScroll else homeScroll).scrollToItem(0)
+    }
+    // The notebook as listed: its filters, then what needs care, then by surah. A correction opened from it goes on
+    // through it in this order.
+    val shown = if (!notebook) emptyList() else when (tab) {
+        0 -> dueAll
+        2 -> points.filter { it.mastered }
+        else -> points
+    }.filter {
+        (surahFilter == null || it.verse.surah == surahFilter) && hifzNotebookMatches(catalog, it, query)
+    }
+    val care = shown.filter { it.needsCare }
+    val bySurah = shown.filterNot { it in care }.groupBy { it.verse.surah }.toSortedMap()
+    val order = shown.notebookOrder()
+    // The footer always reviews the entire notebook, regardless of its visible tab, search or surah filter: the order
+    // the car's «مراجعة الدفتر» asks in too.
+    val allOrder = points.notebookOrder()
+    val listDueIds = eligibleDueIds ?: dueAll.map { it.id }.toSet()
+    val allPlan = if (notebook) hifzListPlan(points, allOrder, listDueIds) else null
+    /**
+     * A tap on a row gives that point's test, never its answer (owner, 16 November). Its own question waiting: the
+     * day's review from it, as before (owner, 23 October). Otherwise its test first, then the rows after it.
+     */
+    /** Where the notebook stands, for a review started from it to come back to; null on the hub. */
+    fun place(): HifzNotebookPlace? = if (!notebook) null else
+        HifzNotebookPlace(tab, query, surahFilter, notebookScroll.firstVisibleItemIndex, notebookScroll.firstVisibleItemScrollOffset)
+    fun openRow(point: HifzPoint) {
+        focus.clearFocus()
+        onLeaveForReview(place())
+        if (points.spoiledBy(point, today, now, eligibleDueIds)?.id == point.id) actions.reviewFrom(point)
+        else actions.reviewListFrom(order.dropWhile { it != point.id }.ifEmpty { listOf(point.id) })
+    }
+    /** The row's own control: the point's correction, behind the question it would answer when another one's waits. */
+    fun openCorrection(point: HifzPoint) {
+        focus.clearFocus()
+        actions.open(point, order)
+    }
+    fun returnHome() {
+        focus.clearFocus()
+        notebook = false
+    }
+    fun openNotebook() {
+        // With questions due, the day's list first.
+        tab = if (dueAll.isNotEmpty()) 0 else 1
+        query = ""
+        surahFilter = null
+        notebook = true
+    }
+    val listScroll = if (notebook) notebookScroll else homeScroll
+    AppModalBottomSheet(onDismissRequest = actions::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
+        BackHandler(enabled = notebook) { returnHome() }
+        Column(Modifier.fillMaxWidth().fillMaxHeight().testTag("hifz_home")) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (notebook) IconButton(onClick = { returnHome() }, modifier = Modifier.testTag("hifz_notebook_back")) {
+                    Icon(painterResource(R.drawable.ic_adhkar_back), "العودة إلى المراجعة", tint = AppStrongAccent)
+                } else {
+                    QuranHifzSquare(18.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                // Large text shrinks it a little rather than break its word.
+                Text(
+                    if (notebook) "دفتر المراجعة" else "المراجعة", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
+                    autoSize = WholeWords(20.sp),
+                )
+                if (!notebook) {
+                    AppInfoButton("المراجعة", onClick = { howItWorks = true }, modifier = Modifier.testTag("hifz_home_how_it_works"))
+                    IconButton(onClick = actions::settings, modifier = Modifier.testTag("hifz_settings")) {
+                        Icon(painterResource(R.drawable.ic_settings), "إعدادات المراجعة", tint = AppStrongAccent)
+                    }
+                } else if (points.isNotEmpty()) {
+                    IconButton(onClick = { away = true }) {
+                        Icon(painterResource(R.drawable.ic_add), "سجّل موضعًا", tint = AppStrongAccent)
+                    }
+                }
+                IconButton(onClick = actions::dismiss) { Icon(painterResource(R.drawable.ic_adhkar_close), "إغلاق") }
+            }
+            Column(Modifier.padding(horizontal = 16.dp)) { sessionFeedback() }
+            LazyColumn(
+                Modifier.weight(1f).testTag(if (notebook) "hifz_notebook" else "hifz_home_content"),
+                state = listScroll,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                notice?.let { told ->
+                    item(key = "notice") {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AdhkarTintedSurface).padding(start = 12.dp, end = 4.dp).testTag("hifz_notice"),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(told.text, Modifier.weight(1f).padding(vertical = 8.dp), fontSize = 13.sp, color = AppStrongAccent)
+                                IconButton(onClick = onNoticeClosed, modifier = Modifier.size(48.dp)) {
+                                    Icon(painterResource(R.drawable.ic_adhkar_close), "إخفاء", Modifier.size(14.dp), tint = AppStrongAccent)
+                                }
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                told.correction?.let { TextButton(onClick = it, modifier = Modifier.testTag("hifz_notice_correction")) { Text("اعرض التصحيح", fontSize = 13.sp) } }
+                                told.again?.let { TextButton(onClick = it) { Text("سجّل موضعًا آخر", fontSize = 13.sp) } }
+                                told.undo?.let { TextButton(onClick = it, modifier = Modifier.testTag("hifz_notice_undo")) { Text(told.undoLabel, fontSize = 13.sp) } }
+                            }
+                        }
+                    }
+                }
+                if (!notebook) item(key = "today") {
+                    // A saved session alone never makes deferred or future questions available now.
+                    val reviewAvailable = dueAll.isNotEmpty()
+                    // Any review left unfinished goes on: a list review on any day, whatever is due.
+                    val listResume = continueListLeft > 0
+                    val resume = listResume || (continueDailyReview && reviewAvailable)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp), color = if (reviewAvailable || resume) GoldLight else Color.White,
+                        border = if (reviewAvailable || resume) null else BorderStroke(1.dp, AppBorder),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (listResume) {
+                                Text("بقي أن نسألك عن ${HifzReminder.pointsAbout(continueListLeft)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                            } else if (resume) {
+                                // Counted as for a new review: going on asks everything due now.
+                                Text("بقي أن نسألك عن ${HifzReminder.pointsAbout(dueAll.size)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                            } else if (dueAll.isNotEmpty()) {
+                                // Only the questions available now, matching the notebook's «الآن» chip.
+                                Text("نسألك الآن عن ${HifzReminder.pointsAbout(dueAll.size)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                                // No «استمع إليها» here: hearing the answers first would be no check at all. They can be heard
+                                // once the review is done.
+                            } else if (points.isEmpty()) {
+                                Text("سجّل أول موضع للمراجعة", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                                Text("يمكنك أيضًا الضغط على آية في المصحف واختيار «أخطأت».", fontSize = 13.sp, color = TextMuted)
+                                Button(onClick = { away = true }, colors = ButtonDefaults.buttonColors(containerColor = AppAccent)) {
+                                    Text("اختر الآية")
+                                }
+                            } else {
+                                // Finishing the available review does not claim that future questions were answered.
+                                val reviewedToday = points.any { point -> point.checks.any { it.day == today } }
+                                Text(if (reviewedToday) "أكملت المراجعة" else "لا توجد أسئلة للمراجعة الآن", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                            }
+                            if (reviewAvailable || resume) {
+                                Button(
+                                    onClick = if (resume) actions::continueReview else actions::review,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
+                                    modifier = Modifier.testTag(if (resume) "hifz_continue_shared" else "hifz_start_review"),
+                                ) {
+                                    Text(if (resume) "تابع المراجعة" else "ابدأ مراجعة اليوم")
+                                }
+                            }
+                            // The list review goes on above; the questions due now are a review of their own.
+                            if (listResume && reviewAvailable) OutlinedButton(
+                                onClick = actions::review, modifier = Modifier.testTag("hifz_start_review"),
+                            ) { Text("ابدأ مراجعة اليوم") }
+                        }
+                    }
+                }
+                // Empty too: a mistake made away from the mushaf is recorded there.
+                if (!notebook) item(key = "notebook_entry") {
+                    Surface(
+                        onClick = { openNotebook() }, modifier = Modifier.fillMaxWidth().testTag("hifz_open_notebook"),
+                        shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, AppBorder),
+                    ) {
+                        Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    if (points.isEmpty()) "دفتر المراجعة" else "دفتر المراجعة · ${hifzCountLabel(points.size)}",
+                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent,
+                                )
+                                // How far the mistakes have come: those held; nothing to say before one is.
+                                val held = points.count { it.mastered }
+                                if (held > 0) Text("ثبت منها ${hifzCountLabel(held)}", fontSize = 12.sp, color = TextMuted)
+                            }
+                            // It opens, as a row in a list does.
+                            Icon(painterResource(R.drawable.ic_adhkar_next), null, Modifier.size(18.dp), tint = AppStrongAccent)
+                        }
+                    }
+                }
+                // Listening, for the road or the gym: as easy to find as the notebook it plays.
+                if (!notebook && points.isNotEmpty()) item(key = "listen_entry") {
+                    Surface(
+                        onClick = { listenIds = points.map { it.id }.toLongArray() }, modifier = Modifier.fillMaxWidth().testTag("hifz_open_listen"),
+                        shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, AppBorder),
+                    ) {
+                        Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.ic_quran_headphones), null, Modifier.size(20.dp), tint = AppAccent)
+                            Spacer(Modifier.width(12.dp))
+                            Text("استمع إلى مواضعك", Modifier.weight(1f), fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                            Icon(painterResource(R.drawable.ic_adhkar_next), null, Modifier.size(18.dp), tint = AppStrongAccent)
+                        }
+                    }
+                }
+                if (!notebook && settings.reminder && points.isNotEmpty()) item(key = "notifications_warning") {
+                    HifzNotificationsWarning(listOf(HifzReminder.CHANNEL_ID))
+                }
+                if (notebook && points.isNotEmpty()) item(key = "notebook_filters") {
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth().testTag("hifz_notebook_search"),
+                        label = { Text("ابحث في دفتر المراجعة") },
+                        placeholder = { Text("السورة والآية أو كلمات منها أو ملاحظتك", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_adhkar_search), null) },
+                        trailingIcon = if (query.isNotEmpty()) ({
+                            IconButton(onClick = { query = "" }) { Icon(painterResource(R.drawable.ic_adhkar_close), "مسح البحث") }
+                        }) else null,
+                        singleLine = true, shape = RoundedCornerShape(12.dp),
+                    )
+                    val held = points.count { it.mastered }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // «الآن»: the questions that can be asked now; one due later today is not among them yet.
+                        listOf("الآن ${dueAll.size}", "الكل ${points.size}", "ثبتت $held").forEachIndexed { index, label ->
+                            FilterChip(selected = tab == index, onClick = { tab = index }, label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppAccent, selectedLabelColor = Color.White))
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val surahs = points.map { it.verse.surah }.distinct().sorted()
+                        HifzFilterMenu(
+                            label = surahFilter?.let { catalog.surahs.getOrNull(it - 1)?.name } ?: "كل السور",
+                            options = listOf(null to "كل السور") + surahs.map { it.toString() to catalog.surahs[it - 1].name },
+                        ) { surahFilter = it?.toIntOrNull() }
+                    }
+                    // Only a genuinely smaller selection needs its own action; the footer already reviews all points.
+                    if (order.isNotEmpty() && order.toSet() != allOrder.toSet()) {
+                        OutlinedButton(
+                            onClick = { focus.clearFocus(); onLeaveForReview(place()); actions.reviewList(order) },
+                            modifier = Modifier.fillMaxWidth().testTag("hifz_notebook_practice"),
+                        ) { Text("راجع هذه المواضع") }
+                    }
+                }
+                if (care.isNotEmpty()) {
+                    item {
+                        Column(Modifier.padding(top = 4.dp)) {
+                            Text("يحتاج عناية", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = QuranHifzViolet)
+                        }
+                    }
+                    items(care, key = { "care${it.id}" }) { HifzPointRow(catalog, it, today, eligibleDueIds?.contains(it.id) ?: it.isDue(today, now), later.rows[it.id], { openCorrection(it) }) { openRow(it) } }
+                }
+                bySurah.forEach { (surah, rows) ->
+                    item(key = "surah$surah") {
+                        Text("${catalog.surahs.getOrNull(surah - 1)?.name.orEmpty()} (${rows.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextMuted,
+                            modifier = Modifier.padding(top = 4.dp))
+                    }
+                    items(rows, key = { it.id }) { HifzPointRow(catalog, it, today, eligibleDueIds?.contains(it.id) ?: it.isDue(today, now), later.rows[it.id], { openCorrection(it) }) { openRow(it) } }
+                }
+                if (notebook && shown.isEmpty()) item(key = "empty_notebook") {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (points.isEmpty()) "لم تسجّل مواضع بعد" else "لا مواضع تطابق اختيارك", fontSize = 14.sp, color = AppStrongAccent)
+                        if (points.isEmpty()) TextButton(onClick = { away = true }) { Text("سجّل موضعًا") }
+                        else TextButton(onClick = { query = ""; surahFilter = null; tab = 1 }) { Text("اعرض كل المواضع") }
+                    }
+                }
+                // The list as filtered, when any of it can be heard: «الآن» holds only questions waiting. The sheet
+                // leaves out what waits for its question, and says so.
+                if (notebook && points.listenable(shown, today, now, eligibleDueIds).isNotEmpty()) item(key = "notebook_listen") {
+                    TextButton(onClick = { focus.clearFocus(); listenIds = shown.map { it.id }.toLongArray() }, modifier = Modifier.testTag("hifz_notebook_listen")) {
+                        Text("استمع إلى هذه المواضع", fontSize = 13.sp)
+                    }
+                }
+            }
+            // Keep large-text search results in view while the keyboard is open.
+            val typing = largeText() && WindowInsets.isImeVisible
+            val practiceAll = allPlan?.takeIf { it.selectedCount > 0 && !typing }
+            if (practiceAll != null || (audio != null && audioControls != null)) Column(
+                Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End,
+            ) {
+                if (audio != null && audioControls != null) HifzAudioStrip(audio, audioControls)
+                if (practiceAll != null) {
+                    Button(
+                        onClick = { focus.clearFocus(); onLeaveForReview(place()); actions.reviewList(allOrder) }, enabled = practiceAll.points.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
+                        modifier = Modifier.fillMaxWidth().testTag("hifz_notebook_practice_all"),
+                    ) { Text("راجع كل مواضع الدفتر (${practiceAll.selectedCount})") }
+                }
+            }
+        }
+    }
+    listenIds?.let { ids ->
+        val asked = ids.toSet().let { set -> points.filter { it.id in set } }
+        val candidates = points.listenable(asked, today, now, eligibleDueIds)
+        HifzListenSheet(
+            candidates = candidates, waiting = asked.size - candidates.size,
+            onReview = if (dueAll.isNotEmpty()) ({ listenIds = null; actions.review() }) else null,
+            onStart = { heard, settings -> listenIds = null; actions.listen(heard, settings) },
+            onDismiss = { listenIds = null },
+        )
+    }
+    if (away) HifzAwayDialog(catalog, onChosen = { away = false; actions.record(it) }, onDismiss = { away = false })
+    if (howItWorks) HifzHowItWorksDialog { howItWorks = false }
+}
+
+/**
+ * The question still waiting that [opened]'s correction would answer: [opened]'s own when it is due, else that of a point
+ * due now whose verse the correction shows (the verse before a forgotten opening or a skipped verse, a look-alike, the
+ * same verse). Null when it answers none.
+ */
+internal fun List<HifzPoint>.spoiledBy(opened: HifzPoint, today: Long, now: Long, eligibleDueIds: Set<Long>?): HifzPoint? {
+    fun waiting(point: HifzPoint) = point.isDue(today, now) && (eligibleDueIds == null || point.id in eligibleDueIds)
+    if (waiting(opened)) return opened
+    val shows = opened.answerVerses()
+    return firstOrNull { point -> point.id != opened.id && point.span.any { it in shows } && waiting(point) }
+}
+
+/** Search the saved notebook without showing answer excerpts before a due check. */
+internal fun hifzNotebookMatches(catalog: QuranCatalog, point: HifzPoint, query: String): Boolean {
+    if (query.isBlank()) return true
+    val numeric = westernDigits(query.trim()).replace('،', ' ')
+    val typed = quranGoTo(numeric, catalog.surahs, catalog.pages.size + 1).filterIsInstance<QuranGoTo.Verse>().firstOrNull()?.verse
+        ?: hifzTypedVerse(query, catalog)
+    // A point is found by its verse; a look-alike by the verse it was confused with too.
+    if (typed != null) return point.asks(typed) || typed in point.lookAlikes
+    // Even an invalid explicit reference must not degrade into an unordered set of numbers.
+    if (Regex("^\\d+\\s*[:：/.-]\\s*\\d+$|^\\d+\\s+\\d+$").matches(numeric)) return false
+    fun searchable(value: String): String = normalizeQuranSearch(westernDigits(value))
+    val needle = searchable(query).split(' ').filter { it.isNotEmpty() }
+    if (needle.isEmpty()) return true
+    val haystack = searchable(buildString {
+        append(hifzPointTitle(catalog, point))
+        append(' ')
+        append("${point.verse.surah}:${point.verse.ayah}")
+        // A forgotten passage is found by any of its verses' words.
+        point.span.forEach { append(' '); append(catalog.verse(it)?.text.orEmpty()) }
+        // Only these: a skip's other, told before 22 October, is not read.
+        point.lookAlikes.forEach { other ->
+            append(" ${other.surah}:${other.ayah} ")
+            append(catalog.verse(other)?.text.orEmpty())
+        }
+        append(' ')
+        append(point.key)
+    })
+    val numbers = haystack.split(' ').filter { it.all(Char::isDigit) }.toSet()
+    return needle.all { term -> if (term.all(Char::isDigit)) term in numbers else term in haystack }
+}
+
+@Composable
+private fun HifzFilterMenu(label: String, options: List<Pair<String?, String>>, onChosen: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(onClick = { open = true }, label = { Text("$label ▾") })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onChosen(value) }) }
+        }
+    }
+}
+
+/**
+ * A notebook row: a tap gives the point's test ([onClick]); its own small control opens its correction ([onCorrection]),
+ * for its note, plan, answers and edits (owner's plan, 16 November).
+ */
+@Composable
+private fun HifzPointRow(
+    catalog: QuranCatalog, point: HifzPoint, today: Long, due: Boolean, next: String?, onCorrection: () -> Unit, onClick: () -> Unit,
+) {
+    // With large text the ladder goes under the words, which would otherwise be a word or two wide.
+    BesideOrBelow(
+        gap = 8.dp,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("hifz_point_${point.verse.surah}_${point.verse.ayah}"),
+        leading = {
+            Column {
+                Text(hifzPointTitle(catalog, point), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppStrongAccent)
+                Text(hifzListDetail(point, today, due, next), fontSize = 12.sp, color = TextMuted)
+                point.recentFeedback?.let { Text(it, fontSize = 12.sp, color = if (point.needsCare) QuranHifzViolet else AppAccent) }
+            }
+        },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HifzLadder(point)
+            IconButton(onClick = onCorrection, modifier = Modifier.testTag("hifz_point_correction_${point.id}")) {
+                Icon(painterResource(R.drawable.ic_adhkar_info), "التصحيح", Modifier.size(20.dp), tint = AppStrongAccent)
+            }
+        }
+    }
+}
+
+/**
+ * A slip made away from the app (in prayer, with a teacher): the verse found as it is remembered, by words from it, its
+ * page or its reference.
+ */
+@Composable
+internal fun HifzAwayDialog(
+    catalog: QuranCatalog,
+    onChosen: (QuranVerseReference) -> Unit,
+    onDismiss: () -> Unit,
+    title: String = "سجّل موضعًا",
+    prompt: String = "في أي آية أخطأت؟",
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(prompt, fontSize = 14.sp)
+                HifzVerseFinder(catalog, Modifier.testTag("hifz_away_field"), onChosen = onChosen)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
+    )
+}
+
+/**
+ * «إعدادات المراجعة» controls when questions come. The reader menu controls notebook covers.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun HifzSettingsSheet(
+    settings: HifzSettings,
+    onChange: (HifzSettings) -> Unit,
+    onDismiss: () -> Unit,
+    today: Long,
+    reminderControl: HifzReminderControlState? = null,
+    onPauseReminders: () -> Unit = {},
+    onResumeReminders: () -> Unit = {},
+) {
+    val scroll = rememberScrollState()
+    val context = LocalContext.current
+    var placeRequired by rememberSaveable { mutableStateOf(false) }
+    var canUsePlace by remember(context) { mutableStateOf(PrefsManager.canUsePlaceForAutomation(context)) }
+    DisposableEffect(context) {
+        val unsubscribe = PrefsManager.observeLocationSelection(context) {
+            canUsePlace = PrefsManager.canUsePlaceForAutomation(context)
+        }
+        onDispose { unsubscribe() }
+    }
+    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AppBackground) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(scroll)
+                .padding(horizontal = 16.dp).padding(bottom = 24.dp).testTag("hifz_settings_sheet"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            QuranPanelHeader("إعدادات المراجعة", onDismiss)
+            HifzNotificationsWarning(listOfNotNull(HifzReminder.CHANNEL_ID.takeIf { settings.reminder }))
+            HifzSwitch("التذكير بالمراجعة", settings.reminder) { enabled ->
+                if (enabled && settings.times.prayers.isNotEmpty() && !PrefsManager.hasConfirmedPlace(context)) {
+                    placeRequired = true
+                } else onChange(settings.copy(reminder = enabled))
+            }
+            HifzReminderSettingsControls(settings, onChange)
+            if (settings.reminder && settings.times.prayers.isNotEmpty() && !canUsePlace) {
+                TextButton(onClick = { placeRequired = true }) { Text("أكّد مدينتك للتذكير بعد الصلاة") }
+            }
+            if (settings.reminder && reminderControl != null) {
+                Text(when {
+                    reminderControl.pausedToday -> "التنبيهات متوقفة لبقية اليوم؛ تعود غدًا في أوقاتك المختارة."
+                    reminderControl.snoozedUntil != null -> "أجّلت التنبيه إلى ${HifzReminder.dayAndClock(reminderControl.snoozedUntil, today)}، مع مراعاة القراءة والصلاة والهدوء."
+                    reminderControl.alertsToday >= settings.dailyAlertLimit -> "وصلت إلى الحد اليومي للتنبيهات. يمكنك مواصلة المراجعة من التطبيق."
+                    else -> "تنبيهات اليوم: ${reminderControl.alertsToday} من ${settings.dailyAlertLimit}."
+                }, fontSize = 12.sp, color = TextMuted, modifier = Modifier.testTag("hifz_reminder_status"))
+                if (reminderControl.pausedToday || reminderControl.snoozedUntil != null) {
+                    TextButton(onClick = onResumeReminders, modifier = Modifier.testTag("hifz_reminders_resume")) { Text("استأنف التذكير") }
+                } else TextButton(onClick = onPauseReminders, modifier = Modifier.testTag("hifz_reminders_pause_today")) { Text("أوقف التنبيهات لبقية اليوم") }
+            }
+        }
+    }
+    if (placeRequired) PrayerPlaceRequiredDialog { placeRequired = false }
+}
+
+@Composable
+private fun HifzSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 15.sp)
+        Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = AppAccent))
+    }
+}
+
+/** A count as a subject: «موضع واحد», «موضعان», «3 مواضع», «11 موضعًا». */
+internal fun hifzCountLabel(count: Int): String = HifzReminder.pointsLabel(count)
+
+/** Eligible questions whose answers are in the given reading content. */
+internal fun hifzReadingGate(
+    points: List<HifzPoint>, eligibleIds: Set<Long>, pageVerses: Set<QuranVerseReference>, declinedIds: Set<Long> = emptySet(),
+): List<HifzPoint> {
+    if (pageVerses.isEmpty()) return emptyList()
+    return points.filter { point ->
+        point.id in eligibleIds && point.id !in declinedIds && point.readingAnswers().any { it in pageVerses }
+    }
+}
+
+/** A delay is explained only for genuinely due spaced checks; future checks and fresh waiting use their own copy. */
+internal fun hifzExposureDeferred(points: List<HifzPoint>, today: Long, exposed: Set<QuranVerseReference>): List<HifzPoint> =
+    points.filter { point -> point.fresh == 0 && point.dueDay <= today && point.span.any { it in exposed } }.sortedWith(compareBy<HifzPoint> { it.dueDay }.thenBy { it.verse })
+
+/** Persisted graded questions, including repeated attempts; merely revealing or practising an answer earns no credit. */
+internal fun hifzGradedToday(points: List<HifzPoint>, today: Long): Int = points.sumOf { point -> point.checks.count { it.day == today } }

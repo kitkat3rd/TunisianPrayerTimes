@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="first_silence_title">إسكات الهاتف وقت الصلاة</string>
+    <string name="first_silence_dhuhr_example">مثال صلاة الظهر</string>
+    <string name="first_silence_mosque_preview">داخل المسجد</string>
+    <string name="first_silence_time_preview">@string/mosque_mode_time</string>
+    <string name="first_silence_time_short">الوقت</string>
+    <string name="first_silence_outside">خارج المسجد</string>
+    <string name="first_silence_never_muted">لم يصمت الهاتف</string>
+    <string name="first_silence_restored">عاد الصوت</string>
+    <string name="first_silence_audible">الصوت مُفعّل</string>
+    <string name="first_silence_started">بدأ الإسكات عند %1$s</string>
+    <string name="first_silence_still_muted">ما زال صامتًا</string>
+    <string name="first_silence_last_minute">يعود الصوت بعد دقيقة</string>
+    <string name="first_silence_ended">عاد الصوت عند %1$s</string>
+    <string name="first_silence_show_start">عرض بداية فترة الإسكات</string>
+    <string name="first_silence_show_end">عرض عودة الصوت عند انتهاء الفترة</string>
+    <string name="first_silence_show_mosque">عرض الهاتف داخل المسجد</string>
+    <string name="first_silence_show_exit">عرض الهاتف بعد الخروج من المسجد</string>
+    <string name="first_silence_show_work">عرض الهاتف خارج المسجد</string>
+    <string name="first_silence_show_office">عرض الهاتف خارج المسجد طوال الفترة</string>
+    <string name="first_silence_mosque_description">يصمت الهاتف عند دخول المسجد ويعود الصوت عند الخروج.</string>
+    <string name="first_silence_office_description">ظلّ صوت الهاتف مُفعّلًا طوال الفترة خارج المسجد.</string>
+    <string name="first_silence_time_office_description">يصمت الهاتف خارج المسجد طوال الفترة المحدّدة ويعود الصوت عند انتهائها.</string>
+    <string name="first_silence_replay_mosque">إعادة عرض الإسكات في المسجد</string>
+    <string name="first_silence_replay_time">إعادة عرض الإسكات حسب الوقت</string>
+    <string name="first_silence_time_description">يبقى الهاتف صامتًا طوال الفترة المحدّدة أينما كنت، حتى بعد الخروج من المسجد. يعود الصوت عند انتهاء الفترة.</string>
+    <string name="first_silence_by_time">@string/mosque_mode_time</string>
+    <string name="first_silence_by_mosque">داخل المساجد</string>
+    <string name="first_silence_off">دون إسكات تلقائي</string>
+    <string name="first_silence_manual_hint">يمكنك إسكات هاتفك يدويًا\nمن صفحة «الصلاة».</string>
+    <string name="first_silence_manual_preview_description">زرّ الهلال على يسار بطاقة الصلاة القادمة.</string>
+    <string name="first_silence_manual_replay">إعادة عرض موضع زرّ الهلال</string>
+    <string name="first_silence_resume">متابعة إعداد الإسكات</string>
+    <string name="first_silence_decline">متابعة دون إسكات تلقائي</string>
+    <string name="first_silence_turn_off">إيقاف الإسكات التلقائي والمتابعة</string>
+    <string name="first_silence_incomplete">لم يكتمل إعداد الإسكات (%1$s).</string>
+    <string name="first_silence_pending">لإكمال إعداد الإسكات (%1$s)، %2$s</string>
+    <string name="first_silence_check_failed">تعذّر التحقّق من إعداد الإسكات.</string>
+</resources>

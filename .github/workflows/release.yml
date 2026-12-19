@@ -1,0 +1,552 @@
+name: Release
+
+# The phone app's release, built and signed here from main, never on a developer's computer (RELEASING.md).
+# One build per release, and Play's production users get the file the beta testers ran (owner, 18 Dec 2026): it
+# runs by itself when Android Tests passed on a push or merge to main and what goes into the app changed since the
+# last release (or by hand, to choose the version). The Play Store's beta testers receive it, and GitHub publishes
+# it at once as its latest release. A person promotes it to production in the Play Console; nothing is built again.
+# Each run
+#   1. picks the next version (or checks the one asked for) against the published releases;
+#   2. by hand, runs the whole of Android Tests on the same commit (after a push, it starts once they passed);
+#   3. builds the signed APK and the signed Play bundle (AAB) with the Quran packs, and checks both;
+#   4. uploads the AAB to Google Play when the PLAY_SERVICE_ACCOUNT_JSON secret is set, and attaches it to the
+#      run in any case;
+#   5. tags the commit v<versionName> and publishes the APK, its R8 mapping and their checksums as a GitHub
+#      release, with notes generated from the changes since the last one and a build provenance attestation.
+# A commit message with [skip release] releases nothing. A pull request that changes this file runs step 3
+# and its checks as a dry run: the same build, signed with a throwaway key, published nowhere.
+on:
+  # Each push to main is tested once, by Android Tests, which runs on every change to the app. When it passed, this
+  # workflow releases the tested commit if the app changed since the last release (the check job).
+  # GitHub reads a workflow_run trigger from this file on the default branch: a change to it takes effect once it
+  # is merged into main. A pull request's dry run checks the build, not this trigger.
+  workflow_run:
+    workflows: ["Android Tests"] # android-tests.yml's name: keep the two the same
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      versionName:
+        description: "Version name, for example 3.0; leave empty for the next one (2.146 > 2.147)"
+        required: false
+      versionCode:
+        description: "Version code; leave empty for one above the last release's (Play refuses a repeat)"
+        required: false
+      notes:
+        description: "Notes in English, shown above the generated list of changes (optional)"
+        required: false
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # The commit to release. After Android Tests (workflow_run), github.sha is main's newest commit, which can be
+  # newer than the tested one: the tested commit is the run's head_sha.
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+# One release at a time, never cancelled. While one runs, only the newest waits: it replaces an older waiting
+# one, and its release holds both changes. A run after tests that cannot release (the check job's condition:
+# tests failed or cancelled, not a push, [skip release]) gets a group of its own, so that it never replaces a
+# waiting release. A newer push cancels a pull request's dry run.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request' && format('release-dry-run-{0}', github.ref) ||
+    github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' ||
+    github.event.workflow_run.event != 'push' ||
+    contains(github.event.workflow_run.head_commit.message, '[skip release]')) &&
+    format('release-none-{0}', github.run_id) || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Branch and version
+    # After tests (workflow_run): only when Android Tests passed on a push, without [skip release].
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      !contains(github.event.workflow_run.head_commit.message, '[skip release]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.changed.outputs.release }}
+      version-name: ${{ steps.version.outputs.name }}
+      version-code: ${{ steps.version.outputs.code }}
+    steps:
+      # main is where every change passed review and CI; another branch may hold anything. After tests, this run's
+      # own ref is always the default branch: the tested run's branch is the one that counts.
+      - name: Release from main only
+        env:
+          TESTED_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          ref=$GITHUB_REF
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            ref="refs/heads/$TESTED_BRANCH"
+          fi
+          if [ "$ref" != "refs/heads/main" ]; then
+            echo "::error::Releases are built from main only, not $ref"; exit 1
+          fi
+
+      # Every commit and tag, without the files' contents (the history is about 1.1 GB): the next step compares
+      # trees only. The files checked out are the tested commit's.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # After tests, no path filter decides: the tested commit is compared with the last phone release (beta or
+      # production) on what goes into the app (the inputs release.sh compared with the last tag; tests and notes
+      # do not count). So the next push tries a failed release again. A run by hand always releases.
+      # git diff-tree compares trees and reads no file contents; git diff read them in a partial clone (a test of
+      # 18 Dec 2026).
+      - name: Did the app change since the last release
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "workflow_run" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+            --jq '[.[] | select((.draft | not) and (.tag_name | test("^v[0-9]")))][0].tag_name // empty')
+          if [ -z "$last" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "No earlier phone release: releasing $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          last_commit=$(git rev-parse --verify "refs/tags/$last^{commit}")
+
+          # A test run started again on an older commit must not bring older code back under a newer version.
+          status=0
+          git merge-base --is-ancestor "$RELEASE_SHA" "$last_commit" || status=$?
+          if (( status > 1 )); then
+            echo "::error::git merge-base failed on $RELEASE_SHA and $last ($last_commit)"; exit 1
+          fi
+          if (( status == 0 )); then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "No release: $RELEASE_SHA is already in $last" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          app=(
+            ':(glob)android-app/**'
+            ':(glob)multiplatform/shared/**'
+            ':(glob)multiplatform/gradle/**'
+            ':(glob)multiplatform/*.gradle.kts'
+            ':(glob)multiplatform/gradle.properties'
+            ':(glob)build-logic/**'
+            ':(glob)data/**'
+            ':(glob)config/islamic-dates-public.pem'
+            ':(glob)scripts/quran_assets.py'
+            ':(glob)scripts/quran_tafsir/packaging.py'
+            ':(glob)scripts/quran-data/tafsir-stage.json'
+            ':(glob)scripts/quran-data/tafsir-catalog.json'
+            ':(exclude,glob)android-app/app/src/test/**'
+            ':(exclude,glob)android-app/app/src/androidTest/**'
+            ':(exclude,glob)multiplatform/shared/src/*Test/**'
+            ':(exclude,glob)build-logic/tests/**'
+            ':(exclude,glob)**/*.md'
+          )
+          changed=$(git diff-tree -r --name-only "$last_commit" "$RELEASE_SHA" -- "${app[@]}")
+          if [ -z "$changed" ]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "No release: the app did not change between $last and $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "$(wc -l <<< "$changed") app files changed between $last and $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The name goes up from the highest of the published tags and the build file's (2.146 > 2.147); a name asked
+      # for must be above it. Play refuses a version code it has seen and an installed APK refuses an older one: the
+      # code must be above every published release's (in its APK's name) and the build file's. Each request is read
+      # into a variable on its own, so a failed one stops the release under bash -e instead of passing empty.
+      - name: Pick the version
+        id: version
+        if: steps.changed.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_CODE: ${{ inputs.versionCode }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          name_pattern='^[0-9]+\.[0-9]+(\.[0-9]+)?$'
+          if [[ -n "$VERSION_NAME" && ! "$VERSION_NAME" =~ $name_pattern ]]; then
+            echo "::error::versionName must look like 2.147"; exit 1
+          fi
+          if [[ -n "$VERSION_CODE" && ! "$VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "::error::versionCode must be a positive whole number"; exit 1
+          fi
+          # Bash's regex has no [:ascii:] class; in the C locale, [:print:] is printable ASCII only.
+          if LC_ALL=C grep -q '[^[:print:][:space:]]' <<< "$NOTES"; then
+            echo "::error::Write the notes in English (ASCII)"; exit 1
+          fi
+          build_file=android-app/app/build.gradle.kts
+          built_name=$(sed -nE 's/.*gradleProperty\("appVersionName"\).*getOrElse\("([^"]+)"\).*/\1/p' "$build_file")
+          built_code=$(sed -nE 's/.*gradleProperty\("appVersionCode"\).*getOrElse\(([0-9]+)\).*/\1/p' "$build_file")
+          test -n "$built_name" && test -n "$built_code"
+
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref | sub("^refs/tags/v"; "")')
+          last=$( (grep -E "$name_pattern" <<< "$tags" || true; echo "$built_name") | sort -V | tail -1)
+          if [ -z "$VERSION_NAME" ]; then
+            major=${last%%.*}
+            rest=${last#*.}
+            VERSION_NAME="$major.$(( ${rest%%.*} + 1 ))"
+          elif [ "$VERSION_NAME" = "$last" ] || [ "$(printf '%s\n' "$last" "$VERSION_NAME" | sort -V | tail -1)" != "$VERSION_NAME" ]; then
+            echo "::error::versionName $VERSION_NAME must be above $last"; exit 1
+          fi
+          if grep -qxF "$VERSION_NAME" <<< "$tags"; then
+            echo "::error::The tag v$VERSION_NAME already exists"; exit 1
+          fi
+
+          assets=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name | startswith("v")) | .assets[].name')
+          released=$(sed -nE 's/^TunisianPrayerTimes-[0-9.]+-([0-9]+)\.apk$/\1/p' <<< "$assets" | sort -n | tail -1)
+          highest=$(printf '%s\n' "${released:-0}" "$built_code" | sort -n | tail -1)
+          code=${VERSION_CODE:-$((highest + 1))}
+          if (( code <= highest )); then
+            echo "::error::versionCode $code must be above $highest, the highest released or built"; exit 1
+          fi
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$VERSION_NAME, version code $code (after $last)" >> "$GITHUB_STEP_SUMMARY"
+
+  # A run by hand tests its commit here. After tests (workflow_run), Android Tests already passed on that commit.
+  tests:
+    name: Android Tests
+    needs: check
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/android-tests.yml
+
+  build:
+    name: Signed APK + AAB
+    needs: [check, tests]
+    # A dry run has no check or tests job. A release builds when the check job found something to release, after
+    # the tests job passed, or after Android Tests' own run on that commit (workflow_run, tests job skipped).
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'pull_request' ||
+      (needs.check.result == 'success' && needs.check.outputs.release == 'true' &&
+      (needs.tests.result == 'success' || (github.event_name == 'workflow_run' && needs.tests.result == 'skipped')))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Its protection rules and secrets (RELEASING.md) apply to releases, not to dry runs.
+    environment: ${{ github.event_name != 'pull_request' && 'release' || '' }}
+    defaults:
+      run:
+        working-directory: android-app
+    env:
+      VERSION_NAME: ${{ needs.check.outputs.version-name }}
+      VERSION_CODE: ${{ needs.check.outputs.version-code }}
+
+    steps:
+      # No token left on disk while third-party build code runs next to the signing key.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+
+      # Before the long build: the service account signs in, opens an edit of the app and deletes it, which changes
+      # nothing on Google Play. It fails on a malformed key, a disabled account or API, or an account without access
+      # to the app, and lists the app's tracks. The key stays in this step: it is signed from memory, never written.
+      # Where the secret is not visible (a dry run once it lives in the release environment), the check is skipped.
+      - name: Google Play access
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PACKAGE: com.tunisianprayertimes
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "No PLAY_SERVICE_ACCOUNT_JSON secret visible to this run: Google Play access not checked."
+            exit 0
+          fi
+          source "$GITHUB_WORKSPACE/.github/scripts/google-play.sh"
+          play_sign_in
+          echo "Service account: $PLAY_EMAIL"
+          edit=$(play_edit_open "$PACKAGE")
+          tracks=$(play_edit_get "$PACKAGE" "$edit" tracks | jq -r '[.tracks[]?.track] | join(", ")')
+          play_edit_delete "$PACKAGE" "$edit"
+          echo "Google Play access works for $PACKAGE. Tracks: $tracks"
+          echo "Google Play: $PLAY_EMAIL can release $PACKAGE (tracks: $tracks)" >> "$GITHUB_STEP_SUMMARY"
+
+      # The bundle needs about 15 GB of disk (the 3.6 GB of Quran packs staged, packaged and written as the AAB);
+      # the runner had 86 GB free (18 Dec 2026). The steps below print the free space as they go.
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      # A release reads Gradle's cache from main and never writes one.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+
+      # Every Play pack comes from the Quran CDN, each archive checked against the catalog and deleted once
+      # extracted. The book is the pack whose pages users read: its staged files are checked byte for byte.
+      - name: Stage the Quran packs
+        working-directory: .
+        run: |
+          python scripts/quran_assets.py stage --no-cache --cache "$RUNNER_TEMP/quran-archives"
+          python scripts/quran_assets.py check --only-present \
+            --from-dir android-app/quran-packs/quran_vector/src/main/assets
+          df -h /
+
+      # The upload key (repository secrets) for a release; a throwaway key for a dry run, so the dry run
+      # signs exactly as a release does without the real key. Never written to the log, removed below.
+      - name: Prepare the signing key
+        env:
+          KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.KEY_ALIAS || '' }}
+          KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.KEY_PASSWORD || '' }}
+        run: |
+          keystore="$RUNNER_TEMP/release.jks"
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "::error::The signing secrets are missing (RELEASING.md)"; exit 1
+            fi
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          else
+            KEYSTORE_PASSWORD=$(openssl rand -hex 16)
+            KEY_PASSWORD=$KEYSTORE_PASSWORD
+            KEY_ALIAS=dry-run
+            keytool -genkeypair -keystore "$keystore" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
+              -alias "$KEY_ALIAS" -keypass "$KEY_PASSWORD" -keyalg RSA -keysize 2048 -validity 2 \
+              -dname "CN=Release dry run"
+          fi
+          {
+            echo "storeFile=$keystore"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
+
+      # Signing the bundle reads its packs into memory: with gradle.properties' 4 GB heap it ran out of memory and
+      # stalled (18 Dec 2026); 10 GB signs it in minutes. Kotlin compiles in the same JVM, so no second daemon
+      # competes for the runner's 16 GB. lintVitalRelease runs with assembleRelease.
+      # The production report channel, beta testers included: the file they run is the one production gets when it
+      # is promoted, so it cannot carry a "beta" label (mosquePlayBeta stays for local beta builds only).
+      - name: Build the signed APK and AAB
+        run: |
+          version=()
+          if [ -n "$VERSION_CODE" ]; then
+            version=("-PappVersionCode=$VERSION_CODE" "-PappVersionName=$VERSION_NAME")
+          fi
+          ./gradlew assembleRelease bundleRelease --no-daemon "${version[@]}" -PmosquePlayBeta=false \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            "-Dorg.gradle.jvmargs=-Xmx10g -XX:+HeapDumpOnOutOfMemoryError"
+          df -h /
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f keystore.properties "$RUNNER_TEMP/release.jks"
+
+      # The book's pack in the AAB must hold every file of the catalog, byte for byte: Play installs exactly that.
+      - name: The AAB's book pack matches the catalog
+        run: |
+          aab=app/build/outputs/bundle/release/app-release.aab
+          want=$(awk -F'\t' '$1 == "quran_vector" { print $4 "  " $2 }' quran-assets/manifest.tsv)
+          test -n "$want"
+          unzip -q "$aab" 'quran_vector/assets/*' -d "$RUNNER_TEMP/aab-book"
+          (cd "$RUNNER_TEMP/aab-book/quran_vector/assets" && sha256sum --check --quiet <<< "$want")
+          echo "The AAB's book pack holds the catalog's $(wc -l <<< "$want") files byte for byte"
+          rm -rf "$RUNNER_TEMP/aab-book"
+
+      # The APK and the AAB carry the version asked for, and one signing certificate. An APK installed from GitHub
+      # takes an update only if it is signed with its own key: a release's certificate must be the last release's.
+      - name: Version and signing certificate
+        id: built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          apk=app/build/outputs/apk/release/app-release.apk
+          aab=app/build/outputs/bundle/release/app-release.aab
+          # Each tool's whole output is kept, matched without a pipe, and shown if the match fails: under bash -e a
+          # failed grep in a pipe would stop the step without a word (it did, 18 Dec 2026).
+          first_match() { grep -m1 -E "$1" <<< "$2" || true; }
+          # "Signer #1 certificate SHA-256 digest: <hex>" in build-tools 36.0, "V2 Signer: certificate SHA-256
+          # digest: <hex>" in 37.0 (the runner's, 18 Dec 2026). The first signer's certificate is the key's either way.
+          apk_signer() {
+            local out digest
+            out=$("$tools/apksigner" verify --print-certs "$1" 2>&1) || true
+            digest=$(first_match 'Signer.* certificate SHA-256 digest: [0-9a-f]{64}$' "$out" | sed -E 's/.*digest: //')
+            if [ -z "$digest" ]; then
+              echo "apksigner $(basename "$tools") on $1 printed: ${out:0:1500}" >&2
+            fi
+            echo "$digest"
+          }
+
+          badging=$("$tools/aapt2" dump badging "$apk")
+          package=$(first_match '^package:' "$badging")
+          code=$(sed -nE "s/.* versionCode='([0-9]+)'.*/\1/p" <<< "$package")
+          name=$(sed -nE "s/.* versionName='([^']+)'.*/\1/p" <<< "$package")
+          if [ -z "$code" ] || [ -z "$name" ]; then
+            echo "::error::aapt2 shows no version for the APK: ${package:-${badging:0:300}}"; exit 1
+          fi
+          if [ -n "$VERSION_CODE" ] && { [ "$code" != "$VERSION_CODE" ] || [ "$name" != "$VERSION_NAME" ]; }; then
+            echo "::error::The APK is $name ($code), not $VERSION_NAME ($VERSION_CODE)"; exit 1
+          fi
+
+          apk_cert=$(apk_signer "$apk")
+          if [ -z "$apk_cert" ]; then
+            echo "::error::apksigner shows no certificate for the APK"; exit 1
+          fi
+
+          # The AAB is signed as a JAR: its signature block is read alone (keytool -jarfile reads all 3.6 GB and
+          # printed no certificate).
+          entries=$(unzip -Z1 "$aab")
+          block=$(first_match '^META-INF/[^/]+\.(RSA|EC|DSA)$' "$entries")
+          if [ -z "$block" ]; then
+            echo "::error::The AAB has no JAR signature block. Its META-INF: $(grep '^META-INF/' <<< "$entries" | tr '\n' ' ')"
+            exit 1
+          fi
+          unzip -p "$aab" "$block" > "$RUNNER_TEMP/aab-signature"
+          aab_certs=$(keytool -printcert -file "$RUNNER_TEMP/aab-signature")
+          aab_cert=$(first_match '^[[:space:]]*SHA256: ' "$aab_certs" | sed -E 's/.*SHA256: //' | tr -d ': ' | tr 'A-F' 'a-f')
+          if [ "$apk_cert" != "$aab_cert" ]; then
+            echo "::error::The APK ($apk_cert) and the AAB (${aab_cert:-no certificate in $block}) are signed differently"
+            exit 1
+          fi
+
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/previous"
+            previous_apks=("$RUNNER_TEMP"/previous/*.apk)
+            previous_cert=$(apk_signer "${previous_apks[0]}")
+            if [ "$apk_cert" != "$previous_cert" ]; then
+              echo "::error::Signed with $apk_cert, not $previous_cert like $previous: no installed copy would take this update"
+              exit 1
+            fi
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Built $name ($code), signed by certificate SHA-256 $apk_cert" >> "$GITHUB_STEP_SUMMARY"
+
+      # R8 renames the code: the mapping turns a crash's stack trace back into names.
+      - name: Name the release files
+        env:
+          NAME: ${{ steps.built.outputs.name }}
+          CODE: ${{ steps.built.outputs.code }}
+        run: |
+          files="$RUNNER_TEMP/release"
+          base="TunisianPrayerTimes-$NAME-$CODE"
+          mkdir -p "$files" "$RUNNER_TEMP/bundle"
+          cp app/build/outputs/apk/release/app-release.apk "$files/$base.apk"
+          gzip -9 -c app/build/outputs/mapping/release/mapping.txt > "$files/$base-mapping.txt.gz"
+          (cd "$files" && sha256sum -- * > SHA256SUMS)
+          mv app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/bundle/$base.aab"
+          ls -la "$files" "$RUNNER_TEMP/bundle"
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release/
+          retention-days: ${{ github.event_name != 'pull_request' && 90 || 3 }}
+          if-no-files-found: error
+
+      # The AAB of a release, kept for a person to upload in the Play Console (or for the record).
+      # A dry run's is signed with a throwaway key and is not kept.
+      - name: Upload the AAB
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: play-bundle
+          path: ${{ runner.temp }}/bundle/
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Is the Google Play upload set up
+        id: play
+        if: github.event_name != 'pull_request'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No PLAY_SERVICE_ACCOUNT_JSON secret: upload the play-bundle artifact in the Play Console (RELEASING.md)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The testers who joined from the Play Store (open testing, the API's "beta" track; the repository variable
+      # PLAY_BETA_TRACK names another testing track). A person promotes this same release to production in the
+      # Play Console.
+      - name: Upload the AAB to Google Play (beta)
+        if: steps.play.outputs.upload == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.tunisianprayertimes
+          releaseFiles: ${{ runner.temp }}/bundle/*.aab
+          releaseName: ${{ steps.built.outputs.name }} (${{ steps.built.outputs.code }})
+          track: ${{ vars.PLAY_BETA_TRACK || 'beta' }}
+          status: completed
+          mappingFile: android-app/app/build/outputs/mapping/release/mapping.txt
+
+  publish:
+    name: GitHub release
+    needs: [check, build]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the release and its tag; nothing else runs in this job
+      id-token: write # the provenance attestation's signing certificate
+      attestations: write
+
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: release-files
+          path: release
+
+      # Anyone can check that an APK was built here, from this commit: gh attestation verify <apk> --repo <owner/repo>
+      # The attestation names github.sha: after tests, main's newest commit when this run started, which is the
+      # released commit unless main moved on during the tests.
+      - name: Attest the APK's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*.apk
+
+      # A full release, the latest at once: GitHub has no beta step (owner, 18 Dec 2026). The notes: any given by
+      # hand, then GitHub's list of the pull requests and contributors since the previous release (.github/release.yml
+      # leaves out dependency updates), then how to install. TV releases are never "latest", so it is the phone's.
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ needs.check.outputs.version-name }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          apk=$(cd release && ls -- *.apk)
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+          changes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=v$VERSION_NAME" \
+            -f "target_commitish=$RELEASE_SHA" -f "previous_tag_name=$previous" --jq '.body')
+          {
+            if [ -n "$NOTES" ]; then
+              echo "$NOTES"
+              echo
+            fi
+            echo "$changes"
+            echo
+            echo "## Install"
+            echo
+            echo "Download \`$apk\` and open it on your Android phone (Android 8 or later)."
+            echo "\`SHA256SUMS\` lists the files' checksums; \`gh attestation verify $apk --repo $GITHUB_REPOSITORY\`"
+            echo "shows that this repository's Release workflow built it."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION_NAME" release/* --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
+            --title "Tunisian Prayer Times $VERSION_NAME" --notes-file "$RUNNER_TEMP/notes.md" --latest
