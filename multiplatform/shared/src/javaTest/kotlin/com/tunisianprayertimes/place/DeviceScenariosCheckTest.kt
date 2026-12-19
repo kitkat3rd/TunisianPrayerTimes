@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
  * (its `files/device-scenarios.tsv`, pulled to the path in DEVICE_SCENARIOS_DUMP), computed again here from the same
  * assets by the engine that EngineReferenceCrossCheckTest ties to the Python reference: each row's instant and
  * status, its wall clock in the place's zone (the phone's zone rules against the JDK's, when both have the same tzdata),
- * and Tunis (615) against meteo.tn's tables in docs/csv/615. Skipped without the variable.
+ * and Tunis (615) against meteo.tn's tables in test-data/inm-prayer-times/meteo-2026/615. Skipped without the variable.
  */
 class DeviceScenariosCheckTest {
     private val json = Json { ignoreUnknownKeys = true }
@@ -106,9 +106,9 @@ class DeviceScenariosCheckTest {
                 if (sameTzdata) problems += difference else wallNotes += difference
             }
 
-            // Tunis against meteo.tn's published month (docs/csv/<delegation>/<year>/<MM>.csv).
+            // Tunis against meteo.tn's published month (test-data/inm-prayer-times/meteo-2026/<delegation>/<year>/<MM>.csv).
             if (place is PrayerPlace.Inm && event != "JUMUA") {
-                val file = root.resolve("docs/csv/${place.delegationId}/${date.year}/%02d.csv".format(date.monthValue))
+                val file = root.resolve("test-data/inm-prayer-times/meteo-2026/${place.delegationId}/${date.year}/%02d.csv".format(date.monthValue))
                 val month = meteo.getOrPut(file.path) { if (file.isFile) file.readLines() else emptyList() }
                 val header = month.firstOrNull()?.split(',') ?: run { problems += "$where: no $file"; continue }
                 val row = month.drop(1).map { it.split(',') }.firstOrNull { it[0].toIntOrNull() == date.dayOfMonth }
@@ -120,7 +120,7 @@ class DeviceScenariosCheckTest {
                 tunisRows++
             }
         }
-        println("Device scenarios ($device): $rows rows checked, $tunisRows of them against docs/csv")
+        println("Device scenarios ($device): $rows rows checked, $tunisRows of them against test-data/inm-prayer-times/meteo-2026")
         if (wallNotes.isNotEmpty()) {
             println("Device scenarios: ${wallNotes.size} wall clocks differ between the device's tzdata $deviceTz and the JDK's $jdkTz (not failed):")
             wallNotes.forEach { println("  $it") }

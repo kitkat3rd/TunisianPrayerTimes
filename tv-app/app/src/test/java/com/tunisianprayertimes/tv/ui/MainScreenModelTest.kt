@@ -369,11 +369,32 @@ class MainScreenModelTest {
 
     @Test
     fun aTextTooLongForTheTickerIsShownPageByPage() {
+        // A page of [width] letters, full to its last whole word, as the ticker's lines give it.
+        fun pages(text: String, width: Int) = MainScreenModel.tickerPages(text) { from ->
+            if (text.length - from <= width) text.length else text.lastIndexOf(' ', from + width - 1) + 1
+        }
         val text = "سطر أول سطر ثان سطر ثالث سطر رابع سطر خامس"
-        val lineEnds = listOf(8, 16, 25, 34, text.length)
-        assertEquals(listOf("سطر أول سطر ثان سطر ثالث", "سطر رابع سطر خامس"), MainScreenModel.tickerPages(text, lineEnds, 3))
-        assertEquals(listOf(text), MainScreenModel.tickerPages(text, lineEnds, 5))
-        assertEquals(5, MainScreenModel.tickerPages(text, lineEnds, 0).size)
+        assertEquals(listOf("سطر أول سطر ثان سطر ثالث", "سطر رابع سطر خامس"), pages(text, 25))
+        assertEquals(listOf(text), pages(text, text.length))
+        // A page ends at the last punctuation it holds, not where its line ends; one with none ends with its line.
+        assertEquals(listOf("سطر أول سطر ثان،", "سطر ثالث سطر رابع سطر", "خامس"), pages("سطر أول سطر ثان، سطر ثالث سطر رابع سطر خامس", 25))
+        // A mark inside a number is no place to cut.
+        assertEquals(listOf("الدرس الساعة 10:30 بعد", "صلاة العشاء"), pages("الدرس الساعة 10:30 بعد صلاة العشاء", 24))
+    }
+
+    @Test
+    fun aQuranPassageInTheTickerIsCutAtItsPauseMarks() {
+        val stop = Regex("""(۝[0-9]+|[ۖۗۚ])$""")
+        MosqueAdhkar.tickerSlides(com.tunisianprayertimes.mosque.ReviewedDhikr("ayat_kursi")).forEach { slide ->
+            val text = slide.text
+            // Lines of 100 letters: each holds a pause mark of this passage, and none holds the whole slide.
+            val pages = MainScreenModel.tickerPages(text) { from ->
+                if (text.length - from <= 100) text.length else text.lastIndexOf(' ', from + 99) + 1
+            }
+            assertTrue(pages.size > 1)
+            assertEquals(text.trim(), pages.joinToString(" "))
+            assertTrue(pages.dropLast(1).all { stop.containsMatchIn(it) })
+        }
     }
 
     @Test

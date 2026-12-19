@@ -56,7 +56,8 @@ import kotlin.random.Random
  * The ticker under the arcade: one short text at a time with its source, between two silver khatam
  * stars, and a faint frieze of stars at each end. Paged, never scrolled: each text stays for as long
  * as it takes to read and gives way to the next with a crossfade. A text too long for the line is
- * set smaller, then on two lines, then page by page; it is never cut, and never stands over the arcade.
+ * set smaller, then on two lines, then page by page, each page ending at a pause mark or punctuation
+ * when it holds one; it is never cut short, and never stands over the arcade.
  */
 @Composable
 fun AzkarTicker(items: List<AdhkarSlide>, modifier: Modifier = Modifier) {
@@ -219,10 +220,14 @@ private fun fitLine(measurer: TextMeasurer, density: Density, slide: AdhkarSlide
             layout(text, style, textMax).let { it.lineCount <= 2 && it.size.height <= maxHeight }
         }
     val pages = if (style != null) listOf(text) else {
-        // At the smallest size, as many lines at a time as the ticker holds.
-        val lines = layout(text, type.style(type.minTwoLines), textMax)
-        val perPage = (0 until lines.lineCount).count { lines.getLineBottom(it) <= maxHeight }
-        MainScreenModel.tickerPages(text, (0 until lines.lineCount).map(lines::getLineEnd), perPage)
+        // At the smallest size, as many lines at a time as the ticker holds: each page is laid out from
+        // where the one before it ended, which may be before the end of its last line.
+        val smallest = type.style(type.minTwoLines)
+        MainScreenModel.tickerPages(text) { from ->
+            val lines = layout(text.substring(from), smallest, textMax)
+            val held = (0 until lines.lineCount).count { lines.getLineBottom(it) <= maxHeight }.coerceAtLeast(1)
+            if (held >= lines.lineCount) text.length else from + lines.getLineEnd(held - 1)
+        }
     }
     val textStyle = style ?: type.style(type.minTwoLines)
     val pageHeight = if (pages.size > 1) pages.maxOf { layout(it, textStyle, textMax).size.height }.toDp() else null

@@ -679,4 +679,59 @@ class DashboardTest {
         assertEquals(merged, com.tunisianprayertimes.tv.ui.settings.automaticDate(year, manual, MosqueSettingsFile.DateEvent.EID_FITR).date)
         assertNotEquals(estimate.eidFitr.date, merged)
     }
+
+    @Test
+    fun anAdminsPhoneAddsAnotherAdminWithoutTheTvAndAnyAdminCanRemoveOne() {
+        val pairings = CompanionPairings(com.tunisianprayertimes.tv.data.InMemoryPreferences()) { 0 }
+        val installer = CompanionProtocol.newSecret()
+        assertEquals(CompanionPairings.Link.LINKED, pairings.link(CompanionProtocol.tokenHash(installer), "Samsung A15"))
+        var screen: Pair<String?, String?>? = null
+        var identified = 0
+        var closed = 0
+        val actions = object : CompanionActions {
+            override fun closeDebugging(): Boolean = (++closed > 0)
+            override fun saveScreen(mosque: String?, label: String?) {
+                screen = mosque to label
+            }
+            override fun identify() {
+                identified++
+            }
+        }
+        val companion = CompanionRoutes(pairings, backend, { """{"name":"x"}""" }, backend.folder, null, actions) {}
+        fun call(method: String, path: String, credential: String, body: String = ""): HttpResponse {
+            val headers = mapOf("authorization" to "Bearer $credential")
+            val admission = companion.admit(RequestHead(method, path, emptyMap(), headers, "192.168.43.20"))
+            if (admission is Admission.Reject) return admission.response
+            return companion.handle(HttpRequest(method, path, emptyMap(), body.toByteArray(), headers))
+        }
+
+        assertEquals(403, call("POST", CompanionProtocol.INVITE, CompanionProtocol.newSecret()).status)
+        val secret = json(call("POST", CompanionProtocol.INVITE, installer))["secret"]!!.jsonPrimitive.content
+        val newcomer = CompanionProtocol.newSecret()
+        val paired = call("POST", CompanionProtocol.PAIR, secret, """{"key":"$newcomer","name":"Redmi Note 12"}""")
+        assertEquals(200, paired.status)
+        assertFalse(json(paired)["waiting"]!!.jsonPrimitive.boolean)
+        assertEquals(403, call("POST", CompanionProtocol.PAIR, secret, """{"key":"${CompanionProtocol.newSecret()}","name":"Third"}""").status)
+
+        val phones = json(call("GET", CompanionProtocol.ADMINS, newcomer))["phones"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(2, phones.size)
+        val added = phones.single { it["name"]!!.jsonPrimitive.content == "Redmi Note 12" }
+        assertEquals("Samsung A15", added["by"]!!.jsonPrimitive.content)
+        assertTrue(added["you"]!!.jsonPrimitive.boolean)
+
+        // The mosque's id has the shape of a secret; the label is short plain text.
+        assertEquals(400, call("POST", CompanionProtocol.SCREEN, newcomer, """{"mosque":"not an id"}""").status)
+        assertEquals(400, call("POST", CompanionProtocol.SCREEN, newcomer, """{"label":"${"م".repeat(41)}"}""").status)
+        val mosque = CompanionProtocol.newSecret()
+        assertEquals(200, call("POST", CompanionProtocol.SCREEN, newcomer, """{"mosque":"$mosque","label":"  مصلى   النساء "}""").status)
+        assertEquals(mosque to "مصلى النساء", screen)
+        assertEquals(200, call("POST", CompanionProtocol.IDENTIFY, newcomer).status)
+        assertEquals(1, identified)
+        assertTrue(json(call("POST", CompanionProtocol.CLOSE_DEBUGGING, newcomer))["closed"]!!.jsonPrimitive.boolean)
+
+        val installerId = phones.single { it["name"]!!.jsonPrimitive.content == "Samsung A15" }["id"]!!.jsonPrimitive.content
+        assertEquals(200, call("POST", CompanionProtocol.ADMINS_REMOVE, newcomer, """{"id":"$installerId"}""").status)
+        assertFalse(pairings.allows(installer))
+        assertEquals(403, call("GET", CompanionProtocol.ADMINS, installer).status)
+    }
 }

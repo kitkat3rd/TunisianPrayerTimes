@@ -3,6 +3,7 @@ package com.tunisianprayertimes.tv.ui.display
 import com.tunisianprayertimes.DayPrayerTimes
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.RamadanNight
+import com.tunisianprayertimes.mosque.AdhkarPacer
 import com.tunisianprayertimes.mosque.AdhkarSlide
 import com.tunisianprayertimes.mosque.DayBanner
 import com.tunisianprayertimes.mosque.DisplayTexts
@@ -268,13 +269,25 @@ object MainScreenModel {
     }
 
     /**
-     * A ticker text laid out in lines ending at [lineEnds], in pages of [linesPerPage] lines shown in
-     * turn: a text too long even for the smallest lines is never cut.
+     * A ticker text too long even for the smallest lines, as pages shown in turn: it is never cut
+     * short. [pageEnd] gives where the page that starts at an offset of [text] ends when its lines
+     * are full, after a word (the text's length when the rest fits). A page ends before that, at the
+     * last verse number, pause mark or punctuation it holds: a sentence is not cut where the line
+     * happens to end, and a verse keeps to its pause marks. A page that holds none of them ends with
+     * its last line.
      */
-    fun tickerPages(text: String, lineEnds: List<Int>, linesPerPage: Int): List<String> {
-        val ends = lineEnds.chunked(linesPerPage.coerceAtLeast(1)).map { it.last() }.dropLast(1) + text.length
-        return (listOf(0) + ends.dropLast(1)).zip(ends) { from, to -> text.substring(from, to).trim() }
-            .filter(String::isNotEmpty).ifEmpty { listOf(text) }
+    fun tickerPages(text: String, pageEnd: (from: Int) -> Int): List<String> {
+        // A mark with no space after it is inside a word or a number («10:30»): never a place to cut.
+        val stops = AdhkarPacer.breaks(text).filter { text[it - 1].isWhitespace() }
+        val pages = mutableListOf<String>()
+        var from = 0
+        while (from < text.length) {
+            val full = pageEnd(from).coerceIn(from + 1, text.length)
+            val end = if (full == text.length) full else stops.lastOrNull { it in from + 1..full } ?: full
+            pages += text.substring(from, end).trim()
+            from = end
+        }
+        return pages.filter(String::isNotEmpty).ifEmpty { listOf(text) }
     }
 
     /** «29°», in whole degrees. */

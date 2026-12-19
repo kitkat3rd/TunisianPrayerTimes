@@ -22,6 +22,7 @@ import com.tunisianprayertimes.time.ClockSource
 import com.tunisianprayertimes.tv.data.LocalMediaManager
 import com.tunisianprayertimes.tv.data.MediaKind
 import com.tunisianprayertimes.tv.data.PrefsManager
+import com.tunisianprayertimes.tv.data.SectorRepository
 import com.tunisianprayertimes.tv.data.findDelegation
 import com.tunisianprayertimes.tv.ui.TvStrings
 import com.tunisianprayertimes.tv.ui.kiosk.HealthRow
@@ -54,6 +55,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -346,6 +348,8 @@ class DashboardBackendImpl(
     private val prayerTimes: (() -> InmPrayerTimes)? = null,
     private val openPlayUpdate: (() -> String)? = null,
 ) : DashboardBackend {
+    private val sectors get() = SectorRepository.load(context)
+
 
     private val updates = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val thumbnails = File(context.cacheDir, "dashboard-thumbnails")
@@ -367,6 +371,8 @@ class DashboardBackendImpl(
                 put("name", prefs.mosqueName)
                 put("delegationId", prefs.delegationId)
                 put("delegationName", prefs.delegationName)
+                put("sectorId", prefs.sectorId)
+                put("sectorName", prefs.sectorName)
                 put("gouvernoratId", prefs.gouvernoratId)
                 put("themeId", prefs.themeId)
             }
@@ -481,7 +487,22 @@ class DashboardBackendImpl(
                 put("id", gouvernorat.id)
                 put("name", gouvernorat.nomAr)
                 putJsonArray("delegations") {
-                    gouvernorat.delegations.forEach { delegation -> addJsonObject { put("id", delegation.id); put("name", delegation.nomAr) } }
+                    gouvernorat.delegations.forEach { delegation ->
+                        addJsonObject {
+                            put("id", delegation.id)
+                            put("name", delegation.nomAr)
+                            // The phone app's sectors, to find and name the place as it does.
+                            putJsonArray("sectors") {
+                                sectors.inDelegation(delegation.id).forEach { sector ->
+                                    addJsonObject {
+                                        put("id", sector.id)
+                                        put("name", sector.name)
+                                        if (sector.aliases.isNotEmpty()) putJsonArray("aliases") { sector.aliases.forEach { add(it) } }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

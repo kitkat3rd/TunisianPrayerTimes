@@ -14,6 +14,8 @@ data class MosqueProfile(
     val themeId: String? = null,
     val display: DisplayOptions = DisplayOptions(),
     val formula: PrayerFormulaSettings? = null,
+    /** The sector (العمادة) inside the delegation, as the phone app names it; "" clears it. Times stay the delegation's. */
+    val sectorId: String? = null,
 ) {
     /** The values the times are computed with: [formula], or INM's official ones. */
     val formulaSettings: PrayerFormulaSettings get() = formula ?: PrayerFormulaSettings.OFFICIAL
@@ -54,6 +56,8 @@ data class ProfileCatalog(
     val delegationName: (Int) -> String?,
     val themes: Map<String, String>,
     val delegationIds: () -> List<Int> = { emptyList() },
+    /** A sector by its id: its name and its delegation ([com.tunisianprayertimes.SectorList]). */
+    val sector: (String) -> SectorRef? = { null },
 ) {
     fun themeName(id: String): String = themes[id] ?: id
 
@@ -61,3 +65,6 @@ data class ProfileCatalog(
         val NONE = ProfileCatalog({ null }, emptyMap())
     }
 }
+
+/** What a settings file needs to know of a sector: its name and the delegation whose times it uses. */
+data class SectorRef(val name: String, val delegationId: Int)

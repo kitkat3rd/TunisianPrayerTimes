@@ -72,19 +72,29 @@ object PowerSettingsProbe {
 }
 
 /**
- * A slow drift of the whole screen against burn-in on panels showing the same layout all day:
- * eight positions on a small circle, one every [SLOT_MINUTES] minutes, never more than [RADIUS_DP].
+ * A slow drift of the whole screen against burn-in on panels showing the same layout all day: round
+ * a small circle of [RADIUS_DP], one turn every [TURN_MINUTES] minutes. It is too slow to be seen:
+ * the picture moves one pixel at a time, a pixel every 38 seconds at most on a 1080p screen. It never
+ * jumps: a jump of the whole picture, every few minutes, reads as a fault of the layout.
  */
 object PixelShift {
 
-    const val SLOT_MINUTES = 6L
+    const val TURN_MINUTES = 48L
     const val RADIUS_DP = 6f
-    private const val POSITIONS = 8
 
-    /** The offset in dp at [epochMinutes]; the same all through a slot. */
-    fun offsetAt(epochMinutes: Long): Pair<Float, Float> {
-        val slot = Math.floorMod(epochMinutes / SLOT_MINUTES, POSITIONS.toLong()).toInt()
-        val angle = 2 * Math.PI * slot / POSITIONS
+    /** The offset in dp at [epochSeconds], on the circle. */
+    fun offsetAt(epochSeconds: Long): Pair<Float, Float> {
+        val turn = TURN_MINUTES * 60
+        val angle = 2 * Math.PI * Math.floorMod(epochSeconds, turn) / turn
         return (RADIUS_DP * Math.cos(angle)).toFloat() to (RADIUS_DP * Math.sin(angle)).toFloat()
+    }
+
+    /**
+     * [offsetAt] in whole pixels on a screen of [pxPerDp]: a part of a pixel would blur every letter.
+     * From one second to the next it changes by one pixel at most, each way.
+     */
+    fun pixelsAt(epochSeconds: Long, pxPerDp: Float): Pair<Int, Int> {
+        val (x, y) = offsetAt(epochSeconds)
+        return Math.round(x * pxPerDp) to Math.round(y * pxPerDp)
     }
 }

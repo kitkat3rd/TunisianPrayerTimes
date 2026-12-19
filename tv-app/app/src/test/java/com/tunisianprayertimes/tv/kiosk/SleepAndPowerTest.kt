@@ -1,8 +1,8 @@
 package com.tunisianprayertimes.tv.kiosk
 
+import kotlin.math.abs
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,18 +57,31 @@ class SleepAndPowerTest {
     }
 
     @Test
-    fun theScreenDriftsSlowlyAndStaysClose() {
-        val week = 7L * 24 * 60
-        val start = 29_000_000L
-        for (minute in start until start + week) {
-            val (x, y) = PixelShift.offsetAt(minute)
-            assertTrue(hypot(x, y) <= 8f)
+    fun theScreenDriftsTooSlowlyToBeSeenAndStaysClose() {
+        val turn = PixelShift.TURN_MINUTES * 60
+        val start = 1_797_000_000L
+        for (second in start until start + turn) {
+            val (x, y) = PixelShift.offsetAt(second)
+            assertTrue(hypot(x, y) <= PixelShift.RADIUS_DP + 0.001f)
         }
-        // The same offset through a 6-minute slot, a new one at the next slot.
-        val slotStart = start - start % PixelShift.SLOT_MINUTES
-        assertEquals(PixelShift.offsetAt(slotStart), PixelShift.offsetAt(slotStart + 5))
-        assertNotEquals(PixelShift.offsetAt(slotStart), PixelShift.offsetAt(slotStart + 6))
-        // All eight positions within 48 minutes.
-        assertEquals(8, (0L until 48).map { PixelShift.offsetAt(slotStart + it) }.toSet().size)
+        // On a 720p, a 1080p and a 4K screen (1, 2 and 4 pixels a dp): never a jump. From one second
+        // to the next the picture stays, or moves one pixel each way.
+        for (pxPerDp in listOf(1f, 2f, 4f)) {
+            val reach = Math.round(PixelShift.RADIUS_DP * pxPerDp)
+            val places = (start..start + turn).map { PixelShift.pixelsAt(it, pxPerDp) }
+            places.zipWithNext { (x0, y0), (x1, y1) ->
+                assertTrue(abs(x1 - x0) <= 1)
+                assertTrue(abs(y1 - y0) <= 1)
+            }
+            // A whole turn: back where it started, having gone as far as the radius each way.
+            assertEquals(places.first(), places.last())
+            assertEquals(-reach, places.minOf { it.first })
+            assertEquals(reach, places.maxOf { it.first })
+            assertEquals(-reach, places.minOf { it.second })
+            assertEquals(reach, places.maxOf { it.second })
+        }
+        // At most a pixel every 38 seconds on a 1080p screen: the eye has nothing to catch.
+        val moves = (start until start + turn).count { PixelShift.pixelsAt(it, 2f).first != PixelShift.pixelsAt(it + 1, 2f).first }
+        assertTrue(moves <= turn / 38)
     }
 }

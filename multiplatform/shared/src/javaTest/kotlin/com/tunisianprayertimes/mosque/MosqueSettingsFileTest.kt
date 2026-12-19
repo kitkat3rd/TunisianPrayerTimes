@@ -587,6 +587,53 @@ class MosqueSettingsFileTest {
         assertEquals(460, place("""{ "delegation": 615, "delegationName": "بني  خيار" }""", MosqueProfile("مسجد الفتح", 615, "horizon")))
     }
 
+    // Two sectors of 615 and one of 101, as sectors.json names them.
+    private val sectors = mapOf("osm:a" to SectorRef("الحيّ أ", 615), "osm:b" to SectorRef("الحيّ ب", 615), "osm:c" to SectorRef("الحيّ ج", 101))
+    private val sectorCatalog = catalog.copy(sector = { id -> sectors[id] })
+    private fun sectorParse(mosque: String, profile: MosqueProfile = MosqueProfile("مسجد الفتح", 615, "horizon")) =
+        MosqueSettingsFile.parse("""{ "mosque": $mosque }""", current, emptyMap(), profile, sectorCatalog)
+
+    @Test
+    fun aSectorNamesThePlaceAndBringsItsDelegation() {
+        val inTunis = assertIs<ParseResult.Success>(sectorParse("""{ "sector": "osm:b" }"""))
+        assertEquals(MosqueProfile("مسجد الفتح", 615, "horizon", sectorId = "osm:b"), inTunis.profile)
+        assertEquals(
+            listOf(MosqueSettingsFile.ProfileChange(MosqueSettingsFile.ProfileField.SECTOR, "—", "الحيّ ب")),
+            inTunis.profileChanges,
+        )
+        // A sector alone moves the times to its delegation.
+        assertEquals(101, assertIs<ParseResult.Success>(sectorParse("""{ "sector": "osm:c" }""")).profile.delegationId)
+        // "" takes the sector away.
+        val cleared = assertIs<ParseResult.Success>(sectorParse("""{ "sector": "" }""", MosqueProfile("", 615, sectorId = "osm:a")))
+        assertEquals("", cleared.profile.sectorId)
+    }
+
+    @Test
+    fun aNewDelegationDropsTheSectorOfTheOldOne() {
+        val moved = assertIs<ParseResult.Success>(sectorParse("""{ "delegation": 101 }""", MosqueProfile("", 615, sectorId = "osm:a")))
+        assertEquals(101, moved.profile.delegationId)
+        assertEquals("", moved.profile.sectorId)
+        // Without a sector before, none appears.
+        assertEquals(null, assertIs<ParseResult.Success>(sectorParse("""{ "delegation": 101 }""")).profile.sectorId)
+    }
+
+    @Test
+    fun unknownOrMismatchedSectorsAreRefused() {
+        fun codes(mosque: String) = assertIs<ParseResult.Failure>(sectorParse(mosque), mosque).errors.map { it.code to it.path }
+        assertEquals(listOf(ErrorCode.UNKNOWN_SECTOR to "mosque.sector"), codes("""{ "sector": "osm:z" }"""))
+        assertEquals(listOf(ErrorCode.UNKNOWN_SECTOR to "mosque.sector"), codes("""{ "delegation": 615, "sector": "osm:c" }"""))
+        assertEquals(listOf(ErrorCode.UNKNOWN_SECTOR to "mosque.sector"), codes("""{ "sector": 7 }"""))
+    }
+
+    @Test
+    fun aWrittenSectorReadsBack() {
+        val profile = MosqueProfile("مسجد النور", 615, "midad", sectorId = "osm:a")
+        val text = MosqueSettingsFile.write(MosqueSchedule.DEFAULT, profile = profile, catalog = sectorCatalog)
+        assertTrue(text.contains("\"sectorName\": \"الحيّ أ\""), text)
+        val read = assertIs<ParseResult.Success>(MosqueSettingsFile.parse(text, MosqueSchedule(), emptyMap(), MosqueProfile(), sectorCatalog))
+        assertEquals(profile, read.profile)
+    }
+
     @Test
     fun samplesInMessagesStayLeftToRight() {
         fun message(text: String) = assertIs<ParseResult.Failure>(MosqueSettingsFile.parse(text, current)).errors.first().message

@@ -54,7 +54,7 @@ import java.util.TimeZone
  *
  * - [scenarioTimes] stores each scenario's place as the picker does, reads its prayer days through the repository
  *   and writes them to `files/device-scenarios.tsv`, which `DeviceScenariosCheckTest` (`:shared:javaTest`) computes
- *   again with the engine the reference cross-check ties to the Python reference, Tunis against docs/csv/615.
+ *   again with the engine the reference cross-check ties to the Python reference, Tunis against test-data/inm-prayer-times/meteo-2026/615.
  * - [alarmsAtThePlannedInstants] arms the scheduler at Paris with the phone in Paris and on London, and across
  *   01:00 UTC on 2026-10-25 and 2027-03-28, and reads the triggers back from `dumpsys alarm`.
  * - [relocationOnZoneChange] moves the phone to Dubai (mock location, then `cmd alarm set-timezone`), with no screen

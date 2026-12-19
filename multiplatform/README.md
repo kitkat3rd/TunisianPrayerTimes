@@ -11,4 +11,4 @@ The Android phone and TV apps use this Kotlin Multiplatform module for prayer ca
 
 ## Run the shared JVM tests
 
-From this directory, run `./gradlew :shared:javaTest` on macOS or Linux, or `gradlew.bat :shared:javaTest` on Windows. The tests use the reference prayer tables in `docs/csv` and the fixtures in `test-data` at the repository root.
+From this directory, run `./gradlew :shared:javaTest` on macOS or Linux, or `gradlew.bat :shared:javaTest` on Windows. The tests use the reference prayer tables in `test-data/inm-prayer-times/meteo-2026` and the fixtures in `test-data` at the repository root.

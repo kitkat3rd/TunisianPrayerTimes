@@ -1,6 +1,8 @@
 package com.tunisianprayertimes.mosqueadmin
 
+import com.tunisianprayertimes.SectorList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +20,7 @@ class MosqueLocationTest {
         """.trimIndent(), centres)
         val suggestion = checkNotNull(lookup.suggest(PhoneFix(point, 12.0), places))
         assertEquals(place, suggestion.place)
+        assertTrue(suggestion.canApplyAutomatically)
         assertEquals("جامع قريب", suggestion.proposedName)
         assertEquals(listOf("جامع قريب", "جامع آخر"), suggestion.nearby.map(NearbyMosque::name))
     }
@@ -30,6 +33,34 @@ class MosqueLocationTest {
         val approximate = checkNotNull(lookup.suggest(PhoneFix(point, 500.0), places))
         assertEquals(place, approximate.place)
         assertTrue(approximate.nearby.isEmpty())
+    }
+
+    @Test fun theNearestSectorIsProposedOnlyWhenTheTvKnowsIt() {
+        val sectors = SectorList(listOf(
+            SectorList.Sector("near", "المرسى الشاطئ", 386, 36.881, 10.331),
+            SectorList.Sector("far", "المرسى الرياض", 386, 36.86, 10.30),
+        ))
+        val lookup = MosqueLocation(country, "[]", centres, sectors)
+        val knowing = place.copy(sectorIds = setOf("near", "far"))
+        val suggestion = checkNotNull(lookup.suggest(PhoneFix(point, 12.0), mapOf(place.id to knowing)))
+        assertEquals("near", suggestion.sector?.id)
+        assertEquals("المرسى الشاطئ · المرسى · تونس", suggestion.placeLine)
+        assertEquals(mapOf("delegation" to 386, "sector" to "near"), suggestion.placeFields())
+        // A TV made before sectors would refuse the whole change: only the delegation goes.
+        val older = checkNotNull(lookup.suggest(PhoneFix(point, 12.0), places))
+        assertNull(older.sector)
+        assertEquals(mapOf("delegation" to 386), older.placeFields())
+    }
+
+    @Test fun thePlaceListsItsNamedMosquesNearestFirst() {
+        val lookup = MosqueLocation(country, """[["جامع بعيد",10.345,36.88],["جامع قريب",10.3301,36.88],["مسجد",10.3302,36.88]]""", centres)
+        val atTheMosque = checkNotNull(lookup.suggest(PhoneFix(point, 12.0), places))
+        assertTrue(atTheMosque.fromPhone)
+        assertEquals(listOf("جامع قريب", "جامع بعيد"), atTheMosque.choices.map(NearbyMosque::name))
+        // A place chosen by hand: around the delegation's centre, without distances.
+        val byHand = lookup.forPlace(place, null)
+        assertFalse(byHand.fromPhone)
+        assertEquals(listOf("جامع قريب", "جامع بعيد"), byHand.choices.map(NearbyMosque::name))
     }
 
     @Test fun locationFallsBackWhenOutsideTunisiaOrTheTvCannotScheduleIt() {
@@ -46,6 +77,19 @@ class MosqueLocationTest {
         val fix = PhoneFix(point, 5.0)
         assertEquals(place, lookup.suggest(fix, places + (tunis.id to tunis))?.place)
         assertEquals(tunis, lookup.suggest(fix, mapOf(tunis.id to tunis))?.place)
+    }
+
+    @Test fun uncertainPositionLeavesTheSuggestedDelegationForConfirmation() {
+        val nearbyCentres = """{"gouvernorats":[{"delegations":[{"id":615,"lat":36.88,"lng":10.3302},
+            {"id":386,"lat":36.88,"lng":10.33}]}]}"""
+        val lookup = MosqueLocation(country, "[]", nearbyCentres)
+        val candidates = places + (615 to PrayerPlace(615, "مدينة تونس", "تونس"))
+        for (accuracy in listOf(12.0, null)) {
+            val suggestion = checkNotNull(lookup.suggest(PhoneFix(point, accuracy), candidates))
+            assertEquals(place, suggestion.place)
+            assertFalse(suggestion.canApplyAutomatically)
+        }
+        assertTrue(checkNotNull(lookup.suggest(PhoneFix(point, 5.0), candidates)).canApplyAutomatically)
     }
 
     @Test fun aFreshFixReportsTheSavedNameAndOriginalPhonePoint() {

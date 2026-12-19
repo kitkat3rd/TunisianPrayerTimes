@@ -662,7 +662,7 @@ class EngineRulesTest {
         // tunisia_18_18 has INM's values; it differs from INM by the horizon (0.8333° against 0.83° and the
         // dip of 9 m) and by Asr's noon declination (at the transit, against INM's 0h UT).
         val e = explain(place(36.8065, 10.1815, "Africa/Tunis"), LocalDate.of(2026, 10, 3), PrayerMethods.TUNISIA_18_18)
-        // meteo.tn's Tunis row for 2026-10-03 (docs/csv/615/2026/10.csv).
+        // meteo.tn's Tunis row for 2026-10-03 (test-data/inm-prayer-times/meteo-2026/615/2026/10.csv).
         val inm = listOf("04:50", "06:16", "12:15", "15:28", "18:02", "19:26").map { LocalTime.parse(it).toSecondOfDay() }
         e.day.events.zip(inm).forEach { (time, published) ->
             val shown = checkNotNull(time.at).atZone(TUNIS.zone).toLocalTime().toSecondOfDay()

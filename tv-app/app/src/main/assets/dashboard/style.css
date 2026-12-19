@@ -195,6 +195,9 @@ label.check + .hint { padding-inline-start: 32px; }
 .field-info summary { display: grid; place-items: center; width: 44px; min-height: 44px; color: var(--blue); cursor: pointer; }
 .field-info summary::-webkit-details-marker { display: none; }
 .field-info[open] { flex-basis: 100%; }
+/* The places the search finds (mosque view): one full-width button each, the sector first, then its delegation and state. */
+.place-results { display: grid; gap: 4px; margin: 0 0 8px; }
+.place-result { width: 100%; text-align: start; font-weight: 500; color: var(--ink); border-color: var(--field-line); }
 
 /* ------------------------------------------------------------ buttons */
 button { font: inherit; font-size: 0.875rem; font-weight: 600; min-height: 44px; max-width: 100%; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--blue); background: var(--surface); color: var(--blue); cursor: pointer; }

@@ -18,7 +18,6 @@ on:
       - "build-logic/**"
       - "data/prayer-formula/**"
       - "data/official-islamic-dates/**"
-      - "docs/csv/**"
       - "scripts/prayer_formula/**"
       - ".github/workflows/android-tests.yml"
       - ".github/workflows/shared-jvm-tests.yml"

@@ -1,7 +1,6 @@
 package com.tunisianprayertimes.tv.ui.display
 
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +60,7 @@ import com.tunisianprayertimes.tv.ui.theme.lineBox
 import com.tunisianprayertimes.tv.ui.theme.midadStyle
 import com.tunisianprayertimes.tv.ui.theme.skyBackground
 import com.tunisianprayertimes.tv.ui.theme.verseBox
+import com.tunisianprayertimes.tv.ui.theme.wall
 import com.tunisianprayertimes.weather.OpenMeteo
 import com.tunisianprayertimes.weather.WeatherNow
 import java.time.LocalDateTime
@@ -114,7 +114,9 @@ fun PrayerDisplayScreen(
         MainScreenModel.at(minute, todayTimes, tomorrowTimes, iqamahTimes, tomorrowFajrIqamah, banner, ramadanNight)
     }
     val date = minute.toLocalDate()
-    val gregorian = remember(date) { TvStrings.gregorianDate(date) }
+    // The Hijri date first, with the day's name, as on the phone's date row; the Gregorian under it without one.
+    val hijriWithDay = remember(date, hijriLabel) { "${TvStrings.weekday(date)} $hijriLabel" }
+    val gregorian = remember(date) { TvStrings.gregorianDate(date, withWeekday = false) }
     val place = remember(delegationName, gouvernoratName) { MainScreenModel.placeLine(delegationName, gouvernoratName) }
     val clock = remember(minute) { TvStrings.hm(minute.toLocalTime()) }
 
@@ -134,7 +136,7 @@ fun PrayerDisplayScreen(
                 mosqueName = mosqueName.ifBlank { TvStrings.MOSQUE_DEFAULT },
                 place = place,
                 verses = state.verses,
-                hijriLabel = hijriLabel,
+                hijriLabel = hijriWithDay,
                 dayNote = state.dayNote,
                 eidNote = eidNote,
                 isRamadan = state.isRamadan,
@@ -158,7 +160,7 @@ private fun Backdrop(sky: SkyColors?, images: List<Uri>, minute: LocalDateTime) 
     if (images.isEmpty()) {
         Box(Modifier.fillMaxSize().skyBackground(sky, horizon = HORIZON, groundAt = GROUND_AT))
     } else {
-        Box(Modifier.fillMaxSize().background(Midad.Ground)) {
+        Box(Modifier.fillMaxSize().wall()) {
             CustomBackground(images, minute, horizon = HORIZON, groundAt = GROUND_AT)
         }
     }
@@ -167,7 +169,7 @@ private fun Backdrop(sky: SkyColors?, images: List<Uri>, minute: LocalDateTime) 
 /** The wall a moment after the app starts, while the day's times are computed: the bare ground, never "no data". */
 @Composable
 fun TimesLoadingScreen() {
-    Box(Modifier.fillMaxSize().background(Midad.Ground))
+    Box(Modifier.fillMaxSize().wall())
 }
 
 // ── Header: the mosque (right), the verse and its medallion (middle), the dates and the weather (left) ──
@@ -189,31 +191,49 @@ private fun Header(
         // The blocks may stand a little taller than the header, as on the board, into the hero's empty top.
         MosqueBlock(mosqueName, place)
         HeaderVerse(verses, Modifier.weight(1f).padding(horizontal = 16.dp).padding(top = 9.dp))
-        // The dates start where an Arabic reader starts: the block's right edge, though it stands at the left.
-        Column(
-            Modifier.wrapContentHeight(Alignment.Top, unbounded = true),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Crescent(if (isRamadan) 18.dp else 17.dp, color = if (isRamadan) Midad.Gold else Midad.Silver)
-                Text(hijriLabel, style = HIJRI, maxLines = 1, modifier = Modifier.alignByBaseline())
-                if (dayNote != null) Text("· $dayNote", style = DAY_NOTE, maxLines = 1, modifier = Modifier.alignByBaseline())
-            }
-            // A line of its own: beside the date it would push the verse out, or be cut with its time.
-            if (eidNote != null) Text(eidNote, style = EID_NOTE, maxLines = 1)
+        DateBlock(hijriLabel, dayNote, eidNote, isRamadan, gregorian, weather, isDay)
+    }
+}
+
+/**
+ * The dates, and under them the weather on a line of its own: its glyph and the temperature, no more
+ * (the least the wall can say; no words, even where there is room). That line is always shorter than
+ * a date, so the block is as wide as its dates: the weather comes and goes (offline, stale) without
+ * moving the dates or the verse beside them. On the Gregorian date's line, with its words, it did.
+ */
+@Composable
+private fun DateBlock(
+    hijriLabel: String,
+    dayNote: String?,
+    eidNote: String?,
+    isRamadan: Boolean,
+    gregorian: String,
+    weather: WeatherNow?,
+    isDay: Boolean?,
+) {
+    // The dates start where an Arabic reader starts: the block's right edge, though it stands at the left.
+    Column(
+        // The block may stand a little taller than the header, as on the board, into the hero's empty top.
+        Modifier.wrapContentHeight(Alignment.Top, unbounded = true),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Crescent(if (isRamadan) 18.dp else 17.dp, color = if (isRamadan) Midad.Gold else Midad.Silver)
+            Text(hijriLabel, style = HIJRI, maxLines = 1, modifier = Modifier.alignByBaseline())
+            if (dayNote != null) Text("· $dayNote", style = DAY_NOTE, maxLines = 1, modifier = Modifier.alignByBaseline())
+        }
+        // A line of its own: beside the date it would push the verse out, or be cut with its time.
+        if (eidNote != null) Text(eidNote, style = EID_NOTE, maxLines = 1)
+        Text(gregorian, style = GREGORIAN, maxLines = 1)
+        // Offline, disabled or stale: the weather is not there at all, never a "--".
+        if (weather != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(gregorian, style = GREGORIAN, maxLines = 1)
-                // Offline, disabled or stale: the weather is not there at all, never a "--".
-                if (weather != null) {
-                    Text("·", style = GREGORIAN)
-                    // Day or night from today's times: the weather's own flag is as old as its last fetch.
-                    weatherIcon(weather.code, isDay ?: weather.isDay)?.let { WeatherGlyph(it, 14.dp) }
-                    Digits(MainScreenModel.temperatureText(weather), TEMPERATURE)
-                    OpenMeteo.describe(weather.code).takeIf { it.isNotEmpty() }?.let { Text(it, style = GREGORIAN, maxLines = 1) }
-                }
+                // Day or night from today's times: the weather's own flag is as old as its last fetch.
+                weatherIcon(weather.code, isDay ?: weather.isDay)?.let { WeatherGlyph(it, 14.dp) }
+                Digits(MainScreenModel.temperatureText(weather), TEMPERATURE)
             }
-            // Open-Meteo's data is CC BY 4.0: credited wherever it is shown, under the weather at the line's end.
-            if (weather != null) Text(OpenMeteo.ATTRIBUTION, style = CREDIT, maxLines = 1, modifier = Modifier.align(Alignment.End))
+            // Open-Meteo's data is CC BY 4.0: credited wherever it is shown, under the weather.
+            Text(OpenMeteo.ATTRIBUTION, style = CREDIT, maxLines = 1)
         }
     }
 }
@@ -277,6 +297,8 @@ private fun HeaderVerse(verses: List<DisplayTexts.DisplayText>, modifier: Modifi
 private fun Hero(clock: String, hero: HeroCountdown?, sunrise: ArcadeTile?, now: LocalDateTime) {
     // The countdown keeps the room of its widest form, "00:00:00" (all its digits take one cell): the
     // sunrise between never moves when the countdown drops under an hour, and is never run into.
+    // Nor does the countdown itself: it stands against that room's right edge, so under an hour its
+    // hours go and the minutes, the seconds, the label and the iqamah stay where they were.
     val countdownSlot = digitsWidth("00:00:00", COUNTDOWN, COUNTDOWN_TRACKING)
     Row(Modifier.fillMaxWidth().height(180.dp), verticalAlignment = Alignment.Bottom) {
         Digits(clock, CLOCK, tracking = (-3).dp)
@@ -284,8 +306,9 @@ private fun Hero(clock: String, hero: HeroCountdown?, sunrise: ArcadeTile?, now:
         Box(Modifier.weight(1f), contentAlignment = Alignment.BottomCenter) {
             if (sunrise != null) Sunrise(sunrise)
         }
-        // End is the left margin here: the countdown stays against it.
-        Box(Modifier.widthIn(min = countdownSlot), contentAlignment = Alignment.BottomEnd) {
+        // Start is the room's right edge here, where its three lines begin: held there, none of them
+        // moves when the time gets shorter. Against the left margin (End) they all jumped with it.
+        Box(Modifier.widthIn(min = countdownSlot), contentAlignment = Alignment.BottomStart) {
             if (hero != null) Countdown(hero, hero.countdownText(now), hero.isSoon(now))
         }
     }
@@ -320,13 +343,14 @@ private fun Countdown(hero: HeroCountdown, left: String, soon: Boolean) {
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            // Quiet on purpose: it appears five minutes before and stays still, never blinks.
+            Text(hero.label, style = HERO_LABEL, maxLines = 1)
+            // Quiet on purpose: it appears five minutes before and stays still, never blinks. After the
+            // label, in the empty room at its left: before it, it pushed the label aside as it came.
             if (soon) {
                 Box(Modifier.border(1.dp, Midad.Gold, RoundedCornerShape(50)).padding(horizontal = 11.dp, vertical = 2.dp)) {
                     Text(TvStrings.SOON, style = SOON_PILL)
                 }
             }
-            Text(hero.label, style = HERO_LABEL, maxLines = 1)
         }
         Digits(left, COUNTDOWN, tracking = COUNTDOWN_TRACKING)
         if (hero.detail != null) Text(hero.detail, style = HERO_DETAIL, maxLines = 1)

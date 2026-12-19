@@ -287,7 +287,7 @@
       root.appendChild(ramadanCard);
 
       // ---- preview and apply
-      var apply = el("button", { class: "primary", type: "button", text: "معاينة وتطبيق", on: { click: submit } });
+      var apply = el("button", { class: "primary", type: "button", text: "حفظ", on: { click: submit } });
       root.appendChild(el("div", { class: "actions" }, apply));
 
       /** Sends only what the admin changed, so a change made meanwhile on the TV is kept. */

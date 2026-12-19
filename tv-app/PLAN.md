@@ -2,14 +2,14 @@
 
 ## Core Concept
 
-An **offline-first Android TV app** that mosques install on a TV stick (e.g., Xiaomi Mi TV Stick, Amazon Fire TV). It shows prayer times for the mosque's delegation with zero cloud dependency. Prayer times come bundled from **meteo.tn** (already scraped in this repo). Mosques only configure **iqamah offsets** and optionally the mosque name.
+An **offline-first Android TV app** that mosques install on a TV stick (e.g., Xiaomi Mi TV Stick, Amazon Fire TV). It shows prayer times for the mosque's delegation with zero cloud dependency. The app computes prayer times on the device using the INM formula. Mosques only configure **iqamah offsets** and optionally the mosque name.
 
 ---
 
 ## 1. Project Setup
 
 - **Module:** `tv-app/` directory at repo root (standalone Android TV project)
-- **Shared code:** Reuse `multiplatform/shared/` models and parsers (`PrayerModels`, `CsvParser`, `GouvernoratJsonParser`, `GouvernoratModels`, `RamadanDetector`)
+- **Shared code:** Reuse `multiplatform/shared/` models and parsers (`PrayerModels`, `GouvernoratJsonParser`, `GouvernoratModels`, `RamadanDetector`)
 - **App ID:** `com.tunisianprayertimes.tv`
 - **App name:** "Tunisian Prayer Times" (same as android-app)
 - **Min SDK:** 26, **Target SDK:** 36; lint's NewApi check is fatal in release builds
@@ -20,7 +20,7 @@ An **offline-first Android TV app** that mosques install on a TV stick (e.g., Xi
 
 | Data | Source | Storage |
 |---|---|---|
-| Prayer times CSVs | Bundled in `assets/csv/` (same data from `docs/csv/`) | Read-only assets |
+| Prayer times | Computed with bundled INM parameters | Read-only parameters |
 | `gouvernorats.json` | Bundled in `assets/` | Read-only assets |
 | Iqamah config | User input during setup | `SharedPreferences` / DataStore |
 | Mosque name (optional) | User input during setup | `SharedPreferences` / DataStore |
@@ -52,7 +52,7 @@ A USB key whose settings file names the mosque's delegation (another TV's copy) 
 
 The «أفق» (Horizon) design, chosen from mockups on 2026-09-29. On a 960 × 540 dp canvas, right to left:
 
-- **Header:** the mosque's name in Kufic with its place; in the middle a verse closed by the silver medallion of the Blue Qur'an of Kairouan: twelve verses on the prayer in turn, moving on at each adhan (the Jumu'a verse on Fridays, البقرة 184 in Ramadan; Qaloon, later Madani count), or the next verse that fits when the header is too narrow for it; on the left the Hijri and Gregorian dates and the weather when online. A long mosque name is set smaller, then ellipsized, so the dates are never cut.
+- **Header:** the mosque's name in Kufic with its place; in the middle a verse closed by the silver medallion of the Blue Qur'an of Kairouan: twelve verses on the prayer in turn, moving on at each adhan (the Jumu'a verse on Fridays, البقرة 184 in Ramadan; Qaloon, later Madani count), or the next verse that fits when the header is too narrow for it; on the left the Hijri and Gregorian dates and, under them when online, the weather on its own line: its glyph and the temperature, no words (so the dates and the verse never move when the weather comes or goes). A long mosque name is set smaller, then ellipsized, so the dates are never cut.
 - **Hero:** the clock, and the countdown to the next adhan in stone gold with its iqamah; in Ramadan the countdown to iftar or imsak. «قريبًا» in the last five minutes.
 - **Arcade:** the six times (Fajr, sunrise, Dhuhr or Jumu'a, Asr, Maghrib, Isha) in pointed arches like the courtyard of the Great Mosque of Kairouan; passed ones dimmed, the next one gold. After Isha, tomorrow's Fajr.
 - **Ticker:** one short dhikr of the day at a time, on one line, paged (never scrolling), with the mosque's written announcements between them, and a faint khatam frieze at both ends. A long text is set smaller or on two lines, then shown in turns; its lines never reach the arcade.
@@ -110,15 +110,14 @@ Accessible from main display via remote button:
 - **Auto-start on boot** via `BroadcastReceiver` (same pattern as android-app's `BootReceiver`)
 
 ### 5b. Prayer Time Engine
-- Reuse shared module's `CsvParser` to parse bundled CSVs
+- Reuse the shared INM prayer-time calculation
 - Reuse `GouvernoratJsonParser` for location data
 - Compute iqamah times: `adhan_time + delay_minutes` or fixed time
 - Use `RamadanDetector` for Hijri date and Ramadan detection
 - `Handler`/`CoroutineScope` for ticking clock and countdown updates
 
 ### 5c. Data Bundling
-- Copy `docs/csv/` and `docs/gouvernorats.json` into `tv-app/app/src/main/assets/` at build time
-- Add Gradle task or shell script (similar to `multiplatform/setup-data.sh`)
+- Keep `gouvernorats.json` in `tv-app/app/src/main/assets/`. The Gradle build bundles the INM parameters from `data/prayer-formula/`.
 
 ### 5d. Theme & Design
 - The «مداد» palette (ink, ivory, stone gold for the next prayer only, silver for the star), dark always; pure black during the prayer

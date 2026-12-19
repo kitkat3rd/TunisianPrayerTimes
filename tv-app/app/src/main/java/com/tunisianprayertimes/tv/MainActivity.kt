@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.tunisianprayertimes.DayPrayerTimes
 import com.tunisianprayertimes.Prayer
@@ -65,6 +63,7 @@ import com.tunisianprayertimes.tv.ui.theme.LocalDisplayTheme
 import com.tunisianprayertimes.tv.ui.theme.Sky
 import com.tunisianprayertimes.tv.ui.theme.TvPrayerTheme
 import com.tunisianprayertimes.tv.ui.theme.ThemeRegistry
+import com.tunisianprayertimes.tv.ui.theme.drift
 import com.tunisianprayertimes.tv.ui.TvStrings
 import com.tunisianprayertimes.tv.ui.usb.UsbImportScreen
 import com.tunisianprayertimes.tv.ui.clock.ClockPage
@@ -90,6 +89,9 @@ import com.tunisianprayertimes.tv.remote.DashboardLive
 import com.tunisianprayertimes.tv.remote.DashboardRoutes
 import com.tunisianprayertimes.tv.remote.DashboardServer
 import com.tunisianprayertimes.tv.remote.CompanionHost
+import com.tunisianprayertimes.tv.remote.CompanionTvActions
+import com.tunisianprayertimes.tv.data.SectorRepository
+import com.tunisianprayertimes.mosque.SectorRef
 import com.tunisianprayertimes.tv.remote.CompanionProtocol
 import com.tunisianprayertimes.tv.remote.runPosted
 import com.tunisianprayertimes.tv.ui.kiosk.HealthLevel
@@ -138,7 +140,6 @@ import com.tunisianprayertimes.tv.kiosk.KioskEvent
 import com.tunisianprayertimes.tv.kiosk.KioskReport
 import com.tunisianprayertimes.tv.kiosk.KioskStore
 import com.tunisianprayertimes.tv.kiosk.MaintenanceRestart
-import com.tunisianprayertimes.tv.kiosk.PixelShift
 import com.tunisianprayertimes.tv.kiosk.SleepGapDetector
 import com.tunisianprayertimes.tv.ui.kiosk.KioskHealthScreen
 import java.time.Duration
@@ -434,6 +435,7 @@ private fun TvApp(
     // Data state
     var delegationId by remember { mutableIntStateOf(prefs.delegationId) }
     var delegationName by remember { mutableStateOf(prefs.delegationName) }
+    var sectorName by remember { mutableStateOf(prefs.sectorName) }
     var mosqueName by remember { mutableStateOf(prefs.mosqueName) }
     // Every prayer's iqamah and duration (daily, Jumu'a, the Eids), and Ramadan's changes from the USB file.
     var iqamahConfigs by remember { mutableStateOf(prefs.iqamahConfigs()) }
@@ -561,6 +563,8 @@ private fun TvApp(
 
     // Gouvernorats for setup/settings
     val gouvernorats = remember { gouvernoratRepo.loadAll() }
+    // The phone app's sectors (العمادات): names the place, the times stay the delegation's.
+    val sectors = remember { SectorRepository.load(context) }
     val gouvernoratName = remember(gouvernorats, delegationId) { gouvernorats.findDelegation(delegationId)?.first?.nomAr }
 
     // Check for corrections while the display is visible. The shared store decides when a fetch is due.
@@ -682,6 +686,7 @@ private fun TvApp(
             delegationName = { id -> gouvernorats.findDelegation(id)?.second?.nomAr },
             themes = ThemeRegistry.builtInThemes.associate { it.id to it.nameAr },
             delegationIds = { gouvernorats.flatMap { g -> g.delegations.map { it.id } } },
+            sector = { id -> sectors.sector(id)?.let { SectorRef(it.name, it.delegationId) } },
         )
     }
     val inbox = remember(catalog) {
@@ -695,7 +700,7 @@ private fun TvApp(
             yearDates = IslamicDays::yearDates,
             readProfile = { prefs.profile },
             writeProfile = { profile ->
-                prefs.applyProfile(profile) { id -> gouvernorats.findDelegation(id)?.let { (g, d) -> g.id to d.nomAr } }
+                prefs.applyProfile(profile, sector = { id -> sectors.sector(id)?.name }) { id -> gouvernorats.findDelegation(id)?.let { (g, d) -> g.id to d.nomAr } }
             },
             catalog = catalog,
             readContent = { prefs.adhkarContent },
@@ -733,6 +738,7 @@ private fun TvApp(
         mosqueName = prefs.mosqueName
         delegationId = prefs.delegationId
         delegationName = prefs.delegationName
+        sectorName = prefs.sectorName
         if (prefs.themeId != currentThemeId) onThemeChanged(prefs.themeId)
         settingsLoaded = settingsVersion
     }
@@ -1185,6 +1191,11 @@ private fun TvApp(
             },
         )
     }
+    val companionActions = remember(activity) {
+        CompanionTvActions(activity, prefs, showLabel = {
+            activity.runOnUiThread { notice = TvStrings.thisTv(prefs.screenLabel.ifBlank { prefs.mosqueName }) }
+        })
+    }
     val serveCompanion = pairingVisible || linkedPhones.isNotEmpty()
     LaunchedEffect(serveCompanion, dashboardBackend, companionRetry) {
         companionStartFailed = false
@@ -1194,10 +1205,15 @@ private fun TvApp(
         } else {
             try {
                 companionEndpoint = withContext(Dispatchers.IO) {
-                    companion.start(dashboardBackend, dashboardBackend::installUpdateFile.takeIf { updater.acceptsUpdateFile }) {
+                    companion.start(dashboardBackend, companionActions, dashboardBackend::installUpdateFile.takeIf { updater.acceptsUpdateFile }) {
                         val auto = KioskController.autoStart(context)
                         buildJsonObject {
-                            put("name", prefs.mosqueName.ifBlank { prefs.delegationName }.ifBlank { "تلفاز المسجد" })
+                            put("name", prefs.mosqueName.ifBlank { prefs.placeName }.ifBlank { "تلفاز المسجد" })
+                            // For the admin app's mosques: which mosque, this TV's label, and the parts of the name.
+                            put("mosque", prefs.mosqueId)
+                            put("label", prefs.screenLabel)
+                            put("mosqueName", prefs.mosqueName)
+                            put("place", prefs.placeName)
                             put("configured", prefs.isSetupDone)
                             put("boot", activity.automaticDisplay.bootId)
                             put("automaticStartup", activity.automaticDisplay.verified)
@@ -1229,13 +1245,14 @@ private fun TvApp(
                 Unit
             }
         }
-    val pairPhone: @Composable (() -> Unit) -> Unit = { back ->
+    val pairPhone: @Composable (Boolean, () -> Unit) -> Unit = { firstSetup, back ->
         DisposableEffect(companion) {
             pairingVisible = true
             onDispose { pairingVisible = false }
         }
         CompanionPairScreen(
             pairings = companion.pairings,
+            firstSetup = firstSetup,
             codeFor = { secret -> companionEndpoint?.invitation(companionAddress, secret) },
             serverReady = companionEndpoint != null,
             hostError = companionStartFailed,
@@ -1247,14 +1264,10 @@ private fun TvApp(
     }
 
     // A slow drift against burn-in on panels that show the same layout all day.
-    val (shiftX, shiftY) = PixelShift.offsetAt(now.toLocalDate().toEpochDay() * 24 * 60 + now.hour * 60 + now.minute)
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                translationX = shiftX.dp.toPx()
-                translationY = shiftY.dp.toPx()
-            }
+            .drift(now)
             // An air mouse in mouse mode sends no OK key: held on the wall, its button opens settings.
             .then(if (adminEntryOpen && okOpensAdmin) Modifier.onPointerHold(POINTER_HOLD_MILLIS) { openSettings() } else Modifier)
     ) {
@@ -1279,7 +1292,7 @@ private fun TvApp(
                     onDismiss = { usbFound = null },
                 )
             }
-            currentScreen == Screen.Setup && setupWithPhone -> pairPhone { setupWithPhone = false }
+            currentScreen == Screen.Setup && setupWithPhone -> pairPhone(true) { setupWithPhone = false }
             currentScreen == Screen.Setup -> {
                 SetupWizard(
                     gouvernorats = gouvernorats,
@@ -1292,10 +1305,14 @@ private fun TvApp(
                             usbFound = found
                         }
                     },
-                    onComplete = { gouvId, delegation, configs, mName ->
+                    sectorsOf = sectors::inDelegation,
+                    onComplete = { gouvId, delegation, sector, configs, mName ->
                         prefs.gouvernoratId = gouvId
                         prefs.delegationId = delegation.id
                         prefs.delegationName = delegation.nomAr
+                        prefs.sectorId = sector?.id.orEmpty()
+                        prefs.sectorName = sector?.name.orEmpty()
+                        sectorName = prefs.sectorName
                         prefs.mosqueName = mName
                         configs.forEach { (prayer, config) -> prefs.setIqamahConfig(prayer, config) }
                         prefs.isSetupDone = true
@@ -1398,7 +1415,7 @@ private fun TvApp(
             inSettings -> key(settingsOpenings) {
                 SettingsScreen(
                     mosqueName = mosqueName,
-                    delegationName = delegationName,
+                    delegationName = sectorName.ifBlank { delegationName },
                     iqamahConfigs = iqamahConfigs,
                     gouvernorats = gouvernorats,
                     announcementsEnabled = announcementsEnabled,
@@ -1436,6 +1453,12 @@ private fun TvApp(
                         adhanScreenMinutes = prefs.adhanScreenMinutes
                     },
                     onDelegationChanged = { gouvId, delId, delName ->
+                        // A sector belongs to one delegation: a new delegation starts without one.
+                        if (delId != prefs.delegationId) {
+                            prefs.sectorId = ""
+                            prefs.sectorName = ""
+                            sectorName = ""
+                        }
                         prefs.gouvernoratId = gouvId
                         prefs.delegationId = delId
                         prefs.delegationName = delName
@@ -1474,8 +1497,9 @@ private fun TvApp(
                     phonePage = { back ->
                         var pairing by remember { mutableStateOf(false) }
                         var browser by remember { mutableStateOf(false) }
+                        var bannedPhones by remember { mutableStateOf(companion.pairings.banned()) }
                         when {
-                            pairing -> pairPhone { pairing = false }
+                            pairing -> pairPhone(false) { pairing = false }
                             browser -> {
                                 androidx.activity.compose.BackHandler { browser = false }
                                 PhoneAdminScreen(
@@ -1500,11 +1524,21 @@ private fun TvApp(
                             }
                             else -> CompanionPhoneMenu(
                                 phones = linkedPhones,
+                                banned = bannedPhones,
                                 onPair = { pairing = true },
                                 onBrowser = { browser = true },
                                 onRevoke = { hash ->
                                     companion.pairings.revoke(hash)
                                     linkedPhones = companion.pairings.phones()
+                                },
+                                onBan = { hash ->
+                                    companion.pairings.ban(hash)
+                                    linkedPhones = companion.pairings.phones()
+                                    bannedPhones = companion.pairings.banned()
+                                },
+                                onUnban = { id ->
+                                    companion.pairings.unban(id)
+                                    bannedPhones = companion.pairings.banned()
                                 },
                                 onBack = back,
                             )
@@ -1718,7 +1752,7 @@ private fun TvApp(
                     todayTimes = todayTimes,
                     tomorrowTimes = tomorrowTimes,
                     mosqueName = mosqueName,
-                    delegationName = delegationName,
+                    delegationName = sectorName.ifBlank { delegationName },
                     gouvernoratName = gouvernoratName,
                     now = now,
                     hijriLabel = TvStrings.hijriDate(islamicDay.hijri),

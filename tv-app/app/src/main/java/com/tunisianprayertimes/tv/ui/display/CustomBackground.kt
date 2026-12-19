@@ -16,7 +16,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.rememberAsyncImagePainter
+import com.tunisianprayertimes.tv.ui.theme.DRIFT_REACH
 import com.tunisianprayertimes.tv.ui.theme.Midad
+import com.tunisianprayertimes.tv.ui.theme.pastEdges
 import java.time.LocalDateTime
 
 /**
@@ -39,8 +41,11 @@ fun CustomBackground(
         modifier
             .fillMaxWidth()
             .height(groundAt)
+            // Past the screen's top and sides, so the picture's slow drift uncovers no black there.
+            .pastEdges()
             .drawWithCache {
-                val start = (horizon.toPx() / size.height).coerceIn(0f, 1f)
+                // The room is taller by what stands above the screen: the horizon is that much lower in it.
+                val start = ((horizon.toPx() + DRIFT_REACH.toPx()) / size.height).coerceIn(0f, 1f)
                 val fade = Brush.verticalGradient(
                     0f to Midad.Ground.copy(alpha = VEIL),
                     start to Midad.Ground.copy(alpha = VEIL),

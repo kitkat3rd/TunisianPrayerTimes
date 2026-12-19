@@ -57,6 +57,7 @@ import com.tunisianprayertimes.tv.ui.theme.Kufi
 import com.tunisianprayertimes.tv.ui.theme.MedallionRule
 import com.tunisianprayertimes.tv.ui.theme.Midad
 import com.tunisianprayertimes.tv.ui.theme.midadStyle
+import com.tunisianprayertimes.tv.ui.theme.wall
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 
@@ -95,7 +96,7 @@ fun AnnouncementsSlideshow(
     }
 
     val clock = now?.let { TvStrings.hm(it.toLocalTime()) }
-    Box(Modifier.fillMaxSize().background(Midad.Ground)) {
+    Box(Modifier.fillMaxSize().wall()) {
         AnimatedVisibility(
             visible = visible,
             modifier = Modifier.fillMaxSize(),

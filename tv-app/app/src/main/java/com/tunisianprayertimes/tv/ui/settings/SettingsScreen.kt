@@ -93,6 +93,7 @@ import com.tunisianprayertimes.tv.ui.theme.ThemeRegistry
 import com.tunisianprayertimes.tv.ui.theme.archTile
 import com.tunisianprayertimes.tv.ui.theme.midadStyle
 import com.tunisianprayertimes.tv.ui.theme.skyBackground
+import com.tunisianprayertimes.tv.ui.theme.wall
 import com.tunisianprayertimes.weather.OpenMeteo
 import java.time.LocalDate
 
@@ -214,7 +215,7 @@ internal fun SettingsScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Midad.Ground)
+            .wall()
             .padding(horizontal = 48.dp, vertical = 27.dp)
     ) {
         when (page) {

@@ -3,9 +3,7 @@ node_modules/
 
 # ── Generated data folders ──────────────────────────────────────────────
 # Anchored on purpose: a bare "data" rule also hid Kotlin "data" packages.
-/scraper/data/
 /qaloon-model/data/
-mawaqit-csv
 /data/*
 !/data/prayer-formula/
 /data/prayer-formula/*

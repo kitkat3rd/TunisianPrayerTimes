@@ -16,8 +16,6 @@ GET | HEAD  https://tunisian-quran-cdn.tunisianprayertimes.workers.dev/v1/packs/
 - Every other path is `404`; the Worker cannot write to the bucket.
 - The app checks each archive's size and SHA-256 against `quran/packs.json` before unpacking it.
 
-It is separate from the legacy `worker/` (mawaqit proxy), which can be removed independently.
-
 ## Tafsir books
 
 Each book has a separate on-demand Play module and a Cloudflare ZIP containing the identical SQLite database. To publish just these five, run `python scripts/quran_assets.py publish --tafsir-only` after preparing the approved packs. The publisher verifies the complete public response against the pinned archive hash. See the [Android tafsir edition and build guide](../docs/quran-tafsir-sources.md).

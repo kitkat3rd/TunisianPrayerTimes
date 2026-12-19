@@ -177,7 +177,9 @@ page ("نام الجهاز يوم … من … إلى …", in Tunisia's time). 
   the night screen either way) and one hour before Fajr, never during a prayer screen nor while the
   admin is at work (as for the updates above; an offer left waiting on a key left in does not hold it).
   The GitHub build installs its updates in the same window.
-- **Burn-in**: the whole screen drifts by a few pixels every 6 minutes.
+- **Burn-in**: the whole screen drifts round a circle of 6 dp, one turn in 48 minutes. It moves one
+  pixel at a time (a pixel every 38 seconds at most at 1080p), so nobody sees it move. Every screen's
+  ground is painted past the screen's edges, so the drift uncovers no black strip there.
 
 ## The clock
 

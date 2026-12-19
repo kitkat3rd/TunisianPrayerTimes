@@ -154,7 +154,7 @@ kotlin {
     }
 }
 
-// The prayer-formula golden test compares against the meteo.tn tables scraped into docs/csv.
+// The prayer-formula golden test compares against the meteo.tn tables scraped into test-data/inm-prayer-times/meteo-2026.
 // Declared as an input so the test reruns when the tables change.
 abstract class DocsCsvArgument : CommandLineArgumentProvider {
     @get:InputDirectory
@@ -166,6 +166,6 @@ abstract class DocsCsvArgument : CommandLineArgumentProvider {
 
 tasks.withType<Test>().configureEach {
     jvmArgumentProviders += objects.newInstance<DocsCsvArgument>().apply {
-        directory.set(rootProject.layout.projectDirectory.dir("../docs/csv"))
+        directory.set(rootProject.layout.projectDirectory.dir("../test-data/inm-prayer-times/meteo-2026"))
     }
 }

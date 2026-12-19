@@ -124,7 +124,8 @@ class GithubUpdater(
     internal fun installLocal(file: File, automatic: Boolean = true): String {
         val archive = archiveInfo(file) ?: return "ليس ملف تطبيق صالحًا"
         val candidate = ReleaseAsset(archive.versionName.orEmpty(), PackageInfoCompat.getLongVersionCode(archive).toInt(), "local", file.length(), null)
-        verify(file, candidate)?.let { return it.reason }
+        // An admin's own file may be the same or an older version: the way back from a faulty update (owner, 19 Dec).
+        verify(file, candidate, anyVersion = !automatic)?.let { return it.reason }
         install(file, candidate, automatic)
         return message
     }
@@ -295,13 +296,13 @@ class GithubUpdater(
     private class Problem(val reason: String, val final: Boolean = false)
 
     /** Null when [file] is the expected, genuine update; otherwise why not. */
-    private fun verify(file: File, candidate: ReleaseAsset): Problem? {
+    private fun verify(file: File, candidate: ReleaseAsset, anyVersion: Boolean = false): Problem? {
         if (file.length() != candidate.size) return Problem("الحجم غير مطابق")
         candidate.sha256?.let { expected -> if (sha256(file) != expected) return Problem("البصمة غير مطابقة") }
         val archive = archiveInfo(file) ?: return Problem("ليس ملف تطبيق صالحًا")
         if (archive.packageName != app.packageName) return Problem("تطبيق آخر", final = true)
         val code = PackageInfoCompat.getLongVersionCode(archive)
-        if (code <= currentVersionCode) return Problem("ليس أحدث من الإصدار الحالي", final = true)
+        if (!anyVersion && code <= currentVersionCode) return Problem("ليس أحدث من الإصدار الحالي", final = true)
         // The version GitHub's asset name advertised is the one kept and compared: the APK must be it.
         if (code != candidate.versionCode.toLong() || archive.versionName != candidate.versionName) return Problem("الإصدار غير مطابق", final = true)
         val theirs = signers(archive)

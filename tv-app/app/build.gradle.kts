@@ -27,6 +27,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     // Bundles data/prayer-formula and data/official-islamic-dates as assets (shared with android-app).
     id("tunisianprayertimes.bundled-data")
+    // The phone app's sectors (العمادات), names only, so the TV offers the same places.
+    id("tunisianprayertimes.sector-list")
 }
 
 android {

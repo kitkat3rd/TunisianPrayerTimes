@@ -43,7 +43,7 @@ class InmPrayerFormulaTest {
     fun explanationShowsTheWorkingBehindEachPublishedTime() {
         val tunis = checkNotNull(locations[615])
         val explanation = InmPrayerFormula.explain(tunis, 2026, 10, 3)
-        // meteo.tn's Tunis row for 2026-10-03 (docs/csv/615/2026/10.csv).
+        // meteo.tn's Tunis row for 2026-10-03 (test-data/inm-prayer-times/meteo-2026/615/2026/10.csv).
         assertEquals(
             listOf("04:50", "06:16", "12:15", "15:28", "18:02", "19:26"),
             explanation.events.map { hhmm(it.shownMinutes / 60 to it.shownMinutes % 60) },

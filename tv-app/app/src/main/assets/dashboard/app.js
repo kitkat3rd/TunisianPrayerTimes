@@ -155,16 +155,31 @@ var Dashboard = (function () {
   var MONTHS = ["جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان", "جويلية", "أوت", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
   var WEEKDAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 
-  /**
-   * "الثلاثاء 29 سبتمبر 2026" from "2026-09-29", with the months as Tunisia names them, as the TV
-   * writes it (a phone's browser may not know them); anything else as given.
-   */
-  function longDate(iso) {
+  /** "2026-09-29" as its year, month, day and weekday; null for anything else. */
+  function isoDay(iso) {
     var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
-    if (!match) return iso || "—";
+    if (!match) return null;
     var day = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
-    if (isNaN(day.getTime()) || +match[2] < 1 || +match[2] > 12) return iso;
-    return WEEKDAYS[day.getUTCDay()] + " " + (+match[3]) + " " + MONTHS[+match[2] - 1] + " " + match[1];
+    if (isNaN(day.getTime()) || +match[2] < 1 || +match[2] > 12) return null;
+    return { year: match[1], month: +match[2], day: +match[3], weekday: WEEKDAYS[day.getUTCDay()] };
+  }
+
+  /**
+   * "الثلاثاء 29 سبتمبر 2026" from "2026-09-29", or "29 سبتمبر 2026" when [withoutWeekday], with the
+   * months as Tunisia names them, as the TV writes it (a phone's browser may not know them); anything
+   * else as given.
+   */
+  function longDate(iso, withoutWeekday) {
+    var day = isoDay(iso);
+    if (!day) return iso || "—";
+    var date = day.day + " " + MONTHS[day.month - 1] + " " + day.year;
+    return withoutWeekday ? date : day.weekday + " " + date;
+  }
+
+  /** "الثلاثاء" from "2026-09-29"; "" for anything else. */
+  function weekday(iso) {
+    var day = isoDay(iso);
+    return day ? day.weekday : "";
   }
 
   /** The TV's wall time in Tunisia, as a Date to read with its getUTC… methods. */
@@ -205,17 +220,18 @@ var Dashboard = (function () {
 
   // ---------------------------------------------------------------- preview and apply
 
-  /** Applies a previewed settings file from a section; resolves true when the TV applied it. */
-  function applyText(text, view) {
+  /** Applies a settings file from a section; resolves true when the TV applied it. [changes] says what changed. */
+  function applyText(text, view, changes) {
     return api.post("/api/apply", text).then(function (done) {
       if (done && done.ok) {
-        toast("طُبّقت الإعدادات على التلفاز", "ok");
+        var said = changes && changes.length ? changes.join(" · ") : "";
+        toast(said ? "حُفظ على التلفاز: " + said : "حُفظ على التلفاز", "ok");
         // What the section kept unapplied is on the TV now.
         keepDraft(view, null);
         reloadFor(view);
         return true;
       }
-      toast(((done && done.lines) || []).join(" · ") || "لم تُطبَّق الإعدادات", "error");
+      toast(((done && done.lines) || []).join(" · ") || "لم تُحفظ الإعدادات", "error");
       return false;
     }, function (error) {
       if (!sessionClosed) toast(error.message, "error");
@@ -223,66 +239,47 @@ var Dashboard = (function () {
     });
   }
 
-  /** Shows what the TV would change; resolves true when the admin applied it (exactly once, whatever closes it). */
+  /**
+   * Saves at once: the person already pressed «حفظ», so the page asks nothing more. The TV first checks the file;
+   * what changed is said in the message at the bottom, and «متقدّم» can undo the last change. A box opens only when
+   * the TV refuses a value, with what to correct. Resolves true when the TV applied the change.
+   */
   function previewAndApply(text, view) {
     return api.post("/api/preview", text).then(function (result) {
       result = result || {};
+      if (result.ok && !(result.lines && result.lines.length)) {
+        toast("لا تغيير: هذه هي الإعدادات الحالية", "ok");
+        return false;
+      }
+      if (result.ok) return applyText(text, view, result.lines);
+      var lines = result.lines && result.lines.length ? result.lines : ["تعذّرت قراءة الإعدادات"];
+      var title = "لم تُحفظ: صحّح ما يلي";
       var dialog = document.getElementById("preview");
-      var canApply = !!(result.ok && result.lines && result.lines.length);
-      var title = result.ok ? "ما سيتغيّر على التلفاز" : "لم تُطبَّق: صحّح ما يلي";
-      var lines = result.lines && result.lines.length ? result.lines : [result.ok ? "لا تغيير: هذه هي الإعدادات الحالية" : "تعذّرت قراءة الإعدادات"];
       if (typeof dialog.showModal !== "function") {
-        // An old browser without <dialog>: its own boxes instead.
-        if (!canApply) {
-          window.alert(title + "\n\n" + lines.join("\n"));
-          return false;
-        }
-        return window.confirm(lines.join("\n") + "\n\nتطبيق؟") ? applyText(text, view) : false;
+        // An old browser without <dialog>: its own box instead.
+        window.alert(title + "\n\n" + lines.join("\n"));
+        return false;
       }
       var list = document.getElementById("preview-lines");
-      var apply = document.getElementById("preview-apply");
-      var cancel = document.getElementById("preview-cancel");
+      var close = document.getElementById("preview-cancel");
       list.textContent = "";
-      list.className = "lines" + (result.ok ? "" : " errors");
+      list.className = "lines errors";
       lines.forEach(function (line) { list.appendChild(el("li", { text: line })); });
       document.getElementById("preview-title").textContent = title;
-      apply.hidden = !canApply;
       return new Promise(function (resolve) {
-        var settled = false;
-        var applying = false;
-        function finish(applied) {
-          if (settled) return;
-          settled = true;
-          if (apply.onclick === onApply) apply.onclick = null;
-          if (cancel.onclick === onCancel) cancel.onclick = null;
-          dialog.removeEventListener("close", onClose);
-          dialog.removeEventListener("cancel", onEscape);
+        function finish() {
+          close.onclick = null;
+          dialog.removeEventListener("close", finish);
           if (dialog.open) dialog.close();
-          resolve(applied);
+          resolve(false);
         }
-        function onCancel() { finish(false); }
+        close.onclick = finish;
         // Escape or the back gesture closes the dialog without a button.
-        function onClose() { finish(false); }
-        // While the TV is applying, the dialog stays until it answers (when the browser lets it).
-        function onEscape(event) { if (applying) event.preventDefault(); }
-        function onApply() {
-          if (applying) return;
-          applying = true;
-          apply.disabled = true;
-          applyText(text, view).then(function (applied) {
-            applying = false;
-            apply.disabled = false;
-            finish(applied);
-          });
-        }
-        cancel.onclick = onCancel;
-        apply.onclick = onApply;
-        dialog.addEventListener("close", onClose);
-        dialog.addEventListener("cancel", onEscape);
+        dialog.addEventListener("close", finish);
         try {
           if (!dialog.open) dialog.showModal();
         } catch (e) {
-          finish(false);
+          finish();
         }
       });
     }, function (error) {
@@ -359,6 +356,7 @@ var Dashboard = (function () {
     digits: digits,
     setDigits: setDigits,
     longDate: longDate,
+    weekday: weekday,
     /** The TV's time now (read it with getUTCHours() and the like). */
     now: tvNow,
     /** Calls fn(now) every second while this section is shown (until it is drawn again). */

@@ -37,7 +37,7 @@
 
       var apply = el("button", {
         class: "primary",
-        text: "معاينة وتطبيق",
+        text: "حفظ",
         attrs: { type: "button" },
         on: {
           click: function () {

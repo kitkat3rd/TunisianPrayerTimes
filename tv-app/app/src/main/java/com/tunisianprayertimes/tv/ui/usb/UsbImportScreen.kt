@@ -40,6 +40,7 @@ import com.tunisianprayertimes.tv.ui.common.FocusableListItem
 import com.tunisianprayertimes.tv.ui.common.rtl
 import com.tunisianprayertimes.tv.ui.theme.Midad
 import com.tunisianprayertimes.tv.ui.theme.midadStyle
+import com.tunisianprayertimes.tv.ui.theme.wall
 import com.tunisianprayertimes.tv.usb.UsbSettingsFound
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -77,7 +78,7 @@ fun UsbImportScreen(
         },
         hints = if (scroll.maxValue > 0) listOf(TvStrings.HINT_SCROLL_LIST) else emptyList(),
         modifier = Modifier
-            .background(Midad.Ground)
+            .wall()
             .scrollsWithArrows(scroll, scope, step)
             .padding(horizontal = 48.dp, vertical = 27.dp),
     ) {

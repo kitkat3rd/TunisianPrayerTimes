@@ -101,7 +101,12 @@
     // ------------------------------------------------ place
     var gouvSelect = el("select", { class: "wide", disabled: true }, option(el, "", "جارٍ التحميل…"));
     var delegSelect = el("select", { class: "wide", disabled: true }, option(el, "", "جارٍ التحميل…"));
+    // The sector (العمادة), as the phone app offers it: optional, it names the place; the times stay the delegation's.
+    var sectorSelect = el("select", { class: "wide", disabled: true }, option(el, "", "دون تحديد الحيّ"));
     var placeNote = el("div", { class: "hint problem", attrs: { role: "status" } });
+    var searchInput = el("input", { type: "search", attrs: { autocomplete: "off", placeholder: "ابحث عن مدينة أو حيّ…", "aria-label": "ابحث عن مدينة أو حيّ" } });
+    searchInput.className = "wide";
+    var results = el("div", { class: "place-results", attrs: { role: "listbox" } });
 
     function fillDelegations(gouvernorat) {
       var list = gouvernorat ? gouvernorat.delegations || [] : [];
@@ -113,8 +118,72 @@
       delegSelect.disabled = !list.length;
     }
 
+    function chosenDelegation() {
+      var gouvernorat = findById(places, Number(gouvSelect.value));
+      return gouvernorat ? findById(gouvernorat.delegations || [], Number(delegSelect.value)) : null;
+    }
+
+    function fillSectors(delegation, chosen) {
+      var list = delegation ? delegation.sectors || [] : [];
+      sectorSelect.textContent = "";
+      sectorSelect.appendChild(option(el, "", "دون تحديد الحيّ"));
+      list.forEach(function (s) { sectorSelect.appendChild(option(el, s.id, s.name)); });
+      sectorSelect.value = chosen && list.some(function (s) { return s.id === chosen; }) ? chosen : "";
+      sectorSelect.disabled = list.length < 2;
+    }
+
     gouvSelect.addEventListener("change", function () {
       fillDelegations(findById(places, Number(gouvSelect.value)));
+      fillSectors(chosenDelegation(), null);
+    });
+    delegSelect.addEventListener("change", function () { fillSectors(chosenDelegation(), null); });
+
+    // ------------------------------------------------ search, as the phone app's «ابحث عن مدينة أو حيّ…»
+    /** Letters only, without vowel marks or the forms that differ in spelling (أ/ا، ة/ه، ى/ي), lower case. */
+    function searchText(text) {
+      return String(text || "").normalize("NFKD")
+        .replace(/[\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670\u0640]/g, "")
+        .replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/[ىی]/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+        .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    }
+    var index = [];
+    function buildIndex() {
+      index = [];
+      (places || []).forEach(function (g) {
+        (g.delegations || []).forEach(function (d) {
+          index.push({ g: g, d: d, s: null, label: d.name + " — " + g.name, text: searchText(d.name) });
+          (d.sectors || []).forEach(function (s) {
+            index.push({ g: g, d: d, s: s, label: s.name + " — " + d.name + " — " + g.name,
+              text: searchText([s.name].concat(s.aliases || []).join(" ")) });
+          });
+        });
+      });
+    }
+    function choose(hit) {
+      gouvSelect.value = String(hit.g.id);
+      fillDelegations(hit.g);
+      delegSelect.value = String(hit.d.id);
+      fillSectors(hit.d, hit.s ? hit.s.id : null);
+      searchInput.value = "";
+      results.textContent = "";
+    }
+    searchInput.addEventListener("input", function () {
+      results.textContent = "";
+      var query = searchText(searchInput.value);
+      if (query.length < 2 || !index.length) return;
+      var words = query.split(" ");
+      var hits = index.filter(function (entry) {
+        return words.every(function (word) { return entry.text.indexOf(word) >= 0; });
+      });
+      // Names that start with what was typed first, then sectors before whole delegations.
+      hits.sort(function (a, b) {
+        var start = (b.text.indexOf(query) === 0) - (a.text.indexOf(query) === 0);
+        return start || (!!b.s - !!a.s) || a.label.localeCompare(b.label, "ar");
+      });
+      hits.slice(0, 8).forEach(function (hit) {
+        results.appendChild(el("button", { type: "button", class: "place-result", text: hit.label, on: { click: function () { choose(hit); } } }));
+      });
+      if (!hits.length) results.appendChild(el("div", { class: "hint", text: "لا يوجد مكان بهذا الاسم." }));
     });
 
     ctx.places().then(function (list) {
@@ -128,10 +197,13 @@
       gouvSelect.value = current ? String(current.id) : "";
       gouvSelect.disabled = false;
       fillDelegations(current);
-      placeStart = { gouvernorat: gouvSelect.value, delegation: delegSelect.value };
+      fillSectors(chosenDelegation(), mosque.sectorId || null);
+      buildIndex();
+      placeStart = { gouvernorat: gouvSelect.value, delegation: delegSelect.value, sector: sectorSelect.value };
       // The form was drawn with these lists still loading: the TV's place is what an edit differs from.
       ctx.drawn("mosque-gouvernorat", placeStart.gouvernorat);
       ctx.drawn("mosque-delegation", placeStart.delegation);
+      ctx.drawn("mosque-sector", placeStart.sector);
       // A place picked before another tab or a reload and not applied yet: the list is here now.
       var keptGouvernorat = ctx.edited("mosque-gouvernorat");
       if (keptGouvernorat !== undefined && findById(places, Number(keptGouvernorat))) {
@@ -141,6 +213,7 @@
       var keptDelegation = ctx.edited("mosque-delegation");
       if (keptDelegation !== undefined && Array.prototype.some.call(delegSelect.options, function (o) { return o.value === keptDelegation; })) {
         delegSelect.value = keptDelegation;
+        fillSectors(chosenDelegation(), ctx.edited("mosque-sector") || null);
       }
     }, function (error) {
       places = null;
@@ -191,7 +264,7 @@
     var everyStart = inputSnapshot(everyInput);
 
     // ------------------------------------------------ save
-    var saveButton = el("button", { type: "button", class: "primary", text: "معاينة وحفظ" });
+    var saveButton = el("button", { type: "button", class: "primary", text: "حفظ" });
 
     function save() {
       var errors = [];
@@ -211,9 +284,14 @@
         return;
       }
       if (places && places.length && placeStart &&
-          (gouvSelect.value !== placeStart.gouvernorat || delegSelect.value !== placeStart.delegation)) {
+          (gouvSelect.value !== placeStart.gouvernorat || delegSelect.value !== placeStart.delegation ||
+            sectorSelect.value !== placeStart.sector)) {
         if (!delegSelect.value) errors.push("اختر الولاية ثم المعتمدية");
-        else if (delegSelect.value !== placeStart.delegation) partialMosque.delegation = Number(delegSelect.value);
+        else {
+          if (delegSelect.value !== placeStart.delegation) partialMosque.delegation = Number(delegSelect.value);
+          // "" takes a sector away; a sector also says its delegation, which the TV checks.
+          if (sectorSelect.value !== placeStart.sector) partialMosque.sector = sectorSelect.value;
+        }
       }
 
       if (themeSelect.value && themeSelect.value !== themeStart) partialDisplay.theme = themeSelect.value;
@@ -264,9 +342,12 @@
 
     var placeCard = el("section", { class: "card" },
       el("h2", { text: "موقع المسجد" }),
+      field(el, "mosque-search", "البحث", searchInput),
+      results,
       el("div", { class: "row" },
         field(el, "mosque-gouvernorat", "الولاية", gouvSelect),
-        field(el, "mosque-delegation", "المعتمدية", delegSelect)),
+        field(el, "mosque-delegation", "المعتمدية", delegSelect),
+        field(el, "mosque-sector", "الحيّ (اختياري)", sectorSelect)),
       ctx.setup ? null : el("div", { class: "hint", text: "تنبيه: تغيير المكان يغيّر مواقيت الصلاة على التلفاز، والطقس يتبع المكان نفسه." }),
       placeNote,
       ctx.setup ? nameField : null);

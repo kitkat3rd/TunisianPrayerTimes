@@ -3,6 +3,8 @@ package com.tunisianprayertimes.tv.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -91,8 +93,13 @@ object Sky {
 /**
  * The sky behind a screen: [sky]'s zenith at the top, its horizon at [horizon] from the top, then a
  * soft fade into the ground, reached at [groundAt]. With no sky (the «مداد» theme) the ground alone.
+ * It is painted past the screen's edges by [DRIFT_REACH], as [wall] is: the sky's top colour above the
+ * screen, each of its rows on to the sides. A sky smaller than the screen (the theme's swatch) is clipped.
  */
 fun Modifier.skyBackground(sky: SkyColors?, horizon: Dp, groundAt: Dp): Modifier = drawWithCache {
+    val reach = DRIFT_REACH.toPx()
+    val topLeft = Offset(-reach, -reach)
+    val past = Size(size.width + 2 * reach, size.height + 2 * reach)
     val brush = if (sky == null) null else {
         val end = groundAt.toPx().coerceAtLeast(1f)
         val h = (horizon.toPx() / end).coerceIn(0f, 1f)
@@ -106,7 +113,8 @@ fun Modifier.skyBackground(sky: SkyColors?, horizon: Dp, groundAt: Dp): Modifier
         )
     }
     onDrawBehind {
-        drawRect(Midad.Ground)
-        if (brush != null) drawRect(brush)
+        drawRect(Midad.Ground, topLeft, past)
+        // The gradient keeps its place (its rows are set from the screen's top): only its room is wider.
+        if (brush != null) drawRect(brush, topLeft, past)
     }
 }

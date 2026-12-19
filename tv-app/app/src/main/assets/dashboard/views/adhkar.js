@@ -881,7 +881,7 @@
         return node;
       }
     };
-    var apply = el("button", { type: "button", class: "primary", text: "معاينة وتطبيق على التلفاز", on: { click: function () {
+    var apply = el("button", { type: "button", class: "primary", text: "حفظ", on: { click: function () {
       var adhkar = collect(ctx);
       if (!adhkar) return;
       apply.disabled = true;

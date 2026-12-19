@@ -274,7 +274,7 @@ object AdhkarPacer {
      */
     fun pages(text: String): List<String> {
         if (fill(text, 0, text.length) <= 1.0) return listOf(text)
-        val breaks = BREAK.findAll(text).map { it.range.last + 1 }.filter { it in 1 until text.length }.toList()
+        val breaks = breaks(text)
         val spaces = SPACE.findAll(text).map { it.range.last + 1 }.filter { it in 1 until text.length }.toList()
         val pages = mutableListOf<String>()
         var start = 0
@@ -296,6 +296,13 @@ object AdhkarPacer {
         pages += text.substring(start)
         return pages.filter { it.isNotBlank() }.ifEmpty { listOf(text) }
     }
+
+    /**
+     * Where [text] may be cut without cutting a sentence: the offsets after a verse number, a pause
+     * mark, punctuation or a line break, with the space after it. Never the text's start or its end.
+     */
+    fun breaks(text: String): List<Int> =
+        BREAK.findAll(text).map { it.range.last + 1 }.filter { it in 1 until text.length }.toList()
 
     /** How much of a page [text] from [from] to [to] takes: its share of the characters or of the lines, whichever is more. */
     private fun fill(text: String, from: Int, to: Int): Double {

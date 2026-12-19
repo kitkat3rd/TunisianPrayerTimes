@@ -19,4 +19,6 @@ dependencies {
 // Use the same transitives as the app's fused client, including for offline device runs.
 configurations.matching { it.name in ['debugCompileClasspath', 'debugRuntimeClasspath'] }.configureEach {
     shouldResolveConsistentlyWith(project(':app').configurations.getByName('debugRuntimeClasspath'))
+    // Guava already provides ListenableFuture.
+    exclude group: 'com.google.guava', module: 'listenablefuture'
 }

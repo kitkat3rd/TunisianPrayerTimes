@@ -26,6 +26,13 @@ internal class TvApks(private val context: Context) {
     private val installerCache = File(context.cacheDir, "installer-tv.apk")
 
     fun prepareForInstall(onDownload: () -> Unit): PreparedTvApk? {
+        // Debug builds only, for a rehearsal with an unpublished TV build: a TV debug APK placed in the app's files
+        // folder as tv-test.apk (with adb and run-as) is installed instead of the GitHub release. It must still match
+        // the certificate given with -PtvTestCertificate.
+        if (BuildConfig.DEBUG) {
+            val test = File(context.filesDir, "tv-test.apk")
+            if (test.isFile) return PreparedTvApk(storeForInstall(test.inputStream().use { saveAndCheck(it) }))
+        }
         val cached = if (installerCache.isFile && installerCache.length() in 1..CompanionProtocol.MAX_APK_BYTES) {
             available { checkArchive(installerCache) }
         } else null
@@ -93,8 +100,8 @@ internal class TvApks(private val context: Context) {
         withDownload(asset.url) { source -> saveAndCheck(source, asset) }
 
     fun playListingAvailable(): Boolean = runCatching {
-        val connection = URL(CompanionProtocol.PLAY_LISTING)
-            .openConnection() as HttpURLConnection
+        val connection = internet(URL(CompanionProtocol.PLAY_LISTING))
+            as HttpURLConnection
         try {
             connection.connectTimeout = 5_000
             connection.readTimeout = 5_000
@@ -166,7 +173,7 @@ internal class TvApks(private val context: Context) {
         var url = URL(address)
         repeat(5) {
             if (url.protocol != "https" || url.host !in GITHUB_HOSTS || url.userInfo != null) throw IOException("Download address")
-            val connection = (url.openConnection() as HttpURLConnection).apply {
+            val connection = (internet(url) as HttpURLConnection).apply {
                 connectTimeout = 12_000
                 readTimeout = 15_000
                 instanceFollowRedirects = false
@@ -184,6 +191,14 @@ internal class TvApks(private val context: Context) {
         }
         throw IOException("Too many redirects")
     }
+
+    /**
+     * The phone's default network (mobile data or a Wi‑Fi with internet), even while the setup binds the app to a
+     * mosque Wi‑Fi that has no internet.
+     */
+    private fun internet(url: URL) =
+        context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork?.openConnection(url)
+            ?: url.openConnection()
 
     private fun ByteArray.hex() = joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 255) }
 

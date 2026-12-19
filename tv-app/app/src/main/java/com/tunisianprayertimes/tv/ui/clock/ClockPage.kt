@@ -57,6 +57,7 @@ import com.tunisianprayertimes.tv.ui.kiosk.HealthLevel
 import com.tunisianprayertimes.tv.ui.kiosk.HealthRow
 import com.tunisianprayertimes.tv.ui.theme.Midad
 import com.tunisianprayertimes.tv.ui.theme.midadStyle
+import com.tunisianprayertimes.tv.ui.theme.wall
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -203,7 +204,7 @@ fun ClockPage(
     }
     AdminPage(
         title = title,
-        modifier = if (mode == ClockPageMode.SETTINGS) Modifier else Modifier.background(Midad.Ground).padding(horizontal = 48.dp, vertical = 27.dp),
+        modifier = if (mode == ClockPageMode.SETTINGS) Modifier else Modifier.wall().padding(horizontal = 48.dp, vertical = 27.dp),
         hints = if (mode == ClockPageMode.SETTINGS) listOf(TvStrings.HINT_BACK_TO_SETTINGS) else emptyList(),
     ) {
         Row(Modifier.fillMaxSize().ignoringOkBurst(okBurst), horizontalArrangement = Arrangement.spacedBy(24.dp)) {

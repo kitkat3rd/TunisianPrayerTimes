@@ -53,7 +53,7 @@ ITERATIONS = 5
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 PARAMS_PATH = REPO / "data/prayer-formula/delegation_params.json"
-CSV_DIR = REPO / "docs/csv"  # meteo.tn tables scraped for the website
+CSV_DIR = REPO / "test-data/inm-prayer-times/meteo-2026"  # meteo.tn tables used as reference fixtures
 COLUMNS = ["Fajr", "Shuruk", "Duhr", "Asr", "Maghrib", "Isha"]
 _FLOAT32 = struct.Struct("f")
 

@@ -74,7 +74,7 @@ object MosqueSettingsFile {
     /** A Ramadan or Eid date the file sets or returns to automatic (null). */
     data class DateChange(val hijriYear: Int, val event: DateEvent, val before: LocalDate?, val after: LocalDate?)
 
-    enum class ProfileField { NAME, DELEGATION, THEME, WEATHER, BACKGROUNDS, ANNOUNCEMENTS, SLIDE_SECONDS, ANNOUNCEMENTS_EVERY, NIGHT_SCREEN, ADHAN_SCREEN }
+    enum class ProfileField { NAME, DELEGATION, SECTOR, THEME, WEATHER, BACKGROUNDS, ANNOUNCEMENTS, SLIDE_SECONDS, ANNOUNCEMENTS_EVERY, NIGHT_SCREEN, ADHAN_SCREEN }
 
     /**
      * The mosque's name, place, theme or a display option changed by the file: the name, place and
@@ -118,7 +118,7 @@ object MosqueSettingsFile {
         UNKNOWN_PRAYER, DUPLICATE_PRAYER, NOT_A_PRAYER_OBJECT, UNKNOWN_FIELD, DUPLICATE_FIELD,
         INVALID_IQAMAH, IQAMAH_OUT_OF_RANGE, INVALID_DURATION, DURATION_OUT_OF_RANGE,
         INVALID_YEAR, INVALID_DATE, DATE_OUT_OF_RANGE, INVALID_NAME, UNKNOWN_DELEGATION, UNKNOWN_THEME,
-        INVALID_ADHKAR, INVALID_ANNOUNCEMENT, INVALID_OPTION, DATES_CONFLICT, INVALID_ENCODING, INVALID_FORMULA,
+        INVALID_ADHKAR, INVALID_ANNOUNCEMENT, INVALID_OPTION, DATES_CONFLICT, INVALID_ENCODING, INVALID_FORMULA, UNKNOWN_SECTOR,
     }
 
     /** A problem in the file: [path] locates it (for example prayers.isha.iqamah); [message] is for the TV screen. */
@@ -651,8 +651,24 @@ object MosqueSettingsFile {
                 read(field, element, path)
             }
         }
-        fields(mosque, MOSQUE_FIELDS, keyList("name", "delegation", or = true)) { field, element, path ->
+        var sectorPath: String? = null
+        var delegationGiven = false
+        fields(mosque, MOSQUE_FIELDS, keyList("name", "delegation", "sector", or = true)) { field, element, path ->
             when (field) {
+                ProfileField.SECTOR -> {
+                    val id = element.stringOrNull()?.let { clean(it).trim() }
+                    when {
+                        id == null -> errors += SettingsError(ErrorCode.UNKNOWN_SECTOR, path,
+                            "الحيّ يُكتب نصًا بين علامتي تنصيص: انسخه من ملف كتبته شاشة أخرى")
+                        id.isEmpty() -> profile = profile.copy(sectorId = "")
+                        catalog.sector(id) == null -> errors += SettingsError(ErrorCode.UNKNOWN_SECTOR, path,
+                            "الحيّ «${short(id)}» غير معروف: انسخه من ملف كتبته شاشة أخرى")
+                        else -> {
+                            profile = profile.copy(sectorId = id)
+                            sectorPath = path
+                        }
+                    }
+                }
                 ProfileField.NAME -> {
                     val name = element.stringOrNull()?.let { clean(it).trim().replace(Regex("""\s+"""), " ") }
                     if (name == null || name.length > MosqueProfile.MAX_NAME_LENGTH) {
@@ -670,11 +686,27 @@ object MosqueSettingsFile {
                             "المعتمدية «${element.quoted()}» غير معروفة: انسخ رقمها من ملف كتبته شاشة أخرى")
                     } else {
                         profile = profile.copy(delegationId = id)
+                        delegationGiven = true
                     }
                 }
             }
         }
         mosque?.let { (sectionKey, values) -> profile = readPlaceName(sectionKey, values, profile, current, catalog, errors) }
+        // A sector brings its delegation: the times are the delegation's. A new delegation alone drops a sector of another.
+        val chosenSector = sectorPath?.let { profile.sectorId }?.let(catalog.sector)
+        if (chosenSector != null) {
+            if (delegationGiven && profile.delegationId != chosenSector.delegationId) {
+                errors += SettingsError(ErrorCode.UNKNOWN_SECTOR, checkNotNull(sectorPath),
+                    "الحيّ «${short(chosenSector.name)}» لا يتبع المعتمدية المختارة: احذف أحدهما أو صحّحه")
+            } else {
+                profile = profile.copy(delegationId = chosenSector.delegationId)
+            }
+        } else if (profile.delegationId != current.delegationId) {
+            val kept = profile.sectorId?.takeIf { it.isNotEmpty() }?.let(catalog.sector)
+            if (kept == null || kept.delegationId != profile.delegationId) {
+                profile = profile.copy(sectorId = if (current.sectorId.isNullOrEmpty()) current.sectorId else "")
+            }
+        }
         fields(display, DISPLAY_FIELDS,
             keyList("theme", "weather", "backgrounds", "announcements", "slideSeconds", "announcementsEveryMinutes", "nightScreen", "adhanScreenMinutes", or = true),
         ) { field, element, path ->
@@ -764,12 +796,15 @@ object MosqueSettingsFile {
 
     private fun profileChanges(before: MosqueProfile, after: MosqueProfile, catalog: ProfileCatalog): List<ProfileChange> {
         fun place(id: Int?) = id?.let { catalog.delegationName(it) ?: it.toString() } ?: "—"
+        fun sector(id: String?) = id?.takeIf { it.isNotEmpty() }?.let { catalog.sector(it)?.name ?: it } ?: "—"
         fun theme(id: String?) = id?.let(catalog::themeName) ?: "—"
         return listOfNotNull(
             ProfileChange(ProfileField.NAME, before.name?.ifEmpty { null } ?: "—", after.name?.ifEmpty { null } ?: "—")
                 .takeIf { before.name.orEmpty() != after.name.orEmpty() },
             ProfileChange(ProfileField.DELEGATION, place(before.delegationId), place(after.delegationId))
                 .takeIf { before.delegationId != after.delegationId },
+            ProfileChange(ProfileField.SECTOR, sector(before.sectorId), sector(after.sectorId))
+                .takeIf { before.sectorId.orEmpty() != after.sectorId.orEmpty() },
             ProfileChange(ProfileField.THEME, theme(before.themeId), theme(after.themeId)).takeIf { before.themeId != after.themeId },
         ) + displayChanges(before.display, after.display)
     }
@@ -1171,6 +1206,8 @@ object MosqueSettingsFile {
             profile.name?.let { "\"name\": ${JsonPrimitive(it)}" },
             profile.delegationId?.let { "\"delegation\": $it" },
             profile.delegationId?.let(catalog.delegationName)?.let { "\"delegationName\": ${JsonPrimitive(it)}" },
+            profile.sectorId?.takeIf { it.isNotEmpty() }?.let { "\"sector\": ${JsonPrimitive(it)}" },
+            profile.sectorId?.takeIf { it.isNotEmpty() }?.let(catalog.sector)?.let { "\"sectorName\": ${JsonPrimitive(it.name)}" },
         )
         if (mosque.isNotEmpty()) append("  \"mosque\": { ").append(mosque.joinToString(", ")).append(" },\n")
         val display = listOfNotNull(
@@ -1367,11 +1404,12 @@ object MosqueSettingsFile {
     private const val MAX_ADHKAR_COUNT = 1000
 
     /** Written by the TV for the admin to read; followed only when the admin edited it ([readPlaceName]). */
-    private val INFORMATION_FIELDS = setOf("delegationname", "delegation_name")
+    private val INFORMATION_FIELDS = setOf("delegationname", "delegation_name", "sectorname", "sector_name")
 
     private val MOSQUE_FIELDS: Map<String, ProfileField> = buildMap {
         listOf("name", "mosquename", "الاسم", "اسم المسجد").forEach { put(it, ProfileField.NAME) }
         listOf("delegation", "delegationid", "delegation_id", "المعتمدية").forEach { put(it, ProfileField.DELEGATION) }
+        listOf("sector", "sectorid", "sector_id", "الحي", "الحيّ", "العمادة").forEach { put(it, ProfileField.SECTOR) }
     }
 
     private val DISPLAY_FIELDS: Map<String, ProfileField> = buildMap {

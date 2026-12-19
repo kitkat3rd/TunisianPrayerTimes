@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -49,6 +48,8 @@ import com.tunisianprayertimes.tv.ui.theme.Midad
 import com.tunisianprayertimes.tv.ui.theme.Sky
 import com.tunisianprayertimes.tv.ui.theme.ThemeRegistry
 import com.tunisianprayertimes.tv.ui.theme.TvPrayerTheme
+import com.tunisianprayertimes.tv.ui.theme.drift
+import com.tunisianprayertimes.tv.ui.theme.wall
 import com.tunisianprayertimes.weather.WeatherNow
 import java.io.File
 import java.time.LocalDate
@@ -62,7 +63,9 @@ import java.time.ZoneId
  * `adb shell am start -n com.tunisianprayertimes.tv.dev/com.tunisianprayertimes.tv.ScreenGalleryActivity --es screen adhan`
  * Extras: screen (main, adhan, adhan-dua, iqamah, salah, khutba, adhkar, announcement, image, night, eid),
  * at (HH:mm:ss), date (yyyy-MM-dd), day (friday, ramadan), theme (horizon, midad), index (a text's
- * number; for adhan, 1 is Fajr), images (true: the mosque's own background images).
+ * number; for adhan, 1 is Fajr), images (true: the mosque's own background images), weather (none:
+ * the main screen with no weather, as offline), drift (true: the picture stands where the wall's slow
+ * drift has it at that moment, as in MainActivity; without it, two pictures of one screen line up).
  */
 class ScreenGalleryActivity : ComponentActivity() {
 
@@ -83,9 +86,15 @@ class ScreenGalleryActivity : ComponentActivity() {
         val theme = ThemeRegistry.findById(intent.getStringExtra("theme") ?: "horizon")
         val index = intent.getIntExtra("index", 0)
         val images = if (intent.getBooleanExtra("images", false)) listOf(sampleImage("backdrop", 1920, 1080)) else emptyList()
+        val drift = intent.getBooleanExtra("drift", false)
         setContent {
             TvPrayerTheme(theme) {
-                VirtualCanvas { Gallery(screen, LocalDateTime.of(date, at), day, index, theme.sky, images) }
+                VirtualCanvas {
+                    val now = LocalDateTime.of(date, at)
+                    Box(if (drift) Modifier.fillMaxSize().drift(now) else Modifier.fillMaxSize()) {
+                        Gallery(screen, now, day, index, theme.sky, images)
+                    }
+                }
             }
         }
     }
@@ -159,7 +168,7 @@ class ScreenGalleryActivity : ComponentActivity() {
                 }
                 val page = @Composable { ClockPage(mode, view, onPick = {}, onConfirm = {}, onOpenSystemSettings = {}, onOpenPhone = {}) }
                 if (mode != ClockPageMode.SETTINGS) page()
-                else Box(Modifier.fillMaxSize().background(Midad.Ground).padding(horizontal = 48.dp, vertical = 27.dp)) { page() }
+                else Box(Modifier.fillMaxSize().wall().padding(horizontal = 48.dp, vertical = 27.dp)) { page() }
             }
             "eid" -> EidScreen(banner as DayBanner.Eid, now, mosque, hijri, MainScreenModel.nextPrayerLine(now, today, tomorrow, iqamah, LocalTime.of(5, 2)))
             else -> PrayerDisplayScreen(
@@ -174,7 +183,8 @@ class ScreenGalleryActivity : ComponentActivity() {
                 tomorrowFajrIqamah = LocalTime.of(5, 2),
                 banner = banner,
                 ramadanNight = if (day == "ramadan") RamadanNight.CONFIRMED else RamadanNight.ORDINARY,
-                weather = WeatherNow(28.6, 0, isDay = now.hour in 7..18, todayMin = 21.0, todayMax = 31.0),
+                weather = WeatherNow(28.6, 0, isDay = now.hour in 7..18, todayMin = 21.0, todayMax = 31.0)
+                    .takeIf { intent.getStringExtra("weather") != "none" },
                 ticker = MosqueAdhkar.ticker().let { if (index > 0) it.drop(index % it.size) + it.take(index % it.size) else it },
                 sky = sky,
                 backgroundImages = images,

@@ -169,7 +169,7 @@
         paint();
       } } })));
     card.appendChild(el("div", { class: "row" },
-      el("button", { class: "primary", type: "button", text: "معاينة وتطبيق", on: { click: function () {
+      el("button", { class: "primary", type: "button", text: "حفظ", on: { click: function () {
         var list = collect(ctx);
         if (!list) return;
         // Rebuilt from the TV's list on the next render; the form stays usable if that reload fails.

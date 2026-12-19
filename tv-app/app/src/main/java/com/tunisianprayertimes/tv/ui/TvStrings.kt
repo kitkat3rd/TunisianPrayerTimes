@@ -367,10 +367,13 @@ object TvStrings {
     /** Monday first, as [java.time.DayOfWeek]. */
     val WEEKDAYS = listOf("الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
 
+    /** "الثلاثاء". */
+    fun weekday(date: java.time.LocalDate): String = WEEKDAYS[date.dayOfWeek.value - 1]
+
     /** "الثلاثاء 29 سبتمبر 2026", or without the weekday. */
     fun gregorianDate(date: java.time.LocalDate, withWeekday: Boolean = true): String {
         val day = "${date.dayOfMonth} ${MONTHS[date.monthValue - 1]} ${date.year}"
-        return if (withWeekday) "${WEEKDAYS[date.dayOfWeek.value - 1]} $day" else day
+        return if (withWeekday) "${weekday(date)} $day" else day
     }
 
     /**
@@ -484,6 +487,12 @@ object TvStrings {
     const val NOT_SET = "غير محدد"
     const val GOUVERNORAT_LABEL = "الولاية"
     const val DELEGATION_LABEL = "المعتمدية"
+    /** The sector (العمادة), as the phone app calls it in «ابحث عن مدينة أو حيّ…». */
+    const val SECTOR_LABEL = "الحيّ"
+    /** What the TV shows when an admin opens its page in the phone app. */
+    fun thisTv(label: String) = if (label.isBlank()) "هذا التلفاز" else "هذا التلفاز: $label"
+    const val SETUP_SELECT_SECTOR = "اختر الحيّ"
+    const val SETUP_WHOLE_DELEGATION = "دون تحديد الحيّ"
 
     /** The iqamah table: «بعد الأذان 15 د», «الساعة 19:40», «10 د». */
     const val PRAYER_COLUMN = "الصلاة"

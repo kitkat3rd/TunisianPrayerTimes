@@ -1,4 +1,6 @@
 pluginManagement {
+    // Shared build conventions: the phone app's sector list (tunisianprayertimes.sector-list).
+    includeBuild("../build-logic")
     repositories {
         google()
         mavenCentral()

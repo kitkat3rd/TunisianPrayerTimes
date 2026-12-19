@@ -28,9 +28,10 @@ session started shows its code without a new session.
   limit is cut, so a phone gone mid-transfer does not hold a slot. Images are streamed from their
   files, never held whole in memory.
 - Every change goes through the same checked settings file as the USB key: the page builds a
-  (partial) `mosque-tv.json`, the TV previews what would change (or lists the mistakes, in
-  Arabic), and nothing is written until the admin applies it. The previous settings can be
-  restored ("undo the last import").
+  (partial) `mosque-tv.json`. «حفظ» saves at once (owner, 19 Dec 2026: the person already pressed
+  save, so the page asks nothing more): the page checks the file with `/api/preview`, applies it, and
+  says what changed in the message at the bottom. Only mistakes open a box (in Arabic), and nothing is
+  written then. The previous settings can be restored ("undo the last import").
 - The page itself (`/`, `/app.js`, `/formula.js`, `/style.css`, `/views/*.js`) is static and holds no data;
   it lives in `app/src/main/assets/dashboard/`. Its fonts come from the app too, so it looks like
   the screen without internet: `/fonts/readex-pro.ttf` (everything), `/fonts/amiri.ttf` (the
@@ -92,9 +93,9 @@ what the screen shows now, with the countdown in the screen's stone gold.
   0.5°), Asr's shadow (1, or 2 for the Hanafi rule), Dhuhr's minutes after solar noon (0-15), Maghrib's
   after sunset (0-10), whether the elevation lowers the horizon, and each prayer's own minutes
   (−15 to +15; not the sunrise). Every change shows at once, each time with its difference from the
-  official one, under a warning that Tunisia's official times are INM's. «معاينة وحفظ» sends the
+  official one, under a warning that Tunisia's official times are INM's. «حفظ» sends the
   whole `prayerTimes` section (or `null` when the values are the official ones, «الرجوع إلى الأوقات
-  الرسمية» included), through the usual preview. The TV then computes every time with them: the wall,
+  الرسمية» included), through the usual check. The TV then computes every time with them: the wall,
   the iqamahs, Jumu'a, the Eid prayers (from sunrise), the night screen, suhoor and iftar. «نظرة
   عامة» says under today's times when they are computed with the mosque's own values.
 - «متقدّم» shows where the file goes on a USB key: `Android/data/<packageName>/files/mosque-tv.json`,

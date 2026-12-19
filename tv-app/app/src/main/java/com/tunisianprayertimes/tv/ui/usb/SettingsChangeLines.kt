@@ -140,6 +140,7 @@ object SettingsChangeLines {
         val field = when (change.field) {
             ProfileField.NAME -> TvStrings.MOSQUE_NAME_LABEL
             ProfileField.DELEGATION -> TvStrings.SETTINGS_LOCATION
+            ProfileField.SECTOR -> TvStrings.SECTOR_LABEL
             ProfileField.THEME -> TvStrings.THEME_LABEL
             ProfileField.WEATHER -> TvStrings.WEATHER_ENABLED
             ProfileField.BACKGROUNDS -> TvStrings.CUSTOM_BG_ENABLED

@@ -2,7 +2,7 @@
 /*
  * Checks the TV dashboard's copy of the formula (tv-app/app/src/main/assets/dashboard/formula.js,
  * the tab «حساب المواقيت») against INM's published times: every delegation and day of 2026 in
- * docs/csv with the official values, then the custom values pinned in the shared module's tests
+ * test-data/inm-prayer-times/meteo-2026 with the official values, then the custom values pinned in the shared module's tests
  * (Tunis, 2026-09-30). Node only, no dependencies:
  *
  *   node scripts/prayer_formula/check_dashboard_formula.js
@@ -46,7 +46,7 @@ function readMonth(file) {
 }
 
 const params = JSON.parse(fs.readFileSync(path.join(ROOT, "data/prayer-formula/delegation_params.json"), "utf8"));
-const csvRoot = path.join(ROOT, "docs/csv");
+const csvRoot = path.join(ROOT, "test-data/inm-prayer-times/meteo-2026");
 const misses = [];
 const skipped = [];
 let delegations = 0;

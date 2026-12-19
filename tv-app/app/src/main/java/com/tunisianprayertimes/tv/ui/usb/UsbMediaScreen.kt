@@ -25,6 +25,7 @@ import com.tunisianprayertimes.tv.ui.common.initialFocus
 import com.tunisianprayertimes.tv.ui.common.rtl
 import com.tunisianprayertimes.tv.ui.theme.Midad
 import com.tunisianprayertimes.tv.ui.theme.midadStyle
+import com.tunisianprayertimes.tv.ui.theme.wall
 import com.tunisianprayertimes.tv.usb.RejectedFile
 import com.tunisianprayertimes.tv.usb.UsbMediaCopy
 import com.tunisianprayertimes.tv.usb.UsbMediaFound
@@ -40,7 +41,7 @@ fun UsbMediaScreen(found: UsbMediaFound, onApply: () -> Unit, onDismiss: () -> U
     BackHandler(onBack = onDismiss)
     AdminPage(
         title = if (found.isEmpty) TvStrings.USB_MEDIA_NONE_TITLE else TvStrings.USB_MEDIA_TITLE,
-        modifier = Modifier.background(Midad.Ground).padding(horizontal = 48.dp, vertical = 27.dp),
+        modifier = Modifier.wall().padding(horizontal = 48.dp, vertical = 27.dp),
         scroll = true,
     ) {
         Column(

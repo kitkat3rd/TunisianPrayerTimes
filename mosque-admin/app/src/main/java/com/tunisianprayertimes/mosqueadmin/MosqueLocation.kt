@@ -1,6 +1,10 @@
 package com.tunisianprayertimes.mosqueadmin
 
+import com.tunisianprayertimes.SectorList
 import com.tunisianprayertimes.haversineKm
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
@@ -18,7 +22,8 @@ internal data class MapPoint(val longitude: Double, val latitude: Double) {
 }
 
 internal data class PhoneFix(val point: MapPoint, val accuracyMetres: Double?, val recent: Boolean = false)
-internal data class PrayerPlace(val id: Int, val name: String, val governorate: String)
+/** A delegation the TV offers, with the sector ids it knows (none on a TV made before sectors). */
+internal data class PrayerPlace(val id: Int, val name: String, val governorate: String, val sectorIds: Set<String> = emptySet())
 internal data class NearbyMosque(val name: String, val distanceMetres: Int)
 internal data class MosqueLocationReport(val name: String, val point: MapPoint)
 
@@ -26,8 +31,18 @@ internal data class LocationSuggestion(
     val place: PrayerPlace,
     val nearby: List<NearbyMosque>,
     val proposedName: String,
+    val canApplyAutomatically: Boolean,
     val setupPoint: MapPoint? = null,
+    /** The sector (العمادة) nearest to the phone, when the TV knows sectors: it names the place, the times stay the delegation's. */
+    val sector: SectorList.Sector? = null,
+    /** The named mosques the admin picks from, nearest first. */
+    val choices: List<NearbyMosque> = emptyList(),
+    /** True when [choices] are measured from the phone, which stands at the mosque: their distances mean something. */
+    val fromPhone: Boolean = false,
 ) {
+    /** The place as the admin reads it: the sector when there is one, then the delegation and the governorate. */
+    val placeLine: String get() = listOfNotNull(sector?.name, place.name, place.governorate).joinToString(" · ")
+
     fun report(name: String): MosqueLocationReport? {
         val trimmed = name.trim()
         if (trimmed.length !in 2..MOSQUE_NAME_MAX || trimmed.any(Char::isISOControl)) return null
@@ -43,11 +58,19 @@ internal fun prayerPlaces(text: String): Map<Int, PrayerPlace> =
         val governorateName = fields.getValue("name").jsonPrimitive.content
         fields.getValue("delegations").jsonArray.map { delegation ->
             val place = delegation.jsonObject
-            PrayerPlace(place.getValue("id").jsonPrimitive.int, place.getValue("name").jsonPrimitive.content, governorateName)
+            PrayerPlace(
+                place.getValue("id").jsonPrimitive.int, place.getValue("name").jsonPrimitive.content, governorateName,
+                (place["sectors"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull }.toSet(),
+            )
         }
     }.associateBy(PrayerPlace::id)
 
-internal class MosqueLocation(countryJson: String, mosquesJson: String, centresJson: String) {
+internal class MosqueLocation(
+    countryJson: String,
+    mosquesJson: String,
+    centresJson: String,
+    private val sectors: SectorList = SectorList.EMPTY,
+) {
     private val country = Json.parseToJsonElement(countryJson).jsonObject.getValue("polygons").jsonArray.map { polygon ->
         polygon.jsonArray.map { ring ->
             ring.jsonArray.map { coordinate ->
@@ -82,12 +105,15 @@ internal class MosqueLocation(countryJson: String, mosquesJson: String, centresJ
             }
         ) return null
         // Match the Android app's GPS prayer-place rule using the delegations offered by this TV.
-        val nearestPlace = centres.entries.asSequence().filter { it.key in places }
-            .minWithOrNull(compareBy<Map.Entry<Int, MapPoint>> { point.distanceTo(it.value) }.thenBy { it.key })
-            ?: return null
-        val place = places.getValue(nearestPlace.key)
-
         val accuracy = fix.accuracyMetres?.takeIf { it.isFinite() && it > 0 } ?: Double.POSITIVE_INFINITY
+        val rankedPlaces = centres.asSequence().filter { it.key in places }
+            .map { (id, centre) -> id to point.distanceTo(centre) }
+            .sortedWith(compareBy<Pair<Int, Double>> { it.second }.thenBy { it.first })
+            .take(2).toList()
+        val (placeId, distance) = rankedPlaces.firstOrNull() ?: return null
+        val nextPlaceDistance = rankedPlaces.getOrNull(1)?.second ?: Double.POSITIVE_INFINITY
+        // The nearest centre should stay nearest throughout the phone's reported uncertainty.
+        val canApplyAutomatically = accuracy.isFinite() && nextPlaceDistance - distance > 2 * accuracy
         val matches = if (accuracy > 150) emptyList() else mosques.asSequence()
             .map { mosque -> mosque to point.distanceTo(mosque.point) }
             .filter { it.second <= 500 }
@@ -106,8 +132,37 @@ internal class MosqueLocation(countryJson: String, mosquesJson: String, centresJ
         val proposed = nearest?.takeUnless { observed?.publicReference != null && observed.name.isEmpty() }?.takeIf {
             it.distanceMetres <= 200 && (second == null || second.distanceMetres - it.distanceMetres >= max(accuracy, 20.0))
         }?.name.orEmpty()
-        return LocationSuggestion(place, nearby, proposed, point.takeIf { fix.recent && accuracy <= 50 })
+        val place = places.getValue(placeId)
+        // Only a sector this TV knows: an older TV would refuse the whole change.
+        val sector = sectors.nearest(placeId, point.latitude, point.longitude)?.takeIf { it.id in place.sectorIds }
+        // At the mosque the phone itself is the best centre; from afar, the sector's or the delegation's.
+        val fromPhone = accuracy <= 150
+        val choices = if (fromPhone) mosquesAround(point, PHONE_RADIUS) else mosquesOf(placeId, sector?.id)
+        return LocationSuggestion(place, nearby, proposed, canApplyAutomatically, point.takeIf { fix.recent && accuracy <= 50 }, sector,
+            choices, fromPhone)
     }
+
+    /** The place chosen by hand: its mosques around its sector, else around its delegation's centre. */
+    fun forPlace(place: PrayerPlace, sectorId: String?): LocationSuggestion {
+        val sector = sectorId?.let(sectors::sector)?.takeIf { it.delegationId == place.id }
+        return LocationSuggestion(place, emptyList(), "", false, sector = sector, choices = mosquesOf(place.id, sector?.id))
+    }
+
+    private fun mosquesOf(placeId: Int, sectorId: String?): List<NearbyMosque> {
+        val centre = sectorId?.let(sectors::sector)?.let { MapPoint(it.lng, it.lat) } ?: centres[placeId] ?: return emptyList()
+        return mosquesAround(centre, PLACE_RADIUS)
+    }
+
+    /** Named mosques within [radius] metres of [point], nearest first, one per name. */
+    private fun mosquesAround(point: MapPoint, radius: Double): List<NearbyMosque> = mosques.asSequence()
+        .filter { it.name.isNotEmpty() }
+        .map { it to point.distanceTo(it.point) }
+        .filter { it.second <= radius }
+        .sortedBy { it.second }
+        .distinctBy { it.first.name.lowercase() }
+        .take(CHOICES)
+        .map { (mosque, distance) -> NearbyMosque(mosque.name, distance.toInt()) }
+        .toList()
 
     private data class CatalogueMosque(val name: String, val point: MapPoint, val publicReference: String?)
 
@@ -115,6 +170,9 @@ internal class MosqueLocation(countryJson: String, mosquesJson: String, centresJ
         private val GENERIC_NAMES = setOf("مسجد", "جامع", "mosquée", "mosquee", "mosque")
         private val PUBLIC_REFERENCE = Regex("osm/(node|way|relation)/[1-9][0-9]{0,15}")
         private const val EDGE_TOLERANCE = 1e-10
+        private const val PHONE_RADIUS = 1500.0
+        private const val PLACE_RADIUS = 2500.0
+        private const val CHOICES = 6
 
         /** GeoJSON rings use longitude followed by latitude. A polygon can have interior holes. */
         private fun insideRing(point: MapPoint, ring: List<MapPoint>): Boolean {
@@ -138,4 +196,10 @@ internal class MosqueLocation(countryJson: String, mosquesJson: String, centresJ
             return inside
         }
     }
+}
+
+/** What the TV's settings get for the suggested place: the delegation, and the sector when one was found. */
+internal fun LocationSuggestion.placeFields(): Map<String, Any> = buildMap {
+    put("delegation", place.id)
+    sector?.let { put("sector", it.id) }
 }

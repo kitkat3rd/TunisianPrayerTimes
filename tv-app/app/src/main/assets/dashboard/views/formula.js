@@ -677,7 +677,7 @@
     });
 
     // ------------------------------------------------ preview and save
-    var saveButton = el("button", { type: "button", class: "primary", text: "معاينة وحفظ", on: { click: save } });
+    var saveButton = el("button", { type: "button", class: "primary", text: "حفظ", on: { click: save } });
     root.appendChild(el("div", { class: "actions" }, saveButton));
 
     /**

@@ -22,14 +22,12 @@ import javax.security.auth.x500.X500Principal
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 
 /** Kept alive while a TV with approved administrators is displaying or accepting a new phone. */
 internal class CompanionHost(private val context: Context) {
-    val pairings = CompanionPairings(
-        context.getSharedPreferences("mosque-admin-phones", Context.MODE_PRIVATE),
-        SystemClock::elapsedRealtime,
-    )
+    val pairings = CompanionPairings.open(context, SystemClock::elapsedRealtime)
     private var listener: NsdManager.RegistrationListener? = null
     private var server: DashboardServer? = null
     private var closed = false
@@ -45,11 +43,16 @@ internal class CompanionHost(private val context: Context) {
             } else null
     }
 
-    @Synchronized fun start(backend: DashboardBackend, installUpdateFile: ((File) -> String)? = null, status: () -> String): Endpoint {
+    @Synchronized fun start(
+        backend: DashboardBackend,
+        actions: CompanionActions,
+        installUpdateFile: ((File) -> String)? = null,
+        status: () -> String,
+    ): Endpoint {
         check(!closed)
         stop()
         val identity = synchronized(identityLock) { Identity.load() }
-        val routes = CompanionRoutes(pairings, backend, status, context.cacheDir, installUpdateFile) {
+        val routes = CompanionRoutes(pairings, backend, status, context.cacheDir, installUpdateFile, actions) {
             lastAdminUse.set(SystemClock.elapsedRealtime())
         }
         val server = DashboardServer(routes::admit, routes::handle, identity.tls.serverSocketFactory)
@@ -61,7 +64,7 @@ internal class CompanionHost(private val context: Context) {
         }
         this.server = server
         advertise(identity.pin, port)
-        return Endpoint(port, identity.pin)
+        return Endpoint(port, identity.pin).also { InstallerPairing.endpoint = it }
     }
 
     @Synchronized fun stop() {
@@ -70,6 +73,7 @@ internal class CompanionHost(private val context: Context) {
         if (registration != null) runCatching { nsd?.unregisterService(registration) }
         server?.stop()
         server = null
+        InstallerPairing.endpoint = null
     }
 
     @Synchronized fun close() {
@@ -141,12 +145,25 @@ internal class CompanionHost(private val context: Context) {
     }
 }
 
+/** What an approved phone can ask of the TV beyond its settings. */
+internal interface CompanionActions {
+    /** Turns developer options off. False when this build has no permission for it. */
+    fun closeDebugging(): Boolean
+
+    /** Saves the mosque this TV belongs to and its label; null leaves a value as it is. */
+    fun saveScreen(mosque: String?, label: String?)
+
+    /** Shows the TV's label on its screen for a few seconds. */
+    fun identify()
+}
+
 internal class CompanionRoutes(
     private val pairings: CompanionPairings,
     backend: DashboardBackend,
     private val status: () -> String,
     private val cacheDir: File,
     private val installUpdateFile: ((File) -> String)?,
+    private val actions: CompanionActions,
     private val onAdminRequest: () -> Unit,
 ) {
     private val dashboard = DashboardRoutes("", backend)
@@ -159,7 +176,10 @@ internal class CompanionRoutes(
         }
         if (!pairings.allows(credential)) return Admission.Reject(denied)
         return when (head.path) {
-            CompanionProtocol.STATUS, CompanionProtocol.FORGET -> Admission.Accept(0)
+            CompanionProtocol.STATUS, CompanionProtocol.FORGET, CompanionProtocol.INVITE,
+            CompanionProtocol.ADMINS, CompanionProtocol.CLOSE_DEBUGGING, CompanionProtocol.IDENTIFY -> Admission.Accept(0)
+            CompanionProtocol.ADMINS_REMOVE -> Admission.Accept(256)
+            CompanionProtocol.SCREEN -> Admission.Accept(512)
             CompanionProtocol.UPDATE_APK -> admitUpdate(head, credential)
             else -> dashboard.admitTrusted(head)
         }
@@ -186,25 +206,90 @@ internal class CompanionRoutes(
         if (request.path == CompanionProtocol.PAIR && request.method == "POST") {
             val body = runCatching { Json.parseToJsonElement(request.text) as? JsonObject }.getOrNull()
                 ?: return HttpResponse.json(400, """{"error":"طلب ربط غير صالح"}""")
-            return when (pairings.request(credential, body.field("key"), body.field("name"))) {
+            return when (pairings.request(credential, body.field("key"), body.field("name"), body.field("device"))) {
+                CompanionPairings.Request.APPROVED -> HttpResponse.json(200, """{"waiting":false}""")
                 CompanionPairings.Request.WAITING -> HttpResponse.json(200, """{"waiting":true}""")
                 CompanionPairings.Request.FORBIDDEN -> denied
+                CompanionPairings.Request.BANNED -> HttpResponse.json(403, """{"banned":true,"error":"$BANNED"}""")
                 CompanionPairings.Request.FULL -> HttpResponse.json(409, """{"error":"ألغِ ربط هاتف من إعدادات التلفاز أولًا"}""")
                 CompanionPairings.Request.BUSY -> HttpResponse.json(409, """{"error":"هناك طلب ربط آخر على التلفاز"}""")
+                CompanionPairings.Request.FAILED -> HttpResponse.json(500, """{"error":"تعذّر حفظ ربط الهاتف"}""")
             }
         }
         if (!pairings.allows(credential)) return denied
-        if (request.path.startsWith("/api/")) onAdminRequest()
+        if (request.path.startsWith("/api/") || request.path in adminPaths) onAdminRequest()
         return when (request.method to request.path) {
             "GET" to CompanionProtocol.STATUS -> HttpResponse.json(200, status())
             "POST" to CompanionProtocol.FORGET -> HttpResponse.json(
                 if (pairings.revoke(CompanionProtocol.tokenHash(credential))) 200 else 500, "{}",
             )
+            "POST" to CompanionProtocol.INVITE -> pairings.createAdminInvite(credential)?.let { secret ->
+                HttpResponse.json(200, buildJsonObject {
+                    put("secret", JsonPrimitive(secret))
+                    put("minutes", JsonPrimitive(CompanionProtocol.ADMIN_INVITE_MILLIS / 60_000))
+                }.toString())
+            } ?: denied
+            "GET" to CompanionProtocol.ADMINS -> admins(CompanionProtocol.tokenHash(credential))
+            "POST" to CompanionProtocol.ADMINS_REMOVE -> {
+                val id = body(request)?.field("id").orEmpty()
+                when {
+                    pairings.phones().none { it.hash == id } -> HttpResponse.json(404, """{"error":"لم يعد هذا الهاتف مرتبطًا"}""")
+                    pairings.revoke(id) -> HttpResponse.json(200, "{}")
+                    else -> HttpResponse.json(500, """{"error":"تعذّرت إزالة الهاتف"}""")
+                }
+            }
+            "POST" to CompanionProtocol.CLOSE_DEBUGGING -> HttpResponse.json(200, buildJsonObject {
+                put("closed", JsonPrimitive(actions.closeDebugging()))
+            }.toString())
+            "POST" to CompanionProtocol.SCREEN -> saveScreen(body(request))
+            "POST" to CompanionProtocol.IDENTIFY -> {
+                actions.identify()
+                HttpResponse.json(200, "{}")
+            }
             else -> dashboard.handleTrusted(request)
         }
     }
 
+    private fun admins(own: String) = HttpResponse.json(200, buildJsonObject {
+        put("phones", buildJsonArray {
+            pairings.phones().forEach { phone ->
+                add(buildJsonObject {
+                    put("id", JsonPrimitive(phone.hash))
+                    put("name", JsonPrimitive(phone.name))
+                    put("via", JsonPrimitive(phone.via.name.lowercase()))
+                    phone.addedBy?.let { put("by", JsonPrimitive(it)) }
+                    phone.since?.let { put("since", JsonPrimitive(it)) }
+                    put("you", JsonPrimitive(phone.hash == own))
+                })
+            }
+        })
+    }.toString())
+
+    private fun saveScreen(body: JsonObject?): HttpResponse {
+        val mosque = body?.field("mosque")?.takeIf { it.isNotEmpty() }
+        val label = body?.field("label")?.trim()?.replace(Regex("""\s+"""), " ")?.takeIf { it.isNotEmpty() }
+        if (body == null || (mosque == null && label == null) ||
+            mosque?.let { !CompanionProtocol.validSecret(it) } == true ||
+            label?.let { it.length > MAX_LABEL || it.any(Char::isISOControl) } == true
+        ) return HttpResponse.json(400, """{"error":"اسم التلفاز ${MAX_LABEL} حرفًا على الأكثر"}""")
+        actions.saveScreen(mosque, label)
+        return HttpResponse.json(200, "{}")
+    }
+
+    private fun body(request: HttpRequest): JsonObject? =
+        runCatching { Json.parseToJsonElement(request.text) as? JsonObject }.getOrNull()
+
+    private val adminPaths = setOf(
+        CompanionProtocol.INVITE, CompanionProtocol.ADMINS, CompanionProtocol.ADMINS_REMOVE,
+        CompanionProtocol.CLOSE_DEBUGGING, CompanionProtocol.SCREEN, CompanionProtocol.IDENTIFY,
+    )
+
     private fun JsonObject.field(name: String): String = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
     private fun bearer(headers: Map<String, String>): String = headers["authorization"]?.removePrefix("Bearer ").orEmpty()
     private val denied = HttpResponse.json(403, """{"error":"ربط الهاتف غير صالح. اربطه من إعدادات التلفاز."}""")
+
+    private companion object {
+        const val BANNED = "منع مسؤولُ المسجد هذا الهاتف من التحكم في التلفاز."
+        const val MAX_LABEL = 40
+    }
 }

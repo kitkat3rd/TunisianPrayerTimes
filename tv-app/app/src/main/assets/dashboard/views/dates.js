@@ -98,7 +98,7 @@
     var cards = events.map(function (event) { return eventCard(ctx, event); });
     cards.forEach(function (card) { root.appendChild(card.node); });
 
-    var saveButton = el("button", { type: "button", class: "primary", text: "معاينة وحفظ" });
+    var saveButton = el("button", { type: "button", class: "primary", text: "حفظ" });
     saveButton.addEventListener("click", function () {
       var errors = [];
       var dates = {};

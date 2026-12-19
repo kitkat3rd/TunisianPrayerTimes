@@ -206,7 +206,9 @@
     var today = state.today || {};
     var prayers = prayersOf(state);
     var card = el("section", { class: "card" }, el("h2", { text: "مواقيت اليوم" }));
-    var dateParts = [today.date ? ctx.longDate(today.date) : null, today.hijri || null].filter(Boolean);
+    // The Hijri date first, with the day's name; the Gregorian after it, as on the TV's Eid screen.
+    var hijri = today.hijri ? [ctx.weekday(today.date), today.hijri].filter(Boolean).join(" ") : null;
+    var dateParts = [hijri, today.date ? ctx.longDate(today.date, !!hijri) : null].filter(Boolean);
     if (dateParts.length) card.appendChild(el("p", { class: "muted", text: dateParts.join(" · ") }));
     if (!prayers.length) {
       card.appendChild(el("p", { class: "muted", text: "لا توجد أوقات لهذا اليوم" }));

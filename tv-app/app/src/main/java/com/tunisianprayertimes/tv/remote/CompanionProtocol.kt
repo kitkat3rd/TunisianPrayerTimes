@@ -14,6 +14,17 @@ object CompanionProtocol {
     const val STATUS = "/companion/status"
     const val FORGET = "/companion/forget"
     const val UPDATE_APK = "/companion/update-apk"
+    /** An approved phone asks for a one-time invitation that it shows to another admin as a QR code. */
+    const val INVITE = "/companion/invite"
+    const val ADMINS = "/companion/admins"
+    const val ADMINS_REMOVE = "/companion/admins/remove"
+    /** The installing phone closes developer options through the app at the end of the setup. */
+    const val CLOSE_DEBUGGING = "/companion/close-debugging"
+    /** The mosque this TV belongs to (one id shared by its TVs) and the TV's own label, set by an admin's phone. */
+    const val SCREEN = "/companion/screen"
+    /** The TV shows its label for a few seconds: the admin who opens its page sees which screen it is. */
+    const val IDENTIFY = "/companion/identify"
+    const val ADMIN_INVITE_MILLIS = 10 * 60_000L
     const val MAX_APK_BYTES = 150 * 1024 * 1024
     const val APK_TYPE = "application/vnd.android.package-archive"
     const val PLAY_PACKAGE = "com.android.vending"
@@ -30,6 +41,12 @@ object CompanionProtocol {
         secretPattern.matches(value) && encoder.encodeToString(decoder.decode(value)) == value
 
     fun tokenHash(key: String) = hash(decoder.decode(key))
+
+    /**
+     * The phone's identifier for the TV's ban list, from Android's per-app device id (Settings.Secure.ANDROID_ID).
+     * It stays the same when the app is reinstalled and changes on a factory reset. Only a hash leaves the phone.
+     */
+    fun deviceId(androidId: String): String = hash("mosque-tv-device:$androidId".toByteArray())
     fun serviceName(pin: String): String = "mosque-" + pin.take(16).lowercase(Locale.ROOT).replace('_', '-')
     fun confirmationCode(hash: String): String {
         val bytes = decoder.decode(hash)

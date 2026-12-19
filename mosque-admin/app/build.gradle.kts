@@ -4,6 +4,8 @@ import org.gradle.api.file.ConfigurableFileCollection
 plugins {
     id("com.android.application") version "9.1.0"
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
+    // The phone app's sectors (العمادات), to name the mosque's place like the phone app.
+    id("tunisianprayertimes.sector-list")
 }
 
 val tvCertificate = rootProject.file("../tv-app/release-certificate.sha256").readText().trim()
@@ -98,6 +100,7 @@ val copyTvSources by tasks.registering(CopyCompanionInputs::class) {
     inputsToCopy.from(tvSources.resolve("main/java/com/tunisianprayertimes/tv/remote/DashboardServer.kt"))
     inputsToCopy.from(tvSources.resolve("github/java/com/tunisianprayertimes/tv/update/GithubReleases.kt"))
     inputsToCopy.from(rootProject.file("../multiplatform/shared/src/commonMain/kotlin/com/tunisianprayertimes/GouvernoratModels.kt"))
+    inputsToCopy.from(rootProject.file("../multiplatform/shared/src/commonMain/kotlin/com/tunisianprayertimes/SectorList.kt"))
     destination.set(layout.buildDirectory.dir("generated/tvSources"))
     subdirectory.set("")
 }

@@ -122,16 +122,16 @@ fun healthRows(
             HealthLevel.BAD,
             if (technical) "يحتاج التطبيق إلى إذن ليبدأ تلقائيًا بعد التشغيل"
             else "بعد انقطاع الكهرباء، قد تحتاج إلى فتح التطبيق يدويًا",
-            fix = if (!technical) "افتح «تجهيز التشغيل التلقائي» في تطبيق تلفاز المسجد على الهاتف"
-            else "في Fire TV: الإعدادات ← My Fire TV‏ ← Developer options‏ ← ADB debugging (تظهر بالضغط 7 مرات على اسم الجهاز في About)، " +
+            fix = if (!technical) "في تطبيق «تلفاز المسجد» على الهاتف، اختر «إصلاح التشغيل التلقائي»"
+            else "على هذا الجهاز: الإعدادات ← الخانة التي عليها صورة جهاز ← Developer options‏ ← ADB debugging (تظهر بالضغط 7 مرات على اسم الجهاز في About)، " +
                 if (report.quickStartAvailable) "ثم من حاسوب على الشبكة نفسها نفّذ الأمرين، ثم اضغط «تفعيل البدء السريع» على التلفاز"
-                else "ثم من حاسوب على الشبكة نفسها نفّذ الأمر. نسخة GitHub من التطبيق هي المعدّة لـ Fire TV (البدء السريع فيها)",
+                else "ثم من حاسوب على الشبكة نفسها نفّذ الأمر. نسخة GitHub من التطبيق هي المعدّة لهذا الجهاز (البدء السريع فيها)",
             command = adbSetup,
         ) else HealthRow(
             HealthLevel.BAD,
             "لا يستطيع التطبيق البدء وحده بعد إعادة تشغيل الجهاز",
             fix = if (technical) "امنح إذن «الظهور فوق التطبيقات» أو اجعل التطبيق الشاشة الرئيسية"
-            else "افتح «تجهيز التشغيل التلقائي» في تطبيق تلفاز المسجد على الهاتف",
+            else "في تطبيق «تلفاز المسجد» على الهاتف، اختر «إصلاح التشغيل التلقائي»",
             command = "adb shell appops set $pkg SYSTEM_ALERT_WINDOW allow",
         )
     }
@@ -146,7 +146,7 @@ fun healthRows(
             HealthRow(
                 HealthLevel.INFO, "البدء السريع غير مفعّل: فعّله لتظهر الشاشة أسرع بعد التشغيل وتعود عند الضغط على زر الرئيسية",
                 fix = if (technical) "امنح الإذن مرة واحدة من حاسوب، ثم اضغط «تفعيل البدء السريع» على التلفاز"
-                else "افتح «تجهيز التشغيل التلقائي» في تطبيق تلفاز المسجد على الهاتف",
+                else "في تطبيق «تلفاز المسجد» على الهاتف، اختر «إصلاح التشغيل التلقائي»",
                 command = "adb shell pm grant $pkg android.permission.WRITE_SECURE_SETTINGS",
             )
         }
@@ -160,7 +160,7 @@ fun healthRows(
         )
     }
     if (fireTv && technical) {
-        rows += HealthRow(HealthLevel.INFO, "في Fire TV أوقف «Still Watching» (Settings‏ ← Preferences‏ ← Data Monitoring) لكيلا ينام بعد 4 ساعات")
+        rows += HealthRow(HealthLevel.INFO, "على هذا الجهاز أوقف «Still Watching» (Settings‏ ← Preferences‏ ← Data Monitoring) لكيلا ينام بعد 4 ساعات")
         rows += HealthRow(
             HealthLevel.INFO,
             "أوقف التشغيل التلقائي للفيديو والصوت في شاشة Amazon (Settings‏ ← Preferences‏ ← Featured Content) لكيلا يُسمع إعلان عند تشغيل الجهاز",

@@ -10,6 +10,9 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -70,12 +73,15 @@ internal class AdbSetup : Closeable {
         setTimeout(60, TimeUnit.SECONDS)
     }
     private var endpoint: Endpoint? = null
+    private var pairedWireless = false
 
     val fingerprint: String get() = adbFingerprint(keys.public as RSAPublicKey)
+    val connected: Boolean get() = endpoint != null && connection.adbConnection?.isConnectionEstablished == true
 
     fun pair(endpoint: Endpoint, code: String) {
         require(code.matches(Regex("[0-9]{6}")))
         connection.pair(endpoint.host, endpoint.port, code)
+        pairedWireless = true
     }
 
     fun connect(endpoint: Endpoint): Television {
@@ -151,11 +157,10 @@ internal class AdbSetup : Closeable {
             throw SetupFailure("اختر ملف تحديث للنسخة المثبّتة على التلفاز.")
         }
         if (apk.minSdk > tv.sdk) throw SetupFailure("يتطلّب هذا التطبيق إصدار أندرويد أحدث على التلفاز.")
-        if (current.versionCode?.let { it >= apk.versionCode } == true) {
-            throw SetupFailure("ملف التحديث يجب أن يكون أحدث من الإصدار المثبّت.")
-        }
+        // The same or an older version is allowed: the way back from a faulty update (owner, 19 Dec).
+        val older = current.versionCode?.let { it > apk.versionCode } == true
         progress(if (current.installed == null) "جارٍ تثبيت تطبيق التلفاز…" else "جارٍ تحديث تطبيق التلفاز…")
-        install(apk.file, replacing = current.installed != null)
+        install(apk.file, replacing = current.installed != null, older = older)
         val installed = currentInstallation(tv, progress)
         if (installed.installed != apk.app || installed.versionCode != apk.versionCode) {
             throw SetupFailure("تعذّر التحقّق من إصدار تطبيق التلفاز.")
@@ -221,6 +226,46 @@ internal class AdbSetup : Closeable {
         }
     }
 
+    /** Links this phone as an admin. The person at the TV already allowed this connection, so the TV asks nothing more. */
+    fun linkPhone(target: TelevisionApp, hash: String, phone: String, device: String): LinkResult {
+        require(CompanionProtocol.validSecret(hash) && CompanionProtocol.validSecret(device))
+        val name = phone.filter { it.isLetterOrDigit() || it in " ._-" }.take(45)
+        val reply = installerCall(target, "link", " --arg $hash --extra 'phone:s:$name' --extra 'device:s:$device'")
+        return when {
+            reply.contains("result=linked") -> LinkResult.LINKED
+            reply.contains("result=banned") -> LinkResult.BANNED
+            else -> LinkResult.FAILED
+        }
+    }
+
+    /** The TV app's listener for approved phones, once its display has started it. */
+    fun companionEndpoint(target: TelevisionApp): Pair<Endpoint, String>? {
+        val match = READY_ENDPOINT.find(installerCall(target, "endpoint")) ?: return null
+        val port = match.groupValues[1].toIntOrNull()?.takeIf { it in 1024..65535 } ?: return null
+        val pin = match.groupValues[2].takeIf(CompanionProtocol::validSecret) ?: return null
+        return Endpoint(checkNotNull(endpoint).host, port) to pin
+    }
+
+    private fun installerCall(target: TelevisionApp, method: String, arguments: String = ""): String =
+        shell("content call --uri content://${target.id}.installer-pairing --method $method$arguments")
+
+    fun requestDebuggingShutdown() {
+        val setting = if (pairedWireless) "adb_wifi_enabled" else "adb_enabled"
+        shell("settings put global $setting 0")
+    }
+
+    fun debuggingPortClosed(): Boolean {
+        val address = checkNotNull(endpoint)
+        return try {
+            Socket().use { it.connect(InetSocketAddress(address.host, address.port), 400) }
+            false
+        } catch (_: ConnectException) {
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
     private fun setAppOp(pkg: String, operation: String, message: String) = verified(message) {
         shell("appops set $pkg $operation allow")
         check(Regex("(?m)^$operation: allow(?:[;\\s]|$)").containsMatchIn(shell("appops get $pkg $operation")))
@@ -242,8 +287,14 @@ internal class AdbSetup : Closeable {
 
     private fun secureSetting(name: String) = shell("settings get secure $name")
 
-    private fun install(file: File, replacing: Boolean) = verified("تعذّر تثبيت التطبيق على التلفاز. تحقّق من المساحة ومن إعدادات الجهاز.") {
-        val options = if (replacing) "-r -S" else "-S"
+    private fun install(file: File, replacing: Boolean, older: Boolean = false) = verified(
+        if (older) "لم يقبل التلفاز الإصدار الأقدم فوق الإصدار المثبّت." else "تعذّر تثبيت التطبيق على التلفاز. تحقّق من المساحة ومن إعدادات الجهاز.",
+    ) {
+        val options = when {
+            older -> "-r -d -S"
+            replacing -> "-r -S"
+            else -> "-S"
+        }
         connection.openStream("exec:${withExitStatus("pm install $options ${file.length()}")}").use { stream ->
             file.inputStream().use { fileInput ->
                 val sink = stream.openOutputStream()
@@ -307,6 +358,7 @@ internal class AdbSetup : Closeable {
         private const val APP_CHANGED = "تغيّر التطبيق المثبّت. أعد الاتصال بالتلفاز."
         private val VERSION_CODE = Regex("\\bversionCode=(\\d+)\\b")
         private val COMPONENT = Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+")
+        private val READY_ENDPOINT = Regex("\\bendpoint=(\\d{1,5}):([A-Za-z0-9_-]{43})(?=[},])")
         private val EXIT_STATUS = Regex("\\n__mosque_exit=(\\d+)\\r?\\n")
     }
 }
@@ -324,3 +376,6 @@ private fun adbFingerprint(key: RSAPublicKey): String {
         .putInt(key.publicExponent.toInt()).array()
     return MessageDigest.getInstance("MD5").digest(encoded).joinToString(":") { "%02X".format(Locale.ROOT, it.toInt() and 255) }
 }
+
+/** What the TV answered when the setup connection linked this phone. */
+internal enum class LinkResult { LINKED, BANNED, FAILED }

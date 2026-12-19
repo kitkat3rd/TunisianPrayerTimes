@@ -1,6 +1,6 @@
 # تلفاز المسجد · Mosque TV
 
-A standalone Android app for setting up and administering the Tunisian Prayer Times TV display. It uses the TV app's existing settings editor and works over the mosque's local network. Setup can use a phone hotspot.
+A standalone Android app for mosque admins and volunteers to install and run the Tunisian Prayer Times TV display on any Android TV. It uses the TV app's existing settings editor and works over the mosque's local network, or over a network the phone makes itself where there is no router.
 
 ## Build
 
@@ -15,13 +15,27 @@ The app bundles an index of active mosques derived from the [OpenStreetMap inven
 
 Before publication, use the signed TV APK from a local file on the phone. The companion verifies the TV release certificate from `tv-app/release-certificate.sha256`. With no file selected, a fresh install opens Google Play on a compatible TV when the listing is available. The companion uses the signed GitHub release when the store route is unavailable, or asks for a file if the release is unpublished.
 
-## Install and pair
+## Install a TV
 
-1. Open **إعداد تلفاز جديد** on the phone and select the TV's connection method. Follow the device prompts and approve the connection on the TV. Some older Android TV models need a wired or network method from the [installer guide](../tv-app/docs/KIOSK.md). If the TV app is already set up, choose **ربط تلفاز جاهز** to pair it.
-2. Once connected, choose the install, update, or setup action shown on the phone. To install a local signed APK, choose **اختيار ملف التطبيق**. After a fresh install, the phone checks the startup and sleep settings. If Google Play opens, complete the install on the TV and verify the version from the phone.
-3. Switch off debugging on the TV. To enroll the phone, choose **الإعداد من الهاتف** on a new TV or **لوحة الإدارة من الهاتف → ربط هاتف بتطبيق تلفاز المسجد** in TV settings. Scan the code in the companion and approve the matching code on the TV.
-4. On a new screen, the phone starts looking up the location after pairing. Allow location access, review the suggested delegation and mosque name, and edit the name before saving if needed. Use **اختيار الموقع يدويًا** to choose a different location. The lookup runs on the phone and sends only the saved name and delegation to the TV.
-5. Review the mosque's iqamah settings. Use **اختبار التشغيل التلقائي** on the phone and restart the TV device. Wait for the timetable without opening the app manually. The TV can confirm an automatic launch on a new boot. A quick test of the TV panel's eco or auto-off timer may also be needed on site.
+The installer is a non-technical volunteer, so the app asks one thing per page, shows a drawing of the TV's own screen, and goes on by itself when it sees the step done. The design and its reasons: `docs/mosque-admin-setup-plan.html` (local, not in git).
+
+1. **الشبكة** — one question: is there a router? With a router, the phone and the TV join it. Without one, the phone makes the TV's network by itself (`OwnNetwork` in `PhoneNetwork.kt`): a Wi‑Fi Direct group, which Android documents for devices without Wi‑Fi Direct as an ordinary WPA2 access point. The app chooses its name (`DIRECT-ms-Masjid-NNN`) and an 8-digit password once per phone, so they are the same at every visit: the TV types the password once and joins by itself afterwards. A hotspot already on in the phone's settings is used as it is. When the phone cannot make the group, it falls back to Android's local-only hotspot (automatic too, but Android gives it a new name and password at each start on Android 8–15), then to the phone's settings hotspot. Android asks "nearby devices" (location before Android 13) first; Wi‑Fi or location switched off get a one-tap button and are retried by themselves.
+
+2. **التلفاز** — `TvFinder.kt` lists TVs from Cast, the Android TV remote service, the wireless debugging services and DIAL, and knocks on port 5555 of the phone's own small networks (a /24) while the wizard runs. Knocking finds boxes that allow debugging from the factory and announce nothing; those skip the next step.
+3. **التجهيز لمرة واحدة** — drawn, animated pictures of the TV's menus (`TvPictures.kt`) for three menu families (Android TV, Google TV, Amazon's Fire OS) in Arabic, French or English. Amazon devices are detected from DIAL; the person can switch the family by picking the settings page that looks like theirs. The texts never name a brand. After 45 seconds without progress, a fifth picture shows wireless debugging with a pairing code.
+4. **السماح** — a picture of the TV's "allow debugging" message; the 32-character key code is under "details". TVs that only offer a pairing code get a 6-digit field; the phone finds the address by itself.
+5. **التثبيت** — automatic: download (started when the wizard opens), install, automatic start and no sleep, then the phone links itself through the TV app's `installer-pairing` provider over the same connection, with no second approval on the TV (the person already gave that connection full control).
+6. **المسجد** — the phone's location picks the delegation, as before. Then the phone asks the TV app to close developer options (`/companion/close-debugging`, GitHub build with `WRITE_SECURE_SETTINGS`). If the TV cannot, a picture shows the switch to turn off. The setup does not restart the TV to test it (owner, 19 Dec); the autostart step still sets the start after a power cut, and «تجربة التلفاز بعد انقطاع الكهرباء» on a TV's page tests it by hand.
+
+While the setup connection is open the app binds itself to the TV's Wi‑Fi (ADB's sockets cannot name a network), so a mosque Wi‑Fi without internet works while the phone also has mobile data. Downloads still use the phone's default network.
+
+## Admins
+
+All admins are equal. **إضافة مسؤول** asks the TV for a one-time invitation (`/companion/invite`, 10 minutes, one phone) and shows it as a QR code on the phone. The new admin scans it from **الانضمام إلى إدارة تلفاز**, and the TV accepts the phone at once. When the TV is on the network the inviting phone made, the code carries that network on a first line (`WIFI:…`), so the new admin's phone joins it and the TV with one scan, and keeps its name and password with the TV (`SavedScreen.network`). Later, an admin who opens a TV that is nowhere on the phone's networks gets that network made again by the phone, and the TV rejoins it by itself. The scanner also reads a plain Wi‑Fi code. **المسؤولون** lists who is linked and who added whom, and removes a phone.
+
+The TV keeps its own way in: **لوحة الإدارة من الهاتف → ربط هاتف بتطبيق تلفاز المسجد** shows a code that the phone scans, approved on the TV.
+
+To check on real devices: the menu labels in each language, which TVs open port 5555 once USB debugging is on, TVs listing and joining a `DIRECT-` network, phones that cannot make a Wi‑Fi Direct group, and finding the TV on the phone's own network.
 
 The foreground location lookup follows the Android app's fused and device-provider rules. In Tunisia, the fix selects the closest [Android prayer-location reference point](app/src/main/assets/prayer-location-centres.json) among the delegations offered by the paired TV. The companion bundles the [same country outline and widened border](app/src/main/assets/tunisia-coverage.json) and uses named active mosques from the [OpenStreetMap inventory](../data/mosques/README.md).
 
@@ -35,4 +49,4 @@ Deploy the reporting service with support for `mosque_location` before distribut
 
 Open **تحديث التطبيق** on a linked screen. The installed GitHub edition can check its release channel or receive a signed APK from the phone over the paired connection. An APK must be for the installed edition and have a higher version code. The TV may ask for installation approval. A compatible Play build opens the TV's Google Play listing for the update. Older TV builds can use the authorized setup connection to update.
 
-The companion verifies the TV certificate against the pairing QR and keeps the approved credential in Android Keystore-encrypted storage. Each phone is approved on the TV and can be removed from **الهواتف المرتبطة**. ADB is used only during explicitly started installation, recovery, or device configuration. The TV's companion management listener serves approved phones over TLS.
+The companion verifies the TV certificate against the pairing QR and keeps the approved credential in Android Keystore-encrypted storage. The installer phone is linked over the setup connection; other phones join with an admin's one-time code, or with the TV's code approved on the TV. Remove phones from **المسؤولون** on any admin phone or **الهواتف المرتبطة** on the TV. ADB is used only during explicitly started installation, recovery, or device configuration. The TV's companion management listener serves approved phones over TLS.

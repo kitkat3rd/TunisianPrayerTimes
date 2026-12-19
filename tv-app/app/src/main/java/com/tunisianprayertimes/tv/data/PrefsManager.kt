@@ -43,6 +43,28 @@ class PrefsManager(private val prefs: SharedPreferences) {
         get() = prefs.getString(KEY_MOSQUE_NAME, "").orEmpty()
         set(value) = prefs.edit { putString(KEY_MOSQUE_NAME, value) }
 
+    /** The mosque this TV belongs to: one id shared by the mosque's TVs, set by the admin app; "" before. */
+    var mosqueId: String
+        get() = prefs.getString(KEY_MOSQUE_ID, "").orEmpty()
+        set(value) = prefs.edit { putString(KEY_MOSQUE_ID, value) }
+
+    /** This TV's own label in its mosque («قاعة الصلاة», «مصلى النساء»), set by the admin app; "" before. */
+    var screenLabel: String
+        get() = prefs.getString(KEY_SCREEN_LABEL, "").orEmpty()
+        set(value) = prefs.edit { putString(KEY_SCREEN_LABEL, value) }
+
+    /** The sector (العمادة) inside the delegation, as the phone app names it; "" when none is chosen. */
+    var sectorId: String
+        get() = prefs.getString(KEY_SECTOR_ID, "").orEmpty()
+        set(value) = prefs.edit { putString(KEY_SECTOR_ID, value) }
+
+    var sectorName: String
+        get() = prefs.getString(KEY_SECTOR_NAME, "").orEmpty()
+        set(value) = prefs.edit { putString(KEY_SECTOR_NAME, value) }
+
+    /** What the screen calls the place: the sector, else the delegation. The times are always the delegation's. */
+    val placeName: String get() = sectorName.ifBlank { delegationName }
+
     /**
      * One of [ThemeRegistry]'s themes. An id saved by an older version (the themes before «أفق») reads
      * as the default: written into the TV's settings file, it would make the file refuse itself
@@ -145,6 +167,7 @@ class PrefsManager(private val prefs: SharedPreferences) {
                 adhanScreenMinutes,
             ),
             formula = formula.takeUnless { it.isOfficial },
+            sectorId = sectorId.ifBlank { null },
         )
 
     /**
@@ -152,7 +175,7 @@ class PrefsManager(private val prefs: SharedPreferences) {
      * are skipped. Its prayer-time values are always applied, null being INM's official ones: a parsed
      * file's profile carries the TV's own values when the file does not set them.
      */
-    fun applyProfile(profile: MosqueProfile, place: (Int) -> Pair<Int, String>?) {
+    fun applyProfile(profile: MosqueProfile, sector: (String) -> String? = { null }, place: (Int) -> Pair<Int, String>?) {
         profile.name?.let { mosqueName = it }
         profile.delegationId?.let { id ->
             place(id)?.let { (gouvernorat, name) ->
@@ -160,6 +183,11 @@ class PrefsManager(private val prefs: SharedPreferences) {
                 delegationId = id
                 delegationName = name
             }
+        }
+        profile.sectorId?.let { id ->
+            val name = id.takeIf { it.isNotEmpty() }?.let(sector)
+            sectorId = if (name == null) "" else id
+            sectorName = name.orEmpty()
         }
         profile.themeId?.let { themeId = it }
         profile.display.weather?.let { weatherEnabled = it }
@@ -291,6 +319,10 @@ class PrefsManager(private val prefs: SharedPreferences) {
         private const val KEY_DELEGATION_ID = "delegation_id"
         private const val KEY_DELEGATION_NAME = "delegation_name"
         private const val KEY_MOSQUE_NAME = "mosque_name"
+        private const val KEY_SECTOR_ID = "sector_id"
+        private const val KEY_MOSQUE_ID = "mosque_id"
+        private const val KEY_SCREEN_LABEL = "screen_label"
+        private const val KEY_SECTOR_NAME = "sector_name"
         private const val KEY_THEME_ID = "theme_id"
         private const val KEY_ANNOUNCEMENTS_ENABLED = "announcements_enabled"
         private const val KEY_CUSTOM_BG_ENABLED = "custom_bg_enabled"

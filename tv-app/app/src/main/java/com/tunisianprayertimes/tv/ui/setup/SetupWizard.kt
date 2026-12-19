@@ -1,7 +1,6 @@
 package com.tunisianprayertimes.tv.ui.setup
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunisianprayertimes.DayPrayerTimes
 import com.tunisianprayertimes.Delegation
+import com.tunisianprayertimes.SectorList
 import com.tunisianprayertimes.Gouvernorat
 import com.tunisianprayertimes.Prayer
 import com.tunisianprayertimes.mosque.DisplayTexts
@@ -54,6 +54,7 @@ import com.tunisianprayertimes.tv.ui.theme.Medallion
 import com.tunisianprayertimes.tv.ui.theme.MedallionRule
 import com.tunisianprayertimes.tv.ui.theme.Midad
 import com.tunisianprayertimes.tv.ui.theme.midadStyle
+import com.tunisianprayertimes.tv.ui.theme.wall
 import java.time.LocalDate
 
 /** Location, delegation, iqamah, name. */
@@ -99,9 +100,12 @@ fun SetupWizard(
     loadPrayerTimes: suspend (Int, LocalDate) -> DayPrayerTimes?,
     onPhoneSetup: (() -> Unit)? = null,
     onUsbSetup: (() -> Unit)? = null,
+    /** The delegation's sectors (العمادات), as the phone app offers them; empty when unknown. */
+    sectorsOf: (Int) -> List<SectorList.Sector> = { emptyList() },
     onComplete: (
         gouvernoratId: Int,
         delegation: Delegation,
+        sector: SectorList.Sector?,
         iqamahConfigs: Map<Prayer, IqamahConfig>,
         mosqueName: String
     ) -> Unit
@@ -109,6 +113,9 @@ fun SetupWizard(
     var step by rememberSaveable { mutableIntStateOf(0) }
     var gouvernoratId by rememberSaveable { mutableStateOf<Int?>(null) }
     var delegationId by rememberSaveable { mutableStateOf<Int?>(null) }
+    // After the delegation, its sectors when it has several: "" for the whole delegation, null not chosen yet.
+    var sectorId by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosingSector by rememberSaveable { mutableStateOf(false) }
     val selectedGouvernorat = gouvernorats.find { it.id == gouvernoratId }
     val selectedDelegation = selectedGouvernorat?.delegations?.find { it.id == delegationId }
     // Iqamah and prayer duration per prayer start from the shared defaults.
@@ -117,15 +124,28 @@ fun SetupWizard(
     }
     var mosqueName by rememberSaveable { mutableStateOf("") }
     // Where the times will be computed, on the steps after the choice: a delegation chosen by a slip shows at once.
-    val place = selectedGouvernorat?.let { g -> selectedDelegation?.let { "${it.nomAr} — ${g.nomAr}" } }
+    val sectors = selectedDelegation?.let { sectorsOf(it.id) }.orEmpty()
+    val selectedSector = sectors.find { it.id == sectorId }
+    val place = selectedGouvernorat?.let { g ->
+        selectedDelegation?.let { d -> listOfNotNull(selectedSector?.name, d.nomAr, g.nomAr).joinToString(" — ") }
+    }
 
     // Back returns to the previous step, keeping what was entered; on the first step it stays.
-    BackHandler(enabled = step > 0) { step -= 1 }
+    BackHandler(enabled = step > 0) {
+        when {
+            step == 1 && choosingSector -> choosingSector = false
+            step == 2 -> {
+                step = 1
+                choosingSector = sectors.size > 1
+            }
+            else -> step -= 1
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Midad.Ground)
+            .wall()
             .padding(horizontal = 48.dp, vertical = 27.dp)
     ) {
         when (step) {
@@ -139,7 +159,24 @@ fun SetupWizard(
                 },
                 onUsbSetup = onUsbSetup,
             )
-            1 -> WizardStep(
+            1 -> if (choosingSector && selectedDelegation != null) WizardStep(
+                step = 1,
+                title = "${TvStrings.SETUP_SELECT_SECTOR} — ${selectedDelegation.nomAr}",
+                onBack = { choosingSector = false },
+            ) {
+                // Optional: the times are the delegation's either way; the sector names the place as the phone app does.
+                ChoiceGrid(
+                    choices = listOf<SectorList.Sector?>(null) + sectors,
+                    label = { it?.name ?: TvStrings.SETUP_WHOLE_DELEGATION },
+                    onChoose = { sector ->
+                        sectorId = sector?.id.orEmpty()
+                        choosingSector = false
+                        step = 2
+                    },
+                    focusFirst = selectedSector,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            } else WizardStep(
                 step = 1,
                 title = "${TvStrings.SETUP_SELECT_DELEGATION} — ${selectedGouvernorat!!.nomAr}",
                 onBack = { step = 0 },
@@ -149,8 +186,9 @@ fun SetupWizard(
                     choices = delegations,
                     label = { it.nomAr },
                     onChoose = { d ->
+                        if (d.id != delegationId) sectorId = null
                         delegationId = d.id
-                        step = 2
+                        if (sectorsOf(d.id).size > 1) choosingSector = true else step = 2
                     },
                     // Back from the iqamah returns to the delegation chosen, not the top of the list.
                     focusFirst = selectedDelegation,
@@ -162,7 +200,10 @@ fun SetupWizard(
                 title = TvStrings.SETUP_IQAMAH_TITLE,
                 subtitle = TvStrings.HINT_EDIT_IQAMAH,
                 aside = place,
-                onBack = { step = 1 },
+                onBack = {
+                    step = 1
+                    choosingSector = sectors.size > 1
+                },
                 onNext = { step = 3 },
             ) {
                 val id = selectedDelegation!!.id
@@ -186,6 +227,7 @@ fun SetupWizard(
                     onComplete(
                         selectedGouvernorat!!.id,
                         selectedDelegation!!,
+                        selectedSector,
                         iqamahConfigs,
                         mosqueName.trim().take(MosqueProfile.MAX_NAME_LENGTH)
                     )
@@ -193,7 +235,7 @@ fun SetupWizard(
             ) {
                 MosqueNameField(mosqueName, onNameChanged = { mosqueName = it })
                 Text(
-                    "${TvStrings.DELEGATION_LABEL}: ${selectedDelegation!!.nomAr} — ${selectedGouvernorat!!.nomAr}",
+                    "${TvStrings.DELEGATION_LABEL}: $place",
                     style = midadStyle(15.sp, color = Midad.Muted),
                 )
                 Spacer(Modifier.weight(1f))

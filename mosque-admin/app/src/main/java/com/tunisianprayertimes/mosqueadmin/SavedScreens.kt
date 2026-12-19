@@ -28,7 +28,9 @@ internal class SavedScreens(context: Context) {
             val screen = rows.getJSONObject(index)
             SavedScreen(screen.getString("pin"), screen.getString("key"),
                 Endpoint(screen.getString("host"), screen.getInt("port")), screen.getString("name"),
-                screen.optString("boot", "").takeIf { it.isNotBlank() && it != "null" })
+                screen.optString("boot", "").takeIf { it.isNotBlank() && it != "null" },
+                screen.optString("networkName", "").takeIf { it.isNotBlank() }?.let { WifiCode(it, screen.optString("networkPassword")) },
+                screen.optString("mosque"), screen.optString("label"), screen.optString("mosqueName"), screen.optString("place"))
         }
     }
 
@@ -36,7 +38,9 @@ internal class SavedScreens(context: Context) {
         val rows = JSONArray()
         items.forEach { screen ->
             rows.put(JSONObject().put("pin", screen.pin).put("key", screen.key).put("host", screen.endpoint.host)
-                .put("port", screen.endpoint.port).put("name", screen.name).put("boot", screen.bootBeforeTest))
+                .put("port", screen.endpoint.port).put("name", screen.name).put("boot", screen.bootBeforeTest)
+                .put("networkName", screen.network?.ssid).put("networkPassword", screen.network?.password)
+                .put("mosque", screen.mosque).put("label", screen.label).put("mosqueName", screen.mosqueName).put("place", screen.place))
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
