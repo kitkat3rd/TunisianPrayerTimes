@@ -179,8 +179,8 @@ actual object Preferences {
 
     actual fun getManualIslamicDatesJson(): String? = prefs().getString("manual_islamic_dates_json", null)
     actual fun setManualIslamicDatesJson(json: String?) {
-        if (json != null) prefs().edit().putString("manual_islamic_dates_json", json).apply()
-        else prefs().edit().remove("manual_islamic_dates_json").apply()
+        // The TV can be restarted immediately after the admin saves or clears a date.
+        prefs().edit().putString("manual_islamic_dates_json", json).commit()
     }
 
     private fun getEndOffsetMinutes(prayer: Prayer): Int? =

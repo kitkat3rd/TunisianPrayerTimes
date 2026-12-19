@@ -177,7 +177,7 @@ class PrefsManager(private val prefs: SharedPreferences) {
         prefs.getString("dismissed_date_${event.name}", null) == "$year/$date"
 
     fun dismissDateReminder(year: Int, event: MosqueSettingsFile.DateEvent, date: LocalDate) {
-        prefs.edit { putString("dismissed_date_${event.name}", "$year/$date") }
+        prefs.edit(commit = true) { putString("dismissed_date_${event.name}", "$year/$date") }
     }
 
     /** Back to a new TV (one moved to another mosque): setup runs again. The clock's memory, in its own file, is kept. */
